@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: Manrope, ui-sans-serif, system-ui, sans-serif;
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-soft: var(--surface-soft);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-selected: var(--surface-selected);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-input: var(--input);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-neutral-ink: var(--neutral-ink);
+  --color-positive-soft: var(--positive-soft);
+  --color-positive-ink: var(--positive-ink);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-ink: var(--warning-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-ink: var(--danger-ink);
+  --color-purple-soft: var(--purple-soft);
+  --color-purple-ink: var(--purple-ink);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-pending-bg: var(--pending-bg);
+  --color-pending-ink: var(--pending-ink);
+  --color-pending-muted: var(--pending-muted);
+  --color-pending-icon: var(--pending-icon);
+  --color-pending-icon-ink: var(--pending-icon-ink);
+  --color-cleared-bg: var(--cleared-bg);
+  --color-cleared-ink: var(--cleared-ink);
+  --color-cleared-muted: var(--cleared-muted);
+  --color-cleared-icon: var(--cleared-icon);
+  --color-cleared-icon-ink: var(--cleared-icon-ink);
+  --animate-particle-float: particle-float 8s ease-in-out infinite alternate;
+  --animate-particle-cross: particle-cross 8s linear infinite;
+}
+
+:root {
+  font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+  --page: #f4f4f6;
+  --surface: #ffffff;
+  --surface-soft: #f7f8fa;
+  --surface-hover: #f7f8fc;
+  --surface-selected: #f0f2fc;
+  --ink: #171a22;
+  --ink-soft: #586173;
+  --muted: #848d9d;
+  --line: #edf0f3;
+  --line-soft: #f2f3f6;
+  --accent: #0a21c0;
+  --accent-soft: #ecefff;
+  --accent-ink: #0a21a9;
+  --focus-line: #a9b4d9;
+  --input: #ffffff;
+  --shadow-card: 0 1px 2px #161c2b08, 0 10px 26px #161c2b0a;
+  --shadow-panel: 0 1px 2px #161c2b08, 0 16px 38px #161c2b0c;
+  --pending-bg: #f9d9aa;
+  --pending-ink: #663807;
+  --pending-muted: #855921;
+  --pending-icon: #a86214;
+  --pending-icon-ink: #fff9ee;
+  --cleared-bg: #c9efd3;
+  --cleared-ink: #164936;
+  --cleared-muted: #386c50;
+  --cleared-icon: #18734e;
+  --cleared-icon-ink: #f4fff8;
+  --neutral-soft: #f0f2f6;
+  --neutral-ink: #717d8c;
+  --positive-soft: #e6f4eb;
+  --positive-ink: #287454;
+  --warning-soft: #fff2de;
+  --warning-ink: #a8711f;
+  --danger-soft: #fff0f0;
+  --danger-ink: #bc5964;
+  --purple-soft: #f0ebfb;
+  --purple-ink: #735ba6;
+  --danger: #b9515c;
+  --warning: #b5822b;
+  --pin-fade: var(--surface);
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #12151e;
+  --surface: #1d2330;
+  --surface-soft: #252d3b;
+  --surface-hover: #293348;
+  --surface-selected: #303b58;
+  --ink: #f0f3fa;
+  --ink-soft: #c4cdda;
+  --muted: #a4aec0;
+  --line: #303746;
+  --line-soft: #2a3140;
+  --accent: #a3b1ff;
+  --accent-soft: #303b70;
+  --accent-ink: #bbc6ff;
+  --focus-line: #6877ab;
+  --input: #252d3b;
+  --shadow-card: 0 2px 8px #05070c28, 0 12px 28px #05070c1c;
+  --shadow-panel: 0 2px 8px #05070c28, 0 18px 38px #05070c24;
+  --pending-bg: #754419;
+  --pending-ink: #fff1dc;
+  --pending-muted: #f3d3a9;
+  --pending-icon: #efb85e;
+  --pending-icon-ink: #5b360e;
+  --cleared-bg: #1c5940;
+  --cleared-ink: #e5ffec;
+  --cleared-muted: #bee9ce;
+  --cleared-icon: #b3eabf;
+  --cleared-icon-ink: #17462e;
+  --neutral-soft: #343d4d;
+  --neutral-ink: #d1d9e7;
+  --positive-soft: #1b4c40;
+  --positive-ink: #abedce;
+  --warning-soft: #5a4123;
+  --warning-ink: #f4d3a1;
+  --danger-soft: #5b3039;
+  --danger-ink: #f3b8c4;
+  --purple-soft: #48365c;
+  --purple-ink: #dec8f8;
+  --danger: #ee929d;
+  --warning: #edc178;
+  --pin-fade: var(--surface);
+}
+
+@keyframes particle-float {
+  0% { transform: translate3d(0, 0, 0); }
+  47% { transform: translate3d(var(--mid-x), var(--mid-y), 0); }
+  100% { transform: translate3d(var(--drift-x), var(--drift-y), 0); }
+}
+
+@keyframes particle-cross {
+  0% { left: -8px; transform: translateY(0); }
+  50% { transform: translateY(var(--mid-y)); }
+  100% { left: calc(100% + 8px); transform: translateY(var(--drift-y)); }
+}
