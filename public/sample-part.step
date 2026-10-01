@@ -1,9 +1,0 @@
-ISO-10303-21;
-HEADER;
-FILE_DESCRIPTION(('Sample attachment for local workflow testing'),'2;1');
-FILE_NAME('sample-part.step','2026-09-30T00:00:00',('Denso Tech'),('Denso Tech'),'','','');
-FILE_SCHEMA(('AUTOMOTIVE_DESIGN_CC2'));
-ENDSEC;
-DATA;
-ENDSEC;
-END-ISO-10303-21;

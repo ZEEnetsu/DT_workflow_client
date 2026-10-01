@@ -1,0 +1,30 @@
+export interface OutgoingMail {
+  to: string
+  subject: string
+  html: string
+  text: string
+}
+
+export interface Mailer {
+  send(mail: OutgoingMail): Promise<{ messageId: string }>
+}
+
+export interface StoredFile {
+  fileId: string
+  url: string
+}
+
+export interface FileInput {
+  name: string
+  mimeType: string
+  /** Previously stored file; reused when it still exists. */
+  fileId?: string
+  buffer?: Buffer
+}
+
+export interface DriveStore {
+  /** Reuses `fileId` when it still exists, otherwise uploads `buffer`. */
+  ensureFile(file: FileInput): Promise<StoredFile>
+  /** Grants one email address view access. `invited` is true when Drive had to email an invite. */
+  shareWith(fileId: string, email: string): Promise<{ invited: boolean }>
+}
