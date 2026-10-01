@@ -1,0 +1,91 @@
+import { tw } from '../../shared/styles/classes'
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { ArrowUpRight, Award, PackageCheck, Send, Truck } from 'lucide-react'
+import { demoUsers } from '../../data/demo'
+import { groupPartsByAssembly } from '../../domain/grouping'
+import { orderBlocker, winningQuote } from '../../domain/model'
+import { mailStatusText, useMailStatus } from '../../lib/api'
+import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { useDemo } from '../../state/store'
+import type { Part } from '../../domain/types'
+import { AttachmentButton, DemoHint, money, PageHeading, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+
+type OrderState = 'To send' | 'Sent' | 'Delivered'
+const orderState = (part: Part): OrderState => !part.ppc.vendor?.orderSentAt ? 'To send' : part.ppc.vendor.deliveryStatus === 'Delivered' ? 'Delivered' : 'Sent'
+
+/** Locked winning quotations, ready for the purchase-order email. */
+export function OrderPage() {
+  const { state, sendOrderForPart, sending } = useDemo()
+  const mail = useMailStatus()
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<OrderState | 'All orders'>('All orders')
+  const [sendingAll, setSendingAll] = useState(false)
+  const machineCode = state.selectedMachineCode
+  const winners = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor?.winningVendorCode)
+  const visible = winners.filter((part) => `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'All orders' || orderState(part) === filter))
+  const groups = groupPartsByAssembly(visible)
+  const ready = winners.filter((part) => !orderBlocker(part))
+  const count = (value: OrderState) => winners.filter((part) => orderState(part) === value).length
+  const vendorOf = (code?: string) => state.vendors.find((vendor) => vendor.code === code)
+
+  const sendAll = async () => {
+    setSendingAll(true)
+    for (const part of ready) await sendOrderForPart(part.id, demoUsers.ppc)
+    setSendingAll(false)
+  }
+
+  return <>
+    <PageHeading eyebrow={`PPC / SOURCING / ${machineCode}`} title="Order" description="Send the purchase order for every locked winning quotation, with the drawings shared from Google Drive." aside={<Link className={tw("button button-secondary")} to="/ppc/quotations"><Award size={16} /> Get quotation <ArrowUpRight size={15} /></Link>} />
+    <div className={tw("stat-grid")}>
+      <StatCard icon={<Award size={19} />} label="Winners locked" value={winners.length} detail="Chosen on Get quotation" />
+      <StatCard icon={<Send size={19} />} label="Orders to send" value={count('To send')} detail="Purchase order email pending" tone="amber" animatedPending />
+      <StatCard icon={<Truck size={19} />} label="Orders sent" value={count('Sent')} detail="Awaiting delivery" tone="purple" />
+      <StatCard icon={<PackageCheck size={19} />} label="Delivered" value={count('Delivered')} detail="Received from vendors" tone="green" />
+    </div>
+
+    <section className={tw("surface table-surface")}>
+      <div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>PURCHASE ORDERS / {machineCode}</span><h2>Winning quotations</h2><p>Each order email uses the standard purchase-order format with the PDF drawing and, when attached, the STEP model. After sending, the winner is final.</p></div></div>
+      <div className={tw("list-toolbar")}>
+        <div className={tw("toolbar-title")}><span className={tw("active-dot")} /> Locked winners <span className={tw("count-chip")}>{winners.length}</span></div>
+        <div className={tw("toolbar-right")}>
+          <SearchBox value={search} onChange={setSearch} />
+          <select className={tw("toolbar-select")} aria-label="Filter by order status" value={filter} onChange={(event) => setFilter(event.target.value as OrderState | 'All orders')}><option>All orders</option><option>To send</option><option>Sent</option><option>Delivered</option></select>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!ready.length || sendingAll || mail.state === 'offline'} onClick={sendAll}><Send size={16} /> {sendingAll ? 'Sending orders…' : `Send all pending orders (${ready.length})`}</button>
+        </div>
+      </div>
+      <div className={tw("list-meta")}><span><b>{visible.length}</b> of {winners.length} winning quotations across {groups.length} assemblies</span><span>{ready.length} ready to order</span></div>
+      <ScrollableTable>
+        <table className={tw("data-table order-table")}>
+          <thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th>Drawing</th><th>Winning vendor</th><th className={tw("number-col")}>Price</th><th>Delivery date</th><th>Order status</th><th>Order email</th><th className={tw("action-col")}>Open</th></tr></thead>
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={11}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
+            const flow = part.ppc.vendor!
+            const quote = winningQuote(flow)
+            const vendor = vendorOf(flow.winningVendorCode)
+            const blocker = orderBlocker(part)
+            const busy = sending[part.id] === 'order'
+            return <tr className={tw("part-row")} key={part.id}>
+              <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
+              <td>{part.assemblyName}</td>
+              <td><strong className={tw("part-name")}>{part.partName}</strong></td>
+              <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+              <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
+              <td><span className={tw("quote-vendor")}><strong>{vendor?.name ?? flow.winningVendorCode}</strong><small>{vendor?.email || 'No email — add it in Vendors'}</small></span></td>
+              <td className={tw("number-col")}>{money(quote?.price)}</td>
+              <td>{quote?.expectedDate ? shortDate(quote.expectedDate) : <span className={tw("muted-cell")}>Add on Get quotation</span>}</td>
+              <td>{flow.orderSentAt
+                ? <StatusBadge tone={flow.deliveryStatus === 'Delivered' ? 'green' : flow.deliveryStatus === 'Delayed' ? 'red' : 'blue'}>{flow.deliveryStatus}</StatusBadge>
+                : <StatusBadge tone="amber">Not sent</StatusBadge>}</td>
+              <td>{flow.orderSentAt
+                ? <span className={tw("muted-cell")}>Sent {shortDate(flow.orderSentAt)}</span>
+                : <button className={tw("attachment-link")} type="button" disabled={!!blocker || busy || sendingAll || mail.state === 'offline'} aria-label={`Send order for ${part.partNo}`} title={blocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => sendOrderForPart(part.id, demoUsers.ppc)}><Send size={14} /> {busy ? 'Sending…' : 'Send order'}</button>}</td>
+              <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
+            </tr>
+          })])}</tbody>
+        </table>
+        {!visible.length && <div className={tw("empty-table")}>{winners.length ? 'No orders match this filter.' : 'No winning quotations yet. Choose and save a winner on Get quotation.'}</div>}
+      </ScrollableTable>
+      <div className={tw("surface-foot")}><DemoHint>{mailStatusText(mail)}</DemoHint><span>Delivery status is tracked in Production planning →</span></div>
+    </section>
+  </>
+}

@@ -1,0 +1,162 @@
+export type Role = 'Designer' | 'PPC'
+export type PartKind = 'MFG' | 'STD'
+export type Priority = 'Urgent' | 'High' | 'Normal'
+export type Route = 'Unassigned' | 'In-house' | 'Vendor'
+export type MaterialStatus = 'Needed' | 'Ordered' | 'Received'
+export type DeliveryStatus = 'Not ordered' | 'Ordered' | 'In transit' | 'Delayed' | 'Delivered'
+export type MachineStatus = 'Active' | 'Completed'
+
+export interface Machine {
+  code: string
+  name: string
+  status: MachineStatus
+}
+
+export interface Attachment {
+  id: string
+  name: string
+  type: 'PDF' | 'STEP'
+  attachedAt: string
+  /** Google Drive (or preview store) copy, so the file is uploaded only once. */
+  driveFileId?: string
+}
+
+export interface Quote {
+  vendorCode: string
+  price: string
+  expectedDate: string
+}
+
+export interface VendorFlow {
+  selectedVendorCodes: string[]
+  rfqSubject: string
+  rfqBody: string
+  /** First RFQ send; `rfqSentTo` records each vendor's own send. */
+  rfqSentAt?: string
+  rfqSentTo?: Record<string, string>
+  quotes: Quote[]
+  winningVendorCode?: string
+  orderSentAt?: string
+  orderDate: string
+  deliveryStatus: DeliveryStatus
+}
+
+export interface MaterialFlow {
+  supplier: string
+  price: string
+  orderDate: string
+  expectedDate: string
+  status: MaterialStatus
+  assignedMachinist: string
+}
+
+export interface PpcFlow {
+  route: Route
+  vendor?: VendorFlow
+  material?: MaterialFlow
+}
+
+export interface Part {
+  id: string
+  machineCode: string
+  kind: PartKind
+  partNo: string
+  partName: string
+  assemblyName: string
+  priority: Priority
+  quantity: number
+  material: string
+  hardening: string
+  surfaceTreatment: string
+  drawnBy: string
+  drawing?: Attachment
+  step?: Attachment
+  ppc: PpcFlow
+}
+
+export interface Vendor {
+  code: string
+  name: string
+  email: string
+  phone: string
+  gstNumber: string
+  city: string
+  address: string
+}
+
+export interface Change {
+  field: string
+  before: string
+  after: string
+  /** Cell-specific reason that overrides the batch reason. */
+  note?: string
+}
+
+export interface AuditEvent {
+  id: string
+  /** Events saved together by one sheet save share a batch. */
+  batchId?: string
+  partId: string
+  actor: string
+  role: Role | 'System'
+  at: string
+  /** Empty when every change was a first-time entry. */
+  reason: string
+  changes: Change[]
+}
+
+export interface EmailLog {
+  id: string
+  partId: string
+  vendorCode: string
+  kind: 'RFQ' | 'ORDER'
+  subject: string
+  body: string
+  attachmentNames: string[]
+  actor: string
+  at: string
+  /** Address the message went to (a test inbox when the server redirects). */
+  to?: string
+  messageId?: string
+  links?: { label: string; url: string }[]
+  /** google: delivered by Gmail · preview: saved on the server · sample: seeded demo record */
+  mode?: 'google' | 'preview' | 'sample'
+}
+
+export interface AppState {
+  version: 3
+  selectedMachineCode: string
+  vendors: Vendor[]
+  importedFiles: Record<string, Partial<Record<PartKind, string>>>
+  parts: Part[]
+  audit: AuditEvent[]
+  emails: EmailLog[]
+}
+
+export interface DemoUser {
+  name: string
+  role: Role
+  initials: string
+}
+
+/** One vendor's outcome from the mail server. */
+export interface MailSendResult {
+  vendorCode: string
+  to: string
+  ok: boolean
+  sentAt: string
+  subject: string
+  text: string
+  messageId?: string
+  /** Drive emailed the vendor an invitation because the address has no Google account. */
+  invited?: boolean
+  error?: string
+}
+
+/** Mail server reply for an RFQ or order send (see server/src/mail/service.ts). */
+export interface MailResponse {
+  mode: 'google' | 'preview'
+  redirectedTo?: string | null
+  links: { drawing: { fileId: string; url: string }; step?: { fileId: string; url: string } }
+  results: MailSendResult[]
+}

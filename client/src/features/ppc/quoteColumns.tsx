@@ -1,0 +1,122 @@
+import { tw } from '../../shared/styles/classes'
+import type { Part, Vendor, VendorFlow } from '../../domain/types'
+import { money, shortDate, StatusBadge } from '../../shared/components/ui'
+import type { SheetColumn } from '../../shared/sheet/useSheet'
+
+export const VENDOR_SLOTS = [0, 1, 2, 3, 4]
+
+const codesOf = (part: Part) => part.ppc.vendor?.selectedVendorCodes ?? []
+const slotCode = (part: Part, slot: number) => codesOf(part)[slot] ?? ''
+const quoteOf = (part: Part, code: string) => part.ppc.vendor?.quotes.find((quote) => quote.vendorCode === code)
+const sentTo = (part: Part, code: string) => !!code && !!part.ppc.vendor?.rfqSentTo?.[code]
+const withVendor = (part: Part, patch: Partial<VendorFlow>): Part =>
+  part.ppc.vendor ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor, ...patch } } } : part
+const onVendorRoute = (part: Part) => part.ppc.route === 'Vendor' && !!part.ppc.vendor
+const orderLock = (part: Part) => part.ppc.vendor?.orderSentAt ? 'The order has been sent; the winning quotation is final.' : null
+const winnerOf = (part: Part) => part.ppc.vendor?.winningVendorCode ?? ''
+
+/** Lowest recorded price among the row's selected vendors. */
+export function lowestPrice(part: Part): number | undefined {
+  const prices = codesOf(part).filter(Boolean).map((code) => Number(quoteOf(part, code)?.price)).filter((price) => price > 0)
+  return prices.length ? Math.min(...prices) : undefined
+}
+
+/** Fields this page edits, for its sheet history view. */
+export const isQuoteField = (field: string) => ['RFQ vendors', 'RFQ sent', 'RFQ sent to', 'Winning vendor', 'Order sent'].includes(field) || field.startsWith('Quote ')
+
+/**
+ * Quotation sheet columns, in apply order: each slot's vendor before its price, then the winner
+ * (which needs prices) before its delivery date. Built from the vendor list in state.
+ */
+export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
+  const vendorChip = (code: string) => {
+    const vendor = vendors.find((item) => item.code === code)
+    return vendor
+      ? <span className={tw('quote-vendor')}><strong>{vendor.name}</strong><small>{vendor.code} · {vendor.city}</small></span>
+      : <span className={tw('muted-cell')}>No vendor</span>
+  }
+  const vendorLabel = (code: string) => {
+    const vendor = vendors.find((item) => item.code === code)
+    return vendor ? `${vendor.name} (${vendor.code})` : 'No vendor'
+  }
+
+  const vendorColumn = (slot: number): SheetColumn => ({
+    key: `vendor.${slot}`, field: 'RFQ vendors', label: `Vendor ${slot + 1}`, kind: 'select', className: 'quote-slot',
+    applies: onVendorRoute,
+    // Each vendor locks once its own RFQ is out; empty and unsent slots stay open.
+    lockReason: (part) => sentTo(part, slotCode(part, slot)) ? `RFQ sent to this vendor on ${shortDate(part.ppc.vendor?.rfqSentTo?.[slotCode(part, slot)])}.` : null,
+    // A vendor can fill only one slot per part.
+    options: (part) => ['', ...vendors.map((vendor) => vendor.code).filter((code) => !codesOf(part).some((taken, index) => index !== slot && taken === code))],
+    optionLabel: vendorLabel,
+    renderOption: vendorChip,
+    get: (part) => slotCode(part, slot),
+    // Keeps other slots in place (gaps allowed while editing); the save compacts them.
+    set: (part, value) => {
+      const codes = Array.from({ length: Math.max(codesOf(part).length, slot + 1) }, (_, index) => codesOf(part)[index] ?? '')
+      codes[slot] = String(value)
+      while (codes.length && !codes[codes.length - 1]) codes.pop()
+      return withVendor(part, { selectedVendorCodes: codes })
+    },
+    display: (part) => slotCode(part, slot) ? vendorChip(slotCode(part, slot)) : <span className={tw('muted-cell')}>Select vendor</span>,
+  })
+
+  const priceColumn = (slot: number): SheetColumn => ({
+    key: `price.${slot}`, label: `Vendor ${slot + 1} price`, kind: 'number', className: 'number-col',
+    field: (part) => `Quote ${slotCode(part, slot)} price`,
+    applies: (part) => onVendorRoute(part) && !!slotCode(part, slot),
+    lockReason: (part) => {
+      if (!sentTo(part, slotCode(part, slot))) return 'Send the RFQ to this vendor first. Prices are recorded from vendor replies.'
+      return winnerOf(part) === slotCode(part, slot) ? orderLock(part) : null
+    },
+    get: (part) => quoteOf(part, slotCode(part, slot))?.price ?? '',
+    set: (part, value) => {
+      const code = slotCode(part, slot)
+      const quotes = part.ppc.vendor?.quotes ?? []
+      return withVendor(part, {
+        quotes: quoteOf(part, code)
+          ? quotes.map((quote) => quote.vendorCode === code ? { ...quote, price: String(value) } : quote)
+          : [...quotes, { vendorCode: code, price: String(value), expectedDate: '' }],
+      })
+    },
+    display: (part) => {
+      const price = quoteOf(part, slotCode(part, slot))?.price
+      if (!price) return <span className={tw('muted-cell')}>—</span>
+      return Number(price) === lowestPrice(part) && codesOf(part).filter(Boolean).length > 1
+        ? <StatusBadge tone="green">{money(price)}</StatusBadge>
+        : money(price)
+    },
+  })
+
+  const winnerColumn: SheetColumn = {
+    key: 'winner', field: 'Winning vendor', label: 'Winner', kind: 'select', className: 'quote-slot',
+    applies: onVendorRoute,
+    lockReason: orderLock,
+    // Only vendors with a recorded price can win.
+    options: (part) => ['', ...codesOf(part).filter((code) => code && quoteOf(part, code)?.price)],
+    optionLabel: (code) => code ? vendorLabel(code) : 'No winner yet',
+    renderOption: (code) => code ? vendorChip(code) : <span className={tw('muted-cell')}>No winner yet</span>,
+    get: winnerOf,
+    set: (part, value) => withVendor(part, { winningVendorCode: String(value) || undefined }),
+    display: (part) => winnerOf(part)
+      ? <StatusBadge tone={part.ppc.vendor?.orderSentAt ? 'green' : 'purple'}>{vendors.find((vendor) => vendor.code === winnerOf(part))?.name ?? winnerOf(part)}</StatusBadge>
+      : <span className={tw('muted-cell')}>Choose winner</span>,
+  }
+
+  const deliveryColumn: SheetColumn = {
+    key: 'winner.date', label: 'Delivery date', kind: 'date',
+    field: (part) => `Quote ${winnerOf(part)} delivery`,
+    applies: (part) => onVendorRoute(part) && !!winnerOf(part),
+    lockReason: orderLock,
+    get: (part) => quoteOf(part, winnerOf(part))?.expectedDate ?? '',
+    set: (part, value) => {
+      const code = winnerOf(part)
+      return withVendor(part, { quotes: (part.ppc.vendor?.quotes ?? []).map((quote) => quote.vendorCode === code ? { ...quote, expectedDate: String(value) } : quote) })
+    },
+    display: (part) => {
+      const date = quoteOf(part, winnerOf(part))?.expectedDate
+      return date ? shortDate(date) : <span className={tw('muted-cell')}>Add date</span>
+    },
+  }
+
+  return [...VENDOR_SLOTS.flatMap((slot) => [vendorColumn(slot), priceColumn(slot)]), winnerColumn, deliveryColumn]
+}

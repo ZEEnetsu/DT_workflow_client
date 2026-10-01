@@ -1,0 +1,561 @@
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { changesBetween, reasonOwner, requiresReason, validatePart } from '../../domain/model'
+import { saveAttachment } from '../../lib/storage'
+import { countCells, useDemo, type CellValue, type PatchMap, type SheetId } from '../../state/store'
+import type { Attachment, DemoUser, Part } from '../../domain/types'
+
+export type CellKind = 'text' | 'number' | 'date' | 'select' | 'file'
+
+export interface SheetColumn {
+  key: string
+  /** Tracked field name used by validation and history; may depend on the row (e.g. a vendor's quote). */
+  field: string | ((part: Part) => string)
+  label: string
+  kind: CellKind
+  get: (part: Part) => string
+  set: (part: Part, value: CellValue) => Part
+  options?: (part: Part) => string[]
+  optionLabel?: (value: string) => string
+  /** Rich option content in the dropdown, matching how the cell displays the value. */
+  renderOption?: (value: string) => ReactNode
+  /** False renders a muted dash: the column does not apply to this row. */
+  applies?: (part: Part) => boolean
+  /** A message renders the cell locked with that tooltip. */
+  lockReason?: (part: Part) => string | null
+  display?: (part: Part) => ReactNode
+  /** Class recipe names for the cell. */
+  className?: string
+  fileType?: Attachment['type']
+  attach?: (part: Part, attachment: Attachment) => Part
+}
+
+export interface ReasonItem {
+  key: string
+  partNo: string
+  field: string
+  before: string
+  after: string
+  /** False when no pending cell owns the change, so only the batch reason can cover it. */
+  owned: boolean
+}
+
+interface Editing {
+  key: string
+  mode: 'input' | 'select'
+  value: string
+  initial: string
+  /** The edit began with a keystroke, so the editor keeps that character instead of selecting all. */
+  typed?: boolean
+}
+
+export const cellKey = (partId: string, columnKey: string) => `${partId}::${columnKey}`
+const splitKey = (key: string) => {
+  const [partId, column] = key.split('::')
+  return { partId, column }
+}
+export const fieldOf = (column: SheetColumn, part: Part) => typeof column.field === 'function' ? column.field(part) : column.field
+const signature = (patches: PatchMap) => JSON.stringify(patches, (_, value) => value instanceof File ? `file:${value.name}:${value.size}:${value.lastModified}` : value)
+const isTyped = (kind: CellKind) => kind === 'text' || kind === 'number' || kind === 'date'
+export const canEdit = (column: SheetColumn, part: Part) => (column.applies?.(part) ?? true) && !column.lockReason?.(part)
+const hadDownstreamWork = (part: Part) => !!(part.ppc.vendor?.rfqSentAt || part.ppc.material?.assignedMachinist || part.ppc.material?.status === 'Ordered' || part.ppc.material?.status === 'Received')
+const onControl = (target: EventTarget) => target instanceof HTMLElement && !!target.closest('button, input, a, label')
+/** Longest pause between the two clicks of a double-click (the Windows default). */
+const DOUBLE_CLICK_MS = 500
+
+interface SheetOptions {
+  sheet: SheetId
+  user: DemoUser
+  /** Visible rows in display order. */
+  rows: Part[]
+  /** Visible, navigable columns in display order. */
+  columns: SheetColumn[]
+  /** Every column the sheet can hold a pending value for, in apply order. */
+  allColumns?: SheetColumn[]
+}
+
+export function useSheet({ sheet, user, rows, columns, allColumns = columns }: SheetOptions) {
+  const { state, drafts, setPatches, undoPatches, clearPatches, saveParts, notify } = useDemo()
+  const { patches, undo } = drafts[sheet]
+  const tableRef = useRef<HTMLTableElement>(null)
+  // Selection: a rectangle from anchor to active, plus cells added with Ctrl/Cmd+click.
+  const [anchor, setAnchor] = useState<string | null>(null)
+  const [active, setActive] = useState<string | null>(null)
+  const [extra, setExtra] = useState<string[]>([])
+  const [editing, setEditingState] = useState<Editing | null>(null)
+  const editingRef = useRef(editing)
+  const dragging = useRef(false)
+  const pendingCollapse = useRef<string | null>(null)
+  const collapseTimer = useRef<number | undefined>(undefined)
+  const [flash, setFlash] = useState<string | null>(null)
+  const [reveal, setReveal] = useState<{ partId: string; field: string } | null>(null)
+  const [reason, setReason] = useState('')
+  const [notes, setNotes] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const setEditing = (value: Editing | null) => { editingRef.current = value; setEditingState(value) }
+  const columnByKey = (key: string) => allColumns.find((column) => column.key === key)
+  const partById = (id: string) => state.parts.find((part) => part.id === id)
+
+  const candidateOf = (part: Part, source: PatchMap = patches): Part => {
+    const row = source[part.id]
+    return row ? allColumns.reduce((next, column) => column.key in row ? column.set(next, row[column.key]) : next, part) : part
+  }
+
+  // Drops values that no longer apply or equal the saved value, so only real edits stay pending.
+  const prune = (original: Part, row: Record<string, CellValue>) => {
+    const kept: Record<string, CellValue> = {}
+    let part = original
+    for (const column of allColumns) {
+      if (!(column.key in row) || !(column.applies?.(part) ?? true)) continue
+      const next = column.set(part, row[column.key])
+      if (row[column.key] instanceof File || column.get(next) !== column.get(original)) {
+        kept[column.key] = row[column.key]
+        part = next
+      }
+    }
+    return kept
+  }
+
+  const applyEdits = (edits: { partId: string; key: string; value: CellValue }[]) => {
+    const next: PatchMap = { ...patches }
+    let applied = 0
+    for (const edit of edits) {
+      const original = partById(edit.partId)
+      const column = columnByKey(edit.key)
+      if (!original || !column || !canEdit(column, candidateOf(original, next))) continue
+      const row = prune(original, { ...next[edit.partId], [edit.key]: edit.value })
+      if (Object.keys(row).length) next[edit.partId] = row
+      else delete next[edit.partId]
+      applied++
+    }
+    // Only a real difference becomes an undo step.
+    if (applied && signature(next) !== signature(patches)) setPatches(sheet, next)
+    return applied
+  }
+  const setCell = (partId: string, key: string, value: CellValue) => applyEdits([{ partId, key, value }])
+
+  // Pending rows with their changes, cell-level issues and the cells that need a reason.
+  const pendingRows = Object.entries(patches).flatMap(([partId, row]) => {
+    const original = partById(partId)
+    if (!original) return []
+    const candidate = candidateOf(original)
+    return [{ original, candidate, row, changes: changesBetween(original, candidate), issues: validatePart(state, candidate) }]
+  })
+  const issueByCell: Record<string, string> = {}
+  const reasonByCell = new Map<string, ReasonItem>()
+  for (const { original, candidate, row, changes, issues } of pendingRows) {
+    const pendingColumns = allColumns.filter((column) => column.key in row)
+    const firstKey = cellKey(original.id, pendingColumns[0]?.key ?? Object.keys(row)[0])
+    for (const issue of issues) {
+      const column = pendingColumns.find((item) => fieldOf(item, candidate) === issue.field) ?? allColumns.find((item) => fieldOf(item, candidate) === issue.field)
+      const key = column ? cellKey(original.id, column.key) : firstKey
+      issueByCell[key] ??= issue.message
+    }
+    const pendingFields = pendingColumns.map((column) => fieldOf(column, candidate))
+    for (const change of changes.filter(requiresReason)) {
+      const owner = reasonOwner(change.field, pendingFields)
+      const column = pendingColumns.find((item) => fieldOf(item, candidate) === owner)
+      const key = column ? cellKey(original.id, column.key) : firstKey
+      const shown = reasonByCell.get(key)
+      const owned = !!column && (shown?.owned ?? true)
+      // A cell shows its own change; side effects it covers only affect whether it is owned.
+      reasonByCell.set(key, !shown || change.field === owner
+        ? { key, partNo: original.partNo, field: change.field, before: change.before, after: change.after, owned }
+        : { ...shown, owned })
+    }
+  }
+  const reasonItems = [...reasonByCell.values()]
+  const needsBatchReason = reasonItems.some((item) => !item.owned || !notes[item.key]?.trim())
+  const summary = {
+    cells: countCells(patches),
+    rows: pendingRows.length,
+    reasonItems,
+    needsBatchReason,
+    issueCount: Object.keys(issueByCell).length,
+  }
+
+  // ---- Selection ----
+  const position = (key: string | null) => {
+    if (!key) return { row: -1, column: -1 }
+    const { partId, column } = splitKey(key)
+    return { row: rows.findIndex((part) => part.id === partId), column: columns.findIndex((item) => item.key === column) }
+  }
+  const rectangle = () => {
+    const from = position(anchor ?? active)
+    const to = position(active)
+    if (from.row < 0 || from.column < 0 || to.row < 0 || to.column < 0) return null
+    return { top: Math.min(from.row, to.row), bottom: Math.max(from.row, to.row), left: Math.min(from.column, to.column), right: Math.max(from.column, to.column) }
+  }
+  const selectedKeys = (() => {
+    const keys = new Set(extra)
+    const rect = rectangle()
+    if (rect) {
+      for (let row = rect.top; row <= rect.bottom; row++) {
+        for (let column = rect.left; column <= rect.right; column++) keys.add(cellKey(rows[row].id, columns[column].key))
+      }
+    } else if (active) keys.add(active)
+    return [...keys]
+  })()
+  const selectedSet = new Set(selectedKeys)
+
+  const collapse = (key: string) => {
+    setAnchor(key)
+    setActive(key)
+    setExtra([])
+  }
+
+  const move = (rowStep: number, columnStep: number, extend = false, from = active) => {
+    const at = position(from)
+    if (at.row < 0 || at.column < 0) return
+    const nextRow = rows[Math.min(rows.length - 1, Math.max(0, at.row + rowStep))]
+    const nextColumn = columns[Math.min(columns.length - 1, Math.max(0, at.column + columnStep))]
+    const key = cellKey(nextRow.id, nextColumn.key)
+    if (extend) {
+      setAnchor((current) => current ?? from)
+      setActive(key)
+    } else collapse(key)
+  }
+
+  const selectColumn = (columnKey: string) => {
+    if (!rows.length) return
+    commitEdit()
+    setAnchor(cellKey(rows[0].id, columnKey))
+    setActive(cellKey(rows[rows.length - 1].id, columnKey))
+    setExtra([])
+  }
+
+  const selectAll = () => {
+    if (!rows.length || !columns.length) return
+    setAnchor(cellKey(rows[0].id, columns[0].key))
+    setActive(cellKey(rows[rows.length - 1].id, columns[columns.length - 1].key))
+    setExtra([])
+  }
+
+  const cellElement = (key: string) => tableRef.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(key)}"]`)
+
+  // ---- Editing ----
+  const startEdit = (key: string, initial?: string) => {
+    const { partId, column: columnKey } = splitKey(key)
+    const original = partById(partId)
+    const column = columnByKey(columnKey)
+    if (!original || !column) return
+    const candidate = candidateOf(original)
+    if (!(column.applies?.(candidate) ?? true)) return
+    const lock = column.lockReason?.(candidate)
+    if (lock) { notify('error', lock); return }
+    setActive(key)
+    if (column.kind === 'file') {
+      cellElement(key)?.querySelector<HTMLInputElement>('input[type=file]')?.click()
+      return
+    }
+    const current = column.get(candidate)
+    setEditing(column.kind === 'select'
+      ? { key, mode: 'select', value: current, initial: current }
+      : { key, mode: 'input', value: initial ?? current, initial: current, typed: initial !== undefined })
+  }
+
+  /** Puts one value into every selected cell that can take it (or just the source cell). */
+  const fill = (sourceKey: string, value: string) => {
+    const source = columnByKey(splitKey(sourceKey).column)
+    if (!source) return
+    const targets = selectedSet.has(sourceKey) ? selectedKeys : [sourceKey]
+    const edits = targets.flatMap((key) => {
+      const { partId, column: columnKey } = splitKey(key)
+      const column = columnByKey(columnKey)
+      const part = partById(partId)
+      if (!column || !part || column.kind !== source.kind || column.kind === 'file') return []
+      if (column.kind === 'select' && !(column.options?.(candidateOf(part)) ?? []).includes(value)) return []
+      return [{ partId, key: columnKey, value }]
+    })
+    const applied = applyEdits(edits)
+    if (targets.length > 1 && applied < targets.length) notify('error', `Applied to ${applied} of ${targets.length} selected cells. Locked or different cells were skipped.`)
+  }
+
+  const commitEdit = (rowStep = 0, columnStep = 0) => {
+    const current = editingRef.current
+    if (!current || current.mode !== 'input') return
+    setEditing(null)
+    if (current.value !== current.initial) fill(current.key, current.value)
+    if (rowStep || columnStep) move(rowStep, columnStep, false, current.key)
+  }
+  const chooseOption = (value: string) => {
+    const current = editingRef.current
+    if (!current || current.mode !== 'select') return
+    setEditing(null)
+    fill(current.key, value)
+  }
+  const cancelEdit = () => setEditing(null)
+
+  const clearSelected = () => {
+    const edits = selectedKeys.flatMap((key) => {
+      const { partId, column: columnKey } = splitKey(key)
+      const column = columnByKey(columnKey)
+      const part = partById(partId)
+      if (!column || !part) return []
+      const clearable = isTyped(column.kind) || (column.kind === 'select' && (column.options?.(candidateOf(part)) ?? []).includes(''))
+      return clearable ? [{ partId, key: columnKey, value: '' }] : []
+    })
+    applyEdits(edits)
+  }
+
+  const fillDown = () => {
+    const rect = rectangle()
+    if (rect && rect.bottom > rect.top) {
+      const edits = []
+      for (let column = rect.left; column <= rect.right; column++) {
+        const item = columns[column]
+        if (item.kind === 'file') continue
+        const value = item.get(candidateOf(rows[rect.top]))
+        for (let row = rect.top + 1; row <= rect.bottom; row++) edits.push({ partId: rows[row].id, key: item.key, value })
+      }
+      applyEdits(edits)
+      return
+    }
+    const at = position(active)
+    const column = columns[at.column]
+    const above = rows[at.row - 1]
+    if (!column || !above || column.kind === 'file') return
+    setCell(rows[at.row].id, column.key, column.get(candidateOf(above)))
+  }
+
+  // Maps pasted text onto a column: select cells accept an option value or its label.
+  const coerce = (column: SheetColumn, part: Part, raw: string) => {
+    const value = raw.trim()
+    if (column.kind === 'file') return undefined
+    if (column.kind !== 'select') return value
+    return column.options?.(candidateOf(part)).find((option) => [option, column.optionLabel?.(option) ?? option].some((label) => label.toLowerCase() === value.toLowerCase()))
+  }
+
+  // ---- Mouse: click, Shift/Ctrl+click and drag select; only a double-click edits ----
+  const cellMouseDown = (key: string, event: MouseEvent) => {
+    if (event.button !== 0) return
+    if (editingRef.current && editingRef.current.key !== key) commitEdit()
+    if (onControl(event.target)) { if (!selectedSet.has(key)) collapse(key); return }
+    // No native text selection while dragging; focus the cell ourselves so the keyboard follows the click.
+    event.preventDefault()
+    const cell = event.currentTarget as HTMLElement
+    cell.focus({ preventScroll: true })
+    window.clearTimeout(collapseTimer.current)
+    if (event.shiftKey) {
+      setAnchor((current) => current ?? active ?? key)
+      setActive(key)
+      return
+    }
+    if (event.ctrlKey || event.metaKey) {
+      const next = new Set(selectedKeys)
+      if (next.has(key)) {
+        next.delete(key)
+        const rest = [...next]
+        setExtra(rest)
+        setAnchor(rest[0] ?? null)
+        setActive(rest[0] ?? null)
+      } else {
+        setExtra([...next])
+        setAnchor(key)
+        setActive(key)
+      }
+      return
+    }
+    dragging.current = true
+    // The second press of a double-click keeps the selection so the edit can fill all of it.
+    if (event.detail >= 2 && selectedSet.has(key)) return
+    if (selectedKeys.length > 1 && selectedSet.has(key)) {
+      setExtra(selectedKeys)
+      setAnchor(key)
+      setActive(key)
+      pendingCollapse.current = key
+      return
+    }
+    collapse(key)
+  }
+  const cellMouseEnter = (key: string) => {
+    if (!dragging.current) return
+    if (pendingCollapse.current) {
+      setAnchor(pendingCollapse.current)
+      setExtra([])
+      pendingCollapse.current = null
+    }
+    setActive(key)
+  }
+  const cellDoubleClick = (key: string, event: MouseEvent) => {
+    if (onControl(event.target) || editingRef.current) return
+    window.clearTimeout(collapseTimer.current)
+    pendingCollapse.current = null
+    startEdit(key)
+  }
+
+  useEffect(() => {
+    const release = () => {
+      dragging.current = false
+      const key = pendingCollapse.current
+      if (!key) return
+      pendingCollapse.current = null
+      // A single click inside a multi-cell selection selects just that cell, unless a double-click follows.
+      collapseTimer.current = window.setTimeout(() => { setAnchor(key); setActive(key); setExtra([]) }, DOUBLE_CLICK_MS)
+    }
+    window.addEventListener('mouseup', release)
+    return () => { window.removeEventListener('mouseup', release); window.clearTimeout(collapseTimer.current) }
+  }, [])
+
+  // ---- Keyboard, paste and copy ----
+  const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
+    const target = event.target as HTMLElement
+    if (editingRef.current || !active || !target.dataset.cell) return
+    const column = columnByKey(splitKey(active).column)
+    if (!column) return
+    const key = event.key
+    if (event.ctrlKey || event.metaKey) {
+      const letter = key.toLowerCase()
+      if (letter === 'z') { event.preventDefault(); undoPatches(sheet) }
+      if (letter === 'd') { event.preventDefault(); fillDown() }
+      if (letter === 'a') { event.preventDefault(); selectAll() }
+      return
+    }
+    if (event.altKey) return
+    const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
+    if (arrows[key]) { event.preventDefault(); move(...arrows[key], event.shiftKey); return }
+    if (key === 'Tab') { event.preventDefault(); move(0, event.shiftKey ? -1 : 1); return }
+    if (key === 'Escape' && selectedKeys.length > 1) { event.preventDefault(); collapse(active); return }
+    if (key === 'Enter' || key === 'F2' || (key === ' ' && column.kind === 'select')) { event.preventDefault(); startEdit(active); return }
+    if (key === 'Delete' || key === 'Backspace') { event.preventDefault(); clearSelected(); return }
+    if (key.length === 1 && (column.kind === 'text' || column.kind === 'number')) { event.preventDefault(); startEdit(active, key) }
+  }
+
+  // One copied value fills the whole selection; a block pastes from the selection's top-left cell.
+  const onPaste = (event: ClipboardEvent<HTMLTableElement>) => {
+    if (editingRef.current || !active) return
+    const text = event.clipboardData.getData('text/plain')
+    if (!text) return
+    event.preventDefault()
+    const grid = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((line) => line.split('\t'))
+    const edits: { partId: string; key: string; value: CellValue }[] = []
+    let total = 0
+    if (grid.length === 1 && grid[0].length === 1 && selectedKeys.length > 1) {
+      for (const key of selectedKeys) {
+        total++
+        const { partId, column: columnKey } = splitKey(key)
+        const column = columnByKey(columnKey)
+        const part = partById(partId)
+        const value = column && part ? coerce(column, part, grid[0][0]) : undefined
+        if (value !== undefined) edits.push({ partId, key: columnKey, value })
+      }
+    } else {
+      const rect = rectangle()
+      const top = rect?.top ?? position(active).row
+      const left = rect?.left ?? position(active).column
+      grid.forEach((line, rowOffset) => line.forEach((raw, columnOffset) => {
+        total++
+        const part = rows[top + rowOffset]
+        const column = columns[left + columnOffset]
+        const value = part && column ? coerce(column, part, raw) : undefined
+        if (part && column && value !== undefined) edits.push({ partId: part.id, key: column.key, value })
+      }))
+    }
+    const applied = applyEdits(edits)
+    if (applied < total) notify('error', `${applied} of ${total} pasted cells applied. Locked, file and unlisted values were skipped.`)
+  }
+
+  // Copies the selected rectangle as tab-separated text, which Excel pastes as cells.
+  const onCopy = (event: ClipboardEvent<HTMLTableElement>) => {
+    if (editingRef.current || !active) return
+    const rect = rectangle()
+    if (!rect) return
+    event.preventDefault()
+    const lines = []
+    for (let row = rect.top; row <= rect.bottom; row++) {
+      const part = candidateOf(rows[row])
+      lines.push(columns.slice(rect.left, rect.right + 1).map((column) => column.get(part)).join('\t'))
+    }
+    event.clipboardData.setData('text/plain', lines.join('\n'))
+  }
+
+  // ---- Save ----
+  const discard = () => {
+    if (!window.confirm(`Discard ${summary.cells} unsaved ${summary.cells === 1 ? 'cell edit' : 'cell edits'}?`)) return
+    clearPatches(sheet)
+    setReason('')
+    setNotes({})
+    setEditing(null)
+  }
+
+  const saveAll = async () => {
+    if (!pendingRows.length || saving) return
+    if (summary.issueCount) { notify('error', 'Fix the highlighted cells before saving.'); return }
+    if (needsBatchReason && !reason.trim()) { notify('error', 'Enter a reason for the overwritten values.'); return }
+    const resets = pendingRows.filter(({ original, candidate }) => candidate.ppc.route !== original.ppc.route && hadDownstreamWork(original))
+    if (resets.length && !window.confirm(`Changing the route clears quotation, order, material, or assignment details on ${resets.map((row) => row.original.partNo).join(', ')}. The old actions remain in history. Continue?`)) return
+    setSaving(true)
+    try {
+      const candidates: Part[] = []
+      for (const { candidate, row } of pendingRows) {
+        let part = candidate
+        for (const column of allColumns) {
+          const value = row[column.key]
+          if (value instanceof File && column.attach && column.fileType) part = column.attach(part, await saveAttachment(value, column.fileType))
+        }
+        candidates.push(part)
+      }
+      const cellNotes: Record<string, Record<string, string>> = {}
+      for (const item of reasonItems) {
+        const note = notes[item.key]?.trim()
+        const { partId, column: columnKey } = splitKey(item.key)
+        const column = columnByKey(columnKey)
+        const part = partById(partId)
+        if (!note || !item.owned || !column || !part) continue
+        cellNotes[partId] = { ...cellNotes[partId], [fieldOf(column, candidateOf(part))]: note }
+      }
+      if (saveParts(candidates, reason, cellNotes, user)) {
+        notify('success', `${summary.cells} edited ${summary.cells === 1 ? 'cell' : 'cells'} saved as one sheet update.`)
+        clearPatches(sheet)
+        setReason('')
+        setNotes({})
+      }
+    } catch (error) {
+      notify('error', error instanceof Error ? error.message : 'The selected file could not be saved.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const revealCell = (partId: string, field: string) => setReveal({ partId, field })
+
+  // Keep keyboard focus on the active cell unless something inside it (an editor or picker) has focus.
+  useEffect(() => {
+    if (!active || editing) return
+    const element = cellElement(active)
+    if (element && !element.contains(document.activeElement)) element.focus({ preventScroll: dragging.current })
+  }, [active, editing])
+
+  useEffect(() => {
+    const part = reveal && rows.find((item) => item.id === reveal.partId)
+    if (!reveal || !part) return
+    const column = columns.find((item) => fieldOf(item, candidateOf(part)) === reveal.field) ?? columns[0]
+    if (!column) return
+    const key = cellKey(reveal.partId, column.key)
+    setReveal(null)
+    collapse(key)
+    setFlash(key)
+    requestAnimationFrame(() => cellElement(key)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }))
+  }, [reveal, rows, columns])
+
+  useEffect(() => {
+    if (!flash) return
+    const timeout = window.setTimeout(() => setFlash(null), 1800)
+    return () => window.clearTimeout(timeout)
+  }, [flash])
+
+  return {
+    sheet, rows, columns, tableProps: { ref: tableRef, onKeyDown, onPaste, onCopy },
+    candidateOf, isPending: (partId: string, key: string) => key in (patches[partId] ?? {}),
+    rowPending: (partId: string) => !!patches[partId],
+    pendingValue: (partId: string, key: string) => patches[partId]?.[key],
+    issueAt: (key: string) => issueByCell[key], active, editing, flash,
+    isSelected: (key: string) => selectedSet.has(key), selectionCount: selectedKeys.length,
+    cellMouseDown, cellMouseEnter, cellDoubleClick, selectColumn,
+    startEdit, setEditValue: (value: string) => { if (editingRef.current) setEditing({ ...editingRef.current, value }) },
+    commitEdit, chooseOption, cancelEdit, setCell,
+    summary, reason, setReason, notes, setNote: (key: string, value: string) => setNotes((current) => ({ ...current, [key]: value })),
+    saving, saveAll, discard, undo: () => undoPatches(sheet), canUndo: undo.length > 0, revealCell,
+  }
+}
+
+export type SheetController = ReturnType<typeof useSheet>
