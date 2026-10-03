@@ -5,11 +5,11 @@ import { ArrowUpRight, Award, PackageCheck, Send, Truck } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { orderBlocker, winningQuote } from '../../domain/model'
-import { mailStatusText, useMailStatus } from '../../lib/api'
+import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
-import { AttachmentButton, DemoHint, money, PageHeading, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { AttachmentButton, DemoHint, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type OrderState = 'To send' | 'Sent' | 'Delivered'
 const orderState = (part: Part): OrderState => !part.ppc.vendor?.orderSentAt ? 'To send' : part.ppc.vendor.deliveryStatus === 'Delivered' ? 'Delivered' : 'Sent'
@@ -26,6 +26,7 @@ export function OrderPage() {
   const visible = winners.filter((part) => `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'All orders' || orderState(part) === filter))
   const groups = groupPartsByAssembly(visible)
   const ready = winners.filter((part) => !orderBlocker(part))
+  const sendAllBlocker = sendBlocker(mail, [sendingAll, 'Sending orders…'], [!ready.length, 'No winning quotation is ready to order'])
   const count = (value: OrderState) => winners.filter((part) => orderState(part) === value).length
   const vendorOf = (code?: string) => state.vendors.find((vendor) => vendor.code === code)
 
@@ -51,21 +52,23 @@ export function OrderPage() {
         <div className={tw("toolbar-right")}>
           <SearchBox value={search} onChange={setSearch} />
           <select className={tw("toolbar-select")} aria-label="Filter by order status" value={filter} onChange={(event) => setFilter(event.target.value as OrderState | 'All orders')}><option>All orders</option><option>To send</option><option>Sent</option><option>Delivered</option></select>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!ready.length || sendingAll || mail.state === 'offline'} onClick={sendAll}><Send size={16} /> {sendingAll ? 'Sending orders…' : `Send all pending orders (${ready.length})`}</button>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? `Email ${ready.length} purchase ${ready.length === 1 ? 'order' : 'orders'}`} onClick={sendAll}><Send size={16} /> {sendingAll ? 'Sending orders…' : `Send all pending orders (${ready.length})`}</button>
         </div>
       </div>
-      <div className={tw("list-meta")}><span><b>{visible.length}</b> of {winners.length} winning quotations across {groups.length} assemblies</span><span>{ready.length} ready to order</span></div>
+      <div className={tw("list-meta")}><span><b>{visible.length}</b> of {winners.length} winning quotations across {groups.length} assemblies</span>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span>{ready.length} ready to order</span>}</div>
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
-          <thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th>Drawing</th><th>Winning vendor</th><th className={tw("number-col")}>Price</th><th>Delivery date</th><th>Order status</th><th>Order email</th><th className={tw("action-col")}>Open</th></tr></thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={11}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
+          <thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th>Drawing</th><th>Winning vendor</th><th className={tw("number-col")}>Price</th><th>Delivery date</th><th>Order status</th><th>Order email</th><th className={tw("action-col")}>Open</th></tr></thead>
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={12}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const quote = winningQuote(flow)
             const vendor = vendorOf(flow.winningVendorCode)
             const blocker = orderBlocker(part)
             const busy = sending[part.id] === 'order'
+            const rowBlocker = sendBlocker(mail, [!!blocker, blocker ?? ''], [busy, 'Sending…'], [sendingAll, 'Sending orders…'])
             return <tr className={tw("part-row")} key={part.id}>
               <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
+              <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
               <td><strong className={tw("part-name")}>{part.partName}</strong></td>
               <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
@@ -78,7 +81,7 @@ export function OrderPage() {
                 : <StatusBadge tone="amber">Not sent</StatusBadge>}</td>
               <td>{flow.orderSentAt
                 ? <span className={tw("muted-cell")}>Sent {shortDate(flow.orderSentAt)}</span>
-                : <button className={tw("attachment-link")} type="button" disabled={!!blocker || busy || sendingAll || mail.state === 'offline'} aria-label={`Send order for ${part.partNo}`} title={blocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => sendOrderForPart(part.id, demoUsers.ppc)}><Send size={14} /> {busy ? 'Sending…' : 'Send order'}</button>}</td>
+                : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => sendOrderForPart(part.id, demoUsers.ppc)}><Send size={14} /> {busy ? 'Sending…' : 'Send order'}</button>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>
           })])}</tbody>

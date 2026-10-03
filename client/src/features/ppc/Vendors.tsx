@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUpRight, Building2, Check, Mail, MapPin, Phone, Search,
 import { useDemo } from '../../state/store'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import type { Vendor } from '../../domain/types'
-import { EmailRecordDetail, Field, PageHeading, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { EmailRecordDetail, Field, PageHeading, PartPreview, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 export function VendorListPage() {
   const { state } = useDemo()
@@ -44,12 +44,12 @@ export function VendorDetailPage() {
     <PageHeading eyebrow={`PPC / ${state.selectedMachineCode} / ${vendor.code}`} title={vendor.name} description="Parts on the selected machine sent to this vendor for quotation or ordering." aside={<Link className={tw("button button-secondary")} to="/ppc/vendors"><ArrowLeft size={16} /> All vendors</Link>} />
     <div className={tw("vendor-profile")}><div className={tw("vendor-monogram")}>{vendor.name.split(' ').slice(0, 2).map((word) => word[0]).join('')}</div><div><div className={tw("section-kicker")}>VENDOR PROFILE</div><strong>{vendor.name}</strong><span>{vendor.code}</span></div><div className={tw("vendor-contact")}><div><MapPin size={15} /> {vendor.address}</div><div><Mail size={15} /> {vendor.email}</div><div><Phone size={15} /> {vendor.phone}</div><div>GST: {vendor.gstNumber || 'Not provided'}</div></div></div>
     <VendorContact key={`${vendor.code}-${vendor.email}-${vendor.phone}`} vendor={vendor} />
-    <section className={tw("surface table-surface")}><div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>SOURCING HISTORY</span><h2>Parts sent to this vendor</h2><p>RFQs and order outcomes come from simulated emails in the PPC list.</p></div><span className={tw("count-chip")}>{records.length} parts</span></div><ScrollableTable><table className={tw("data-table vendor-parts-table")}><thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Part name</th><th>Assembly</th><th className={tw("number-col")}>Requested</th><th>Outcome</th><th>Last activity</th><th className={tw("action-col")}>Action</th></tr></thead><tbody>{records.map(({ part, messages: partMessages }) => {
+    <section className={tw("surface table-surface")}><div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>SOURCING HISTORY</span><h2>Parts sent to this vendor</h2><p>RFQs and order outcomes come from simulated emails in the PPC list.</p></div><span className={tw("count-chip")}>{records.length} parts</span></div><ScrollableTable><table className={tw("data-table vendor-parts-table")}><thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th className={tw("number-col")}>Requested</th><th>Outcome</th><th>Last activity</th><th className={tw("action-col")}>Action</th></tr></thead><tbody>{records.map(({ part, messages: partMessages }) => {
       if (!part) return null
       const ordered = partMessages.some((email) => email.kind === 'ORDER')
       const won = part.ppc.vendor?.winningVendorCode === vendor.code
       const latest = [...partMessages].sort((a, b) => b.at.localeCompare(a.at))[0]
-      return <tr className={tw("part-row")} key={part.id}><td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td><td><strong>{part.partName}</strong></td><td>{part.assemblyName}</td><td className={tw("number-col")}>{part.quantity}</td><td><StatusBadge tone={ordered ? 'green' : won ? 'purple' : 'amber'}>{ordered ? 'Ordered' : won ? 'Selected winner' : 'RFQ sent'}</StatusBadge></td><td>{shortDate(latest?.at)}</td><td className={tw("action-col")}><Link className={tw("table-action")} aria-label={'Open PPC row ' + part.partNo} title={'Open ' + part.partNo} to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td></tr>
+      return <tr className={tw("part-row")} key={part.id}><td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td><td><PartPreview part={part} /></td><td><strong className={tw("part-name")}>{part.partName}</strong></td><td>{part.assemblyName}</td><td className={tw("number-col")}>{part.quantity}</td><td><StatusBadge tone={ordered ? 'green' : won ? 'purple' : 'amber'}>{ordered ? 'Ordered' : won ? 'Selected winner' : 'RFQ sent'}</StatusBadge></td><td>{shortDate(latest?.at)}</td><td className={tw("action-col")}><Link className={tw("table-action")} aria-label={'Open PPC row ' + part.partNo} title={'Open ' + part.partNo} to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td></tr>
     })}</tbody></table>{!records.length && <div className={tw("empty-table")}>No part has been sent to this vendor yet. Choose this vendor on a PPC row and send an RFQ to see it here.</div>}</ScrollableTable></section>
     {!!messages.length && <section className={tw("surface vendor-mail")}><div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>EMAIL ACTIVITY</span><h2>Email records</h2><p>RFQ and order emails sent to this vendor, with the drawing links they received.</p></div></div><div className={tw("sent-list")}>{messages.map((email) => <details key={email.id}><summary><span className={tw(`email-kind kind-${email.kind.toLowerCase()}`)}>{email.kind}</span><strong>{email.subject}</strong><span>{shortDate(email.at)}</span></summary><EmailRecordDetail email={email} /></details>)}</div></section>}
   </>
@@ -60,6 +60,7 @@ function VendorContact({ vendor }: { vendor: Vendor }) {
   const { updateVendor } = useDemo()
   const [email, setEmail] = useState(vendor.email)
   const [phone, setPhone] = useState(vendor.phone)
+  const [reason, setReason] = useState('')
   const dirty = email.trim() !== vendor.email || phone.trim() !== vendor.phone
   return <section className={tw("surface editor-surface")} aria-label={`Contact for ${vendor.name}`}>
     <div className={tw("editor-header")}><div><div className={tw("section-kicker")}>VENDOR CONTACT</div><h2>Email and phone <span>· {vendor.code}</span></h2><p>RFQ and purchase-order emails go to this address, and Google Drive shares the drawings with it.</p></div></div>
@@ -67,6 +68,6 @@ function VendorContact({ vendor }: { vendor: Vendor }) {
       <Field label="Email for RFQs and orders"><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="sales@vendor.com" /></Field>
       <Field label="Phone"><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+91" /></Field>
     </div>
-    <div className={tw("editor-actions")}><label className={tw("field-hint")}>Changes apply to the next email sent.</label><button className={tw("button button-ghost")} type="button" disabled={!dirty} onClick={() => { setEmail(vendor.email); setPhone(vendor.phone) }}><X size={16} /> Reset</button><button className={tw("button button-primary")} type="button" disabled={!dirty} onClick={() => updateVendor(vendor.code, { email, phone })}><Check size={16} /> Save contact</button></div>
+    <div className={tw("editor-actions")}><label className={tw("field-hint")}>Reason <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Why is this contact changing?" /></label><button className={tw("button button-ghost")} type="button" disabled={!dirty} onClick={() => { setEmail(vendor.email); setPhone(vendor.phone) }}><X size={16} /> Reset</button><button className={tw("button button-primary")} type="button" disabled={!dirty || !reason.trim()} onClick={() => void updateVendor(vendor.code, { email, phone }, reason)}><Check size={16} /> Save contact</button></div>
   </section>
 }

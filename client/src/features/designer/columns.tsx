@@ -5,6 +5,7 @@ import type { SheetColumn } from '../../shared/sheet/useSheet'
 
 export const priorities: Priority[] = ['Urgent', 'High', 'Normal']
 const mfgOnly = (part: Part) => part.kind === 'MFG'
+const everyPart = () => true
 
 type TextKey = 'partNo' | 'partName' | 'assemblyName' | 'material' | 'hardening' | 'surfaceTreatment' | 'drawnBy'
 const text = (key: TextKey, field: string, label: string, extra: Partial<SheetColumn> = {}): SheetColumn => ({
@@ -14,14 +15,16 @@ const text = (key: TextKey, field: string, label: string, extra: Partial<SheetCo
   ...extra,
 })
 
-const file = (key: 'drawing' | 'step', field: string, label: string, type: Attachment['type']): SheetColumn => ({
-  key, field, label, kind: 'file', fileType: type, applies: mfgOnly,
+const file = (key: 'drawing' | 'step' | 'preview', field: string, label: string, type: Attachment['type'], applies = mfgOnly): SheetColumn => ({
+  key, field, label, kind: 'file', fileType: type, applies,
   get: (part) => part[key]?.name ?? '',
   set: (part, value) => value instanceof File ? { ...part, [key]: { id: `pending:${value.name}`, name: value.name, type, attachedAt: new Date(value.lastModified).toISOString() } } : part,
   attach: (part, attachment) => ({ ...part, [key]: attachment }),
 })
 
 const partNo = text('partNo', 'Part number', 'Part no.', { display: (part) => <span className={tw('part-code')}>{part.partNo}</span> })
+/** Imported with the workbook row; a dropped PNG replaces it. */
+const preview = file('preview', 'Part preview', 'Preview', 'IMAGE', everyPart)
 const common: SheetColumn[] = [
   text('partName', 'Part name', 'Part name', { display: (part) => <strong className={tw('part-name')}>{part.partName}</strong> }),
   text('assemblyName', 'Assembly', 'Assembly name'),
@@ -48,7 +51,7 @@ const mfgColumns: SheetColumn[] = [
   file('step', 'STEP file', 'STEP file', 'STEP'),
 ]
 
-/** Every Designer column, in apply order. */
-export const designerColumns: SheetColumn[] = [partNo, ...common, ...mfgColumns]
+/** Every Designer column, in apply order. Part no. and Preview always lead. */
+export const designerColumns: SheetColumn[] = [partNo, preview, ...common, ...mfgColumns]
 /** The STD list hides the MFG-only columns. */
-export const stdColumns: SheetColumn[] = [partNo, ...common]
+export const stdColumns: SheetColumn[] = [partNo, preview, ...common]

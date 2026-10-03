@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { changesBetween, reasonOwner, requiresReason, validatePart } from '../../domain/model'
-import { saveAttachment } from '../../lib/storage'
+import { uploadServerAttachment } from '../../lib/workflow-api'
 import { countCells, useDemo, type CellValue, type PatchMap, type SheetId } from '../../state/store'
 import type { Attachment, DemoUser, Part } from '../../domain/types'
 
@@ -59,6 +59,20 @@ const isTyped = (kind: CellKind) => kind === 'text' || kind === 'number' || kind
 export const canEdit = (column: SheetColumn, part: Part) => (column.applies?.(part) ?? true) && !column.lockReason?.(part)
 const hadDownstreamWork = (part: Part) => !!(part.ppc.vendor?.rfqSentAt || part.ppc.material?.assignedMachinist || part.ppc.material?.status === 'Ordered' || part.ppc.material?.status === 'Received')
 const onControl = (target: EventTarget) => target instanceof HTMLElement && !!target.closest('button, input, a, label')
+export interface GridPoint { row: number; column: number }
+
+/** Next cell from `start` in the direction of `step` that `editable` accepts, or null when the edge comes first. */
+export function stepToEditable(start: GridPoint, step: GridPoint, size: { rows: number; columns: number }, editable: (point: GridPoint) => boolean): GridPoint | null {
+  let row = start.row + step.row
+  let column = start.column + step.column
+  while ((step.row || step.column) && row >= 0 && row < size.rows && column >= 0 && column < size.columns) {
+    if (editable({ row, column })) return { row, column }
+    row += step.row
+    column += step.column
+  }
+  return null
+}
+
 /** Longest pause between the two clicks of a double-click (the Windows default). */
 const DOUBLE_CLICK_MS = 500
 
@@ -174,6 +188,14 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
   }
 
   // ---- Selection ----
+  // Cells this role can't edit (locked, or not applicable to the row) never take focus or selection.
+  const editableAt = (key: string) => {
+    const { partId, column: columnKey } = splitKey(key)
+    const part = partById(partId)
+    const column = columnByKey(columnKey)
+    return !!part && !!column && canEdit(column, candidateOf(part))
+  }
+  const editablePoint = ({ row, column }: GridPoint) => !!rows[row] && !!columns[column] && editableAt(cellKey(rows[row].id, columns[column].key))
   const position = (key: string | null) => {
     if (!key) return { row: -1, column: -1 }
     const { partId, column } = splitKey(key)
@@ -193,7 +215,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
         for (let column = rect.left; column <= rect.right; column++) keys.add(cellKey(rows[row].id, columns[column].key))
       }
     } else if (active) keys.add(active)
-    return [...keys]
+    return [...keys].filter(editableAt)
   })()
   const selectedSet = new Set(selectedKeys)
 
@@ -202,13 +224,19 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
     setActive(key)
     setExtra([])
   }
+  const clearSelection = () => {
+    setAnchor(null)
+    setActive(null)
+    setExtra([])
+  }
 
+  // Arrow keys and Tab jump over cells this role can't edit; at the edge the selection stays put.
   const move = (rowStep: number, columnStep: number, extend = false, from = active) => {
     const at = position(from)
     if (at.row < 0 || at.column < 0) return
-    const nextRow = rows[Math.min(rows.length - 1, Math.max(0, at.row + rowStep))]
-    const nextColumn = columns[Math.min(columns.length - 1, Math.max(0, at.column + columnStep))]
-    const key = cellKey(nextRow.id, nextColumn.key)
+    const next = stepToEditable(at, { row: rowStep, column: columnStep }, { rows: rows.length, columns: columns.length }, editablePoint)
+    if (!next) return
+    const key = cellKey(rows[next.row].id, columns[next.column].key)
     if (extend) {
       setAnchor((current) => current ?? from)
       setActive(key)
@@ -216,18 +244,20 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
   }
 
   const selectColumn = (columnKey: string) => {
-    if (!rows.length) return
     commitEdit()
-    setAnchor(cellKey(rows[0].id, columnKey))
-    setActive(cellKey(rows[rows.length - 1].id, columnKey))
+    const keys = rows.map((part) => cellKey(part.id, columnKey)).filter(editableAt)
+    if (!keys.length) return clearSelection()
+    setAnchor(keys[0])
+    setActive(keys[keys.length - 1])
     setExtra([])
   }
 
   const selectAll = () => {
-    if (!rows.length || !columns.length) return
-    setAnchor(cellKey(rows[0].id, columns[0].key))
-    setActive(cellKey(rows[rows.length - 1].id, columns[columns.length - 1].key))
-    setExtra([])
+    const keys = rows.flatMap((part) => columns.map((column) => cellKey(part.id, column.key))).filter(editableAt)
+    if (!keys.length) return
+    setExtra(keys)
+    setAnchor(keys[0])
+    setActive(keys[0])
   }
 
   const cellElement = (key: string) => tableRef.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(key)}"]`)
@@ -239,9 +269,8 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
     const column = columnByKey(columnKey)
     if (!original || !column) return
     const candidate = candidateOf(original)
-    if (!(column.applies?.(candidate) ?? true)) return
-    const lock = column.lockReason?.(candidate)
-    if (lock) { notify('error', lock); return }
+    // Locked cells explain themselves in their tooltip; editing them is simply unavailable.
+    if (!canEdit(column, candidate)) return
     setActive(key)
     if (column.kind === 'file') {
       cellElement(key)?.querySelector<HTMLInputElement>('input[type=file]')?.click()
@@ -332,6 +361,13 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
     if (onControl(event.target)) { if (!selectedSet.has(key)) collapse(key); return }
     // No native text selection while dragging; focus the cell ourselves so the keyboard follows the click.
     event.preventDefault()
+    if (!editableAt(key)) {
+      // Like clicking empty space: no focus ring on a cell this role can't edit.
+      window.clearTimeout(collapseTimer.current)
+      pendingCollapse.current = null
+      clearSelection()
+      return
+    }
     const cell = event.currentTarget as HTMLElement
     cell.focus({ preventScroll: true })
     window.clearTimeout(collapseTimer.current)
@@ -480,7 +516,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
   const saveAll = async () => {
     if (!pendingRows.length || saving) return
     if (summary.issueCount) { notify('error', 'Fix the highlighted cells before saving.'); return }
-    if (needsBatchReason && !reason.trim()) { notify('error', 'Enter a reason for the overwritten values.'); return }
+      if (!reason.trim()) { notify('error', 'Enter a reason for this save.'); return }
     const resets = pendingRows.filter(({ original, candidate }) => candidate.ppc.route !== original.ppc.route && hadDownstreamWork(original))
     if (resets.length && !window.confirm(`Changing the route clears quotation, order, material, or assignment details on ${resets.map((row) => row.original.partNo).join(', ')}. The old actions remain in history. Continue?`)) return
     setSaving(true)
@@ -490,7 +526,10 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
         let part = candidate
         for (const column of allColumns) {
           const value = row[column.key]
-          if (value instanceof File && column.attach && column.fileType) part = column.attach(part, await saveAttachment(value, column.fileType))
+            if (value instanceof File && column.attach && column.fileType) {
+              const uploaded = await uploadServerAttachment(part.id, column.fileType, value, reason, part.revision ?? 0)
+              part = { ...column.attach(part, uploaded.attachment), revision: uploaded.revision }
+            }
         }
         candidates.push(part)
       }
@@ -503,7 +542,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
         if (!note || !item.owned || !column || !part) continue
         cellNotes[partId] = { ...cellNotes[partId], [fieldOf(column, candidateOf(part))]: note }
       }
-      if (saveParts(candidates, reason, cellNotes, user)) {
+      if (await saveParts(candidates, reason, cellNotes, user)) {
         notify('success', `${summary.cells} edited ${summary.cells === 1 ? 'cell' : 'cells'} saved as one sheet update.`)
         clearPatches(sheet)
         setReason('')

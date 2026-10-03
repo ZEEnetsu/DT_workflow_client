@@ -1,0 +1,95 @@
+/**
+ * Roles, permissions and the role → permission matrix. This is the single source of truth for
+ * RBAC: routes check permissions, never role names, so a role's reach changes here only.
+ */
+
+export const ROLES = ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
+export type Role = (typeof ROLES)[number]
+
+export const ROLE_LABELS: Record<Role, string> = {
+  admin: 'Admin',
+  director: 'Director',
+  designer: 'Designer',
+  ppc: 'PPC',
+  mechanist: 'Mechanist',
+  quality: 'Quality',
+  assembly: 'Assembly',
+  electrical: 'Electrical',
+}
+
+/** Permission catalog, grouped by bounded context: `resource:action`. */
+export const PERMISSIONS = {
+  // identity
+  'users:read': 'View user accounts and roles',
+  'users:manage': 'Create users, change roles, reset passwords, enable or disable accounts',
+  'legacy:migrate': 'Review and import selected browser prototype data',
+  // engineering (Designer)
+  'machines:read': 'View machines and assemblies',
+  'parts:read': 'View part lists',
+  'parts.design:write': 'Edit design fields of parts (number, name, assembly, material, treatment)',
+  'parts:import': 'Import MFG and STD lists',
+  'drawings:read': 'Open PDF drawings and STEP files',
+  'drawings:upload': 'Upload or replace PDF drawings and STEP files',
+  'sheet-history:read': 'View sheet and part change history',
+  // planning (PPC)
+  'parts.planning:write': 'Set routes, raw material, Mechanist assignment and delivery status',
+  // procurement (PPC)
+  'vendors:read': 'View the vendor directory',
+  'vendors:write': 'Edit vendor contacts',
+  'quotations:write': 'Choose vendors, record prices and pick the winning quotation',
+  'rfq:send': 'Email requests for quotation',
+  'orders:send': 'Email purchase orders',
+} as const
+export type Permission = keyof typeof PERMISSIONS
+export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[]
+
+/**
+ * What each role may do. Director, Mechanist, Quality, Assembly and Electrical get permissions
+ * when their screens are built; until then they can sign in and see their dashboard as coming soon.
+ */
+export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
+  admin: ['users:read', 'users:manage', 'legacy:migrate'],
+  designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'drawings:read', 'drawings:upload', 'sheet-history:read'],
+  ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'vendors:read', 'vendors:write', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read'],
+  director: [],
+  mechanist: [],
+  quality: [],
+  assembly: [],
+  electrical: [],
+}
+
+export function permissionsFor(roles: readonly Role[]): Permission[] {
+  const granted = new Set(roles.flatMap((role) => ROLE_PERMISSIONS[role]))
+  return ALL_PERMISSIONS.filter((permission) => granted.has(permission))
+}
+
+export interface Workspace {
+  key: string
+  label: string
+  /** Client route of the dashboard. */
+  path: string
+  role: Role
+}
+
+/** Dashboards a signed-in user can open, derived from permissions so the app can route each role. */
+export const WORKSPACES: readonly Workspace[] = [
+  { key: 'designer', label: 'Designer', path: '/designer', role: 'designer' },
+  { key: 'ppc', label: 'PPC', path: '/ppc', role: 'ppc' },
+  { key: 'admin', label: 'Admin', path: '/admin', role: 'admin' },
+  { key: 'director', label: 'Director', path: '/director', role: 'director' },
+  { key: 'mechanist', label: 'Mechanist', path: '/mechanist', role: 'mechanist' },
+  { key: 'quality', label: 'Quality', path: '/quality', role: 'quality' },
+  { key: 'assembly', label: 'Assembly', path: '/assembly', role: 'assembly' },
+  { key: 'electrical', label: 'Electrical', path: '/electrical', role: 'electrical' },
+]
+
+export function workspacesFor(roles: readonly Role[]) {
+  return WORKSPACES.filter((workspace) => roles.includes(workspace.role)).map(({ key, label, path }) => ({ key, label, path }))
+}
+
+/** The user's roles whose dashboards are not built yet. */
+export function comingSoonFor(roles: readonly Role[]) {
+  return roles.filter((role) => ROLE_PERMISSIONS[role].length === 0).map((role) => ({ role, label: ROLE_LABELS[role] }))
+}
+
+export const isRole = (value: string): value is Role => (ROLES as readonly string[]).includes(value)

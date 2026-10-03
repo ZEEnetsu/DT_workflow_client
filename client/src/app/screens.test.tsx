@@ -3,16 +3,50 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { App } from './App'
 import { DemoProvider } from '../state/store'
+import { AuthProvider, type Profile } from '../state/auth'
+import { createSeedState } from '../data/demo'
 
-function renderRoute(path: string) {
+const profile: Profile = {
+  user: { id: 'test', loginId: 'tester', displayName: 'Test User', roles: ['designer', 'ppc'] },
+  permissions: ['parts:read', 'parts.design:write', 'parts.planning:write'],
+  workspaces: [{ key: 'designer', label: 'Designer', path: '/designer' }, { key: 'ppc', label: 'PPC', path: '/ppc' }],
+  comingSoon: [],
+}
+
+function renderRoute(path: string, authProfile: Profile | null = profile) {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[path]}>
-      <DemoProvider><App /></DemoProvider>
+      <AuthProvider initialProfile={authProfile}><DemoProvider initialState={createSeedState()} initialReady><App /></DemoProvider></AuthProvider>
     </MemoryRouter>,
   )
 }
 
 describe('role routes and visible controls', () => {
+  it('shows the shared login and protects a direct workspace URL', () => {
+    expect(renderRoute('/login', null)).toContain('Every part has a history.')
+    expect(renderRoute('/login?switch=1', null)).toContain('Switch account.')
+    expect(renderRoute('/designer', null)).not.toContain('Design control')
+    const ppcOnly: Profile = { ...profile, user: { ...profile.user, roles: ['ppc'] }, permissions: ['parts:read', 'parts.planning:write'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }] }
+    expect(renderRoute('/designer', ppcOnly)).toContain('Access denied')
+    expect(renderRoute('/ppc', ppcOnly)).toContain('Production planning')
+  })
+
+  it('shows account actions and machine-specific sample downloads only in Designer', () => {
+    const designer = renderRoute('/designer')
+    const ppc = renderRoute('/ppc')
+    expect(designer).toContain('aria-label="Account options"')
+    expect(designer).toContain('Sample workbooks')
+    expect(designer).toContain('href="/api/imports/samples/5069/MFG"')
+    expect(designer).toContain('href="/api/imports/samples/5070/MFG"')
+    expect(ppc).not.toContain('Sample workbooks')
+  })
+
+  it('renders one empty component for unfinished role routes', () => {
+    const director: Profile = { ...profile, user: { ...profile.user, roles: ['director'] }, permissions: [], workspaces: [{ key: 'director', label: 'Director', path: '/director' }] }
+    const page = renderRoute('/director', director)
+    expect(page).toContain('aria-label="Empty workspace"')
+    expect(page).not.toContain('Design control')
+  })
   it('shows Designer upload and file columns only in the Designer panel', () => {
     const designer = renderRoute('/designer')
     const ppc = renderRoute('/ppc')
@@ -29,6 +63,17 @@ describe('role routes and visible controls', () => {
     expect(ppc).not.toContain('Upload MFG list')
     expect(ppc).not.toContain('STEP file</th>')
     expect(ppc).not.toContain('Hardening</th>')
+  })
+
+  it('shows a Preview column right after Part no. on every part sheet', () => {
+    const designer = renderRoute('/designer')
+    expect(designer).toContain('title="Select every Preview cell"')
+    expect(designer).toContain('Upload PNG for 5069-001-001')
+    expect(designer.indexOf('Select every Part no. cell')).toBeLessThan(designer.indexOf('Select every Preview cell'))
+    for (const route of ['/ppc', '/ppc/quotations', '/ppc/orders']) {
+      const page = renderRoute(route)
+      expect(page).toMatch(/Part no\.<\/th><th[^>]*>Preview<\/th>/)
+    }
   })
 
   it('routes to the vendor directory and detail screens', () => {
@@ -81,6 +126,14 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('data-cell="mfg-05::winner"')
     expect(page).toContain('data-cell="mfg-05::winner.date"')
     expect(page).toContain('role="switch"')
+  })
+
+  it('wraps the sidebar nav with scroll fades and explains disabled send buttons', () => {
+    const page = renderRoute('/ppc/quotations')
+    expect(page).toMatch(/data-start="false" data-end="false"><nav/)
+    expect(page.match(/class="pointer-events-none absolute z-10 opacity-0[^"]*" aria-hidden="true"/g)).toHaveLength(2)
+    // Before the mail server answers, the send buttons are disabled with a reason.
+    expect(page).toContain('title="Checking the mail server…"')
   })
 
   it('lists locked winners on the Order page with a send action', () => {

@@ -12,6 +12,7 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-line-soft: var(--line-soft);
+  --color-table-grid: var(--table-grid);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-ink: var(--accent-ink);
@@ -40,6 +41,9 @@
   --color-cleared-icon-ink: var(--cleared-icon-ink);
   --animate-particle-float: particle-float 8s ease-in-out infinite alternate;
   --animate-particle-cross: particle-cross 8s linear infinite;
+  --animate-liquid-a: liquid-a 16s ease-in-out infinite alternate;
+  --animate-liquid-b: liquid-b 21s ease-in-out infinite alternate;
+  --animate-liquid-c: liquid-c 13s ease-in-out infinite alternate;
 }
 
 :root {
@@ -55,6 +59,11 @@
   --muted: #848d9d;
   --line: #edf0f3;
   --line-soft: #f2f3f6;
+  --table-grid: #e8ebf0;
+  --login-backdrop: #f0f2f9;
+  --login-glow-a: #9cb0ff33;
+  --login-glow-b: #b8a3ff33;
+  --login-shadow: 0 26px 80px #12225b1c;
   --accent: #0a21c0;
   --accent-soft: #ecefff;
   --accent-ink: #0a21a9;
@@ -98,6 +107,11 @@
   --muted: #a4aec0;
   --line: #303746;
   --line-soft: #2a3140;
+  --table-grid: #394356;
+  --login-backdrop: #12151e;
+  --login-glow-a: #a3b1ff1a;
+  --login-glow-b: #a3b1ff14;
+  --login-shadow: 0 26px 80px #05070c55;
   --accent: #a3b1ff;
   --accent-soft: #303b70;
   --accent-ink: #bbc6ff;
@@ -142,6 +156,23 @@
 @keyframes theme-reveal {
   from { clip-path: circle(0 at var(--theme-x, 50%) var(--theme-y, 50%)); }
   to { clip-path: circle(150vmax at var(--theme-x, 50%) var(--theme-y, 50%)); }
+}
+
+/* Stat card highlights: soft blobs that drift and change shape like liquid. */
+@keyframes liquid-a {
+  0% { border-radius: 42% 58% 63% 37% / 41% 44% 56% 59%; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  50% { border-radius: 63% 37% 41% 59% / 55% 62% 38% 45%; transform: translate3d(22%, 18%, 0) rotate(45deg) scale(1.12); }
+  100% { border-radius: 38% 62% 47% 53% / 62% 38% 62% 38%; transform: translate3d(48%, -4%, 0) rotate(95deg) scale(.92); }
+}
+@keyframes liquid-b {
+  0% { border-radius: 58% 42% 36% 64% / 47% 61% 39% 53%; transform: translate3d(0, 0, 0) rotate(0deg) scale(1.05); }
+  50% { border-radius: 39% 61% 58% 42% / 63% 37% 63% 37%; transform: translate3d(-26%, -16%, 0) rotate(-50deg) scale(.9); }
+  100% { border-radius: 51% 49% 64% 36% / 38% 57% 43% 62%; transform: translate3d(-44%, 10%, 0) rotate(-110deg) scale(1.1); }
+}
+@keyframes liquid-c {
+  0% { border-radius: 50% 50% 45% 55% / 55% 45% 55% 45%; transform: translate3d(0, 0, 0) scale(.85); }
+  50% { border-radius: 35% 65% 55% 45% / 45% 60% 40% 55%; transform: translate3d(30%, -28%, 0) scale(1.15); }
+  100% { border-radius: 62% 38% 40% 60% / 52% 40% 60% 48%; transform: translate3d(-24%, 20%, 0) scale(.95); }
 }
 
 @keyframes particle-float {

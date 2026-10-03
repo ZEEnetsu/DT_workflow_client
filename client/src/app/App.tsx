@@ -20,7 +20,6 @@ import {
   PackageCheck,
   PanelLeftClose,
   PanelLeftOpen,
-  RotateCcw,
   ReceiptText,
   ShieldCheck,
   Sun,
@@ -32,17 +31,18 @@ import { PpcPage } from "../features/ppc/Ppc";
 import { QuotationPage } from "../features/ppc/Quotations";
 import { OrderPage } from "../features/ppc/Orders";
 import { VendorDetailPage, VendorListPage } from "../features/ppc/Vendors";
-import { demoUsers } from "../data/demo";
+import { LoginPage } from "../features/auth/Login";
+import { AccountMenu } from "../features/auth/AccountMenu";
+import { MigrationPage } from "../features/setup/Migration";
+import { useAuth, type Role } from "../state/auth";
 import { MachinePicker } from "../shared/components/MachinePicker";
+import { useScrollEdges } from "../shared/components/useScrollEdges";
 import { useDemo } from "../state/store";
 
-const futureRoles = [
-  "Director",
-  "Admin",
-  "Mechanist",
-  "Quality",
-  "Assembly",
-  "Electrical",
+const blankRoles: { role: Role; label: string }[] = [
+  { role: 'director', label: 'Director' }, { role: 'admin', label: 'Admin' },
+  { role: 'mechanist', label: 'Mechanist' }, { role: 'quality', label: 'Quality' },
+  { role: 'assembly', label: 'Assembly' }, { role: 'electrical', label: 'Electrical' },
 ];
 const themeKey = "denso-tech-color-mode";
 type Theme = "light" | "dark";
@@ -92,16 +92,32 @@ type ViewTransitionDocument = Document & {
 };
 
 export function App() {
+  const { status, signOutIntent } = useAuth();
+  if (status === 'loading') return <main className="grid min-h-dvh place-items-center bg-page text-ink" role="status">Checking session…</main>;
+  if (status === 'signed-out') return <Routes><Route path="/login" element={<LoginPage />} /><Route path="*" element={<Navigate to={signOutIntent === 'switch' ? '/login?switch=1' : signOutIntent === 'logout' ? '/login?signed-out=1' : '/login'} replace />} /></Routes>;
+  return <WorkspaceApp />;
+}
+
+function BlankWorkspace() { return <div className="min-h-full" aria-label="Empty workspace" /> }
+
+function WorkspaceApp() {
+  const { profile, has } = useAuth();
+  const canDesigner = has('parts.design:write');
+  const canPpc = has('parts.planning:write');
+  const initialPath = profile?.workspaces[0]?.path ?? `/${profile?.user.roles[0] ?? 'admin'}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<Theme>(savedTheme);
   const contentRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  // The nav scrolls sideways below 850 px (see the sidebar-nav recipe).
+  const navEdges = useScrollEdges(navRef, "(max-width: 850px)");
   const location = useLocation();
-  const { state, notice, dismissNotice, resetDemo } = useDemo();
+  const { state, ready, loadError, refresh, notice, dismissNotice } = useDemo();
   const isDesigner = location.pathname.startsWith("/designer");
-  const user = isDesigner ? demoUsers.designer : demoUsers.ppc;
   const inPpc = location.pathname.startsWith("/ppc");
   const [ppcOpen, setPpcOpen] = useState(inPpc);
-  const section = isDesigner
+  const blankSection = blankRoles.find(({ role }) => location.pathname === `/${role}`)?.label;
+  const section = blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
     ? "Designer"
     : location.pathname.includes("/vendors")
       ? "Vendor directory"
@@ -109,7 +125,7 @@ export function App() {
         ? "Get quotation"
         : location.pathname.includes("/orders")
           ? "Order"
-          : "PPC";
+          : "PPC");
 
   const machineParts = state.parts.filter(
     (part) => part.machineCode === state.selectedMachineCode,
@@ -177,6 +193,7 @@ export function App() {
       !part.ppc.vendor.orderSentAt,
   ).length;
 
+  if ((canDesigner || canPpc) && !ready) return <main className="grid min-h-dvh place-items-center bg-page p-5 text-ink" role="status">{loadError ? <div className="max-w-lg rounded-2xl bg-surface p-6 shadow-sm"><h1 className="text-xl font-semibold">Workspace unavailable</h1><p className="mt-2 text-sm text-danger-ink">{loadError}</p><button className="mt-4 rounded-xl bg-accent px-4 py-2 text-white" onClick={() => void refresh().catch(() => undefined)}>Retry</button></div> : 'Loading workspace…'}</main>;
   return (
     <div
       className={tw("app-shell")}
@@ -186,7 +203,7 @@ export function App() {
         <div className={tw("sidebar-brand-row")}>
           <Link
             className={tw("brand")}
-            to="/designer"
+            to={initialPath}
             aria-label="Denso Tech home"
           >
             <div className={tw("brand-mark")}>
@@ -220,7 +237,7 @@ export function App() {
             )}
           </button>
         </div>
-        <div className={tw("sidebar-project")}>
+        {(canDesigner || canPpc) && <div className={tw("sidebar-project")}>
           <div className={tw("project-icon")}>
             <Factory size={18} />
           </div>
@@ -228,10 +245,19 @@ export function App() {
             <span>MACHINE</span>
             <strong>{state.selectedMachineCode}</strong>
           </div>
-        </div>
-        <nav className={tw("sidebar-nav")} aria-label="Primary navigation">
+        </div>}
+        <div
+          className={tw("sidebar-nav-frame")}
+          data-start={navEdges.start}
+          data-end={navEdges.end}
+        >
+        <nav
+          ref={navRef}
+          className={tw("sidebar-nav")}
+          aria-label="Primary navigation"
+        >
           <div className={tw("nav-label")}>WORKSPACES</div>
-          <NavLink
+          {canDesigner && <NavLink
             to="/designer"
             title="Designer"
             className={({ isActive }) =>
@@ -247,8 +273,8 @@ export function App() {
                 ).length
               }
             </span>
-          </NavLink>
-          <button
+          </NavLink>}
+          {canPpc && <button
             type="button"
             className={tw(`nav-link nav-group ${inPpc ? "nav-group-active" : ""}`)}
             aria-expanded={ppcOpen}
@@ -259,8 +285,8 @@ export function App() {
             <ClipboardList size={18} />
             <span>PPC</span>
             <ChevronDown size={15} className={tw("nav-chevron")} />
-          </button>
-          <div id="ppc-nav" className={tw("nav-sub")} data-open={ppcOpen}>
+          </button>}
+          {canPpc && <div id="ppc-nav" className={tw("nav-sub")} data-open={ppcOpen}>
             <div>
               <NavLink
                 to="/ppc"
@@ -307,20 +333,23 @@ export function App() {
                 <span>Vendors</span>
               </NavLink>
             </div>
-          </div>
-          <div className={tw("nav-label future-label")}>FUTURE WORKSPACES</div>
-          {futureRoles.map((role) => (
-            <span
-              className={tw("nav-link disabled")}
+          </div>}
+          {blankRoles.some(({ role }) => profile?.user.roles.includes(role)) && <div className={tw("nav-label future-label")}>WORKSPACES</div>}
+          {blankRoles.filter(({ role }) => profile?.user.roles.includes(role)).map(({ role, label }) => (
+            <NavLink
+              className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}
               key={role}
-              title="Planned for a later phase"
+              to={`/${role}`}
             >
               <Boxes size={17} />
-              <span>{role}</span>
-              <small>SOON</small>
-            </span>
+              <span>{label}</span>
+            </NavLink>
           ))}
+          {has('legacy:migrate') && <NavLink to="/setup/migrate" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><ShieldCheck size={17} /><span>Import browser records</span></NavLink>}
         </nav>
+          <span className={tw("nav-fade nav-fade-start")} aria-hidden="true" />
+          <span className={tw("nav-fade nav-fade-end")} aria-hidden="true" />
+        </div>
         <div className={tw("sidebar-bottom")}>
           <div className={tw("sidebar-info")}>
             <ShieldCheck size={18} />
@@ -339,7 +368,7 @@ export function App() {
       <div className={tw("main-frame")}>
         <header className={tw("topbar")}>
           <div className={tw("topbar-leading")}>
-            <MachinePicker />
+            {(canDesigner || canPpc) && <MachinePicker />}
             <div className={tw("topbar-breadcrumb")}>
               <span>Workspace</span>
               <span className={tw("breadcrumb-slash")}>/</span>
@@ -347,45 +376,29 @@ export function App() {
             </div>
           </div>
           <div className={tw("topbar-actions")}>
-            <button
-              type="button"
-              className={tw("topbar-icon")}
-              aria-label="Reset local data"
-              title="Reset local data"
-              onClick={() => {
-                if (
-                  window.confirm("Reset all locally saved changes and files?")
-                )
-                  resetDemo();
-              }}
-            >
-              <RotateCcw size={17} />
-            </button>
-            <div className={tw("user-divider")} />
-            <div className={tw("user-avatar")}>{user.initials}</div>
-            <div className={tw("user-detail")}>
-              <strong>{user.name}</strong>
-              <span>{user.role}</span>
-            </div>
+            <AccountMenu />
           </div>
         </header>
         <main ref={contentRef} className={tw("page-content")}>
           <Routes>
-            <Route path="/" element={<Navigate to="/designer" replace />} />
-            <Route path="/designer" element={<DesignerPage />} />
-            <Route path="/ppc" element={<PpcPage />} />
-            <Route path="/ppc/quotations" element={<QuotationPage />} />
-            <Route path="/ppc/orders" element={<OrderPage />} />
-            <Route path="/ppc/vendors" element={<VendorListPage />} />
-            <Route path="/ppc/vendors/:code" element={<VendorDetailPage />} />
+            <Route path="/" element={<Navigate to={initialPath} replace />} />
+            <Route path="/login" element={<Navigate to={initialPath} replace />} />
+            <Route path="/designer" element={canDesigner ? <DesignerPage /> : <AccessDenied />} />
+            <Route path="/ppc" element={canPpc ? <PpcPage /> : <AccessDenied />} />
+            <Route path="/ppc/quotations" element={canPpc ? <QuotationPage /> : <AccessDenied />} />
+            <Route path="/ppc/orders" element={canPpc ? <OrderPage /> : <AccessDenied />} />
+            <Route path="/ppc/vendors" element={canPpc ? <VendorListPage /> : <AccessDenied />} />
+            <Route path="/ppc/vendors/:code" element={canPpc ? <VendorDetailPage /> : <AccessDenied />} />
+            {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={profile?.user.roles.includes(role) ? <BlankWorkspace /> : <AccessDenied />} />)}
+            <Route path="/setup/migrate" element={has('legacy:migrate') ? <MigrationPage /> : <AccessDenied />} />
             <Route
               path="*"
               element={
                 <div className={tw("surface not-found")}>
                   <h1>Page not found</h1>
                   <p>This route does not exist.</p>
-                  <Link to="/designer" className={tw("button button-primary")}>
-                    Go to Designer
+                  <Link to={initialPath} className={tw("button button-primary")}>
+                    Go to workspace
                   </Link>
                 </div>
               }
@@ -413,3 +426,5 @@ export function App() {
     </div>
   );
 }
+
+function AccessDenied() { return <div className="rounded-2xl bg-surface p-8 text-ink"><h1 className="text-2xl font-semibold">Access denied</h1><p className="mt-2 text-muted">Your account cannot open this workspace.</p></div> }

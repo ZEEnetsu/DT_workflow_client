@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+import { comingSoonFor, permissionsFor, ROLE_PERMISSIONS, ROLES, workspacesFor } from '../../src/modules/identity/domain/access.js'
+import { LOCKOUT, normalizeLoginId, normalizeRoles, User } from '../../src/modules/identity/domain/user.js'
+
+const at = (minute: number) => new Date(Date.UTC(2026, 9, 1, 9, minute))
+const newUser = () => User.create({ id: 'u1', loginId: 'PPC', displayName: '  Rahul   Mehta ', roles: ['ppc'], passwordHash: 'hash', now: at(0) })
+
+describe('role permissions (RBAC matrix)', () => {
+  it('gives Designer the engineering permissions and nothing from procurement', () => {
+    const designer = permissionsFor(['designer'])
+    expect(designer).toContain('parts.design:write')
+    expect(designer).toContain('drawings:upload')
+    expect(designer).not.toContain('rfq:send')
+    expect(designer).not.toContain('parts.planning:write')
+  })
+
+  it('gives PPC planning and procurement, but not design edits or user management', () => {
+    const ppc = permissionsFor(['ppc'])
+    expect(ppc).toEqual(expect.arrayContaining(['parts.planning:write', 'quotations:write', 'rfq:send', 'orders:send', 'vendors:write']))
+    expect(ppc).not.toContain('parts.design:write')
+    expect(ppc).not.toContain('users:manage')
+  })
+
+  it('leaves roles without screens empty, so their dashboards show as coming soon', () => {
+    for (const role of ['director', 'mechanist', 'quality', 'assembly', 'electrical'] as const) expect(ROLE_PERMISSIONS[role]).toEqual([])
+    expect(comingSoonFor(['mechanist'])).toEqual([{ role: 'mechanist', label: 'Mechanist' }])
+    expect(ROLES).toHaveLength(8)
+  })
+
+  it('derives protected routes from roles and merges roles', () => {
+    expect(workspacesFor(['designer']).map((workspace) => workspace.key)).toEqual(['designer'])
+    expect(workspacesFor(['designer', 'ppc']).map((workspace) => workspace.key)).toEqual(['designer', 'ppc'])
+    expect(workspacesFor(['director']).map((workspace) => workspace.key)).toEqual(['director'])
+  })
+})
+
+describe('user rules', () => {
+  it('normalizes login IDs and names, and validates roles', () => {
+    expect(normalizeLoginId('  Priya.Nair ')).toBe('priya.nair')
+    expect(() => normalizeLoginId('ab')).toThrow(/3–32/)
+    expect(() => normalizeLoginId('has space')).toThrow()
+    expect(newUser().loginId).toBe('ppc')
+    expect(newUser().displayName).toBe('Rahul Mehta')
+    expect(() => normalizeRoles([])).toThrow(/at least one role/)
+    expect(() => normalizeRoles(['owner'])).toThrow(/Unknown role: owner/)
+  })
+
+  it(`locks after ${LOCKOUT.maxFailedAttempts} failures within ${LOCKOUT.windowMinutes} minutes, for ${LOCKOUT.lockMinutes} minutes`, () => {
+    const user = newUser()
+    for (let minute = 1; minute < LOCKOUT.maxFailedAttempts; minute++) user.recordFailedLogin(at(minute))
+    expect(user.isLocked(at(5))).toBe(false)
+    user.recordFailedLogin(at(5))
+    expect(user.isLocked(at(6))).toBe(true)
+    expect(user.isLocked(at(5 + LOCKOUT.lockMinutes))).toBe(false)
+    expect(user.pullEvents().map((event) => event.type)).toContain('AccountLocked')
+  })
+
+  it('starts counting again when earlier failures are older than the window', () => {
+    const user = newUser()
+    for (let minute = 0; minute < 4; minute++) user.recordFailedLogin(at(minute))
+    user.recordFailedLogin(at(40))
+    expect(user.isLocked(at(41))).toBe(false)
+    expect(user.toProps().failedAttempts).toBe(1)
+  })
+
+  it('records an event for each change', () => {
+    const user = newUser()
+    user.setRoles(['ppc', 'designer'], at(1))
+    user.setStatus('disabled', at(2))
+    expect(user.pullEvents().map((event) => event.type)).toEqual(['UserCreated', 'UserRolesChanged', 'UserStatusChanged'])
+    expect(user.pullEvents()).toEqual([])
+  })
+})

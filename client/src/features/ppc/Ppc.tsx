@@ -39,6 +39,7 @@ import {
   money,
   PageHeading,
   PartHistory,
+  PartPreview,
   PriorityBadge,
   SearchBox,
   shortDate,
@@ -241,6 +242,7 @@ export function PpcPage() {
             <thead>
               <tr>
                 <th className={tw("sticky-col sticky-head")}>Part no.</th>
+                <th>Preview</th>
                 <th>Part name</th>
                 <th>Assembly</th>
                 <th>Priority</th>
@@ -266,7 +268,7 @@ export function PpcPage() {
                   className={tw("assembly-group-row")}
                   key={`assembly-${group.key}`}
                 >
-                  <td colSpan={20}>
+                  <td colSpan={21}>
                     <span className={tw("assembly-group-code")}>
                       {machineCode}-{group.code}
                     </span>
@@ -293,6 +295,9 @@ export function PpcPage() {
                           onToggle={toggleRow}
                           mobile
                         />
+                      </td>
+                      <td>
+                        <PartPreview part={part} />
                       </td>
                       <td>
                         <strong className={tw("part-name")}>

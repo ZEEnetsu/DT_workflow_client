@@ -14,7 +14,7 @@ export function loadState(): AppState {
       importedFiles: AppState['importedFiles'] | Partial<Record<PartKind, string>>
     }
     if (!Array.isArray(parsed.parts) || !Array.isArray(parsed.audit) || !Array.isArray(parsed.emails)) return createSeedState()
-    if (parsed.version === 3) return parsed as AppState
+    if (parsed.version === 3) return { ...parsed, machines: parsed.machines ?? createSeedState().machines } as AppState
     if (parsed.version === 2) return upgradeToV3(parsed as unknown as StateV2)
     if (parsed.version !== 1) return createSeedState()
 
@@ -39,13 +39,14 @@ export function loadState(): AppState {
   }
 }
 
-type StateV2 = Omit<AppState, 'version' | 'vendors'> & { version: 2 }
+type StateV2 = Omit<AppState, 'version' | 'vendors' | 'machines'> & { version: 2 }
 
 // Version 3 keeps vendors in state (editable emails) and records RFQs per vendor.
 function upgradeToV3(state: StateV2): AppState {
   return {
     ...state,
     version: 3,
+    machines: createSeedState().machines,
     vendors: vendors.map((vendor) => ({ ...vendor })),
     parts: state.parts.map((part) => {
       const flow = part.ppc.vendor
@@ -75,8 +76,15 @@ function openDb(): Promise<IDBDatabase> {
   })
 }
 
+const acceptedNames: Record<Attachment['type'], RegExp> = { PDF: /\.pdf$/i, STEP: /\.(step|stp)$/i, IMAGE: /\.(png|jpe?g)$/i }
+
 export function acceptsFile(type: Attachment['type'], file: File): boolean {
-  return type === 'PDF' ? /\.pdf$/i.test(file.name) : /\.(step|stp)$/i.test(file.name)
+  return acceptedNames[type].test(file.name)
+}
+
+/** Server address of a stored file; pictures load straight from it so the browser can cache them. */
+export function attachmentUrl(attachment: Attachment): string {
+  return `/api/attachments/${encodeURIComponent(attachment.id)}`
 }
 
 export async function saveAttachment(file: File, type: Attachment['type']): Promise<Attachment> {
@@ -110,6 +118,12 @@ async function getAttachment(id: string): Promise<Blob | undefined> {
   }
 }
 
+async function remoteAttachment(id: string): Promise<Blob> {
+  const response = await fetch(`/api/attachments/${encodeURIComponent(id)}`, { credentials: 'same-origin' })
+  if (!response.ok) throw new Error('This file is unavailable or your account cannot open it.')
+  return response.blob()
+}
+
 /** File contents for upload to the mail server; seeded drawings come from the bundled sample PDF. */
 export async function attachmentBlob(attachment: Attachment): Promise<Blob> {
   if (attachment.id === 'demo:pdf') {
@@ -118,15 +132,14 @@ export async function attachmentBlob(attachment: Attachment): Promise<Blob> {
     return response.blob()
   }
   const blob = await getAttachment(attachment.id)
-  if (!blob) throw new Error(`${attachment.name} is no longer in browser storage. Upload it again in Designer.`)
-  return blob
+  return blob ?? remoteAttachment(attachment.id)
 }
 
 export async function attachmentPreviewUrl(attachment: Attachment): Promise<string> {
   if (attachment.id === 'demo:pdf') return '/demo-drawing.pdf'
+  if (attachment.type === 'IMAGE') return attachmentUrl(attachment)
   const blob = await getAttachment(attachment.id)
-  if (!blob) throw new Error('This file is no longer in browser storage.')
-  return URL.createObjectURL(blob)
+  return URL.createObjectURL(blob ?? await remoteAttachment(attachment.id))
 }
 
 export async function openSavedAttachment(attachment: Attachment): Promise<void> {

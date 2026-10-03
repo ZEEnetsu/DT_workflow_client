@@ -125,6 +125,7 @@ export function createSeedState(): AppState {
   return {
     version: 3,
     selectedMachineCode: '5069',
+    machines: machines.map((machine) => ({ ...machine })),
     vendors: vendors.map((vendor) => ({ ...vendor })),
     importedFiles: { '5069': { MFG: '5069_MFG_LIST.xlsx', STD: '5069_STD_LIST.xlsx' } },
     parts: seedParts(),

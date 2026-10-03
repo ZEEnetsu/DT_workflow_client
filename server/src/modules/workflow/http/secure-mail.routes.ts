@@ -1,0 +1,87 @@
+import { randomUUID } from 'node:crypto'
+import type { FastifyPluginAsync } from 'fastify'
+import type pg from 'pg'
+import { DomainError } from '../../../shared/domain/errors.js'
+import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
+import type { AuthContext } from '../../identity/application/identity-service.js'
+import { sendOrderEmail, sendRfqEmails, type MailDeps, type SendResponse } from '../../procurement/application/send-mail.js'
+import { readState, withLockedState, type PartRecord } from '../application/state.js'
+import { getPrivate } from '../infrastructure/private-files.js'
+
+interface VendorFlow { selectedVendorCodes: string[]; rfqSubject?: string; rfqBody?: string; rfqSentAt?: string; rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string }
+const flowOf = (part: PartRecord): VendorFlow => {
+  const flow = part.ppc.vendor as VendorFlow | undefined
+  if (part.kind !== 'MFG' || part.ppc.route !== 'Vendor' || !part.drawing || !flow) throw new DomainError('invalid', 'This MFG part is not ready for vendor mail.')
+  return flow
+}
+const vendorOf = (vendors: Record<string, unknown>[], code: string) => {
+  const vendor = vendors.find((item) => item.code === code)
+  if (!vendor || typeof vendor.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email)) throw new DomainError('invalid', `Vendor ${code} has no valid email.`)
+  return { vendorCode: code, name: String(vendor.name), email: vendor.email }
+}
+const senderOf = (name: string) => ({ name, role: 'PPC' })
+const partOf = (part: PartRecord) => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: part.quantity, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
+const filesOf = (part: PartRecord) => ({ drawing: { name: part.drawing!.name, fileId: part.drawing!.driveFileId }, step: part.step ? { name: part.step.name, fileId: part.step.driveFileId } : undefined })
+const uploadsOf = async (part: PartRecord) => ({ drawing: await getPrivate(`attachments/${part.drawing!.id}`), step: part.step ? await getPrivate(`attachments/${part.step.id}`) : undefined })
+
+async function withMailLock<T>(pool: pg.Pool, partId: string, run: () => Promise<T>): Promise<T> {
+  const client = await pool.connect()
+  try { await client.query('select pg_advisory_lock(hashtext($1))', [partId]); return await run() }
+  finally { await client.query('select pg_advisory_unlock(hashtext($1))', [partId]); client.release() }
+}
+
+export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps; fromName: string }> = async (app, { pool, deps, fromName }) => {
+  app.get('/status', { preHandler: requirePermission('rfq:send') }, async () => ({ mode: deps.mode, from: fromName, redirectTo: deps.redirectTo ?? null, ready: true, requiresAuth: true }))
+
+  const send = async (partId: string, kind: 'RFQ' | 'ORDER', auth: AuthContext): Promise<SendResponse> => withMailLock(pool, partId, async () => {
+    const { state } = await readState(pool)
+    const part = state.parts.find((item) => item.id === partId)
+    if (!part) throw new DomainError('not_found', 'Part not found.')
+    const flow = flowOf(part)
+    const uploads = await uploadsOf(part)
+    let response: SendResponse
+    if (kind === 'RFQ') {
+      const codes = flow.selectedVendorCodes.filter((code) => code && !flow.rfqSentTo?.[code])
+      if (!codes.length || codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose one to five unsent vendors.')
+      response = await sendRfqEmails(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipients: codes.map((code) => vendorOf(state.vendors, code)), rfqSubject: flow.rfqSubject, rfqBody: flow.rfqBody }, uploads)
+    } else {
+      if (flow.orderSentAt) throw new DomainError('conflict', 'The order was already sent.')
+      const winner = flow.winningVendorCode
+      const quote = flow.quotes.find((item) => item.vendorCode === winner)
+      if (!winner || !flow.rfqSentTo?.[winner] || !quote?.price || !quote.expectedDate) throw new DomainError('invalid', 'Choose an RFQ recipient with a priced quotation and delivery date.')
+      response = await sendOrderEmail(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipient: vendorOf(state.vendors, winner), order: { poNumber: `PO-${part.partNo}-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`, price: quote.price, expectedDate: quote.expectedDate, quantity: part.quantity } }, uploads)
+    }
+    const successes = response.results.filter((result) => result.ok)
+    if (!successes.length) return response
+    await withLockedState(pool, async (latest, _, client) => {
+      const index = latest.parts.findIndex((item) => item.id === partId)
+      if (index < 0) throw new DomainError('not_found', 'Part was removed during sending.')
+      const current = latest.parts[index]
+      const currentFlow = flowOf(current)
+      const nextFlow = kind === 'RFQ'
+        ? { ...currentFlow, rfqSentAt: currentFlow.rfqSentAt ?? successes[0].sentAt, rfqSentTo: { ...currentFlow.rfqSentTo, ...Object.fromEntries(successes.map((result) => [result.vendorCode, result.sentAt])) } }
+        : { ...currentFlow, orderSentAt: successes[0].sentAt, orderDate: new Date().toISOString().slice(0, 10), deliveryStatus: 'Ordered' }
+      const next = { ...current, drawing: current.drawing && { ...current.drawing, driveFileId: response.links.drawing.fileId }, step: current.step && response.links.step ? { ...current.step, driveFileId: response.links.step.fileId } : current.step, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
+      const parts = [...latest.parts]; parts[index] = next
+      const emails = successes.map((result) => ({ id: result.messageId ?? randomUUID(), partId, vendorCode: result.vendorCode, kind, subject: result.subject, body: result.text, attachmentNames: [part.drawing?.name, part.step?.name].filter(Boolean), actor: auth.displayName, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode, links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : [])] }))
+      const changes = [{ field: kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: successes.map((result) => result.vendorCode) }]
+      const event = { id: randomUUID(), partId, actor: auth.displayName, role: 'PPC', at: new Date().toISOString(), reason: `${kind} sent`, changes }
+      await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, partId, auth.userId, auth.displayName, event.role, event.reason, JSON.stringify(changes), event.at])
+      return { state: { ...latest, parts, emails: [...emails, ...latest.emails], audit: [event, ...latest.audit] }, result: undefined }
+    })
+    return response
+  })
+
+  app.post('/rfq', { preHandler: requirePermission('rfq:send') }, async (request) => {
+    const auth = requireAuth(request)
+    const partId = (request.body as { partId?: string })?.partId
+    if (!partId || typeof partId !== 'string') throw new DomainError('invalid', 'Part ID is required.')
+    return send(partId, 'RFQ', auth)
+  })
+  app.post('/order', { preHandler: requirePermission('orders:send') }, async (request) => {
+    const auth = requireAuth(request)
+    const partId = (request.body as { partId?: string })?.partId
+    if (!partId || typeof partId !== 'string') throw new DomainError('invalid', 'Part ID is required.')
+    return send(partId, 'ORDER', auth)
+  })
+}

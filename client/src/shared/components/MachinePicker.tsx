@@ -1,15 +1,15 @@
 import { tw } from '../styles/classes'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Search } from 'lucide-react'
-import { machines } from '../../data/demo'
 import { useDemo } from '../../state/store'
 
 export function MachinePicker() {
   const { state, selectMachine } = useDemo()
+  const machines = state.machines
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const root = useRef<HTMLDivElement>(null)
-  const selected = machines.find((machine) => machine.code === state.selectedMachineCode) ?? machines[0]
+  const selected = machines.find((machine) => machine.code === state.selectedMachineCode) ?? machines[0] ?? { code: '—', name: 'No machine', status: 'Active' as const }
   const matches = machines.filter((machine) => `${machine.code} ${machine.name} ${machine.status}`.toLowerCase().includes(search.toLowerCase()))
 
   useEffect(() => {

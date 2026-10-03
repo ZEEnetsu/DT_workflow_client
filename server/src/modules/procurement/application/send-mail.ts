@@ -1,0 +1,133 @@
+import { z } from 'zod'
+import { DomainError } from '../../../shared/domain/errors.js'
+import { customRfqEmail, orderEmail, rfqEmail, type EmailContent, type FileLink } from '../domain/email-templates.js'
+import type { DriveStore, Mailer, StoredFile } from './ports.js'
+
+/** A request the caller got wrong (HTTP 400), as opposed to a Google or disk failure. */
+export const invalidRequest = (message: string) => new DomainError('invalid', message)
+
+const text = z.string().trim().min(1)
+const partSchema = z.object({
+  machineCode: text,
+  partNo: text,
+  partName: text,
+  assemblyName: text,
+  quantity: z.number().int().positive(),
+  material: text,
+  hardening: z.string().optional(),
+  surfaceTreatment: z.string().optional(),
+})
+const recipientSchema = z.object({ vendorCode: text, name: text, email: z.string().trim().email() })
+const fileRefSchema = z.object({ name: text, fileId: z.string().optional() })
+const baseSchema = z.object({
+  part: partSchema,
+  files: z.object({ drawing: fileRefSchema, step: fileRefSchema.optional() }),
+  sender: z.object({ name: text, role: text }),
+})
+export const rfqSchema = baseSchema.extend({ recipients: z.array(recipientSchema).min(1).max(5), rfqSubject: z.string().max(200).optional(), rfqBody: z.string().max(5000).optional() })
+export const orderSchema = baseSchema.extend({
+  recipient: recipientSchema,
+  order: z.object({ poNumber: text, price: text, expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), quantity: z.number().int().positive() }),
+})
+export type RfqInput = z.infer<typeof rfqSchema>
+export type OrderInput = z.infer<typeof orderSchema>
+type Recipient = z.infer<typeof recipientSchema>
+
+export interface Uploads {
+  drawing?: Buffer
+  step?: Buffer
+}
+
+export interface MailDeps {
+  mailer: Mailer
+  drive: DriveStore
+  mode: 'preview' | 'google'
+  redirectTo?: string
+}
+
+export interface SendResult {
+  vendorCode: string
+  to: string
+  ok: boolean
+  sentAt: string
+  subject: string
+  text: string
+  messageId?: string
+  /** Drive had to email the vendor an invitation to view the drawings. */
+  invited?: boolean
+  error?: string
+}
+
+export interface SendResponse {
+  mode: 'preview' | 'google'
+  redirectedTo?: string
+  links: { drawing: StoredFile; step?: StoredFile }
+  results: SendResult[]
+}
+
+export function parsePayload<T>(schema: z.ZodType<T>, raw: unknown): T {
+  let value: unknown
+  try {
+    value = typeof raw === 'string' ? JSON.parse(raw) : raw
+  } catch {
+    throw invalidRequest('The payload field must be JSON.')
+  }
+  const parsed = schema.safeParse(value)
+  if (!parsed.success) throw invalidRequest(parsed.error.issues.map((issue) => `${issue.path.join('.') || 'payload'}: ${issue.message}`).join('; '))
+  return parsed.data
+}
+
+// The PDF drawing is mandatory; the STEP model is linked only when the part has one.
+async function storeDrawings(deps: MailDeps, files: RfqInput['files'], uploads: Uploads) {
+  if (!files.drawing.fileId && !uploads.drawing) throw invalidRequest('The PDF drawing is required.')
+  if (files.step && !files.step.fileId && !uploads.step) throw invalidRequest('The STEP file was named but not sent.')
+  const store = async (name: string, mimeType: string, fileId?: string, buffer?: Buffer) => {
+    try {
+      return await deps.drive.ensureFile({ name, mimeType, fileId, buffer })
+    } catch (error) {
+      throw new DomainError('upstream', `Could not store ${name}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  const drawing = await store(files.drawing.name, 'application/pdf', files.drawing.fileId, uploads.drawing)
+  const step = files.step ? await store(files.step.name, 'model/step', files.step.fileId, uploads.step) : undefined
+  const links: FileLink[] = [
+    { label: 'Drawing (PDF)', name: files.drawing.name, url: drawing.url },
+    ...(files.step && step ? [{ label: '3D model (STEP)', name: files.step.name, url: step.url }] : []),
+  ]
+  return { stored: { drawing, step }, links }
+}
+
+// Shares the drawings with one recipient, then sends; a failure is reported for that vendor only.
+async function deliver(deps: MailDeps, recipient: Recipient, fileIds: string[], content: EmailContent): Promise<SendResult> {
+  const to = deps.redirectTo ?? recipient.email
+  const subject = deps.redirectTo ? `[TEST for ${recipient.email}] ${content.subject}` : content.subject
+  const base = { vendorCode: recipient.vendorCode, to, sentAt: new Date().toISOString(), subject, text: content.text }
+  try {
+    let invited = false
+    for (const fileId of fileIds) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
+    const { messageId } = await deps.mailer.send({ to, subject, html: content.html, text: content.text })
+    return { ...base, ok: true, messageId, invited, sentAt: new Date().toISOString() }
+  } catch (error) {
+    return { ...base, ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export async function sendRfqEmails(deps: MailDeps, input: RfqInput, uploads: Uploads): Promise<SendResponse> {
+  const { stored, links } = await storeDrawings(deps, input.files, uploads)
+  const fileIds = [stored.drawing.fileId, ...(stored.step ? [stored.step.fileId] : [])]
+  const results: SendResult[] = []
+  // One at a time keeps within Gmail's sending rate and gives each vendor its own message.
+  for (const recipient of input.recipients) {
+    const details = { part: input.part, vendorName: recipient.name, links, sender: input.sender }
+    const content = input.rfqSubject && input.rfqBody ? customRfqEmail({ ...details, subject: input.rfqSubject, body: input.rfqBody }) : rfqEmail(details)
+    results.push(await deliver(deps, recipient, fileIds, content))
+  }
+  return { mode: deps.mode, redirectedTo: deps.redirectTo, links: stored, results }
+}
+
+export async function sendOrderEmail(deps: MailDeps, input: OrderInput, uploads: Uploads): Promise<SendResponse> {
+  const { stored, links } = await storeDrawings(deps, input.files, uploads)
+  const fileIds = [stored.drawing.fileId, ...(stored.step ? [stored.step.fileId] : [])]
+  const content = orderEmail({ part: input.part, vendorName: input.recipient.name, links, sender: input.sender, order: input.order })
+  return { mode: deps.mode, redirectedTo: deps.redirectTo, links: stored, results: [await deliver(deps, input.recipient, fileIds, content)] }
+}

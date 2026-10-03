@@ -29,6 +29,7 @@ function trackedFields(part: Part): Record<string, string> {
     'Drawn by': clean(part.drawnBy),
     'PDF drawing': clean(part.drawing?.name),
     'STEP file': clean(part.step?.name),
+    'Part preview': clean(part.preview?.name),
     'Route': clean(part.ppc.route),
     'RFQ vendors': clean(vendorCodes),
     'RFQ subject': clean(vendor?.rfqSubject),

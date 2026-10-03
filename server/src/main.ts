@@ -1,0 +1,47 @@
+import { existsSync } from 'node:fs'
+import { buildApp } from './app.js'
+import { loadConfig } from './config.js'
+import { createDatabase } from './shared/infrastructure/db/client.js'
+import { createIdentityService } from './modules/identity/infrastructure/create-identity.js'
+import { createMailDeps } from './modules/procurement/infrastructure/mail-deps.js'
+
+if (existsSync('.env')) process.loadEnvFile('.env')
+const config = loadConfig()
+const mail = createMailDeps(config.mail, config.publicUrl)
+
+// Demo mode may expose the API while local PostgreSQL is being configured.
+const database = config.identity.databaseUrl ? createDatabase(config.identity.databaseUrl) : null
+const identity = database ? createIdentityService(database.db, config.identity) : null
+let accounts = 'off (set DATABASE_URL in server/.env)'
+if (database) {
+  try {
+    const { rows } = await database.pool.query<{ ready: string | null }>(`select to_regclass('public.users') as ready`)
+    accounts = rows[0]?.ready ? 'on' : 'database reachable but not migrated: run pnpm db:migrate and pnpm db:seed'
+  } catch (error) {
+    accounts = `database unreachable (${error instanceof Error ? error.message : error}): check DATABASE_URL, or run pnpm db:create`
+  }
+}
+if (config.appEnv === 'production' && accounts !== 'on') {
+  await database?.pool.end()
+  throw new Error(`Production startup stopped: ${accounts}`)
+}
+
+const app = await buildApp({ config, mail, identity, pool: database?.pool, logger: { level: 'warn' } })
+await app.listen({ port: config.port, host: '127.0.0.1' })
+console.log(`API on http://127.0.0.1:${config.port} · docs at /api/docs`)
+console.log(`Accounts: ${accounts}`)
+console.log(`Mail: ${config.mail.mode}${config.mail.redirectTo ? ` · test redirect to ${config.mail.redirectTo}` : ''} · sign-in required`)
+if (config.mail.mode === 'preview') console.log(`Preview emails are written to ${config.mail.outboxDir}; nothing is delivered.`)
+
+// Expired sessions are already refused; this just keeps the table small.
+const sweep = identity ? setInterval(() => identity.purgeExpiredSessions().catch(() => undefined), 60 * 60_000) : undefined
+sweep?.unref()
+
+const shutdown = async () => {
+  clearInterval(sweep)
+  await app.close()
+  await database?.pool.end()
+  process.exit(0)
+}
+process.once('SIGINT', shutdown)
+process.once('SIGTERM', shutdown)

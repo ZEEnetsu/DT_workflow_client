@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { createSeedState, seedParts } from '../data/demo'
-import { commitPart, commitParts, orderBlocker, purchaseOrderNumber, recordOrderEmail, recordRfqEmails, unsentVendors, winningQuote } from '../domain/model'
+import { orderBlocker, purchaseOrderNumber, unsentVendors, winningQuote } from '../domain/model'
 import { sendOrderMail, sendRfqMail } from '../lib/api'
-import { clearState, loadState, persistState } from '../lib/storage'
-import type { AppState, DemoUser, MailResponse, Part, PartKind, Vendor } from '../domain/types'
+import { useAuth } from './auth'
+import { saveServerParts, updateServerVendor, workflowState } from '../lib/workflow-api'
+import type { AppState, DemoUser, MailResponse, Part, Vendor } from '../domain/types'
 
 type Notice = { text: string; kind: 'success' | 'error' } | null
 
@@ -15,25 +15,27 @@ export type SheetId = 'Designer' | 'PPC' | 'Quotation'
 interface SheetDraft { patches: PatchMap; undo: PatchMap[] }
 const emptyDraft = (): SheetDraft => ({ patches: {}, undo: [] })
 const emptyDrafts = (): Record<SheetId, SheetDraft> => ({ Designer: emptyDraft(), PPC: emptyDraft(), Quotation: emptyDraft() })
+const emptyWorkspace = (): AppState => ({ version: 3, selectedMachineCode: '', machines: [], vendors: [], importedFiles: {}, parts: [], audit: [], emails: [] })
 export const countCells = (patches: PatchMap) => Object.values(patches).reduce((total, row) => total + Object.keys(row).length, 0)
 
 interface DemoContextValue {
   state: AppState
+  ready: boolean
+  loadError: string | null
+  refresh: () => Promise<void>
   notice: Notice
   notify: (kind: 'success' | 'error', text: string) => void
   dismissNotice: () => void
-  savePart: (part: Part, reason: string, user: DemoUser) => boolean
-  saveParts: (parts: Part[], reason: string, notes: Record<string, Record<string, string>>, user: DemoUser) => boolean
+  savePart: (part: Part, reason: string, user: DemoUser) => Promise<boolean>
+  saveParts: (parts: Part[], reason: string, notes: Record<string, Record<string, string>>, user: DemoUser) => Promise<boolean>
   /** Emails the RFQ to every chosen vendor that has not had one yet. */
   sendRfqForPart: (partId: string, user: DemoUser) => Promise<boolean>
   /** Emails the purchase order to the winning vendor. */
   sendOrderForPart: (partId: string, user: DemoUser) => Promise<boolean>
   /** Parts with an email in flight. */
   sending: Record<string, 'rfq' | 'order'>
-  updateVendor: (code: string, patch: Pick<Vendor, 'email' | 'phone'>) => boolean
-  importDemoList: (kind: PartKind, filename: string, user: DemoUser) => void
+  updateVendor: (code: string, patch: Pick<Vendor, 'email' | 'phone'>, reason: string) => Promise<boolean>
   selectMachine: (code: string) => void
-  resetDemo: () => void
   drafts: Record<SheetId, SheetDraft>
   setPatches: (sheet: SheetId, patches: PatchMap) => void
   undoPatches: (sheet: SheetId) => void
@@ -42,8 +44,11 @@ interface DemoContextValue {
 
 const DemoContext = createContext<DemoContextValue | null>(null)
 
-export function DemoProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(loadState)
+export function DemoProvider({ children, initialState, initialReady = false }: { children: ReactNode; initialState?: AppState; initialReady?: boolean }) {
+  const auth = useAuth()
+  const [state, setState] = useState<AppState>(initialState ?? emptyWorkspace)
+  const [ready, setReady] = useState(initialReady)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
   const [drafts, setDrafts] = useState(emptyDrafts)
   const [sending, setSending] = useState<Record<string, 'rfq' | 'order'>>({})
@@ -52,13 +57,35 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   latest.current = state
   const unsavedCells = Object.values(drafts).reduce((total, draft) => total + countCells(draft.patches), 0)
 
-  useEffect(() => {
+  const refresh = async () => {
     try {
-      persistState(state)
-    } catch {
-      setNotice({ kind: 'error', text: 'Browser storage is full. Recent changes may not survive a refresh.' })
+      const remote = await workflowState()
+      const preferred = window.localStorage.getItem('denso-selected-machine')
+      const selectedMachineCode = remote.machines.some((machine) => machine.code === preferred) ? preferred! : remote.selectedMachineCode
+      setState({ ...remote, selectedMachineCode })
+      setLoadError(null)
+      setReady(true)
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Could not load the workspace.')
+      setReady(false)
+      throw error
     }
-  }, [state])
+  }
+
+  useEffect(() => {
+    if (auth.status !== 'signed-in') { setReady(false); setLoadError(null); setDrafts(emptyDrafts()); setNotice(null); setSending({}); if (!initialState) setState(emptyWorkspace()); return }
+    if (!auth.has('parts:read')) { if (!initialState) setState(emptyWorkspace()); setReady(true); return }
+    let live = true
+    workflowState().then((remote) => {
+      if (!live) return
+      const preferred = window.localStorage.getItem('denso-selected-machine')
+      const selectedMachineCode = remote.machines.some((machine) => machine.code === preferred) ? preferred! : remote.selectedMachineCode
+      setState({ ...remote, selectedMachineCode })
+      setLoadError(null)
+      setReady(true)
+    }).catch((error) => { if (live) { setLoadError(error instanceof Error ? error.message : 'Could not load the workspace.'); setReady(false) } })
+    return () => { live = false }
+  }, [auth.status, auth.profile?.user.id])
 
   useEffect(() => {
     if (!notice) return
@@ -75,9 +102,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const fail = (error: unknown, fallback: string) => setNotice({ kind: 'error', text: error instanceof Error ? error.message : fallback })
 
-  const savePart = (part: Part, reason: string, user: DemoUser) => {
+  const savePart = async (part: Part, reason: string, user: DemoUser) => {
     try {
-      setState(commitPart(state, part, user, reason))
+      await saveServerParts(user.role === 'Designer' ? 'Designer' : 'PPC', [part], reason)
+      await refresh()
       setNotice({ kind: 'success', text: 'Changes saved with a history entry.' })
       return true
     } catch (error) {
@@ -86,9 +114,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const saveParts = (parts: Part[], reason: string, notes: Record<string, Record<string, string>>, user: DemoUser) => {
+  const saveParts = async (parts: Part[], reason: string, _notes: Record<string, Record<string, string>>, user: DemoUser) => {
     try {
-      setState(commitParts(state, parts, user, reason, { notes }))
+      await saveServerParts(user.role === 'Designer' ? 'Designer' : 'PPC', parts, reason)
+      await refresh()
       return true
     } catch (error) {
       fail(error, 'Could not save these changes.')
@@ -102,12 +131,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     else delete next[partId]
     return next
   })
-
-  const record = (update: (current: AppState) => AppState) => {
-    const next = update(latest.current)
-    latest.current = next
-    setState(next)
-  }
 
   const failures = (response: MailResponse) => response.results.filter((result) => !result.ok)
     .map((result) => `${state.vendors.find((vendor) => vendor.code === result.vendorCode)?.name ?? result.vendorCode}: ${result.error}`)
@@ -124,7 +147,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     try {
       const response = await sendRfqMail(part, recipients, user)
       const sent = response.results.filter((result) => result.ok).length
-      if (sent) record((current) => recordRfqEmails(current, partId, user, response))
+      if (sent) await refresh()
       const problems = failures(response)
       const invited = response.results.some((result) => result.invited) ? ' Drive emailed an access invite to vendors without a Google account.' : ''
       const where = response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : ''
@@ -151,7 +174,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     try {
       const response = await sendOrderMail(part, vendor, user, { poNumber: purchaseOrderNumber(part), price: quote.price, expectedDate: quote.expectedDate })
       if (!response.results.some((result) => result.ok)) { fail(null, `Order not sent. ${failures(response).join('; ')}`); return false }
-      record((current) => recordOrderEmail(current, partId, user, response))
+      await refresh()
       setNotice({ kind: 'success', text: `Purchase order for ${part.partNo} emailed to ${vendor.name}${response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : ''}.` })
       return true
     } catch (error) {
@@ -162,58 +185,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const updateVendor = (code: string, patch: Pick<Vendor, 'email' | 'phone'>) => {
+  const updateVendor = async (code: string, patch: Pick<Vendor, 'email' | 'phone'>, reason: string) => {
     const email = patch.email.trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fail(null, 'Enter a valid email address.'); return false }
-    record((current) => ({ ...current, vendors: current.vendors.map((vendor) => vendor.code === code ? { ...vendor, email, phone: patch.phone.trim() } : vendor) }))
+    try { await updateServerVendor(code, email, patch.phone.trim(), reason); await refresh() }
+    catch (error) { fail(error, 'Could not save vendor.'); return false }
     setNotice({ kind: 'success', text: 'Vendor contact saved. New emails go to the updated address.' })
     return true
-  }
-
-  const importDemoList = (kind: PartKind, filename: string, user: DemoUser) => {
-    const stamp = Date.now()
-    const batchId = `import-${stamp}`
-    const machineCode = state.selectedMachineCode
-    const sampleRows = seedParts().filter((part) => part.kind === kind && part.machineCode === machineCode).slice(0, 3).map((part, index) => {
-      const assembly = part.partNo.split('-')[1]
-      const sameAssembly = state.parts.filter((existing) => existing.machineCode === machineCode && existing.partNo.startsWith(`${machineCode}-${assembly}-`))
-      const last = Math.max(0, ...sameAssembly.map((existing) => Number(existing.partNo.split('-')[2]) || 0))
-      return {
-        ...part,
-        id: `demo-import-${stamp}-${index}`,
-        partNo: `${machineCode}-${assembly}-${String(last + index + 1).padStart(3, '0')}`,
-        drawing: undefined,
-        step: undefined,
-        ppc: { route: 'Unassigned' as const },
-      }
-    })
-    setState({
-      ...state,
-      importedFiles: { ...state.importedFiles, [machineCode]: { ...state.importedFiles[machineCode], [kind]: filename } },
-      parts: [...state.parts, ...sampleRows],
-      audit: [
-        ...sampleRows.map((part) => ({
-          id: crypto.randomUUID(), batchId, partId: part.id, actor: user.name, role: user.role,
-          at: new Date().toISOString(), reason: `Simulated ${kind} list upload: ${filename}`,
-          changes: [{ field: 'Imported row', before: '—', after: part.partNo }],
-        })),
-        ...state.audit,
-      ],
-    })
-    setNotice({ kind: 'success', text: `Three sample ${kind} rows added. The workbook was not parsed.` })
-  }
-
-  const resetDemo = () => {
-    clearState()
-    setDrafts(emptyDrafts())
-    setState(createSeedState())
-    setNotice({ kind: 'success', text: 'Local data restored to its starting state.' })
   }
 
   const selectMachine = (code: string) => {
     if (state.selectedMachineCode === code) return
     if (unsavedCells && !window.confirm(`Discard ${unsavedCells} unsaved sheet ${unsavedCells === 1 ? 'change' : 'changes'} and switch machine?`)) return
     setDrafts(emptyDrafts())
+    window.localStorage.setItem('denso-selected-machine', code)
     setState({ ...state, selectedMachineCode: code })
   }
 
@@ -228,8 +213,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const clearPatches = (sheet: SheetId) => setDrafts((current) => ({ ...current, [sheet]: emptyDraft() }))
 
   return <DemoContext.Provider value={{
-    state, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
-    savePart, saveParts, sendRfqForPart, sendOrderForPart, sending, updateVendor, importDemoList, selectMachine, resetDemo,
+    state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
+    savePart, saveParts, sendRfqForPart, sendOrderForPart, sending, updateVendor, selectMachine,
     drafts, setPatches, undoPatches, clearPatches,
   }}>
     {children}

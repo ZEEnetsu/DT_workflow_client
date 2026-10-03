@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, History, Mail, Send, Truck, Users } from 'lucide-r
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { unsentVendors } from '../../domain/model'
-import { mailStatusText, useMailStatus } from '../../lib/api'
+import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
@@ -13,7 +13,7 @@ import { useSheet } from '../../shared/sheet/useSheet'
 import { useDemo } from '../../state/store'
 import { isQuoteField, quoteColumns, VENDOR_SLOTS } from './quoteColumns'
 import type { Part } from '../../domain/types'
-import { AttachmentButton, DemoHint, PageHeading, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { AttachmentButton, DemoHint, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type Stage = 'Needs vendors' | 'Ready for RFQ' | 'Awaiting prices' | 'Choose winner' | 'Winner locked' | 'Ordered'
 const stages: Stage[] = ['Needs vendors', 'Ready for RFQ', 'Awaiting prices', 'Choose winner', 'Winner locked', 'Ordered']
@@ -53,7 +53,12 @@ export function QuotationPage() {
   const groups = groupPartsByAssembly(visible)
   const sheet = useSheet({ sheet: 'Quotation', user: demoUsers.ppc, rows: groups.flatMap((group) => group.parts), columns })
   const count = (value: Stage) => vendorParts.filter((part) => stageOf(part) === value).length
-  const readyToSend = vendorParts.filter((part) => unsentVendors(part.ppc.vendor!).length && !sheet.rowPending(part.id))
+  const waiting = vendorParts.filter((part) => unsentVendors(part.ppc.vendor!).length)
+  const readyToSend = waiting.filter((part) => !sheet.rowPending(part.id))
+  const sendAllBlocker = sendBlocker(mail,
+    [sendingAll, 'Sending RFQs…'],
+    [!waiting.length, 'No vendors are waiting for an RFQ'],
+    [!readyToSend.length, 'Save the edited rows first'])
   useEffect(() => setShowHistory(false), [machineCode])
   useEffect(() => {
     if (!showHistory) return
@@ -91,29 +96,30 @@ export function QuotationPage() {
           <SearchBox value={search} onChange={setSearch} />
           <select className={tw("toolbar-select")} aria-label="Filter by quote status" value={stage} onChange={(event) => setStage(event.target.value as Stage | 'All stages')}><option>All stages</option>{stages.map((item) => <option key={item}>{item}</option>)}</select>
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History size={16} /> Sheet history</button>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!readyToSend.length || sendingAll || mail.state === 'offline'} onClick={sendAll}><Send size={16} /> {sendingAll ? 'Sending RFQs…' : `Send all pending RFQs (${readyToSend.length})`}</button>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? `Email the RFQ for ${readyToSend.length} ${readyToSend.length === 1 ? 'part' : 'parts'}`} onClick={sendAll}><Send size={16} /> {sendingAll ? 'Sending RFQs…' : `Send all pending RFQs (${readyToSend.length})`}</button>
         </div>
       </div>
-      <div className={tw("list-meta")}><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts across {groups.length} assemblies</span></SelectionHint><span>{readyToSend.length} {readyToSend.length === 1 ? 'part has' : 'parts have'} vendors waiting for an RFQ</span></div>
+      <div className={tw("list-meta")}><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts across {groups.length} assemblies</span></SelectionHint>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span>{waiting.length} {waiting.length === 1 ? 'part has' : 'parts have'} vendors waiting for an RFQ</span>}</div>
       <ScrollableTable>
         <table className={tw("data-table quote-table")} {...sheet.tableProps}>
           <thead>
             <tr>
-              <th rowSpan={2} className={tw("sticky-col sticky-head")}>Part no.</th><th rowSpan={2}>Assembly</th><th rowSpan={2}>Part name</th><th rowSpan={2} className={tw("number-col")}>Qty</th><th rowSpan={2}>Drawing</th>
+              <th rowSpan={2} className={tw("sticky-col sticky-head")}>Part no.</th><th rowSpan={2}>Preview</th><th rowSpan={2}>Assembly</th><th rowSpan={2}>Part name</th><th rowSpan={2} className={tw("number-col")}>Qty</th><th rowSpan={2}>Drawing</th>
               {VENDOR_SLOTS.map((slot) => <th key={slot} colSpan={2} className={tw("quote-group-head")}>Vendor {slot + 1}</th>)}
               <th colSpan={2} className={tw("quote-group-head")}>Winning quotation</th>
               <th rowSpan={2}>Quote status</th><th rowSpan={2}>RFQ email</th><th rowSpan={2} className={tw("action-col")}>Open</th>
             </tr>
             <tr>{columns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.key.startsWith('vendor.') ? 'Vendor' : column.key.startsWith('price.') ? 'Price ₹' : column.label} className={`thead-sub ${column.className?.includes('quote-slot') ? 'quote-slot' : ''}`} />)}</tr>
           </thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={5 + columns.length + 3}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={6 + columns.length + 3}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const unsent = unsentVendors(flow).length
             const current = stageOf(part)
             const busy = sending[part.id] === 'rfq'
-            const pendingRow = sheet.rowPending(part.id)
+            const rowBlocker = sendBlocker(mail, [busy, 'Sending…'], [sendingAll, 'Sending RFQs…'], [sheet.rowPending(part.id), 'Save this row before sending'])
             return <tr className={tw("part-row")} key={part.id}>
               <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
+              <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
               <td><strong className={tw("part-name")}>{part.partName}</strong></td>
               <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
@@ -121,7 +127,7 @@ export function QuotationPage() {
               {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
               <td><StatusBadge tone={stageTone[current]}>{current === 'Awaiting prices' ? `${pricedCount(part)} of ${flow.selectedVendorCodes.length} priced` : current}</StatusBadge></td>
               <td>{unsent
-                ? <button className={tw("attachment-link")} type="button" disabled={pendingRow || busy || sendingAll || mail.state === 'offline'} aria-label={`Send RFQ for ${part.partNo}`} title={pendingRow ? 'Save this row before sending' : `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => sendRfqForPart(part.id, demoUsers.ppc)}><Send size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
+                ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => sendRfqForPart(part.id, demoUsers.ppc)}><Send size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
                 : flow.rfqSentAt ? <span className={tw("muted-cell")}>Sent to all · {shortDate(lastSent(part))}</span> : <span className={tw("muted-cell")}>Choose vendors</span>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>

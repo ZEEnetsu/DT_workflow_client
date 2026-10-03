@@ -1,0 +1,163 @@
+import { randomUUID } from 'node:crypto'
+import type pg from 'pg'
+import { DomainError } from '../../../shared/domain/errors.js'
+import type { AuthContext } from '../../identity/application/identity-service.js'
+
+export interface PartRecord {
+  id: string; machineCode: string; kind: 'MFG' | 'STD'; partNo: string; partName: string
+  assemblyName: string; priority: 'Urgent' | 'High' | 'Normal'; quantity: number; material: string
+  hardening: string; surfaceTreatment: string; drawnBy: string
+  drawing?: AttachmentRecord; step?: AttachmentRecord
+  /** Part picture, normally imported with the workbook row (the SolidWorks thumbnail). */
+  preview?: AttachmentRecord
+  ppc: Record<string, unknown>; revision?: number
+}
+export interface AttachmentRecord {
+  id: string; name: string; type: 'PDF' | 'STEP' | 'IMAGE'; attachedAt: string; driveFileId?: string
+  /** Picture content hash, so re-importing the same workbook leaves the preview unchanged. */
+  sha256?: string
+}
+/** Fields that hold uploaded files; sheet saves never change them. */
+export const FILE_FIELDS = ['drawing', 'step', 'preview'] as const
+export interface WorkflowState {
+  version: 3; selectedMachineCode: string; machines: { code: string; name: string; status: 'Active' | 'Completed' }[]; vendors: Record<string, unknown>[]
+  importedFiles: Record<string, Record<string, string>>; parts: PartRecord[]
+  audit: Record<string, unknown>[]; emails: Record<string, unknown>[]
+}
+const demoMachines = [
+  { code: '5069', name: 'Bolt Press Machine', status: 'Active' as const },
+  { code: '5070', name: 'Rotary Indexing Station', status: 'Active' as const },
+  { code: '5071', name: 'Conveyor Transfer Unit', status: 'Completed' as const },
+  { code: '5072', name: 'Vision Inspection Cell', status: 'Active' as const },
+]
+const demoVendors: Record<string, unknown>[] = [
+  ['VEN-001', 'Apex Precision Works', 'quotes@apexprecision.example', 'Pune'],
+  ['VEN-002', 'Meridian Toolcraft', 'sales@meridiantoolcraft.example', 'Bengaluru'],
+  ['VEN-003', 'Northstar Machining', 'rfq@northstarmachining.example', 'Faridabad'],
+  ['VEN-004', 'Kinetic Surface Tech', 'enquiry@kineticsurface.example', 'Ahmedabad'],
+  ['VEN-005', 'Blueforge Components', 'orders@blueforge.example', 'Chennai'],
+  ['VEN-006', 'Sierra Industrial Fabrication', 'quotes@sierrafab.example', 'Hyderabad'],
+  ['VEN-007', 'Prism Motion Parts', 'hello@prismmotion.example', 'Coimbatore'],
+].map(([code, name, email, city]) => ({ code, name, email, city, phone: '', gstNumber: '', address: '' }))
+export const emptyState = (): WorkflowState => ({ version: 3, selectedMachineCode: '5069', machines: process.env.APP_ENV === 'production' ? [] : demoMachines, vendors: process.env.APP_ENV === 'production' ? [] : demoVendors, importedFiles: {}, parts: [], audit: [], emails: [] })
+
+export async function readState(pool: pg.Pool): Promise<{ state: WorkflowState; version: number }> {
+  const result = await pool.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1')
+  return result.rows[0] ? { state: result.rows[0].data, version: result.rows[0].version } : { state: emptyState(), version: 0 }
+}
+
+export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowState, version: number, client: pg.PoolClient) => Promise<{ state: WorkflowState; result: T }>): Promise<T> {
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    await client.query('insert into workflow_state(id, data, version, updated_at) values(1, $1, 0, now()) on conflict (id) do nothing', [emptyState()])
+    const row = await client.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1 for update')
+    const { state, result } = await fn(row.rows[0].data, row.rows[0].version, client)
+    await client.query('update workflow_state set data=$1, version=$2, updated_at=now() where id=1', [state, row.rows[0].version + 1])
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally { client.release() }
+}
+
+export function validatePart(part: PartRecord, all: PartRecord[], previousId?: string) {
+  for (const key of ['partNo', 'partName', 'assemblyName', 'priority', 'material'] as const) {
+    if (!String(part[key] ?? '').trim()) throw new DomainError('invalid', `${key} is required on ${part.partNo || 'the part'}.`)
+  }
+  if (!['Urgent', 'High', 'Normal'].includes(part.priority)) throw new DomainError('invalid', `Invalid priority on ${part.partNo}.`)
+  if (!Number.isInteger(part.quantity) || part.quantity < 1) throw new DomainError('invalid', `Quantity must be a positive whole number on ${part.partNo}.`)
+  if (!new RegExp(`^${part.machineCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{3}-\\d{3}$`).test(part.partNo)) throw new DomainError('invalid', `Invalid part number ${part.partNo}.`)
+  if (all.some((other) => other.id !== previousId && other.machineCode === part.machineCode && other.partNo === part.partNo)) throw new DomainError('conflict', `Part number ${part.partNo} already exists.`)
+}
+
+const DESIGN_FIELDS = ['partNo', 'partName', 'assemblyName', 'priority', 'quantity', 'material', 'hardening', 'surfaceTreatment', 'drawnBy', ...FILE_FIELDS] as const
+// JSONB returns object keys in its own order, so values are compared with sorted keys.
+const canonical = (value: unknown) => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : item)
+const same = (a: unknown, b: unknown) => canonical(a) === canonical(b)
+const fieldChanges = (before: PartRecord, after: PartRecord) => Object.keys(before).filter((key) => key !== 'revision' && !same(before[key as keyof PartRecord], after[key as keyof PartRecord])).map((field) => ({ field, before: JSON.stringify(before[field as keyof PartRecord] ?? null), after: JSON.stringify(after[field as keyof PartRecord] ?? null) }))
+
+interface VendorFlow {
+  selectedVendorCodes: string[]; rfqSubject: string; rfqBody: string; rfqSentAt?: string
+  rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]
+  winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string
+}
+interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
+const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
+const defaultMaterial = (): MaterialFlow => ({ supplier: '', price: '', orderDate: '', expectedDate: '', status: 'Needed', assignedMachinist: '' })
+
+export function validatePlanning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[]): PartRecord {
+  const route = proposed.ppc?.route
+  if (!['Unassigned', 'In-house', 'Vendor'].includes(String(route))) throw new DomainError('invalid', 'Choose Unassigned, In-house, or Vendor.')
+  if (before.ppc.route !== route) {
+    const ppc = route === 'Vendor' ? { route, vendor: defaultVendor() } : route === 'In-house' ? { route, material: defaultMaterial() } : { route: 'Unassigned' }
+    return { ...proposed, ppc }
+  }
+  if (route === 'Vendor') {
+    const old = before.ppc.vendor as VendorFlow | undefined
+    const flow = proposed.ppc.vendor as VendorFlow | undefined
+    if (!flow || !Array.isArray(flow.selectedVendorCodes) || !Array.isArray(flow.quotes)) throw new DomainError('invalid', 'Vendor route details are missing.')
+    const codes = flow.selectedVendorCodes.filter(Boolean)
+    if (codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose no more than five distinct vendors.')
+    if (codes.some((code) => !vendors.some((vendor) => vendor.code === code))) throw new DomainError('invalid', 'Choose vendors from the directory.')
+    if (Object.keys(old?.rfqSentTo ?? {}).some((code) => !codes.includes(code))) throw new DomainError('invalid', 'A vendor who received the RFQ cannot be removed from this route.')
+    for (const key of ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate'] as const) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
+    if (old?.orderSentAt && (!same(flow.quotes, old.quotes) || flow.winningVendorCode !== old.winningVendorCode)) throw new DomainError('forbidden', 'The sent purchase order is final.')
+    for (const quote of flow.quotes) {
+      if (!codes.includes(quote.vendorCode) || !flow.rfqSentTo?.[quote.vendorCode]) throw new DomainError('invalid', 'A quotation needs a vendor who received the RFQ.')
+      if (quote.price && (!Number.isFinite(Number(quote.price)) || Number(quote.price) < 0)) throw new DomainError('invalid', 'Quotation price must be non-negative.')
+      if (quote.expectedDate && !/^\d{4}-\d{2}-\d{2}$/.test(quote.expectedDate)) throw new DomainError('invalid', 'Quotation delivery date is invalid.')
+    }
+    if (flow.winningVendorCode && (!codes.includes(flow.winningVendorCode) || !flow.quotes.some((quote) => quote.vendorCode === flow.winningVendorCode && quote.price))) throw new DomainError('invalid', 'The winning vendor needs a recorded price.')
+    if (!old?.orderSentAt && flow.deliveryStatus !== 'Not ordered') throw new DomainError('invalid', 'Delivery tracking begins after the order is sent.')
+    return { ...proposed, ppc: { route, vendor: { ...flow, selectedVendorCodes: codes } } }
+  }
+  if (route === 'In-house') {
+    const material = proposed.ppc.material as MaterialFlow | undefined
+    if (!material || !['Needed', 'Ordered', 'Received'].includes(material.status)) throw new DomainError('invalid', 'Invalid raw-material status.')
+    if (material.assignedMachinist && material.status !== 'Received') throw new DomainError('invalid', 'Receive raw material before assigning a Mechanist.')
+    if (material.price && (!Number.isFinite(Number(material.price)) || Number(material.price) < 0)) throw new DomainError('invalid', 'Raw-material price must be non-negative.')
+    for (const date of [material.orderDate, material.expectedDate]) if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new DomainError('invalid', 'Raw-material date is invalid.')
+    return { ...proposed, ppc: { route, material } }
+  }
+  return { ...proposed, ppc: { route: 'Unassigned' } }
+}
+
+export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet: 'Designer' | 'PPC' | 'Quotation'; parts: PartRecord[]; reason: string }) {
+  const designer = input.sheet === 'Designer'
+  const permission = designer ? 'parts.design:write' : 'parts.planning:write'
+  if (!auth.permissions.includes(permission as never)) throw new DomainError('forbidden', `Missing permission: ${permission}.`)
+  const reason = input.reason.trim()
+  if (!reason) throw new DomainError('invalid', 'Enter a reason for this save.')
+  if (!input.parts.length || input.parts.length > 500) throw new DomainError('invalid', 'Save between 1 and 500 parts.')
+  return withLockedState(pool, async (state, _, client) => {
+    const parts = [...state.parts]
+    const events: Record<string, unknown>[] = []
+    for (const proposed of input.parts) {
+      const index = parts.findIndex((part) => part.id === proposed.id)
+      if (index < 0) throw new DomainError('not_found', `Part ${proposed.id} no longer exists.`)
+      const before = parts[index]
+      if ((proposed.revision ?? 0) !== (before.revision ?? 0)) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
+      if (proposed.id !== before.id || proposed.machineCode !== before.machineCode || proposed.kind !== before.kind) throw new DomainError('invalid', 'A part cannot move between machines or lists.')
+      if (designer) {
+        if (FILE_FIELDS.some((field) => !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'Upload files through the attachment endpoint.')
+      } else {
+        if (DESIGN_FIELDS.some((field) => !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'PPC cannot edit Designer fields.')
+        if (before.kind !== 'MFG' || !before.drawing) throw new DomainError('forbidden', 'PPC can update only MFG parts with drawings.')
+      }
+      const candidate = designer ? { ...before, ...Object.fromEntries(DESIGN_FIELDS.filter((field) => !(FILE_FIELDS as readonly string[]).includes(field)).map((field) => [field, proposed[field]])) } as PartRecord : validatePlanning(before, proposed, state.vendors)
+      validatePart(candidate, parts, proposed.id)
+      const changes = fieldChanges(before, candidate)
+      if (!changes.length) continue
+      const after = { ...candidate, revision: (before.revision ?? 0) + 1 }
+      parts[index] = after
+      const event = { id: randomUUID(), partId: before.id, actor: auth.displayName, actorId: auth.userId, role: designer ? 'Designer' : 'PPC', at: new Date().toISOString(), reason, changes }
+      events.push(event)
+      await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, event.partId, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
+    }
+    return { state: { ...state, parts, audit: [...events, ...state.audit] }, result: { parts: input.parts.map((part) => parts.find((saved) => saved.id === part.id)), events } }
+  })
+}

@@ -7,6 +7,8 @@ import type { Part } from '../../domain/types'
 import { DropdownMenu } from '../components/Dropdown'
 import { cellKey, type SheetColumn, type SheetController } from './useSheet'
 
+const dropHints = { PDF: 'Drop a PDF file for the drawing.', STEP: 'Drop a .step or .stp file.', IMAGE: 'Drop a PNG or JPEG picture.' } as const
+
 /**
  * One sheet cell. Click, Shift/Ctrl+click and drag select; double-click, Enter or typing edits,
  * and the committed value fills every selected cell.
@@ -30,7 +32,9 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   const lock = applies ? column.lockReason?.(candidate) ?? null : null
   const pending = sheet.isPending(part.id, column.key)
   const issue = sheet.issueAt(key)
-  const active = sheet.active === key
+  // Only cells this role can edit take focus or show the active ring.
+  const editable = applies && !lock
+  const active = editable && sheet.active === key
   const editing = sheet.editing?.key === key ? sheet.editing : null
   const value = column.get(candidate)
   const display = column.display?.(candidate) ?? (value || <span className={tw('muted-cell')}>—</span>)
@@ -62,7 +66,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     }}
     onBlur={() => sheet.commitEdit()}
   />
-  else if (lock) content = <span className={tw('cell-locked')}><Lock size={11} aria-hidden="true" />{display}</span>
+  else if (lock) content = <span className={tw('cell-locked')}><Lock size={12} aria-hidden="true" />{display}</span>
   else if (column.kind === 'file') content = children
   else content = display
 
@@ -73,7 +77,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     data-cell={key}
     tabIndex={active ? 0 : -1}
     title={title}
-    aria-selected={sheet.isSelected(key)}
+    aria-selected={editable && sheet.isSelected(key)}
     onMouseDown={(event) => sheet.cellMouseDown(key, event)}
     onMouseEnter={() => sheet.cellMouseEnter(key)}
     onDoubleClick={(event) => sheet.cellDoubleClick(key, event)}
@@ -83,7 +87,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
       const file = event.dataTransfer.files[0]
       if (!file || !column.fileType) return
       if (acceptsFile(column.fileType, file)) sheet.setCell(part.id, column.key, file)
-      else notify('error', column.fileType === 'PDF' ? 'Drop a PDF file for the drawing.' : 'Drop a .step or .stp file.')
+      else notify('error', dropHints[column.fileType])
     } : undefined}
   >
     {prefix}{content}{suffix}
@@ -116,9 +120,9 @@ export function SheetHeader({ sheet, column, label = column.label, className = '
 /** Sticky save bar shown at the foot of the table while edits are pending; otherwise the normal foot. */
 export function SheetFooter({ sheet, children }: { sheet: SheetController; children: ReactNode }) {
   const [showNotes, setShowNotes] = useState(false)
-  const { cells, rows, reasonItems, needsBatchReason, issueCount } = sheet.summary
+  const { cells, rows, reasonItems, issueCount } = sheet.summary
   if (!cells) return <>{children}</>
-  const blocked = sheet.saving || issueCount > 0 || (needsBatchReason && !sheet.reason.trim())
+  const blocked = sheet.saving || issueCount > 0 || !sheet.reason.trim()
   return <div className={tw('sheet-footer')} role="region" aria-label="Unsaved sheet changes">
     {showNotes && reasonItems.length > 0 && <div className={tw('savebar-notes')}>
       {reasonItems.map((item) => <label key={item.key}>
@@ -131,20 +135,20 @@ export function SheetFooter({ sheet, children }: { sheet: SheetController; child
     <div className={tw('savebar')}>
       <div>
         <b>{cells} {cells === 1 ? 'cell' : 'cells'} edited</b> in {rows} {rows === 1 ? 'row' : 'rows'}
-        {reasonItems.length ? <> · <b>{reasonItems.length}</b> overwritten, one reason covers them</> : ' · first entries, no reason needed'}
+        {reasonItems.length ? <> · <b>{reasonItems.length}</b> overwritten</> : null} · reason required
         {issueCount > 0 && <> · <b>{issueCount}</b> to fix</>}
       </div>
-      {reasonItems.length > 0 && <>
+      <>
         <input
           className={tw('reason-input')}
           value={sheet.reason}
-          aria-label="Reason for overwritten values"
-          placeholder={needsBatchReason ? 'Reason for overwritten values' : 'Reason (optional, every cell has a note)'}
+          aria-label="Reason for changes"
+          placeholder="Reason for changes"
           onChange={(event) => sheet.setReason(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter' && !blocked) sheet.saveAll() }}
         />
-        <button className={tw('text-link')} type="button" aria-expanded={showNotes} onClick={() => setShowNotes((value) => !value)}>{showNotes ? 'Hide cell notes' : 'Per-cell notes'}</button>
-      </>}
+        {reasonItems.length > 0 && <button className={tw('text-link')} type="button" aria-expanded={showNotes} onClick={() => setShowNotes((value) => !value)}>{showNotes ? 'Hide cell notes' : 'Per-cell notes'}</button>}
+      </>
       <button className={tw('button button-ghost')} type="button" disabled={!sheet.canUndo} onClick={sheet.undo} title="Undo last edit (Ctrl+Z)">Undo</button>
       <button className={tw('button button-ghost')} type="button" onClick={sheet.discard}>Discard</button>
       <button className={tw('button button-primary')} type="button" disabled={blocked} onClick={sheet.saveAll}><Check size={16} /> {sheet.saving ? 'Saving…' : 'Save all'}</button>

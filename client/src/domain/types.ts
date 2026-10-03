@@ -15,10 +15,13 @@ export interface Machine {
 export interface Attachment {
   id: string
   name: string
-  type: 'PDF' | 'STEP'
+  /** IMAGE is the part preview picture (PNG or JPEG). */
+  type: 'PDF' | 'STEP' | 'IMAGE'
   attachedAt: string
   /** Google Drive (or preview store) copy, so the file is uploaded only once. */
   driveFileId?: string
+  /** Picture content hash; re-importing the same picture leaves the preview unchanged. */
+  sha256?: string
 }
 
 export interface Quote {
@@ -58,6 +61,7 @@ export interface PpcFlow {
 
 export interface Part {
   id: string
+  revision?: number
   machineCode: string
   kind: PartKind
   partNo: string
@@ -71,6 +75,8 @@ export interface Part {
   drawnBy: string
   drawing?: Attachment
   step?: Attachment
+  /** Part picture, normally imported with the workbook row (the SolidWorks thumbnail). */
+  preview?: Attachment
   ppc: PpcFlow
 }
 
@@ -126,6 +132,7 @@ export interface EmailLog {
 export interface AppState {
   version: 3
   selectedMachineCode: string
+  machines: Machine[]
   vendors: Vendor[]
   importedFiles: Record<string, Partial<Record<PartKind, string>>>
   parts: Part[]
