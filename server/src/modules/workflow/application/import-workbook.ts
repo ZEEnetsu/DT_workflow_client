@@ -103,6 +103,8 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
   const isOle = buffer.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))
   if ((suffix === 'xlsx' && !isZip) || (suffix === 'xls' && !isOle)) throw new DomainError('invalid', 'Workbook content does not match its extension.')
   const book = await parseIsolated(buffer)
+  const other = kind === 'MFG' ? 'STD' : 'MFG'
+  if (book.sheet.toUpperCase() === other) throw new DomainError('invalid', `This is an ${other} list (its sheet is named ${other}). Open the ${other} list tab, then upload it there.`)
   if (book.sheet.toUpperCase() !== kind) throw new DomainError('invalid', `The only worksheet must be named ${kind}.`)
   const expected = HEADERS[kind]
   const header = (book.rows[0] ?? []).map(clean)
@@ -119,7 +121,7 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
     const values = expected.map((_, at) => clean(cells[at]))
     values.slice(0, 6).forEach((value, at) => { if (!value) issues.push({ row, column: expected[at], message: 'Required value is blank.' }) })
     if (cells[0]?.t !== 's' && cells[0]?.t !== 'str') issues.push({ row, column: expected[0], message: 'Part number must be stored as text to preserve leading zeros.' })
-    if (!new RegExp(`^${machineCode}-\\d{3}-\\d{3}$`).test(values[0])) issues.push({ row, column: expected[0], message: `Expected ${machineCode}-001-001 format.` })
+    if (!new RegExp(`^${machineCode}-\\d{3}-\\d{3}$`).test(values[0])) issues.push({ row, column: expected[0], message: /^\d{4}-\d{3}-\d{3}$/.test(values[0]) ? `Part number must start with ${machineCode}, the selected machine.` : `Use the ${machineCode}-001-001 format (machine–assembly–part).` })
     if (seen.has(values[0])) issues.push({ row, column: expected[0], message: 'Duplicate part number in workbook.' })
     seen.add(values[0])
     if (!['Urgent', 'High', 'Normal'].includes(values[3])) issues.push({ row, column: expected[3], message: 'Use Urgent, High, or Normal.' })
@@ -134,6 +136,10 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
     rows.push({ row, part })
   }
   if (!rows.length) issues.push({ row: 2, column: 'Part no.', message: 'Workbook contains no parts.' })
+  // A workbook made for another machine fails on every row; say so once instead.
+  const machines = new Set(rows.map(({ part }) => /^(\d{4})-\d{3}-\d{3}$/.exec(part.partNo)?.[1]))
+  const [listed] = machines
+  if (machines.size === 1 && listed && listed !== machineCode) throw new DomainError('invalid', `This workbook lists parts for machine ${listed}, but machine ${machineCode} is selected. Choose machine ${listed} in the machine picker, then upload it again.`)
   issues.push(...attachPictures(book, rows))
   return { rows, issues, sha256: sha256(buffer) }
 }

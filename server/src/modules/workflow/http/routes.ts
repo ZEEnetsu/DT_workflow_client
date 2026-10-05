@@ -52,7 +52,10 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     }
     const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing)
     const ids = new Set(parts.map((part) => part.id))
-    return { ...state, parts, audit: state.audit.filter((event) => ids.has(String(event.partId))), emails: state.emails.filter((event) => ids.has(String(event.partId))) }
+    // PPC works only on drawing-ready parts but still sees how many per machine wait for a Designer PDF.
+    const awaitingDrawings: Record<string, number> = {}
+    for (const part of state.parts) if (part.kind === 'MFG' && !part.drawing) awaitingDrawings[part.machineCode] = (awaitingDrawings[part.machineCode] ?? 0) + 1
+    return { ...state, parts, awaitingDrawings, audit: state.audit.filter((event) => ids.has(String(event.partId))), emails: state.emails.filter((event) => ids.has(String(event.partId))) }
   })
 
   app.post('/parts/batch', async (request) => {

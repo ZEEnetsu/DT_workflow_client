@@ -30,6 +30,8 @@ describe('workflow API access', () => {
     expect(designer.parts[0].ppc).toEqual({ route: 'Unassigned' })
     const ppc = (await app.inject({ method: 'GET', url: '/api/workspace', headers: await signIn(app, 'ppc') })).json()
     expect(ppc.parts.map((item: PartRecord) => item.id)).toEqual(['MFG-true'])
+    // The MFG part without a drawing is counted for PPC but not sent; STD parts are never counted.
+    expect(ppc.awaitingDrawings).toEqual({ '5069': 1 })
   })
 
   it('rejects non-PPC mail and non-Designer import before touching data', async () => {

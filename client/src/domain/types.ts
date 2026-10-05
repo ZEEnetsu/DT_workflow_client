@@ -138,6 +138,8 @@ export interface AppState {
   parts: Part[]
   audit: AuditEvent[]
   emails: EmailLog[]
+  /** PPC accounts receive only drawing-ready parts; this counts the MFG parts per machine still waiting for a drawing. */
+  awaitingDrawings?: Record<string, number>
 }
 
 export interface DemoUser {

@@ -91,10 +91,12 @@ export function PpcPage() {
     (part) =>
       part.machineCode === machineCode && part.kind === "MFG" && !!part.drawing,
   );
-  const pending = state.parts.filter(
-    (part) =>
-      part.machineCode === machineCode && part.kind === "MFG" && !part.drawing,
-  );
+  const awaitingDrawing =
+    state.awaitingDrawings?.[machineCode] ??
+    state.parts.filter(
+      (part) =>
+        part.machineCode === machineCode && part.kind === "MFG" && !part.drawing,
+    ).length;
   const visible = ready.filter((part) => {
     const text =
       `${part.partNo} ${part.partName} ${part.assemblyName} ${part.material}`.toLowerCase();
@@ -175,7 +177,7 @@ export function PpcPage() {
         <StatCard
           icon={<FileText size={19} />}
           label="Awaiting drawing"
-          value={pending.length}
+          value={awaitingDrawing}
           detail="Still with Designer"
           tone="amber"
           animatedPending
@@ -235,7 +237,11 @@ export function PpcPage() {
               {groups.length} assemblies
             </span>
           </SelectionHint>
-          <span>{pending.length} parts are waiting for a Designer PDF</span>
+          <span>
+            {awaitingDrawing}{" "}
+            {awaitingDrawing === 1 ? "part is" : "parts are"} waiting for a
+            Designer PDF
+          </span>
         </div>
         <ScrollableTable>
           <table className={tw("data-table ppc-table")} {...sheet.tableProps}>
@@ -387,7 +393,11 @@ export function PpcPage() {
           </table>
           {!visible.length && (
             <div className={tw("empty-table")}>
-              No drawing-ready parts match this filter.
+              {ready.length
+                ? "No drawing-ready parts match this filter."
+                : awaitingDrawing
+                  ? `No parts are ready yet: ${awaitingDrawing} MFG ${awaitingDrawing === 1 ? "part on this machine is" : "parts on this machine are"} waiting for the Designer to attach a PDF drawing.`
+                  : "No MFG parts on this machine yet. The Designer adds them by uploading the MFG list."}
             </div>
           )}
         </ScrollableTable>

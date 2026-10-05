@@ -57,12 +57,15 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   latest.current = state
   const unsavedCells = Object.values(drafts).reduce((total, draft) => total + countCells(draft.patches), 0)
 
+  const apply = (remote: AppState) => {
+    const preferred = window.localStorage.getItem('denso-selected-machine')
+    const selectedMachineCode = remote.machines.some((machine) => machine.code === preferred) ? preferred! : remote.selectedMachineCode
+    setState({ ...remote, selectedMachineCode })
+  }
+
   const refresh = async () => {
     try {
-      const remote = await workflowState()
-      const preferred = window.localStorage.getItem('denso-selected-machine')
-      const selectedMachineCode = remote.machines.some((machine) => machine.code === preferred) ? preferred! : remote.selectedMachineCode
-      setState({ ...remote, selectedMachineCode })
+      apply(await workflowState())
       setLoadError(null)
       setReady(true)
     } catch (error) {
@@ -78,14 +81,32 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     let live = true
     workflowState().then((remote) => {
       if (!live) return
-      const preferred = window.localStorage.getItem('denso-selected-machine')
-      const selectedMachineCode = remote.machines.some((machine) => machine.code === preferred) ? preferred! : remote.selectedMachineCode
-      setState({ ...remote, selectedMachineCode })
+      apply(remote)
       setLoadError(null)
       setReady(true)
     }).catch((error) => { if (live) { setLoadError(error instanceof Error ? error.message : 'Could not load the workspace.'); setReady(false) } })
     return () => { live = false }
   }, [auth.status, auth.profile?.user.id])
+
+  // Other people's saves (a Designer import, a PPC update) appear when this window regains focus and every
+  // 30 seconds. A window with unsaved sheet edits or an email in flight keeps its data until that finishes.
+  const busy = useRef(false)
+  busy.current = unsavedCells > 0 || Object.keys(sending).length > 0
+  useEffect(() => {
+    if (auth.status !== 'signed-in' || !ready || !auth.has('parts:read')) return
+    const sync = () => {
+      if (document.visibilityState !== 'visible' || busy.current) return
+      workflowState().then((remote) => { if (!busy.current) apply(remote) }).catch(() => undefined)
+    }
+    const timer = window.setInterval(sync, 30_000)
+    window.addEventListener('focus', sync)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', sync)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [auth.status, ready])
 
   useEffect(() => {
     if (!notice) return

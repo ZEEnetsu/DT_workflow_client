@@ -13,10 +13,10 @@ const profile: Profile = {
   comingSoon: [],
 }
 
-function renderRoute(path: string, authProfile: Profile | null = profile) {
+function renderRoute(path: string, authProfile: Profile | null = profile, state = createSeedState()) {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[path]}>
-      <AuthProvider initialProfile={authProfile}><DemoProvider initialState={createSeedState()} initialReady><App /></DemoProvider></AuthProvider>
+      <AuthProvider initialProfile={authProfile}><DemoProvider initialState={state} initialReady><App /></DemoProvider></AuthProvider>
     </MemoryRouter>,
   )
 }
@@ -74,6 +74,14 @@ describe('role routes and visible controls', () => {
       const page = renderRoute(route)
       expect(page).toMatch(/Part no\.<\/th><th[^>]*>Preview<\/th>/)
     }
+  })
+
+  it('tells PPC how many imported parts still wait for a drawing', () => {
+    // A PPC-only account receives no parts without drawings, only a count per machine.
+    const seed = createSeedState()
+    const page = renderRoute('/ppc', profile, { ...seed, parts: seed.parts.filter((part) => part.machineCode !== seed.selectedMachineCode), awaitingDrawings: { [seed.selectedMachineCode]: 4 } })
+    expect(page).toContain('4 parts are waiting for a Designer PDF')
+    expect(page).toContain('No parts are ready yet: 4 MFG parts on this machine are waiting for the Designer to attach a PDF drawing.')
   })
 
   it('routes to the vendor directory and detail screens', () => {

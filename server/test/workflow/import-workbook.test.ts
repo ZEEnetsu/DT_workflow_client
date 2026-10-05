@@ -47,7 +47,14 @@ describe('reviewed workbook parsing', () => {
     const parsed = await parseWorkbook(book('STD', [core]), 'std.xlsx', 'STD', '5069')
     expect(parsed.issues).toEqual([])
     expect(parsed.rows[0].part.kind).toBe('STD')
-    await expect(parseWorkbook(book('MFG', [[...core, '', '', '']]), 'mfg.xlsx', 'STD', '5069')).rejects.toThrow(/worksheet must be named STD/)
+    await expect(parseWorkbook(book('MFG', [[...core, '', '', '']]), 'mfg.xlsx', 'STD', '5069')).rejects.toThrow('This is an MFG list (its sheet is named MFG). Open the MFG list tab, then upload it there.')
+  })
+
+  it('names the machine when a workbook belongs to a different one', async () => {
+    await expect(parseWorkbook(sampleWorkbook('5070', 'MFG')!, 'Denso-5070-MFG-sample.xlsx', 'MFG', '5069')).rejects.toThrow('This workbook lists parts for machine 5070, but machine 5069 is selected. Choose machine 5070 in the machine picker, then upload it again.')
+    const mixed = await parseWorkbook(book('STD', [core, ['5070-001-002', 'Bolt', 'Main frame', 'Normal', 4, 'Steel'], ['M8 bolt', 'Bolt', 'Main frame', 'Normal', 4, 'Steel']]), 'std.xlsx', 'STD', '5069')
+    expect(mixed.issues).toContainEqual({ row: 3, column: 'Part no.', message: 'Part number must start with 5069, the selected machine.' })
+    expect(mixed.issues).toContainEqual({ row: 4, column: 'Part no.', message: 'Use the 5069-001-001 format (machine–assembly–part).' })
   })
 
   it('rejects renamed content and unsupported extensions', async () => {
