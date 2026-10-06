@@ -22,7 +22,7 @@ describe('role permissions (RBAC matrix)', () => {
   })
 
   it('leaves roles without screens empty, so their dashboards show as coming soon', () => {
-    for (const role of ['director', 'mechanist', 'quality', 'assembly', 'electrical'] as const) expect(ROLE_PERMISSIONS[role]).toEqual([])
+    for (const role of ['mechanist', 'quality', 'assembly', 'electrical'] as const) expect(ROLE_PERMISSIONS[role]).toEqual([])
     expect(comingSoonFor(['mechanist'])).toEqual([{ role: 'mechanist', label: 'Mechanist' }])
     expect(ROLES).toHaveLength(8)
   })

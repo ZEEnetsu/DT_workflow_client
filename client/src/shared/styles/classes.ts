@@ -1,4 +1,5 @@
 // Class recipes expand to Tailwind utilities; no semantic CSS selectors are emitted.
+export const scrollbar = '[scrollbar-width:thin] [scrollbar-color:var(--scrollbar-thumb)_var(--scrollbar-track)] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-[var(--scrollbar-track)] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--scrollbar-thumb)] [&::-webkit-scrollbar-thumb:hover]:bg-[var(--scrollbar-hover)] [&::-webkit-scrollbar-corner]:bg-transparent [&_*::-webkit-scrollbar]:w-2 [&_*::-webkit-scrollbar]:h-2 [&_*::-webkit-scrollbar-thumb]:rounded-full [&_*::-webkit-scrollbar-thumb]:bg-[var(--scrollbar-thumb)] [&_*::-webkit-scrollbar-thumb:hover]:bg-[var(--scrollbar-hover)] [&_*::-webkit-scrollbar-track]:bg-[var(--scrollbar-track)]'
 const surface = 'rounded-2xl border-0 bg-surface shadow-[var(--shadow-card)]'
 const button = 'inline-flex h-[35px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3 text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
 const fieldControl = 'min-h-[34px] w-full max-w-full rounded-md border border-line bg-input px-2.5 text-[11px] text-ink outline-none placeholder:text-muted focus:border-[var(--focus-line)] focus:shadow-[0_0_0_2px_var(--accent-soft)] disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted'
@@ -292,6 +293,7 @@ type Recipe = keyof typeof recipes
 export function tw(names: string): string {
   return names.trim().split(/\s+/).filter(Boolean).map((name) => {
     if (!(name in recipes)) throw new Error(`Unknown Tailwind class recipe: ${name}`)
-    return recipes[name as Recipe]
+    const value = recipes[name as Recipe]
+    return value.includes('overflow-') && !value.includes('scrollbar-width:none') ? `${value.replace(/\[scrollbar-color:[^\]]+\]/g, '')} ${scrollbar}` : value
   }).join(' ')
 }

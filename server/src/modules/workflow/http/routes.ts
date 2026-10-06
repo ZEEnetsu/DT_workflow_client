@@ -44,7 +44,10 @@ const batchSavePayload = z.object({ sheet: z.enum(['Designer', 'PPC', 'Quotation
 
 export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
   app.get('/workspace', { preHandler: requirePermission('parts:read') }, async (request) => {
-    const { state } = await readState(pool)
+    const { state: stored } = await readState(pool)
+    const machines = stored.machines.filter((machine) => machine.status !== 'Draft').map(({ code, name, status }) => ({ code, name, status }))
+    const published = new Set(machines.map((machine) => machine.code))
+    const state = { ...stored, machines, selectedMachineCode: published.has(stored.selectedMachineCode) ? stored.selectedMachineCode : machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)) }
     const auth = requireAuth(request)
     if (auth.permissions.includes('parts.design:write')) {
       if (auth.permissions.includes('parts.planning:write')) return state
@@ -55,7 +58,10 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     // PPC works only on drawing-ready parts but still sees how many per machine wait for a Designer PDF.
     const awaitingDrawings: Record<string, number> = {}
     for (const part of state.parts) if (part.kind === 'MFG' && !part.drawing) awaitingDrawings[part.machineCode] = (awaitingDrawings[part.machineCode] ?? 0) + 1
-    return { ...state, parts, awaitingDrawings, audit: state.audit.filter((event) => ids.has(String(event.partId))), emails: state.emails.filter((event) => ids.has(String(event.partId))) }
+    return { ...state, parts, awaitingDrawings, audit: state.audit.filter((event) => ids.has(String(event.partId))), emails: state.emails.filter((event) => {
+      const partIds = Array.isArray(event.partIds) ? event.partIds.map(String) : [String(event.partId)]
+      return partIds.every((id) => ids.has(id))
+    }) }
   })
 
   app.post('/parts/batch', async (request) => {
@@ -196,7 +202,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     const buffer = await upload.toBuffer()
     const parsed = await parseWorkbook(buffer, upload.filename, kind, machineCode)
     const { state, version } = await readState(pool)
-    if (!state.machines?.some((machine) => machine.code === machineCode)) throw new DomainError('not_found', 'Machine does not exist.')
+    if (!state.machines?.some((machine) => machine.code === machineCode && machine.status !== 'Draft')) throw new DomainError('not_found', 'Machine does not exist.')
     const issues = [...parsed.issues]
     const assemblies = new Map<string, string>()
     const names = new Map<string, string>()
@@ -262,8 +268,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
         await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, after.id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
       }
       await client.query('update workflow_imports set status=$2 where id=$1', [id, 'committed'])
+      const machines = state.machines.map((machine) => machine.code === batch.machine_code ? { ...machine, codeLocked: true } : machine)
       const importedFiles = { ...state.importedFiles, [batch.machine_code]: { ...state.importedFiles[batch.machine_code], [batch.kind]: batch.filename } }
-      return { state: { ...state, parts, importedFiles, audit: [...events, ...state.audit] }, result: { addedOrUpdated: events.length, batchId: id } }
+      return { state: { ...state, machines, parts, importedFiles, audit: [...events, ...state.audit] }, result: { addedOrUpdated: events.length, batchId: id } }
     })
   })
 

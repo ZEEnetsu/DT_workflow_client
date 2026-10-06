@@ -41,7 +41,7 @@ export interface Uploads {
 export interface MailDeps {
   mailer: Mailer
   drive: DriveStore
-  mode: 'preview' | 'google'
+  mode: 'preview' | 'google' | 'simulated'
   redirectTo?: string
 }
 
@@ -59,7 +59,7 @@ export interface SendResult {
 }
 
 export interface SendResponse {
-  mode: 'preview' | 'google'
+  mode: 'preview' | 'google' | 'simulated'
   redirectedTo?: string
   links: { drawing: StoredFile; step?: StoredFile }
   results: SendResult[]
@@ -78,7 +78,7 @@ export function parsePayload<T>(schema: z.ZodType<T>, raw: unknown): T {
 }
 
 // The PDF drawing is mandatory; the STEP model is linked only when the part has one.
-async function storeDrawings(deps: MailDeps, files: RfqInput['files'], uploads: Uploads) {
+export async function storeDrawings(deps: MailDeps, files: RfqInput['files'], uploads: Uploads) {
   if (!files.drawing.fileId && !uploads.drawing) throw invalidRequest('The PDF drawing is required.')
   if (files.step && !files.step.fileId && !uploads.step) throw invalidRequest('The STEP file was named but not sent.')
   const store = async (name: string, mimeType: string, fileId?: string, buffer?: Buffer) => {

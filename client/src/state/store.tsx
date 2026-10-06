@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { requestId } from '../lib/request-id'
 import { orderBlocker, purchaseOrderNumber, unsentVendors, winningQuote } from '../domain/model'
-import { sendOrderMail, sendRfqMail } from '../lib/api'
+import { reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail } from '../lib/api'
 import { useAuth } from './auth'
 import { saveServerParts, updateServerVendor, workflowState } from '../lib/workflow-api'
-import type { AppState, DemoUser, MailResponse, Part, Vendor } from '../domain/types'
+import type { AppState, BatchMailResponse, DemoUser, MailResponse, Part, Vendor } from '../domain/types'
 
 type Notice = { text: string; kind: 'success' | 'error' } | null
 
@@ -34,6 +35,10 @@ interface DemoContextValue {
   sendOrderForPart: (partId: string, user: DemoUser) => Promise<boolean>
   /** Parts with an email in flight. */
   sending: Record<string, 'rfq' | 'order'>
+  mailBusy: boolean
+  batchResult: { machineCode: string; kind: 'rfq' | 'order'; response: BatchMailResponse } | null
+  sendAllPending: (kind: 'rfq' | 'order') => Promise<void>
+  reconcileDelivery: (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => Promise<void>
   updateVendor: (code: string, patch: Pick<Vendor, 'email' | 'phone'>, reason: string) => Promise<boolean>
   selectMachine: (code: string) => void
   drafts: Record<SheetId, SheetDraft>
@@ -52,6 +57,10 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const [notice, setNotice] = useState<Notice>(null)
   const [drafts, setDrafts] = useState(emptyDrafts)
   const [sending, setSending] = useState<Record<string, 'rfq' | 'order'>>({})
+  const [mailBusy, setMailBusy] = useState(false)
+  const [batchResult, setBatchResult] = useState<DemoContextValue['batchResult']>(null)
+  const mailGate = useRef(false)
+  const batchRequests = useRef(new Map<string, { requestId: string; excludedPartIds: string[] }>())
   // Mail replies arrive later; they are recorded against the latest state, not the one at click time.
   const latest = useRef(state)
   latest.current = state
@@ -76,7 +85,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   }
 
   useEffect(() => {
-    if (auth.status !== 'signed-in') { setReady(false); setLoadError(null); setDrafts(emptyDrafts()); setNotice(null); setSending({}); if (!initialState) setState(emptyWorkspace()); return }
+    if (auth.status !== 'signed-in') { setReady(false); setLoadError(null); setDrafts(emptyDrafts()); setNotice(null); setSending({}); setBatchResult(null); batchRequests.current.clear(); if (!initialState) setState(emptyWorkspace()); return }
     if (!auth.has('parts:read')) { if (!initialState) setState(emptyWorkspace()); setReady(true); return }
     let live = true
     workflowState().then((remote) => {
@@ -91,7 +100,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   // Other people's saves (a Designer import, a PPC update) appear when this window regains focus and every
   // 30 seconds. A window with unsaved sheet edits or an email in flight keeps its data until that finishes.
   const busy = useRef(false)
-  busy.current = unsavedCells > 0 || Object.keys(sending).length > 0
+  busy.current = unsavedCells > 0 || mailBusy || Object.keys(sending).length > 0
   useEffect(() => {
     if (auth.status !== 'signed-in' || !ready || !auth.has('parts:read')) return
     const sync = () => {
@@ -159,11 +168,13 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const sendRfqForPart = async (partId: string, user: DemoUser) => {
     const part = latest.current.parts.find((item) => item.id === partId)
     const flow = part?.ppc.vendor
-    if (!part || !flow || sending[partId]) return false
+    if (!part || !flow || mailGate.current || sending[partId]) return false
+    if (Object.values(drafts).some((draft) => draft.patches[partId])) { fail(null, 'Save this part before sending.'); return false }
     const recipients = unsentVendors(flow).map((code) => latest.current.vendors.find((vendor) => vendor.code === code)).filter((vendor): vendor is Vendor => !!vendor)
     if (!recipients.length) { fail(null, 'Every chosen vendor has already received the RFQ.'); return false }
     const missing = recipients.find((vendor) => !vendor.email)
     if (missing) { fail(null, `${missing.name} has no email address. Add it in the Vendor directory.`); return false }
+    mailGate.current = true; setMailBusy(true)
     track(partId, 'rfq')
     try {
       const response = await sendRfqMail(part, recipients, user)
@@ -171,7 +182,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       if (sent) await refresh()
       const problems = failures(response)
       const invited = response.results.some((result) => result.invited) ? ' Drive emailed an access invite to vendors without a Google account.' : ''
-      const where = response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : ''
+      const where = response.mode === 'simulated' ? ' (simulated sent; no external delivery)' : response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : ''
       if (!sent) fail(null, `RFQ not sent. ${problems.join('; ')}`)
       else setNotice({ kind: problems.length ? 'error' : 'success', text: `RFQ emailed to ${sent} of ${recipients.length} ${recipients.length === 1 ? 'vendor' : 'vendors'} for ${part.partNo}${where}.${problems.length ? ` Not sent: ${problems.join('; ')}.` : ''}${invited}` })
       return sent > 0
@@ -180,17 +191,20 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       return false
     } finally {
       track(partId, null)
+      mailGate.current = false; setMailBusy(false)
     }
   }
 
   const sendOrderForPart = async (partId: string, user: DemoUser) => {
     const part = latest.current.parts.find((item) => item.id === partId)
-    if (!part || sending[partId]) return false
+    if (!part || mailGate.current || sending[partId]) return false
+    if (Object.values(drafts).some((draft) => draft.patches[partId])) { fail(null, 'Save this part before sending.'); return false }
     const blocker = orderBlocker(part)
     if (blocker) { fail(null, blocker); return false }
     const quote = winningQuote(part.ppc.vendor!)!
     const vendor = latest.current.vendors.find((item) => item.code === quote.vendorCode)
     if (!vendor?.email) { fail(null, `${vendor?.name ?? quote.vendorCode} has no email address. Add it in the Vendor directory.`); return false }
+    mailGate.current = true; setMailBusy(true)
     track(partId, 'order')
     try {
       const response = await sendOrderMail(part, vendor, user, { poNumber: purchaseOrderNumber(part), price: quote.price, expectedDate: quote.expectedDate })
@@ -203,7 +217,40 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       return false
     } finally {
       track(partId, null)
+      mailGate.current = false; setMailBusy(false)
     }
+  }
+
+  const sendAllPending = async (kind: 'rfq' | 'order') => {
+    if (mailGate.current) return
+    const machineCode = latest.current.selectedMachineCode
+    const key = `${machineCode}:${kind}`
+    // Keep the request identity after a transport error: retry asks the server for the same dispatches.
+    let request = batchRequests.current.get(key)
+    mailGate.current = true; setMailBusy(true)
+    setNotice({ kind: 'success', text: 'Preparing combined vendor emails…' })
+    try {
+      request ??= { requestId: requestId(), excludedPartIds: [...new Set(Object.values(drafts).flatMap((draft) => Object.keys(draft.patches)))] }
+      batchRequests.current.set(key, request)
+      const response = await sendBatchMail(kind, machineCode, request.requestId, request.excludedPartIds)
+      batchRequests.current.delete(key)
+      setBatchResult({ machineCode, kind, response })
+      const sent = response.results.filter((result) => result.ok).length
+      setNotice({ kind: response.results.some((result) => !result.ok) ? 'error' : 'success', text: sent ? `${sent} vendor email${sent === 1 ? '' : 's'} ${response.mode === 'simulated' ? 'simulated sent' : 'sent'}. See the result above the sheet.` : 'No emails sent. See skipped parts or vendor failures above the sheet.' })
+      await refresh()
+    } catch (error) { fail(error, 'Could not complete the combined send. Retry to retrieve its saved outcome.') }
+    finally { mailGate.current = false; setMailBusy(false) }
+  }
+
+  const reconcileDelivery = async (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => {
+    if (mailGate.current) return
+    mailGate.current = true; setMailBusy(true)
+    try {
+      const outcome = await reconcileMail(id, delivery, messageId)
+      setBatchResult((current) => current && { ...current, response: { ...current.response, results: current.response.results.map((result) => result.dispatchId === id ? outcome : result) } })
+      await refresh()
+    } catch (error) { fail(error, 'Could not record the mailbox review.') }
+    finally { mailGate.current = false; setMailBusy(false) }
   }
 
   const updateVendor = async (code: string, patch: Pick<Vendor, 'email' | 'phone'>, reason: string) => {
@@ -235,7 +282,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
 
   return <DemoContext.Provider value={{
     state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
-    savePart, saveParts, sendRfqForPart, sendOrderForPart, sending, updateVendor, selectMachine,
+    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, reconcileDelivery, mailBusy, batchResult, sending, updateVendor, selectMachine,
     drafts, setPatches, undoPatches, clearPatches,
   }}>
     {children}

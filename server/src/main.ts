@@ -31,6 +31,7 @@ await app.listen({ port: config.port, host: '127.0.0.1' })
 console.log(`API on http://127.0.0.1:${config.port} · docs at /api/docs`)
 console.log(`Accounts: ${accounts}`)
 console.log(`Mail: ${config.mail.mode}${config.mail.redirectTo ? ` · test redirect to ${config.mail.redirectTo}` : ''} · sign-in required`)
+if (config.mail.mode === 'simulated') console.log('Simulated vendor messages are saved locally; no external emails are sent.');
 if (config.mail.mode === 'preview') console.log(`Preview emails are written to ${config.mail.outboxDir}; nothing is delivered.`)
 
 // Expired sessions are already refused; this just keeps the table small.

@@ -8,5 +8,5 @@ export function createMailDeps(mail: Config['mail'], publicUrl: string): MailDep
   if (mail.mode === 'google' && mail.google) {
     return { mode: 'google', redirectTo: mail.redirectTo, mailer: new GmailMailer(mail.google, mail.fromName, mail.fromAddress), drive: new GoogleDrive(mail.google) }
   }
-  return { mode: 'preview', redirectTo: mail.redirectTo, mailer: new PreviewMailer(mail.outboxDir, mail.fromName), drive: new PreviewDrive(mail.outboxDir, publicUrl) }
+  return { mode: mail.mode === 'simulated' ? 'simulated' : 'preview', redirectTo: mail.mode === 'simulated' ? undefined : mail.redirectTo, mailer: new PreviewMailer(mail.outboxDir, mail.fromName, mail.mode === 'simulated' ? 'simulated' : 'preview'), drive: new PreviewDrive(mail.outboxDir, publicUrl) }
 }

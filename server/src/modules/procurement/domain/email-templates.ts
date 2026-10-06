@@ -154,3 +154,34 @@ export function orderEmail({ part, vendorName, links, sender, order }: { part: P
   })
   return { subject: `Purchase order ${order.poNumber} · ${part.partNo} · ${part.partName}`, ...body }
 }
+
+export interface CombinedLine {
+  part: PartDetails
+  links: FileLink[]
+  price?: string
+  expectedDate?: string
+}
+
+/** One vendor's complete parts list, with an accessible HTML table and a plain-text alternative. */
+export function combinedEmail(kind: 'RFQ' | 'ORDER', machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string): EmailContent {
+  const title = kind === 'RFQ' ? `Request for quotation · Machine ${machineCode}` : `Purchase order ${poNumber} · Machine ${machineCode}`
+  const intro = kind === 'RFQ' ? 'Please provide your quotation for the following parts, using the linked drawings.' : 'Please manufacture the following parts to the linked drawings and confirm the agreed prices and delivery dates by reply.'
+  const sorted = [...lines].sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
+  const headers = ['Part no.', 'Part name', 'Quantity', 'Material', 'Hardening', 'Surface treatment', ...(kind === 'ORDER' ? ['Agreed price', 'Required delivery'] : []), 'Drawings']
+  const td = (value: string) => `<td style="padding:10px;border-bottom:1px solid ${LINE};vertical-align:top;font-size:13px">${value}</td>`
+  let assembly = ''
+  const rows = sorted.map((line) => {
+    const key = `${line.part.partNo.split('-')[1]} · ${line.part.assemblyName}`
+    const heading = key === assembly ? '' : `<tr><th colspan="${headers.length}" style="padding:12px 10px;text-align:left;background:#f0f2fc;color:${BRAND}">Assembly ${escapeHtml(key)}</th></tr>`
+    assembly = key
+    const values = [line.part.partNo, line.part.partName, String(line.part.quantity), line.part.material, shown(line.part.hardening), shown(line.part.surfaceTreatment), ...(kind === 'ORDER' ? [rupees(line.price!), longDate(line.expectedDate!)] : [])]
+    return `${heading}<tr>${values.map((value) => td(escapeHtml(value))).join('')}${td(line.links.map((link) => `<a href="${escapeHtml(link.url)}" style="color:${BRAND}">${escapeHtml(link.label)} · ${escapeHtml(link.name)}</a>`).join('<br>'))}</tr>`
+  }).join('')
+  const text = [title, '', `Dear ${vendorName},`, '', intro, '', ...sorted.flatMap((line) => [
+    `Assembly: ${line.part.assemblyName}`, ...detailRows(line.part).map(([label, value]) => `${label}: ${value}`),
+    ...(kind === 'ORDER' ? [`Agreed price: ${rupees(line.price!)}`, `Required delivery: ${longDate(line.expectedDate!)}`] : []),
+    ...line.links.map((link) => `${line.part.partNo} · ${link.label} (${link.name}): ${link.url}`), '',
+  ]), 'Regards,', sender.name, `${sender.role} · Denso Tech`].join('\n')
+  const html = `<!doctype html><html><body style="background:#f4f4f6;padding:24px;font-family:Manrope,Segoe UI,Arial,sans-serif;color:${INK}"><div style="max-width:1100px;margin:auto;background:white;border-radius:14px;overflow:hidden"><div style="padding:20px;background:#141619;color:white;font-weight:800">DENSO TECH · PRODUCTION PLANNING</div><div style="padding:24px"><h2 style="color:${BRAND}">${escapeHtml(title)}</h2><p>Dear ${escapeHtml(vendorName)},</p><p>${escapeHtml(intro)}</p><table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse"><thead><tr>${headers.map((header) => `<th scope="col" style="text-align:left;padding:10px;border-bottom:2px solid ${LINE}">${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table><p>Regards,<br><strong>${escapeHtml(sender.name)}</strong><br>PPC · Denso Tech</p><p style="font-size:12px;color:${MUTED}">Drawing links are shared only with this email address.</p></div></div></body></html>`
+  return { subject: `${title} · ${lines.length} ${lines.length === 1 ? 'part' : 'parts'}`, html, text }
+}

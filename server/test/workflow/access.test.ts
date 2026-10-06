@@ -11,7 +11,7 @@ const part = (kind: 'MFG' | 'STD', drawn: boolean): PartRecord => ({
 })
 
 describe('workflow API access', () => {
-  const pool = { query: async () => ({ rows: [{ data: { ...emptyState(), parts: [part('MFG', true), part('MFG', false), part('STD', false)] }, version: 1 }] }) } as unknown as pg.Pool
+  const pool = { query: async () => ({ rows: [{ data: { ...emptyState(), machines: [{ code: '5069', name: 'Test machine', status: 'Active' }], parts: [part('MFG', true), part('MFG', false), part('STD', false)] }, version: 1 }] }) } as unknown as pg.Pool
 
   it('requires a session and prevents blank roles and Admin from reading parts', async () => {
     const { app } = await testApp({ pool })

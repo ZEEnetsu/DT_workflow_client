@@ -7,6 +7,7 @@ import { groupPartsByAssembly } from '../../domain/grouping'
 import { orderBlocker, winningQuote } from '../../domain/model'
 import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { BatchMailSummary } from './BatchMailSummary'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
 import { AttachmentButton, DemoHint, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
@@ -16,25 +17,18 @@ const orderState = (part: Part): OrderState => !part.ppc.vendor?.orderSentAt ? '
 
 /** Locked winning quotations, ready for the purchase-order email. */
 export function OrderPage() {
-  const { state, sendOrderForPart, sending } = useDemo()
+  const { state, sendOrderForPart, sending, sendAllPending, mailBusy } = useDemo()
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<OrderState | 'All orders'>('All orders')
-  const [sendingAll, setSendingAll] = useState(false)
   const machineCode = state.selectedMachineCode
   const winners = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor?.winningVendorCode)
   const visible = winners.filter((part) => `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'All orders' || orderState(part) === filter))
   const groups = groupPartsByAssembly(visible)
   const ready = winners.filter((part) => !orderBlocker(part))
-  const sendAllBlocker = sendBlocker(mail, [sendingAll, 'Sending orders…'], [!ready.length, 'No winning quotation is ready to order'])
+  const sendAllBlocker = sendBlocker(mail, [mailBusy, 'Sending emails…'], [!winners.some((part) => !part.ppc.vendor?.orderSentAt), 'No winning quotation is pending'])
   const count = (value: OrderState) => winners.filter((part) => orderState(part) === value).length
   const vendorOf = (code?: string) => state.vendors.find((vendor) => vendor.code === code)
-
-  const sendAll = async () => {
-    setSendingAll(true)
-    for (const part of ready) await sendOrderForPart(part.id, demoUsers.ppc)
-    setSendingAll(false)
-  }
 
   return <>
     <PageHeading eyebrow={`PPC / SOURCING / ${machineCode}`} title="Order" description="Send the purchase order for every locked winning quotation, with the drawings shared from Google Drive." aside={<Link className={tw("button button-secondary")} to="/ppc/quotations"><Award size={16} /> Get quotation <ArrowUpRight size={15} /></Link>} />
@@ -52,9 +46,10 @@ export function OrderPage() {
         <div className={tw("toolbar-right")}>
           <SearchBox value={search} onChange={setSearch} />
           <select className={tw("toolbar-select")} aria-label="Filter by order status" value={filter} onChange={(event) => setFilter(event.target.value as OrderState | 'All orders')}><option>All orders</option><option>To send</option><option>Sent</option><option>Delivered</option></select>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? `Email ${ready.length} purchase ${ready.length === 1 ? 'order' : 'orders'}`} onClick={sendAll}><Send size={16} /> {sendingAll ? 'Sending orders…' : `Send all pending orders (${ready.length})`}</button>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('order')}><Send size={16} /> {mailBusy ? 'Sending emails…' : `Send all pending orders (${winners.filter((part) => !part.ppc.vendor?.orderSentAt).length})`}</button>
         </div>
       </div>
+      <BatchMailSummary kind="order" />
       <div className={tw("list-meta")}><span><b>{visible.length}</b> of {winners.length} winning quotations across {groups.length} assemblies</span>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span>{ready.length} ready to order</span>}</div>
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
@@ -65,7 +60,7 @@ export function OrderPage() {
             const vendor = vendorOf(flow.winningVendorCode)
             const blocker = orderBlocker(part)
             const busy = sending[part.id] === 'order'
-            const rowBlocker = sendBlocker(mail, [!!blocker, blocker ?? ''], [busy, 'Sending…'], [sendingAll, 'Sending orders…'])
+            const rowBlocker = sendBlocker(mail, [!!blocker, blocker ?? ''], [busy || mailBusy, 'Sending emails…'])
             return <tr className={tw("part-row")} key={part.id}>
               <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
               <td><PartPreview part={part} /></td>

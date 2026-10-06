@@ -10,11 +10,11 @@ const safeName = (value: string) => path.basename(value).replace(/[^\w.\- ]+/g, 
 
 /** Development mailer: writes each message to outbox/ as .eml (openable in any mail app) and .html. */
 export class PreviewMailer implements Mailer {
-  constructor(private outboxDir: string, private fromName: string) {}
+  constructor(private outboxDir: string, private fromName: string, private mode: 'preview' | 'simulated' = 'preview') {}
 
   async send(mail: OutgoingMail) {
     await mkdir(this.outboxDir, { recursive: true })
-    const messageId = `preview-${randomUUID()}`
+    const messageId = `${this.mode}-${randomUUID()}`
     const base = path.join(this.outboxDir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${slug(`${mail.to}-${mail.subject}`)}`)
     const mime = await composeMime(mail, fromHeader(this.fromName, 'ppc@preview.local'))
     await writeFile(`${base}.eml`, mime)

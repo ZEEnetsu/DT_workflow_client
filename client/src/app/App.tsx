@@ -26,6 +26,7 @@ import {
   Truck,
   X,
 } from "lucide-react";
+import { DirectorPage } from "../features/director/Director";
 import { DesignerPage } from "../features/designer/Designer";
 import { PpcPage } from "../features/ppc/Ppc";
 import { QuotationPage } from "../features/ppc/Quotations";
@@ -40,7 +41,7 @@ import { useScrollEdges } from "../shared/components/useScrollEdges";
 import { useDemo } from "../state/store";
 
 const blankRoles: { role: Role; label: string }[] = [
-  { role: 'director', label: 'Director' }, { role: 'admin', label: 'Admin' },
+ { role: 'admin', label: 'Admin' },
   { role: 'mechanist', label: 'Mechanist' }, { role: 'quality', label: 'Quality' },
   { role: 'assembly', label: 'Assembly' }, { role: 'electrical', label: 'Electrical' },
 ];
@@ -98,6 +99,8 @@ export function App() {
   return <WorkspaceApp />;
 }
 
+function NoPublishedMachine() { return <section className={tw('surface') + ' p-10 text-center'}><Factory size={32} className="mx-auto mb-4 text-accent" /><h1 className="text-xl font-bold">Waiting for a published project</h1><p className="mt-3 text-sm text-muted">The Director creates and publishes the machine first. Designer can then import its MFG and STD lists.</p></section> }
+
 function BlankWorkspace() { return <div className="min-h-full" aria-label="Empty workspace" /> }
 
 function WorkspaceApp() {
@@ -117,7 +120,7 @@ function WorkspaceApp() {
   const inPpc = location.pathname.startsWith("/ppc");
   const [ppcOpen, setPpcOpen] = useState(inPpc);
   const blankSection = blankRoles.find(({ role }) => location.pathname === `/${role}`)?.label;
-  const section = blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
+  const section = location.pathname.startsWith("/director") ? "Director" : blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
     ? "Designer"
     : location.pathname.includes("/vendors")
       ? "Vendor directory"
@@ -334,6 +337,7 @@ function WorkspaceApp() {
               </NavLink>
             </div>
           </div>}
+          {has('projects:read') && <NavLink to="/director" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
           {blankRoles.some(({ role }) => profile?.user.roles.includes(role)) && <div className={tw("nav-label future-label")}>WORKSPACES</div>}
           {blankRoles.filter(({ role }) => profile?.user.roles.includes(role)).map(({ role, label }) => (
             <NavLink
@@ -355,7 +359,7 @@ function WorkspaceApp() {
             <ShieldCheck size={18} />
             <div>
               <strong>Traceable changes</strong>
-              <span>Every save is logged; overwrites keep a reason.</span>
+              <span>Every saved change keeps its history.</span>
             </div>
           </div>
         </div>
@@ -383,10 +387,13 @@ function WorkspaceApp() {
           <Routes>
             <Route path="/" element={<Navigate to={initialPath} replace />} />
             <Route path="/login" element={<Navigate to={initialPath} replace />} />
-            <Route path="/designer" element={canDesigner ? <DesignerPage /> : <AccessDenied />} />
-            <Route path="/ppc" element={canPpc ? <PpcPage /> : <AccessDenied />} />
-            <Route path="/ppc/quotations" element={canPpc ? <QuotationPage /> : <AccessDenied />} />
-            <Route path="/ppc/orders" element={canPpc ? <OrderPage /> : <AccessDenied />} />
+            <Route path="/director/*" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
+            <Route path="/director/projects/:code" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
+            <Route path="/director/projects/:code/edit" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
+            <Route path="/designer" element={canDesigner ? (state.machines.length ? <DesignerPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/vendors" element={canPpc ? <VendorListPage /> : <AccessDenied />} />
             <Route path="/ppc/vendors/:code" element={canPpc ? <VendorDetailPage /> : <AccessDenied />} />
             {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={profile?.user.roles.includes(role) ? <BlankWorkspace /> : <AccessDenied />} />)}

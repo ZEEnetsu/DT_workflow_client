@@ -182,12 +182,14 @@ export function PartHistory({ state, part }: { state: AppState; part: Part }) {
   </div>
 }
 
-const deliveryNote = { google: 'Delivered through Gmail', preview: 'Preview only: saved in server/outbox, not delivered', sample: 'Sample record: no email was sent' }
+const deliveryNote = {
+  simulated: 'Simulated sent · no external delivery.', google: 'Delivered through Gmail', preview: 'Preview only: saved in server/outbox, not delivered', sample: 'Sample record: no email was sent' }
 
 /** Body of one email record: recipient, drawing links, and whether it was really delivered. */
 export function EmailRecordDetail({ email }: { email: EmailLog }) {
   return <div className={tw("email-detail")}>
     <b>{email.subject}</b>
+    {email.poNumber && <small>Purchase order: {email.poNumber}</small>}
     <pre>{email.body}</pre>
     {email.to && <small>To: {email.to}{email.messageId ? ` · message ${email.messageId}` : ''}</small>}
     {!!email.links?.length && <small>Drawings: {email.links.map((link, index) => <span key={link.url}>{index ? ' · ' : ''}<a className={tw("attachment-link")} href={link.url} target="_blank" rel="noreferrer">{link.label}</a></span>)}</small>}

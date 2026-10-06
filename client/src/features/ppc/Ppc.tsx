@@ -1,4 +1,5 @@
 import { tw } from "../../shared/styles/classes";
+import { emailPartIds } from '../../domain/mail';
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
@@ -463,7 +464,7 @@ function RowButton({
 function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
   const { state } = useDemo();
   const flow = part.ppc.vendor;
-  const emailLog = state.emails.filter((email) => email.partId === part.id);
+  const emailLog = state.emails.filter((email) => emailPartIds(email).includes(part.id));
   const vendorName = (code: string) =>
     state.vendors.find((vendor) => vendor.code === code)?.name ?? code;
 

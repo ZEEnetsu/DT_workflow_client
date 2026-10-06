@@ -33,3 +33,27 @@ export const workflowImports = pgTable('workflow_imports', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 })
+
+export const workflowMailBatches = pgTable('workflow_mail_batches', {
+  id: uuid('id').primaryKey(),
+  actorId: uuid('actor_id').notNull(),
+  machineCode: text('machine_code').notNull(),
+  kind: text('kind').notNull(),
+  excludedIds: jsonb('excluded_ids').notNull(),
+  skippedIds: jsonb('skipped_ids').notNull(),
+  dispatchIds: jsonb('dispatch_ids').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+})
+
+export const workflowMailDispatches = pgTable('workflow_mail_dispatches', {
+  id: uuid('id').primaryKey(),
+  machineCode: text('machine_code').notNull(),
+  kind: text('kind').notNull(),
+  vendorCode: text('vendor_code').notNull(),
+  status: text('status').notNull(),
+  // Rejected order revisions keep their PO number and immutable earlier snapshots.
+  poNumber: text('po_number'),
+  data: jsonb('data').notNull(),
+  outcome: jsonb('outcome'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+})

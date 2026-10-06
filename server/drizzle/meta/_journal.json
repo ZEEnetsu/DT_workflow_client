@@ -15,6 +15,20 @@
       "when": 1791010261062,
       "tag": "0001_familiar_mimic",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791198865434,
+      "tag": "0002_combined_mail_dispatches",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791268468184,
+      "tag": "0003_project_metadata",
+      "breakpoints": true
     }
   ]
 }

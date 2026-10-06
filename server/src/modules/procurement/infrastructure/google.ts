@@ -44,7 +44,7 @@ export class GoogleDrive implements DriveStore {
   }
 
   async ensureFile(file: FileInput): Promise<StoredFile> {
-    if (file.fileId) {
+    if (file.fileId && !/^(preview|simulated)-/.test(file.fileId)) {
       try {
         const existing = await this.api.files.get({ fileId: file.fileId, fields: 'id,webViewLink,trashed' })
         if (existing.data.id && existing.data.webViewLink && !existing.data.trashed) return { fileId: existing.data.id, url: existing.data.webViewLink }

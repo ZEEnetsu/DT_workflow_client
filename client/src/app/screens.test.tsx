@@ -22,6 +22,14 @@ function renderRoute(path: string, authProfile: Profile | null = profile, state 
 }
 
 describe('role routes and visible controls', () => {
+  it('guides Designer and PPC when no project has been published', () => {
+    const state = { ...createSeedState(), machines: [], parts: [], selectedMachineCode: '' }
+    for (const route of ['/designer', '/ppc', '/ppc/quotations', '/ppc/orders']) {
+      const page = renderRoute(route, profile, state)
+      expect(page).toContain('Waiting for a published project')
+      expect(page).not.toContain('Send all pending')
+    }
+  })
   it('shows the shared login and protects a direct workspace URL', () => {
     expect(renderRoute('/login', null)).toContain('Every part has a history.')
     expect(renderRoute('/login?switch=1', null)).toContain('Switch account.')
@@ -42,8 +50,8 @@ describe('role routes and visible controls', () => {
   })
 
   it('renders one empty component for unfinished role routes', () => {
-    const director: Profile = { ...profile, user: { ...profile.user, roles: ['director'] }, permissions: [], workspaces: [{ key: 'director', label: 'Director', path: '/director' }] }
-    const page = renderRoute('/director', director)
+    const director: Profile = { ...profile, user: { ...profile.user, roles: ['admin'] }, permissions: [], workspaces: [{ key: 'admin', label: 'Admin', path: '/admin' }] }
+    const page = renderRoute('/admin', director)
     expect(page).toContain('aria-label="Empty workspace"')
     expect(page).not.toContain('Design control')
   })
@@ -152,5 +160,16 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('5069-003-002')
     expect(page).toContain('Meridian Toolcraft')
     expect(page).toContain('aria-label="Send order for 5069-003-002"')
+  })
+
+  it('counts grouped parts without counting the combined email multiple times in vendor history', () => {
+    const state = createSeedState()
+    const parts = state.parts.filter((part) => part.machineCode === state.selectedMachineCode).slice(0, 2)
+    state.emails = [{ id: 'combined-email', partIds: parts.map((part) => part.id), vendorCode: 'VEN-001', kind: 'RFQ', subject: 'Combined RFQ two parts', body: 'Two requested parts', attachmentNames: [], actor: 'PPC', at: '2026-10-05', mode: 'preview' }]
+    const vendor = renderRoute('/ppc/vendors/VEN-001', profile, state)
+    expect(vendor).toContain('2 parts')
+    expect(vendor.match(/Combined RFQ two parts/g)).toHaveLength(2) // Summary and expanded body of one history entry.
+    expect(vendor).toContain(parts[0].partNo)
+    expect(vendor).toContain(parts[1].partNo)
   })
 })

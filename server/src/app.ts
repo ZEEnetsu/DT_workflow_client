@@ -10,6 +10,7 @@ import { DomainError } from './shared/domain/errors.js'
 import { registerErrorHandler } from './shared/http/errors.js'
 import type { IdentityService } from './modules/identity/application/identity-service.js'
 import type pg from 'pg'
+import { projectRoutes } from './modules/workflow/http/projects.routes.js'
 import { workflowRoutes } from './modules/workflow/http/routes.js'
 import { secureMailRoutes } from './modules/workflow/http/secure-mail.routes.js'
 import { adminUsersRoutes } from './modules/identity/http/admin-users.routes.js'
@@ -67,7 +68,10 @@ export async function buildApp({ config, mail, identity, pool, logger = false }:
   // ---- procurement: RFQ and order emails ----
   if (pool && identity) await app.register(secureMailRoutes, { prefix: '/api/mail', pool, deps: mail, fromName: config.mail.fromName })
   else await app.register(mailRoutes, { prefix: '/api/mail', deps: mail, fromName: config.mail.fromName, requiresAuth: identity ? config.mail.requiresAuth : true })
-  if (pool && identity) await app.register(workflowRoutes, { prefix: '/api', pool })
+  if (pool && identity) {
+    await app.register(workflowRoutes, { prefix: '/api', pool })
+    await app.register(projectRoutes, { prefix: '/api', pool })
+  }
 
   return app
 }

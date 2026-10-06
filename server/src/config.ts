@@ -8,7 +8,7 @@ const flag = (fallback: boolean) => z.preprocess(blankToUndefined, z.enum(['true
 const schema = z.object({
   APP_ENV: z.enum(['demo', 'staging', 'production']).default('demo'),
   // Mail (procurement module)
-  MAIL_MODE: z.enum(['preview', 'google']).default('preview'),
+  MAIL_MODE: z.enum(['preview', 'google', 'simulated']).default('preview'),
   MAIL_FROM_NAME: z.preprocess(blankToUndefined, z.string().trim().default('Denso Tech PPC')),
   MAIL_FROM_ADDRESS: z.preprocess(blankToUndefined, z.email().optional()),
   MAIL_REDIRECT_TO: z.preprocess(blankToUndefined, z.email().optional()),
@@ -35,7 +35,7 @@ export interface Config {
   port: number
   publicUrl: string
   mail: {
-    mode: 'preview' | 'google'
+    mode: 'preview' | 'google' | 'simulated'
     fromName: string
     fromAddress?: string
     /** Test switch: every email and Drive share goes here instead of the vendor. */
@@ -64,6 +64,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, rootDir = proce
   }
   const values = parsed.data
   if (values.APP_ENV === 'production') {
+    if (values.MAIL_MODE === 'simulated') throw new Error('Simulated mail is restricted to demo/staging.');
     if (values.DEFAULT_USER_PASSWORD) throw new Error('Production must use individual account passwords; remove DEFAULT_USER_PASSWORD.')
     if (!values.DATABASE_URL || !values.S3_BUCKET || !values.COOKIE_SECURE) throw new Error('Production requires DATABASE_URL, S3_BUCKET, and COOKIE_SECURE=true.')
     if (values.ALLOWED_ORIGINS.split(',').some((origin) => !origin.trim().startsWith('https://'))) throw new Error('Production ALLOWED_ORIGINS must use HTTPS.')
@@ -80,7 +81,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, rootDir = proce
       mode: values.MAIL_MODE,
       fromName: values.MAIL_FROM_NAME,
       fromAddress: values.MAIL_FROM_ADDRESS,
-      redirectTo: values.MAIL_REDIRECT_TO,
+      redirectTo: values.MAIL_MODE === 'simulated' ? undefined : values.MAIL_REDIRECT_TO,
       requiresAuth: values.MAIL_REQUIRES_AUTH,
       google: clientId && clientSecret && refreshToken ? { clientId, clientSecret, refreshToken, folderId: values.GOOGLE_DRIVE_FOLDER_ID } : undefined,
       outboxDir: path.join(rootDir, 'outbox'),

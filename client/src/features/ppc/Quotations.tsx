@@ -7,6 +7,7 @@ import { groupPartsByAssembly } from '../../domain/grouping'
 import { unsentVendors } from '../../domain/model'
 import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { BatchMailSummary } from './BatchMailSummary'
 import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
 import { useSheet } from '../../shared/sheet/useSheet'
@@ -37,12 +38,11 @@ const lastSent = (part: Part) => Object.values(part.ppc.vendor?.rfqSentTo ?? {})
 
 /** Quotation sheet: up to five vendors per vendor-route part, RFQ emails per vendor, prices side by side, and the winner. */
 export function QuotationPage() {
-  const { state, sendRfqForPart, sending } = useDemo()
+  const { state, sendRfqForPart, sending, sendAllPending, mailBusy } = useDemo()
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
   const [stage, setStage] = useState<Stage | 'All stages'>('All stages')
   const [showHistory, setShowHistory] = useState(false)
-  const [sendingAll, setSendingAll] = useState(false)
   const machineCode = state.selectedMachineCode
   const columns = useMemo(() => quoteColumns(state.vendors), [state.vendors])
   const vendorParts = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor)
@@ -53,12 +53,10 @@ export function QuotationPage() {
   const groups = groupPartsByAssembly(visible)
   const sheet = useSheet({ sheet: 'Quotation', user: demoUsers.ppc, rows: groups.flatMap((group) => group.parts), columns })
   const count = (value: Stage) => vendorParts.filter((part) => stageOf(part) === value).length
-  const waiting = vendorParts.filter((part) => unsentVendors(part.ppc.vendor!).length)
-  const readyToSend = waiting.filter((part) => !sheet.rowPending(part.id))
+  const waiting = vendorParts.filter((part) => !part.ppc.vendor!.orderSentAt && unsentVendors(part.ppc.vendor!).length)
   const sendAllBlocker = sendBlocker(mail,
-    [sendingAll, 'Sending RFQs…'],
-    [!waiting.length, 'No vendors are waiting for an RFQ'],
-    [!readyToSend.length, 'Save the edited rows first'])
+    [mailBusy, 'Sending emails…'],
+    [!waiting.length, 'No vendors are waiting for an RFQ'])
   useEffect(() => setShowHistory(false), [machineCode])
   useEffect(() => {
     if (!showHistory) return
@@ -70,13 +68,6 @@ export function QuotationPage() {
     setSearch('')
     setStage('All stages')
     sheet.revealCell(partId, field)
-  }
-
-  // One part at a time: each RFQ is recorded before the next one starts.
-  const sendAll = async () => {
-    setSendingAll(true)
-    for (const part of readyToSend) await sendRfqForPart(part.id, demoUsers.ppc)
-    setSendingAll(false)
   }
 
   return <>
@@ -96,9 +87,10 @@ export function QuotationPage() {
           <SearchBox value={search} onChange={setSearch} />
           <select className={tw("toolbar-select")} aria-label="Filter by quote status" value={stage} onChange={(event) => setStage(event.target.value as Stage | 'All stages')}><option>All stages</option>{stages.map((item) => <option key={item}>{item}</option>)}</select>
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History size={16} /> Sheet history</button>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? `Email the RFQ for ${readyToSend.length} ${readyToSend.length === 1 ? 'part' : 'parts'}`} onClick={sendAll}><Send size={16} /> {sendingAll ? 'Sending RFQs…' : `Send all pending RFQs (${readyToSend.length})`}</button>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('rfq')}><Send size={16} /> {mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>
         </div>
       </div>
+      <BatchMailSummary kind="rfq" />
       <div className={tw("list-meta")}><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts across {groups.length} assemblies</span></SelectionHint>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span>{waiting.length} {waiting.length === 1 ? 'part has' : 'parts have'} vendors waiting for an RFQ</span>}</div>
       <ScrollableTable>
         <table className={tw("data-table quote-table")} {...sheet.tableProps}>
@@ -113,10 +105,10 @@ export function QuotationPage() {
           </thead>
           <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={6 + columns.length + 3}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
-            const unsent = unsentVendors(flow).length
+            const unsent = flow.orderSentAt ? 0 : unsentVendors(flow).length
             const current = stageOf(part)
             const busy = sending[part.id] === 'rfq'
-            const rowBlocker = sendBlocker(mail, [busy, 'Sending…'], [sendingAll, 'Sending RFQs…'], [sheet.rowPending(part.id), 'Save this row before sending'])
+            const rowBlocker = sendBlocker(mail, [busy || mailBusy, 'Sending emails…'], [sheet.rowPending(part.id), 'Save this row before sending'])
             return <tr className={tw("part-row")} key={part.id}>
               <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
               <td><PartPreview part={part} /></td>

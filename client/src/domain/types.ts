@@ -40,6 +40,7 @@ export interface VendorFlow {
   quotes: Quote[]
   winningVendorCode?: string
   orderSentAt?: string
+  poNumber?: string
   orderDate: string
   deliveryStatus: DeliveryStatus
 }
@@ -113,7 +114,9 @@ export interface AuditEvent {
 
 export interface EmailLog {
   id: string
-  partId: string
+  partId?: string
+  partIds?: string[]
+  poNumber?: string
   vendorCode: string
   kind: 'RFQ' | 'ORDER'
   subject: string
@@ -126,7 +129,7 @@ export interface EmailLog {
   messageId?: string
   links?: { label: string; url: string }[]
   /** google: delivered by Gmail · preview: saved on the server · sample: seeded demo record */
-  mode?: 'google' | 'preview' | 'sample'
+  mode?: 'google' | 'preview' | 'simulated' | 'sample'
 }
 
 export interface AppState {
@@ -164,8 +167,24 @@ export interface MailSendResult {
 
 /** Mail server reply for an RFQ or order send (see server/src/mail/service.ts). */
 export interface MailResponse {
-  mode: 'google' | 'preview'
+  mode: 'google' | 'preview' | 'simulated'
   redirectedTo?: string | null
   links: { drawing: { fileId: string; url: string }; step?: { fileId: string; url: string } }
   results: MailSendResult[]
+}
+
+export interface BatchMailResult extends MailSendResult {
+  dispatchId: string
+  partIds: string[]
+  poNumber?: string
+  status: string
+}
+
+export interface BatchMailResponse {
+  requestId: string
+  mode: 'google' | 'preview' | 'simulated'
+  redirectedTo?: string
+  results: BatchMailResult[]
+  skippedPartIds: string[]
+  skippedParts: { id: string; partNo: string }[]
 }

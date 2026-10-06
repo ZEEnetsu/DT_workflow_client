@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import { describe, expect, it, vi } from 'vitest'
-import { emptyState, type WorkflowState } from '../../src/modules/workflow/application/state.js'
+import { demoMachines, emptyState, type WorkflowState } from '../../src/modules/workflow/application/state.js'
 import { sampleWorkbook } from '../../src/modules/workflow/application/sample-workbooks.js'
 import { multipart, signIn, testApp } from '../support/harness.js'
 
@@ -21,7 +21,7 @@ function jsonb<T>(value: T): T {
 }
 
 function importPool() {
-  let state: WorkflowState = emptyState()
+  let state: WorkflowState = { ...emptyState(), machines: demoMachines }
   let version = 0
   let batch: Record<string, unknown> | null = null
   const eventChanges: unknown[] = []

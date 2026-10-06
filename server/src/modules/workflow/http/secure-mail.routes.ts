@@ -5,7 +5,9 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { sendOrderEmail, sendRfqEmails, type MailDeps, type SendResponse } from '../../procurement/application/send-mail.js'
-import { readState, withLockedState, type PartRecord } from '../application/state.js'
+import { readState, withLockedState, withWorkflowLock, type PartRecord } from '../application/state.js'
+import { batchMailRoutes } from './batch-mail.routes.js'
+import { assertNoPendingDispatch } from '../application/batch-mail.js'
 import { getPrivate } from '../infrastructure/private-files.js'
 
 interface VendorFlow { selectedVendorCodes: string[]; rfqSubject?: string; rfqBody?: string; rfqSentAt?: string; rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string }
@@ -24,17 +26,13 @@ const partOf = (part: PartRecord) => ({ machineCode: part.machineCode, partNo: p
 const filesOf = (part: PartRecord) => ({ drawing: { name: part.drawing!.name, fileId: part.drawing!.driveFileId }, step: part.step ? { name: part.step.name, fileId: part.step.driveFileId } : undefined })
 const uploadsOf = async (part: PartRecord) => ({ drawing: await getPrivate(`attachments/${part.drawing!.id}`), step: part.step ? await getPrivate(`attachments/${part.step.id}`) : undefined })
 
-async function withMailLock<T>(pool: pg.Pool, partId: string, run: () => Promise<T>): Promise<T> {
-  const client = await pool.connect()
-  try { await client.query('select pg_advisory_lock(hashtext($1))', [partId]); return await run() }
-  finally { await client.query('select pg_advisory_unlock(hashtext($1))', [partId]); client.release() }
-}
-
 export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps; fromName: string }> = async (app, { pool, deps, fromName }) => {
+  await app.register(batchMailRoutes, { pool, deps })
   app.get('/status', { preHandler: requirePermission('rfq:send') }, async () => ({ mode: deps.mode, from: fromName, redirectTo: deps.redirectTo ?? null, ready: true, requiresAuth: true }))
 
-  const send = async (partId: string, kind: 'RFQ' | 'ORDER', auth: AuthContext): Promise<SendResponse> => withMailLock(pool, partId, async () => {
-    const { state } = await readState(pool)
+  const send = async (partId: string, kind: 'RFQ' | 'ORDER', auth: AuthContext): Promise<SendResponse> => withWorkflowLock(pool, async (connection) => {
+    await assertNoPendingDispatch(connection, partId, kind)
+    const { state } = await readState(connection)
     const part = state.parts.find((item) => item.id === partId)
     if (!part) throw new DomainError('not_found', 'Part not found.')
     const flow = flowOf(part)
@@ -65,10 +63,10 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
       const parts = [...latest.parts]; parts[index] = next
       const emails = successes.map((result) => ({ id: result.messageId ?? randomUUID(), partId, vendorCode: result.vendorCode, kind, subject: result.subject, body: result.text, attachmentNames: [part.drawing?.name, part.step?.name].filter(Boolean), actor: auth.displayName, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode, links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : [])] }))
       const changes = [{ field: kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: successes.map((result) => result.vendorCode) }]
-      const event = { id: randomUUID(), partId, actor: auth.displayName, role: 'PPC', at: new Date().toISOString(), reason: `${kind} sent`, changes }
+      const event = { id: randomUUID(), partId, actor: auth.displayName, role: 'PPC', at: new Date().toISOString(), reason: `${kind} ${deps.mode === 'simulated' ? 'simulated sent' : 'sent'}`, changes }
       await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, partId, auth.userId, auth.displayName, event.role, event.reason, JSON.stringify(changes), event.at])
       return { state: { ...latest, parts, emails: [...emails, ...latest.emails], audit: [event, ...latest.audit] }, result: undefined }
-    })
+    }, connection)
     return response
   })
 

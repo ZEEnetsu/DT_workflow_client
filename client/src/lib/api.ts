@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import type { DemoUser, MailResponse, Part, Vendor } from '../domain/types'
+import type { BatchMailResponse, BatchMailResult, DemoUser, MailResponse, Part, Vendor } from '../domain/types'
 
 export interface MailStatus {
   state: 'loading' | 'ready' | 'offline'
-  mode?: 'google' | 'preview'
+  mode?: 'google' | 'preview' | 'simulated'
   redirectTo?: string | null
 }
 
@@ -27,6 +27,20 @@ export async function sendRfqMail(part: Part, _vendors: Vendor[], _sender: DemoU
 
 export async function sendOrderMail(part: Part, _vendor: Vendor, _sender: DemoUser, _order: { poNumber: string; price: string; expectedDate: string }): Promise<MailResponse> {
   return post('/api/mail/order', part.id)
+}
+
+export async function sendBatchMail(kind: 'rfq' | 'order', machineCode: string, requestId: string, excludedPartIds: string[]): Promise<BatchMailResponse> {
+  const response = await fetch(`/api/mail/${kind}/batch`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ machineCode, requestId, excludedPartIds }), signal: AbortSignal.timeout(60_000) })
+  const body = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(body?.error ?? `Mail request failed (${response.status}).`)
+  return body as BatchMailResponse
+}
+
+export async function reconcileMail(dispatchId: string, delivery: 'sent' | 'not-sent', messageId?: string): Promise<BatchMailResult> {
+  const response = await fetch(`/api/mail/dispatches/${dispatchId}/reconcile`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ delivery, mailboxChecked: true, messageId }) })
+  const body = await response.json()
+  if (!response.ok) throw new Error(body.error ?? 'Could not record the mailbox review.')
+  return body as BatchMailResult
 }
 
 const OFFLINE_RETRY_MS = 10_000
@@ -64,6 +78,7 @@ export function mailStatusText(status: MailStatus): string {
   if (status.state === 'loading') return 'Checking the mail server…'
   if (status.state === 'offline') return `${MAIL_OFFLINE_REASON} to send emails.`
   const redirect = status.redirectTo ? ` Test switch on: every email goes to ${status.redirectTo}.` : ''
+  if (status.mode === 'simulated') return 'Simulated vendor sends: messages are recorded per vendor; no external emails are delivered.'
   return status.mode === 'google'
     ? `Emails are sent through Gmail with drawings shared from Google Drive.${redirect}`
     : `Preview mode: emails are saved in server/outbox and not delivered.${redirect}`

@@ -49,6 +49,9 @@
 :root {
   font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
   color-scheme: light;
+  --scrollbar-thumb: #bdc5d4;
+  --scrollbar-hover: #8996b3;
+  --scrollbar-track: transparent;
   --page: #f4f4f6;
   --surface: #ffffff;
   --surface-soft: #f7f8fa;
@@ -97,6 +100,9 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
+  --scrollbar-thumb: #485775;
+  --scrollbar-hover: #7384b0;
+  --scrollbar-track: transparent;
   --page: #12151e;
   --surface: #1d2330;
   --surface-soft: #252d3b;

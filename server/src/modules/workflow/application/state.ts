@@ -19,12 +19,18 @@ export interface AttachmentRecord {
 }
 /** Fields that hold uploaded files; sheet saves never change them. */
 export const FILE_FIELDS = ['drawing', 'step', 'preview'] as const
+export interface MachineRecord {
+  projectId?: string; code: string; name: string; status: 'Draft' | 'Active' | 'Completed'; revision?: number
+  expectedDeliveryDate?: string; estimatedBudget?: string; codeLocked?: boolean
+  client?: { name: string; company: string; email: string; phone: string; gst: string; address: string }
+  createdAt?: string; updatedAt?: string; publishedAt?: string; completedAt?: string
+}
 export interface WorkflowState {
-  version: 3; selectedMachineCode: string; machines: { code: string; name: string; status: 'Active' | 'Completed' }[]; vendors: Record<string, unknown>[]
+  version: 3; selectedMachineCode: string; machines: MachineRecord[]; vendors: Record<string, unknown>[]
   importedFiles: Record<string, Record<string, string>>; parts: PartRecord[]
   audit: Record<string, unknown>[]; emails: Record<string, unknown>[]
 }
-const demoMachines = [
+export const demoMachines = [
   { code: '5069', name: 'Bolt Press Machine', status: 'Active' as const },
   { code: '5070', name: 'Rotary Indexing Station', status: 'Active' as const },
   { code: '5071', name: 'Conveyor Transfer Unit', status: 'Completed' as const },
@@ -39,17 +45,32 @@ const demoVendors: Record<string, unknown>[] = [
   ['VEN-006', 'Sierra Industrial Fabrication', 'quotes@sierrafab.example', 'Hyderabad'],
   ['VEN-007', 'Prism Motion Parts', 'hello@prismmotion.example', 'Coimbatore'],
 ].map(([code, name, email, city]) => ({ code, name, email, city, phone: '', gstNumber: '', address: '' }))
-export const emptyState = (): WorkflowState => ({ version: 3, selectedMachineCode: '5069', machines: process.env.APP_ENV === 'production' ? [] : demoMachines, vendors: process.env.APP_ENV === 'production' ? [] : demoVendors, importedFiles: {}, parts: [], audit: [], emails: [] })
+export const emptyState = (): WorkflowState => ({ version: 3, selectedMachineCode: '', machines: [], vendors: process.env.APP_ENV === 'production' ? [] : demoVendors, importedFiles: {}, parts: [], audit: [], emails: [] })
 
-export async function readState(pool: pg.Pool): Promise<{ state: WorkflowState; version: number }> {
+export async function readState(pool: pg.Pool | pg.PoolClient): Promise<{ state: WorkflowState; version: number }> {
   const result = await pool.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1')
   return result.rows[0] ? { state: result.rows[0].data, version: result.rows[0].version } : { state: emptyState(), version: 0 }
 }
 
-export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowState, version: number, client: pg.PoolClient) => Promise<{ state: WorkflowState; result: T }>): Promise<T> {
+export const WORKFLOW_LOCK = 'denso-workflow-write'
+
+/** Dispatch holds this session lock while using the same connection for short durable transactions. */
+export async function withWorkflowLock<T>(pool: pg.Pool, run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect()
   try {
+    await client.query('select pg_advisory_lock(hashtext($1))', [WORKFLOW_LOCK])
+    return await run(client)
+  } finally {
+    try { await client.query('select pg_advisory_unlock(hashtext($1))', [WORKFLOW_LOCK]) }
+    finally { client.release() }
+  }
+}
+
+export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowState, version: number, client: pg.PoolClient) => Promise<{ state: WorkflowState; result: T }>, connection?: pg.PoolClient): Promise<T> {
+  const client = connection ?? await pool.connect()
+  try {
     await client.query('begin')
+    await client.query('select pg_advisory_xact_lock(hashtext($1))', [WORKFLOW_LOCK])
     await client.query('insert into workflow_state(id, data, version, updated_at) values(1, $1, 0, now()) on conflict (id) do nothing', [emptyState()])
     const row = await client.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1 for update')
     const { state, result } = await fn(row.rows[0].data, row.rows[0].version, client)
@@ -59,7 +80,7 @@ export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowStat
   } catch (error) {
     await client.query('rollback')
     throw error
-  } finally { client.release() }
+  } finally { if (!connection) client.release() }
 }
 
 export function validatePart(part: PartRecord, all: PartRecord[], previousId?: string) {
@@ -83,7 +104,7 @@ const fieldChanges = (before: PartRecord, after: PartRecord) => Object.keys(befo
 interface VendorFlow {
   selectedVendorCodes: string[]; rfqSubject: string; rfqBody: string; rfqSentAt?: string
   rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]
-  winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string
+  winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string; poNumber?: string
 }
 interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
 const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
@@ -104,7 +125,7 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     if (codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose no more than five distinct vendors.')
     if (codes.some((code) => !vendors.some((vendor) => vendor.code === code))) throw new DomainError('invalid', 'Choose vendors from the directory.')
     if (Object.keys(old?.rfqSentTo ?? {}).some((code) => !codes.includes(code))) throw new DomainError('invalid', 'A vendor who received the RFQ cannot be removed from this route.')
-    for (const key of ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate'] as const) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
+    for (const key of ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber'] as const) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
     if (old?.orderSentAt && (!same(flow.quotes, old.quotes) || flow.winningVendorCode !== old.winningVendorCode)) throw new DomainError('forbidden', 'The sent purchase order is final.')
     for (const quote of flow.quotes) {
       if (!codes.includes(quote.vendorCode) || !flow.rfqSentTo?.[quote.vendorCode]) throw new DomainError('invalid', 'A quotation needs a vendor who received the RFQ.')

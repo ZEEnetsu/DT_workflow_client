@@ -1,0 +1,70 @@
+import type pg from 'pg'
+import type { WorkflowState } from '../../src/modules/workflow/application/state.js'
+
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))) : item)) as T
+
+/** Strict query double with transaction rollback and the same shared advisory lock as PostgreSQL. */
+export function workflowPool(initial: WorkflowState) {
+  let state = copy(initial)
+  let version = 0
+  let batches = new Map<string, Record<string, unknown>>()
+  let dispatches = new Map<string, Record<string, unknown>>()
+  const events: unknown[][] = []
+  let tail = Promise.resolve()
+  const lock = async () => {
+    const previous = tail
+    let unlock!: () => void
+    tail = new Promise<void>((resolve) => { unlock = resolve })
+    await previous
+    return unlock
+  }
+  const connect = async () => {
+    let unlock: (() => void) | undefined
+    let sessionLock = false
+    let transaction = false
+    let backup: { state: WorkflowState; version: number; batches: typeof batches; dispatches: typeof dispatches; eventCount: number } | undefined
+    const snapshot = () => { backup = { state: copy(state), version, batches: new Map([...batches].map(([id, value]) => [id, copy(value)])), dispatches: new Map([...dispatches].map(([id, value]) => [id, copy(value)])), eventCount: events.length } }
+    const query = async (sql: string, values: unknown[] = []) => {
+      const rows = (value: unknown[]) => ({ rows: copy(value), rowCount: value.length })
+      if (sql.startsWith('select pg_advisory_unlock')) { unlock?.(); unlock = undefined; sessionLock = false; return rows([]) }
+      if (sql.startsWith('select pg_advisory_lock')) { unlock = await lock(); sessionLock = true; return rows([]) }
+      if (sql.startsWith('select pg_advisory_xact_lock')) { if (!sessionLock) unlock = await lock(); snapshot(); return rows([]) }
+      if (sql === 'begin') { transaction = true; if (sessionLock) snapshot(); return rows([]) }
+      if (sql === 'commit' || sql === 'rollback') {
+        if (sql === 'rollback' && backup) { state = backup.state; version = backup.version; batches = backup.batches; dispatches = backup.dispatches; events.splice(backup.eventCount) }
+        transaction = false; backup = undefined
+        if (!sessionLock) { unlock?.(); unlock = undefined }
+        return rows([])
+      }
+      if (sql.startsWith('select data, version from workflow_state')) return rows([{ data: state, version }])
+      if (sql.startsWith('insert into workflow_state')) return rows([])
+      if (sql.startsWith('update workflow_state')) { state = copy(values[0] as WorkflowState); version = Number(values[1]); return rows([]) }
+      if (sql.startsWith('insert into workflow_events')) { events.push(copy(values)); return rows([]) }
+      if (sql.startsWith('select * from workflow_mail_batches')) return rows(batches.has(String(values[0])) ? [batches.get(String(values[0]))!] : [])
+      if (sql.startsWith('insert into workflow_mail_batches')) {
+        const [id, actor_id, machine_code, kind, excluded, skipped, ids] = values
+        if (batches.has(String(id))) throw new Error('Duplicate batch')
+        batches.set(String(id), { id, actor_id, machine_code, kind, excluded_ids: JSON.parse(String(excluded)), skipped_ids: JSON.parse(String(skipped)), dispatch_ids: JSON.parse(String(ids)) }); return rows([])
+      }
+      if (sql.startsWith('select * from workflow_mail_dispatches')) {
+        if (sql.includes('where id=$1')) return rows(dispatches.has(String(values[0])) ? [dispatches.get(String(values[0]))!] : [])
+        const active = [...dispatches.values()].filter((row) => ['prepared', 'failed', 'sending', 'uncertain'].includes(String(row.status)))
+        return rows(sql.includes('machine_code=$1') ? active.filter((row) => row.machine_code === values[0] && row.kind === values[1]) : active.filter((row) => row.kind === values[0]))
+      }
+      if (sql.startsWith('insert into workflow_mail_dispatches')) {
+        const [id, machine_code, kind, vendor_code, status, po_number, data] = values
+        dispatches.set(String(id), { id, machine_code, kind, vendor_code, status, po_number, data: JSON.parse(String(data)) }); return rows([])
+      }
+      if (sql.startsWith('update workflow_mail_dispatches')) {
+        const row = dispatches.get(String(values[0]))!
+        if (sql.includes('set data=')) row.data = JSON.parse(String(values[1]))
+        else { row.status = values[1]; if (sql.includes('outcome=')) row.outcome = values[2] == null ? null : JSON.parse(String(values[2])) }
+        return rows([])
+      }
+      throw new Error(`Unexpected SQL: ${sql}`)
+    }
+    return { query, release: () => { if (transaction || unlock) throw new Error('Connection released with an active transaction/lock') } }
+  }
+  const pool = { connect, query: async (sql: string, values: unknown[] = []) => { const client = await connect(); try { return await client.query(sql, values) } finally { client.release() } } } as unknown as pg.Pool
+  return { pool, getState: () => copy(state), getDispatches: () => [...dispatches.values()].map(copy), getEvents: () => copy(events), setState: (next: WorkflowState) => { state = copy(next) } }
+}
