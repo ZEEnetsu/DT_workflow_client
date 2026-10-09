@@ -11,6 +11,18 @@ const pdf = Buffer.from('%PDF-1.4 drawing')
 const rfq = (files: object) => JSON.stringify({ part, recipients, sender, files })
 
 describe('POST /api/mail/rfq', () => {
+  it.each(['drawing', 'step'] as const)('rejects oversized %s uploads before sharing or sending', async (field) => {
+    const { app, mailer, drive } = await testApp()
+    try {
+      const response = await app.inject({ method: 'POST', url: '/api/mail/rfq', ...await multipart({ payload: rfq({ drawing: { name: 'plate.pdf' } }) }, [
+        { field, name: field === 'drawing' ? 'plate.pdf' : 'plate.step', content: Buffer.alloc(50 * 1024 + 1) },
+      ]) })
+      expect(response.statusCode).toBe(400)
+      expect(response.json().error).toContain('50 KB')
+      expect(drive.files).toHaveLength(0)
+      expect(mailer.sent).toHaveLength(0)
+    } finally { await app.close() }
+  })
   it('uploads the drawing once, shares it with each vendor, and sends one email per vendor', async () => {
     const { app, mailer, drive } = await testApp()
     const response = await app.inject({

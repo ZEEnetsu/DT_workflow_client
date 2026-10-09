@@ -1,12 +1,11 @@
 import { tw } from '../../shared/styles/classes'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, ArrowUpRight, Building2, Check, Mail, MapPin, Phone, Search, Truck, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Building2, Mail, MapPin, Phone, Search, Truck } from 'lucide-react'
 import { useDemo } from '../../state/store'
 import { emailPartIds } from '../../domain/mail'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import type { Vendor } from '../../domain/types'
-import { EmailRecordDetail, Field, PageHeading, PartPreview, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { EmailRecordDetail, PageHeading, PartPreview, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 export function VendorListPage() {
   const { state } = useDemo()
@@ -44,7 +43,6 @@ export function VendorDetailPage() {
   return <>
     <PageHeading eyebrow={`PPC / ${state.selectedMachineCode} / ${vendor.code}`} title={vendor.name} description="Parts on the selected machine sent to this vendor for quotation or ordering." aside={<Link className={tw("button button-secondary")} to="/ppc/vendors"><ArrowLeft size={16} /> All vendors</Link>} />
     <div className={tw("vendor-profile")}><div className={tw("vendor-monogram")}>{vendor.name.split(' ').slice(0, 2).map((word) => word[0]).join('')}</div><div><div className={tw("section-kicker")}>VENDOR PROFILE</div><strong>{vendor.name}</strong><span>{vendor.code}</span></div><div className={tw("vendor-contact")}><div><MapPin size={15} /> {vendor.address}</div><div><Mail size={15} /> {vendor.email}</div><div><Phone size={15} /> {vendor.phone}</div><div>GST: {vendor.gstNumber || 'Not provided'}</div></div></div>
-    <VendorContact key={`${vendor.code}-${vendor.email}-${vendor.phone}`} vendor={vendor} />
     <section className={tw("surface table-surface")}><div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>SOURCING HISTORY</span><h2>Parts sent to this vendor</h2><p>RFQ and order outcomes are recorded from sent emails.</p></div><span className={tw("count-chip")}>{records.length} parts</span></div><ScrollableTable><table className={tw("data-table vendor-parts-table")}><thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th className={tw("number-col")}>Requested</th><th>Outcome</th><th>Last activity</th><th className={tw("action-col")}>Action</th></tr></thead><tbody>{records.map(({ part, messages: partMessages }) => {
       if (!part) return null
       const ordered = partMessages.some((email) => email.kind === 'ORDER')
@@ -57,18 +55,3 @@ export function VendorDetailPage() {
 }
 
 /** Where RFQ and order emails for this vendor go. */
-function VendorContact({ vendor }: { vendor: Vendor }) {
-  const { updateVendor } = useDemo()
-  const [email, setEmail] = useState(vendor.email)
-  const [phone, setPhone] = useState(vendor.phone)
-  const [reason, setReason] = useState('')
-  const dirty = email.trim() !== vendor.email || phone.trim() !== vendor.phone
-  return <section className={tw("surface editor-surface")} aria-label={`Contact for ${vendor.name}`}>
-    <div className={tw("editor-header")}><div><div className={tw("section-kicker")}>VENDOR CONTACT</div><h2>Email and phone <span>· {vendor.code}</span></h2><p>RFQ and purchase-order emails go to this address, and Google Drive shares the drawings with it.</p></div></div>
-    <div className={tw("editor-grid")}>
-      <Field label="Email for RFQs and orders"><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="sales@vendor.com" /></Field>
-      <Field label="Phone"><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+91" /></Field>
-    </div>
-    <div className={tw("editor-actions")}><label className={tw("field-hint")}>Reason <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Why is this contact changing?" /></label><button className={tw("button button-ghost")} type="button" disabled={!dirty} onClick={() => { setEmail(vendor.email); setPhone(vendor.phone) }}><X size={16} /> Reset</button><button className={tw("button button-primary")} type="button" disabled={!dirty || !reason.trim()} onClick={() => void updateVendor(vendor.code, { email, phone }, reason)}><Check size={16} /> Save contact</button></div>
-  </section>
-}

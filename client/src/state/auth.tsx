@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { clearDirectorDrafts } from '../features/director/project-draft'
 
 export type Role = 'admin' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical'
 export interface Profile {
@@ -47,6 +48,7 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
       const body = await response.json().catch(() => null)
       throw new Error(body?.error ?? 'Could not end this session. Please try again.')
     }
+    if (auth.profile) clearDirectorDrafts(auth.profile.user.id)
     setAuth({ status: 'signed-out', profile: null, signOutIntent: intent })
   }
   return <Context.Provider value={{ ...auth, login, logout, has: (permission) => !!auth.profile?.permissions.includes(permission) }}>{children}</Context.Provider>

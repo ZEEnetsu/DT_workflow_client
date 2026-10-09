@@ -516,18 +516,19 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
   const saveAll = async () => {
     if (!pendingRows.length || saving) return
     if (summary.issueCount) { notify('error', 'Fix the highlighted cells before saving.'); return }
-      if (!reason.trim()) { notify('error', 'Enter a reason for this save.'); return }
+    if (summary.reasonItems.length && !reason.trim()) { notify('error', 'Enter a reason for these corrections.'); return }
     const resets = pendingRows.filter(({ original, candidate }) => candidate.ppc.route !== original.ppc.route && hadDownstreamWork(original))
     if (resets.length && !window.confirm(`Changing the route clears quotation, order, material, or assignment details on ${resets.map((row) => row.original.partNo).join(', ')}. The old actions remain in history. Continue?`)) return
     setSaving(true)
     try {
+      const saveReason = reasonItems.length ? reason.trim() : ''
       const candidates: Part[] = []
       for (const { candidate, row } of pendingRows) {
         let part = candidate
         for (const column of allColumns) {
           const value = row[column.key]
             if (value instanceof File && column.attach && column.fileType) {
-              const uploaded = await uploadServerAttachment(part.id, column.fileType, value, reason, part.revision ?? 0)
+              const uploaded = await uploadServerAttachment(part.id, column.fileType, value, saveReason, part.revision ?? 0)
               part = { ...column.attach(part, uploaded.attachment), revision: uploaded.revision }
             }
         }
@@ -542,7 +543,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
         if (!note || !item.owned || !column || !part) continue
         cellNotes[partId] = { ...cellNotes[partId], [fieldOf(column, candidateOf(part))]: note }
       }
-      if (await saveParts(candidates, reason, cellNotes, user)) {
+      if (await saveParts(candidates, saveReason, cellNotes, user)) {
         notify('success', `${summary.cells} edited ${summary.cells === 1 ? 'cell' : 'cells'} saved as one sheet update.`)
         clearPatches(sheet)
         setReason('')

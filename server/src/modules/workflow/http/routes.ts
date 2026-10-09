@@ -1,17 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { FastifyPluginAsync } from 'fastify'
+import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import type pg from 'pg'
 import * as XLSX from 'xlsx'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { MAX_DRAWING_BYTES, readAttachment } from '../../../shared/http/attachment-upload.js'
+import { storageExtension } from '../../../shared/storage/ports.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { HEADERS, MAX_PICTURE_BYTES, MAX_WORKBOOK_BYTES, PREVIEW_HEADER, parseWorkbook, type Kind } from '../application/import-workbook.js'
 import { sampleWorkbook } from '../application/sample-workbooks.js'
 import { readState, saveParts, validatePart, withLockedState, type AttachmentRecord, type PartRecord } from '../application/state.js'
 import { imageType } from '../application/workbook-pictures.js'
 import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
+import type { PdfPages } from '../infrastructure/pdf-pages.js'
+import { partCorrections } from '../application/reason-policy.js'
 
 const kindOf = (value: unknown): Kind => value === 'MFG' || value === 'STD' ? value : (() => { throw new DomainError('invalid', 'Choose MFG or STD.') })()
 const machineOf = (value: unknown) => typeof value === 'string' && /^\d{4}$/.test(value) ? value : (() => { throw new DomainError('invalid', 'Machine code must contain four digits.') })()
@@ -30,7 +34,7 @@ const legacyPayload = z.object({
   vendors: z.array(z.object({ code: z.string().max(40), name: z.string().max(160), email: z.email(), phone: z.string().max(80), gstNumber: z.string().max(40), city: z.string().max(120), address: z.string().max(500) })).max(500),
   audit: z.array(z.object({ id: z.string().max(120), batchId: z.string().max(120).optional(), partId: z.string().max(120), actor: z.string().max(120), role: z.enum(['Designer', 'PPC', 'System']), at: z.string().max(40), reason: z.string().max(1000), changes: z.array(z.object({ field: z.string().max(120), before: z.string().max(2000), after: z.string().max(2000), note: z.string().max(1000).optional() })).max(50) })).max(5000),
 })
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+const MAX_ATTACHMENT_BYTES = MAX_DRAWING_BYTES
 const attachmentRules = {
   PDF: { field: 'drawing', pattern: /\.pdf$/i, limit: MAX_ATTACHMENT_BYTES },
   STEP: { field: 'step', pattern: /\.(step|stp)$/i, limit: MAX_ATTACHMENT_BYTES },
@@ -40,9 +44,9 @@ const fileOf = (part: PartRecord, id: string) => [part.drawing, part.step, part.
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 /** History shows file names for file fields rather than stored attachment records. */
 const historyValue = (field: string, value: unknown) => ['drawing', 'step', 'preview'].includes(field) ? (value as AttachmentRecord | undefined)?.name ?? null : value
-const batchSavePayload = z.object({ sheet: z.enum(['Designer', 'PPC', 'Quotation']), parts: z.array(legacyPart).min(1).max(500), reason: z.string().trim().min(1).max(1000) })
+const batchSavePayload = z.object({ sheet: z.enum(['Designer', 'PPC', 'Quotation']), parts: z.array(legacyPart).min(1).max(500), reason: z.string().trim().max(1000).default('') })
 
-export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
+export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPages }> = async (app, { pool, pdfPages }) => {
   app.get('/workspace', { preHandler: requirePermission('parts:read') }, async (request) => {
     const { state: stored } = await readState(pool)
     const machines = stored.machines.filter((machine) => machine.status !== 'Draft').map(({ code, name, status }) => ({ code, name, status }))
@@ -71,27 +75,6 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     return saveParts(pool, auth, { sheet: parsed.data.sheet, parts: parsed.data.parts as PartRecord[], reason: parsed.data.reason })
   })
 
-  app.patch('/vendors/:code', { preHandler: requirePermission('vendors:write') }, async (request) => {
-    const auth = requireAuth(request)
-    const { code } = request.params as { code: string }
-    const body = request.body as { email?: string; phone?: string; reason?: string }
-    const email = text(body?.email); const phone = text(body?.phone); const reason = text(body?.reason)
-    if (!reason) throw new DomainError('invalid', 'Enter a reason for this save.')
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new DomainError('invalid', 'Enter a valid email address.')
-    return withLockedState(pool, async (state, _, client) => {
-      const index = state.vendors.findIndex((vendor) => vendor.code === code)
-      if (index < 0) throw new DomainError('not_found', 'Vendor not found.')
-      const before = state.vendors[index]
-      const after = { ...before, email, phone }
-      const changes = (['email', 'phone'] as const).filter((field) => before[field] !== after[field]).map((field) => ({ field, before: before[field], after: after[field] }))
-      if (!changes.length) return { state, result: after }
-      const event = { id: randomUUID(), partId: null, actor: auth.displayName, role: 'PPC', at: new Date().toISOString(), reason, changes }
-      await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
-      const vendors = [...state.vendors]; vendors[index] = after
-      return { state: { ...state, vendors, audit: [event, ...state.audit] }, result: after }
-    })
-  })
-
   app.post('/parts/:id/attachments', { preHandler: requirePermission('drawings:upload') }, async (request) => {
     const auth = requireAuth(request)
     const { id } = request.params as { id: string }
@@ -99,15 +82,14 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     if (type !== 'PDF' && type !== 'STEP' && type !== 'IMAGE') throw new DomainError('invalid', 'Choose PDF, STEP or IMAGE.')
     const rule = attachmentRules[type]
     const reason = text((request.query as { reason?: string }).reason)
-    if (!reason) throw new DomainError('invalid', 'Enter a reason for this upload.')
+    if (reason.length > 1000) throw new DomainError('invalid', 'Reason must be at most 1000 characters.')
     const revision = Number((request.query as { revision?: string }).revision)
     if (!Number.isInteger(revision) || revision < 0) throw new DomainError('invalid', 'A current part revision is required.')
     const upload = await request.file({ limits: { fileSize: rule.limit, files: 1 } })
     if (!upload) throw new DomainError('invalid', 'Choose a file.')
     const filename = upload.filename
     if (!filename || /[\\/:\0]/.test(filename) || !rule.pattern.test(filename)) throw new DomainError('invalid', `Invalid ${type} filename.`)
-    const buffer = await upload.toBuffer()
-    if (!buffer.length || buffer.length > rule.limit) throw new DomainError('invalid', `File must be 1 byte to ${rule.limit / 1024 / 1024} MiB.`)
+    const buffer = await readAttachment(upload, rule.limit)
     if (type === 'PDF' && !buffer.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new DomainError('invalid', 'The file is not a PDF.')
     if (type === 'STEP' && !buffer.subarray(0, 2048).toString('utf8').includes('ISO-10303-21')) throw new DomainError('invalid', 'The file is not a STEP model.')
     if (type === 'IMAGE' && !imageType(buffer)) throw new DomainError('invalid', 'The file is not a PNG or JPEG picture.')
@@ -117,7 +99,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
       const before = state.parts[index]
       if (type !== 'IMAGE' && before.kind !== 'MFG') throw new DomainError('invalid', 'Only MFG parts accept drawings.')
       if ((before.revision ?? 0) !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
-      const key = await putPrivate(buffer, 'attachments')
+      if (before[rule.field] && !reason) throw new DomainError('invalid', 'Enter a reason before replacing this file.')
+      const key = await putPrivate(buffer, 'attachments', storageExtension(filename))
       const attachment: AttachmentRecord = { id: key.split('/')[1], name: filename, type, attachedAt: new Date().toISOString(), ...(type === 'IMAGE' ? { sha256: sha256(buffer) } : {}) }
       const field = rule.field
       const after = { ...before, [field]: attachment, revision: (before.revision ?? 0) + 1 }
@@ -137,7 +120,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     const auth = requireAuth(request)
     if (!auth.permissions.includes('parts.design:write') && (part.kind !== 'MFG' || !part.drawing)) throw new DomainError('forbidden', 'Attachment is not available.')
     const file = fileOf(part, id)!
+    if ((file === part.drawing || file.type === 'PDF') && !auth.permissions.includes('drawings:download')) throw new DomainError('forbidden', 'Original PDF downloads are restricted to Designer. Use the drawing viewer.')
     const buffer = await getPrivate(`attachments/${id}`)
+    reply.header('Cache-Control', 'private, no-store')
     const filename = `filename="${file.name.replace(/["\r\n]/g, '')}"`
     if (file.type === 'IMAGE') {
       // Previews render in sheet rows; an attachment id never changes content, so browsers may cache it.
@@ -152,6 +137,36 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     return reply.send(buffer)
   })
 
+  const drawingForView = async (id: string, request: Parameters<typeof requireAuth>[0]) => {
+    const auth = requireAuth(request)
+    const { state } = await readState(pool)
+    const part = state.parts.find((item) => item.drawing?.id === id)
+    if (!part || !part.drawing || part.drawing.type !== 'PDF') throw new DomainError('not_found', 'Drawing not found.')
+    if (!auth.permissions.includes('parts.design:write') && (part.kind !== 'MFG' || !state.machines.some((machine) => machine.code === part.machineCode && machine.status !== 'Draft'))) throw new DomainError('forbidden', 'Drawing is not available.')
+    return part.drawing
+  }
+  const privateViewHeaders = (reply: FastifyReply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('Cross-Origin-Resource-Policy', 'same-origin')
+    reply.header('Referrer-Policy', 'no-referrer')
+  }
+  app.get('/attachments/:id/pages', { preHandler: requirePermission('drawings:read') }, async (request, reply) => {
+    const { id } = request.params as { id: string }
+    await drawingForView(id, request)
+    privateViewHeaders(reply)
+    return pdfPages.manifest(id, () => getPrivate(`attachments/${id}`))
+  })
+  app.get('/attachments/:id/pages/:page', { preHandler: requirePermission('drawings:read') }, async (request, reply) => {
+    const { id, page } = request.params as { id: string; page: string }
+    await drawingForView(id, request)
+    if (!/^[1-9]\d?$/.test(page)) throw new DomainError('invalid', 'Invalid drawing page.')
+    const buffer = await pdfPages.page(id, Number(page), () => getPrivate(`attachments/${id}`))
+    privateViewHeaders(reply)
+    reply.type('image/png')
+    return reply.send(buffer)
+  })
+
   app.get('/preview-files/:id/:name', { preHandler: requirePermission('drawings:read') }, async (request, reply) => {
     const { id, name } = request.params as { id: string; name: string }
     if (!/^preview-[0-9a-f-]{36}$/.test(id)) throw new DomainError('not_found', 'Preview file not found.')
@@ -161,6 +176,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     if (!part || !file || (file.name.replace(/[^\w.\- ]+/g, '_') !== name)) throw new DomainError('not_found', 'Preview file not found.')
     const auth = requireAuth(request)
     if (!auth.permissions.includes('parts.design:write') && (part.kind !== 'MFG' || !part.drawing)) throw new DomainError('forbidden', 'Preview file is not available.')
+    if ((file === part.drawing || file.type === 'PDF') && !auth.permissions.includes('drawings:download')) throw new DomainError('forbidden', 'Original PDF downloads are restricted to Designer. Use the drawing viewer.')
+    reply.header('Cache-Control', 'private, no-store')
     const buffer = await readFile(path.resolve(process.cwd(), 'outbox', 'files', id, name))
     reply.header('Content-Type', file.type === 'PDF' ? 'application/pdf' : 'application/octet-stream')
     reply.header('Content-Disposition', `attachment; filename="${name.replace(/["\r\n]/g, '')}"`)
@@ -229,22 +246,23 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
       if (!item.picture) continue
       const current = matches[index]?.preview
       if (current?.sha256 === item.picture.sha256) { item.part.preview = current; continue }
-      const key = await putPrivate(item.picture.data, 'attachments')
+      const key = await putPrivate(item.picture.data, 'attachments', item.picture.ext)
       item.part.preview = { id: key.split('/')[1], name: `${item.part.partNo}.${item.picture.ext}`, type: 'IMAGE', attachedAt: new Date().toISOString(), sha256: item.picture.sha256 }
     }
-    const sourceKey = await putPrivate(buffer, 'imports')
+    const sourceKey = await putPrivate(buffer, 'imports', storageExtension(upload.filename))
     const id = randomUUID()
     const now = new Date()
     // node-postgres encodes JavaScript arrays as SQL arrays; JSONB needs JSON text here.
     await pool.query('insert into workflow_imports(id,machine_code,kind,actor_id,filename,sha256,source_key,rows,preview,state_version,status,created_at,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)', [id, machineCode, kind, auth.userId, upload.filename, parsed.sha256, sourceKey, JSON.stringify(parsed.rows.map(({ row, part }) => ({ row, part }))), JSON.stringify(preview), version, 'preview', now, new Date(now.getTime() + 30 * 60_000)])
-    return { id, issues: [], preview, summary: { add: preview.filter((item) => item.action === 'add').length, update: preview.filter((item) => item.changes.length).length, unchanged: preview.filter((item) => item.action === 'update' && !item.changes.length).length, previews: preview.filter((item) => item.picture).length } }
+    const requiresReason = parsed.rows.some(({ part }, index) => matches[index] && partCorrections(matches[index]!, { ...matches[index]!, ...part, ppc: matches[index]!.ppc, drawing: matches[index]!.drawing, step: matches[index]!.step, preview: part.preview ?? matches[index]!.preview }).length > 0)
+    return { id, issues: [], preview, requiresReason, summary: { add: preview.filter((item) => item.action === 'add').length, update: preview.filter((item) => item.changes.length).length, unchanged: preview.filter((item) => item.action === 'update' && !item.changes.length).length, previews: preview.filter((item) => item.picture).length } }
   })
 
   app.post('/imports/:id/commit', { preHandler: requirePermission('parts:import') }, async (request) => {
     const auth = requireAuth(request)
     const { id } = request.params as { id: string }
     const reason = text((request.body as { reason?: string })?.reason)
-    if (!reason) throw new DomainError('invalid', 'Enter a reason for this import.')
+    if (reason.length > 1000) throw new DomainError('invalid', 'Reason must be at most 1000 characters.')
     return withLockedState(pool, async (state, version, client) => {
       const query = await client.query<{ machine_code: string; kind: Kind; actor_id: string; filename: string; rows: { row: number; part: PartRecord }[]; state_version: number; status: string; expires_at: Date }>('select * from workflow_imports where id=$1 for update', [id])
       const batch = query.rows[0]
@@ -262,6 +280,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
         validatePart(after, parts, before?.id)
         const changes = before ? Object.keys(after).filter((key) => !['revision','id'].includes(key) && JSON.stringify(before[key as keyof PartRecord]) !== JSON.stringify(after[key as keyof PartRecord])).map((field) => ({ field, before: historyValue(field, before[field as keyof PartRecord]), after: historyValue(field, after[field as keyof PartRecord]) })) : [{ field: 'Imported row', before: null, after: after.partNo }]
         if (!changes.length) continue
+        if (before && partCorrections(before, after).length && !reason) throw new DomainError('invalid', `Enter a reason before overwriting saved values on ${after.partNo}.`)
         if (index >= 0) parts[index] = after; else parts.push(after)
         const event = { id: randomUUID(), partId: after.id, actor: auth.displayName, role: 'Designer', at: new Date().toISOString(), reason, changes, batchId: id }
         events.push(event)
@@ -279,7 +298,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     if (!request.isMultipart()) throw new DomainError('invalid', 'Send selected records and files as multipart data.')
     let payload: { parts?: PartRecord[]; machines?: { code: string; name: string; status: 'Active' | 'Completed' }[]; vendors?: Record<string, unknown>[]; audit?: Record<string, unknown>[] } | null = null
     const files: Record<string, { id: string; name: string; type: 'PDF' | 'STEP' }> = {}
-    for await (const item of request.parts({ limits: { files: 100, fileSize: 25 * 1024 * 1024, fields: 1, fieldSize: 10 * 1024 * 1024 } })) {
+    for await (const item of request.parts({ limits: { files: 100, fileSize: MAX_DRAWING_BYTES, fields: 1, fieldSize: 10 * 1024 * 1024 } })) {
       if (item.type === 'field') {
         if (item.fieldname !== 'payload' || typeof item.value !== 'string') throw new DomainError('invalid', 'Invalid migration payload.')
         try { payload = JSON.parse(item.value) } catch { throw new DomainError('invalid', 'Migration payload is not valid JSON.') }
@@ -289,9 +308,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
         const partId = match[1]
         const type = match[2] as 'PDF' | 'STEP'
         if (files[`${partId}:${type}`]) throw new DomainError('invalid', 'Duplicate migration attachment.')
-        const data = await item.toBuffer()
+        const data = await readAttachment(item)
         if (type === 'PDF' ? !data.subarray(0, 5).equals(Buffer.from('%PDF-')) : !data.subarray(0, 2048).toString('utf8').includes('ISO-10303-21')) throw new DomainError('invalid', `Invalid ${type} file for ${partId}.`)
-        const key = await putPrivate(data, 'attachments')
+        const key = await putPrivate(data, 'attachments', type === 'PDF' ? 'pdf' : /\.stp$/i.test(item.filename) ? 'stp' : 'step')
         files[`${partId}:${type}`] = { id: key.split('/')[1], name: item.filename, type }
       }
     }
@@ -316,7 +335,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
     }
     if (issues.length) return { id: null, issues, summary: { parts: selected.parts.length, files: Object.keys(files).length, vendors: selected.vendors.length, legacyEvents: selected.audit.length } }
     const source = { ...selected, files }
-    const sourceKey = await putPrivate(Buffer.from(JSON.stringify(source)), 'imports')
+    const sourceKey = await putPrivate(Buffer.from(JSON.stringify(source)), 'imports', 'json')
     const id = randomUUID(); const now = new Date()
     await pool.query('insert into workflow_imports(id,machine_code,kind,actor_id,filename,sha256,source_key,rows,preview,state_version,status,created_at,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)', [id, 'legacy', 'LEGACY', auth.userId, 'browser-local', 'legacy', sourceKey, JSON.stringify(source), JSON.stringify({ selected: selected.parts.map((part) => part.partNo) }), version, 'preview', now, new Date(now.getTime() + 30 * 60_000)])
     return { id, issues: [], summary: { parts: selected.parts.length, files: Object.keys(files).length, vendors: selected.vendors.length, legacyEvents: selected.audit.length } }

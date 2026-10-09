@@ -2,6 +2,7 @@ import { tw } from '../../shared/styles/classes'
 import { useRef, useState } from 'react'
 import { RefreshCw, Upload } from 'lucide-react'
 import { acceptsFile } from '../../lib/storage'
+import { attachmentSizeError } from '../../lib/attachment-upload'
 import type { Attachment, Part } from '../../domain/types'
 import { AttachmentButton, PartPreview } from '../../shared/components/ui'
 
@@ -28,7 +29,7 @@ export function InlineFileCell({ part, type, pending, onPick }: { part: Part; ty
         : pending
           ? <span className={tw("pending-file")} title={pending.name}>{pending.name}</span>
           : attachment && <AttachmentButton attachment={attachment} label={type === 'PDF' ? 'View PDF' : 'View STEP'} />}
-      <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}>
+      <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 50 KB' : ''}`}>
         {hasFile ? <RefreshCw size={14} /> : <Upload size={15} />}{compact ? null : hasFile ? 'Replace' : `Upload ${kind.short}`}
       </button>
       <input ref={input} className={tw("sr-only")} type="file" tabIndex={-1} accept={kind.accept} aria-label={`Choose ${kind.short} for ${part.partNo}`} onChange={(event) => {
@@ -36,10 +37,12 @@ export function InlineFileCell({ part, type, pending, onPick }: { part: Part; ty
         event.target.value = ''
         if (!file) return
         if (!acceptsFile(type, file)) { setError(kind.error); return }
+        const sizeError = attachmentSizeError(type, file)
+        if (sizeError) { setError(sizeError); return }
         setError('')
         onPick(file)
       }} />
     </div>
-    {error && <span className={tw("file-cell-error")}>{error}</span>}
+    {error && <span role="alert" className={tw("file-cell-error")}>{error}</span>}
   </div>
 }

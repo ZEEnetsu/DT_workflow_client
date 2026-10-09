@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
+import { MAX_DRAWING_BYTES, readAttachment } from '../../../shared/http/attachment-upload.js'
 import { requirePermission } from '../../identity/http/auth-plugin.js'
 import type { Permission } from '../../identity/domain/access.js'
 import { invalidRequest, orderSchema, parsePayload, rfqSchema, sendOrderEmail, sendRfqEmails, type MailDeps, type Uploads } from '../application/send-mail.js'
@@ -18,12 +19,12 @@ async function readMailForm(request: FastifyRequest): Promise<{ payload: unknown
   if (!request.isMultipart()) throw invalidRequest('Send the request as multipart/form-data.')
   const uploads: Uploads = {}
   let payload: unknown
-  for await (const part of request.parts()) {
+  for await (const part of request.parts({ limits: { fileSize: MAX_DRAWING_BYTES, files: 2 } })) {
     if (part.type === 'file') {
       const pattern = accepted[part.fieldname]
       if (!pattern) throw invalidRequest(`Unexpected file field "${part.fieldname}".`)
       if (!pattern.test(part.filename)) throw invalidRequest(part.fieldname === 'drawing' ? 'The drawing must be a .pdf file.' : 'The 3D model must be a .step or .stp file.')
-      uploads[part.fieldname as keyof Uploads] = await part.toBuffer()
+      uploads[part.fieldname as keyof Uploads] = await readAttachment(part)
     } else if (part.fieldname === 'payload') {
       payload = part.value
     }

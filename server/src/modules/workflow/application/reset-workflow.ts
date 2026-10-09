@@ -19,9 +19,9 @@ async function assertNoLinks(directory: string) {
 }
 
 /** Maintenance CLI only; never exposed through an HTTP endpoint. */
-export async function resetWorkflow(pool: pg.Pool, options: { appEnv: string; root: string; execute: boolean; s3Bucket?: string }) {
+export async function resetWorkflow(pool: pg.Pool, options: { appEnv: string; root: string; execute: boolean; storageProvider?: string }) {
   if (!['demo', 'staging'].includes(options.appEnv)) throw new Error('Workflow reset is restricted to demo/staging.')
-  if (options.s3Bucket) throw new Error('This reset handles local private files only. An S3-backed environment needs a separate bucket backup/reset procedure.')
+  if (options.storageProvider && options.storageProvider !== 'local') throw new Error('This reset handles local private files only. Remote storage requires a separate verified file backup/reset procedure.')
   const client = await pool.connect()
   const snapshot: Record<string, unknown[]> = {}
   let backup: string | undefined

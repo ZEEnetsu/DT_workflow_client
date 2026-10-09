@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Denso HTTPS certificates twice daily
+
+[Timer]
+OnCalendar=*-*-* 00,12:00:00
+RandomizedDelaySec=1800
+Persistent=true
+Unit=denso-workflow-certificates.service
+
+[Install]
+WantedBy=timers.target

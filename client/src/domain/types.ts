@@ -83,6 +83,7 @@ export interface Part {
 
 export interface Vendor {
   code: string
+  revision?: number
   name: string
   email: string
   phone: string
@@ -95,6 +96,8 @@ export interface Change {
   field: string
   before: string
   after: string
+  /** Distinguishes an actual blank from a literal dash in the saved value. */
+  beforeEmpty?: boolean
   /** Cell-specific reason that overrides the batch reason. */
   note?: string
 }

@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly Denso database backup
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+Persistent=true
+Unit=denso-workflow-backup.service
+
+[Install]
+WantedBy=timers.target

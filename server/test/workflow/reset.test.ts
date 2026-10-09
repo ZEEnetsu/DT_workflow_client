@@ -21,10 +21,10 @@ function fixture() {
   return { pool, tables, queries, state }
 }
 describe('workflow reset', () => {
-  it('rejects production, S3, and escaping paths before touching records', async () => {
+  it('rejects production, remote storage, and escaping paths before touching records', async () => {
     const f = fixture()
     await expect(resetWorkflow(f.pool, { appEnv: 'production', root: '.', execute: true })).rejects.toThrow('demo/staging')
-    await expect(resetWorkflow(f.pool, { appEnv: 'demo', root: '.', execute: true, s3Bucket: 'bucket' })).rejects.toThrow('S3')
+    await expect(resetWorkflow(f.pool, { appEnv: 'demo', root: '.', execute: true, storageProvider: 'cloudinary' })).rejects.toThrow('Remote storage')
     expect(() => safeChild(process.cwd(), '../outside')).toThrow('outside')
     expect(f.queries).toHaveLength(0)
   })

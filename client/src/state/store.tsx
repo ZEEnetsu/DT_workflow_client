@@ -3,7 +3,7 @@ import { requestId } from '../lib/request-id'
 import { orderBlocker, purchaseOrderNumber, unsentVendors, winningQuote } from '../domain/model'
 import { reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail } from '../lib/api'
 import { useAuth } from './auth'
-import { saveServerParts, updateServerVendor, workflowState } from '../lib/workflow-api'
+import { saveServerParts, workflowState } from '../lib/workflow-api'
 import type { AppState, BatchMailResponse, DemoUser, MailResponse, Part, Vendor } from '../domain/types'
 
 type Notice = { text: string; kind: 'success' | 'error' } | null
@@ -39,7 +39,6 @@ interface DemoContextValue {
   batchResult: { machineCode: string; kind: 'rfq' | 'order'; response: BatchMailResponse } | null
   sendAllPending: (kind: 'rfq' | 'order') => Promise<void>
   reconcileDelivery: (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => Promise<void>
-  updateVendor: (code: string, patch: Pick<Vendor, 'email' | 'phone'>, reason: string) => Promise<boolean>
   selectMachine: (code: string) => void
   drafts: Record<SheetId, SheetDraft>
   setPatches: (sheet: SheetId, patches: PatchMap) => void
@@ -253,15 +252,6 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     finally { mailGate.current = false; setMailBusy(false) }
   }
 
-  const updateVendor = async (code: string, patch: Pick<Vendor, 'email' | 'phone'>, reason: string) => {
-    const email = patch.email.trim()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fail(null, 'Enter a valid email address.'); return false }
-    try { await updateServerVendor(code, email, patch.phone.trim(), reason); await refresh() }
-    catch (error) { fail(error, 'Could not save vendor.'); return false }
-    setNotice({ kind: 'success', text: 'Vendor contact saved. New emails go to the updated address.' })
-    return true
-  }
-
   const selectMachine = (code: string) => {
     if (state.selectedMachineCode === code) return
     if (unsavedCells && !window.confirm(`Discard ${unsavedCells} unsaved sheet ${unsavedCells === 1 ? 'change' : 'changes'} and switch machine?`)) return
@@ -282,7 +272,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
 
   return <DemoContext.Provider value={{
     state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
-    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, reconcileDelivery, mailBusy, batchResult, sending, updateVendor, selectMachine,
+    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, reconcileDelivery, mailBusy, batchResult, sending, selectMachine,
     drafts, setPatches, undoPatches, clearPatches,
   }}>
     {children}

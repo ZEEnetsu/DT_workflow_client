@@ -32,12 +32,14 @@ export const PERMISSIONS = {
   'parts.design:write': 'Edit design fields of parts (number, name, assembly, material, treatment)',
   'parts:import': 'Import MFG and STD lists',
   'drawings:read': 'Open PDF drawings and STEP files',
+  'drawings:download': 'Download original PDF drawings',
   'drawings:upload': 'Upload or replace PDF drawings and STEP files',
   'sheet-history:read': 'View sheet and part change history',
   // planning (PPC)
   'parts.planning:write': 'Set routes, raw material, Mechanist assignment and delivery status',
   // procurement (PPC)
   'vendors:read': 'View the vendor directory',
+  'vendors:create': 'Create vendor records',
   'vendors:write': 'Edit vendor contacts',
   'quotations:write': 'Choose vendors, record prices and pick the winning quotation',
   'rfq:send': 'Email requests for quotation',
@@ -52,9 +54,9 @@ export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[]
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: ['users:read', 'users:manage', 'legacy:migrate'],
-  designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'drawings:read', 'drawings:upload', 'sheet-history:read'],
-  ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'vendors:read', 'vendors:write', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read'],
-  director: ['projects:read', 'projects:write', 'projects:publish'],
+  designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
+  ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read'],
+  director: ['projects:read', 'projects:write', 'projects:publish', 'vendors:read', 'vendors:create', 'vendors:write'],
   mechanist: [],
   quality: [],
   assembly: [],

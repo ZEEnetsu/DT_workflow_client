@@ -1,0 +1,119 @@
+name: denso-workflow
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: denso_workflow
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, app_db_password]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-app.sh:/docker-entrypoint-initdb.d/10-app.sh:ro
+    networks: [data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U postgres -d denso_workflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: denso-workflow-api:local
+    restart: unless-stopped
+    command: [node, --env-file=/run/secrets/app_env, dist/main.js]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3184"
+      TRUST_PROXY: 127.0.0.1,::1,172.30.10.0/24
+    secrets: [app_env]
+    ports: ["127.0.0.1:3184:3184"]
+    volumes:
+      - api_data:/app/server/.data
+      - mail_outbox:/app/server/outbox
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    stop_grace_period: 60s
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [edge, data]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3184/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging: *logging
+
+  web:
+    profiles: [standalone]
+    build:
+      context: ..
+      dockerfile: client/Dockerfile
+    image: denso-workflow-web:local
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./nginx/${WEB_CONFIG:-bootstrap.conf}:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+      - ./site:/usr/share/nginx/html/landing:ro
+      - ./certificates:/etc/letsencrypt:ro
+      - ./acme:/var/www/acme:ro
+    security_opt: [no-new-privileges:true]
+    depends_on: [api]
+    networks: [edge]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+
+  certbot:
+    profiles: [tools]
+    image: certbot/certbot:latest
+    volumes:
+      - ./certificates:/etc/letsencrypt
+      - ./acme:/var/www/acme
+    networks: [edge]
+
+  backup:
+    profiles: [tools]
+    image: postgres:17-bookworm
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: denso_workflow
+    entrypoint: [/bin/sh, /backup.sh]
+    secrets: [postgres_password]
+    volumes:
+      - ./scripts/backup-container.sh:/backup.sh:ro
+      - ./backups:/backups
+    networks: [data]
+
+secrets:
+  postgres_password: { file: ./secrets/postgres-password }
+  app_db_password: { file: ./secrets/app-db-password }
+  app_env: { file: ./secrets/app.env }
+
+volumes:
+  postgres_data:
+  api_data:
+  mail_outbox:
+
+networks:
+  edge:
+    ipam:
+      config: [{ subnet: 172.30.10.0/24 }]
+  data:
+    internal: true

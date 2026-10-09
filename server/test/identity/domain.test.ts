@@ -10,15 +10,20 @@ describe('role permissions (RBAC matrix)', () => {
     const designer = permissionsFor(['designer'])
     expect(designer).toContain('parts.design:write')
     expect(designer).toContain('drawings:upload')
+    expect(designer).toContain('drawings:download')
     expect(designer).not.toContain('rfq:send')
     expect(designer).not.toContain('parts.planning:write')
   })
 
   it('gives PPC planning and procurement, but not design edits or user management', () => {
     const ppc = permissionsFor(['ppc'])
-    expect(ppc).toEqual(expect.arrayContaining(['parts.planning:write', 'quotations:write', 'rfq:send', 'orders:send', 'vendors:write']))
+    expect(ppc).toEqual(expect.arrayContaining(['parts.planning:write', 'quotations:write', 'rfq:send', 'orders:send', 'vendors:read']))
+    expect(ppc).not.toContain('vendors:write')
+    expect(ppc).not.toContain('vendors:create')
+    expect(permissionsFor(['director'])).toEqual(expect.arrayContaining(['vendors:read', 'vendors:create', 'vendors:write']))
     expect(ppc).not.toContain('parts.design:write')
     expect(ppc).not.toContain('users:manage')
+    expect(ppc).not.toContain('drawings:download')
   })
 
   it('leaves roles without screens empty, so their dashboards show as coming soon', () => {

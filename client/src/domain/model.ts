@@ -4,49 +4,50 @@ import type { AppState, AuditEvent, Change, DemoUser, EmailLog, MailResponse, Ma
 const id = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
 const dateOnly = (at: string) => at.slice(0, 10)
 const clean = (value: unknown): string => {
-  if (value === undefined || value === null || value === '') return '—'
+  if (value === undefined || value === null || typeof value === 'string' && !value.trim()) return '—'
   if (Array.isArray(value)) return value.length ? value.map(clean).join(', ') : '—'
   return String(value)
 }
+const blank = (value: unknown) => value == null || typeof value === 'string' && !value.trim() || Array.isArray(value) && !value.length
 
-function trackedFields(part: Part): Record<string, string> {
+function trackedFields(part: Part): Record<string, unknown> {
   const vendor = part.ppc.vendor
   const material = part.ppc.material
   const vendorCodes = vendor?.selectedVendorCodes.filter(Boolean)
   const quotes = Object.fromEntries((vendor?.quotes ?? []).flatMap((quote) => [
-    [`Quote ${quote.vendorCode} price`, clean(quote.price && `₹${quote.price}`)],
-    [`Quote ${quote.vendorCode} delivery`, clean(quote.expectedDate)],
+    [`Quote ${quote.vendorCode} price`, quote.price],
+    [`Quote ${quote.vendorCode} delivery`, quote.expectedDate],
   ]))
   return {
-    'Part number': clean(part.partNo),
-    'Part name': clean(part.partName),
-    'Assembly': clean(part.assemblyName),
-    'Priority': clean(part.priority),
-    'Required quantity': clean(part.quantity),
-    'Material': clean(part.material),
-    'Hardening': clean(part.hardening),
-    'Surface treatment': clean(part.surfaceTreatment),
-    'Drawn by': clean(part.drawnBy),
-    'PDF drawing': clean(part.drawing?.name),
-    'STEP file': clean(part.step?.name),
-    'Part preview': clean(part.preview?.name),
-    'Route': clean(part.ppc.route),
-    'RFQ vendors': clean(vendorCodes),
-    'RFQ subject': clean(vendor?.rfqSubject),
-    'RFQ message': clean(vendor?.rfqBody),
-    'RFQ sent': clean(vendor?.rfqSentAt),
-    'RFQ sent to': clean(Object.keys(vendor?.rfqSentTo ?? {})),
+    'Part number': part.partNo,
+    'Part name': part.partName,
+    'Assembly': part.assemblyName,
+    'Priority': part.priority,
+    'Required quantity': part.quantity,
+    'Material': part.material,
+    'Hardening': part.hardening,
+    'Surface treatment': part.surfaceTreatment,
+    'Drawn by': part.drawnBy,
+    'PDF drawing': part.drawing?.name,
+    'STEP file': part.step?.name,
+    'Part preview': part.preview?.name,
+    'Route': part.ppc.route,
+    'RFQ vendors': vendorCodes,
+    'RFQ subject': vendor?.rfqSubject,
+    'RFQ message': vendor?.rfqBody,
+    'RFQ sent': vendor?.rfqSentAt,
+    'RFQ sent to': Object.keys(vendor?.rfqSentTo ?? {}),
     ...quotes,
-    'Winning vendor': clean(vendor?.winningVendorCode),
-    'Order sent': clean(vendor?.orderSentAt),
-    'Order date': clean(vendor?.orderDate),
-    'Delivery status': clean(vendor?.deliveryStatus),
-    'Raw material supplier': clean(material?.supplier),
-    'Raw material price': clean(material?.price),
-    'Raw material order date': clean(material?.orderDate),
-    'Raw material expected date': clean(material?.expectedDate),
-    'Raw material status': clean(material?.status),
-    'Assigned Mechanist': clean(material?.assignedMachinist),
+    'Winning vendor': vendor?.winningVendorCode,
+    'Order sent': vendor?.orderSentAt,
+    'Order date': vendor?.orderDate,
+    'Delivery status': vendor?.deliveryStatus,
+    'Raw material supplier': material?.supplier,
+    'Raw material price': material?.price,
+    'Raw material order date': material?.orderDate,
+    'Raw material expected date': material?.expectedDate,
+    'Raw material status': material?.status,
+    'Assigned Mechanist': material?.assignedMachinist,
   }
 }
 
@@ -54,15 +55,20 @@ export function changesBetween(before: Part, after: Part): Change[] {
   const a = trackedFields(before)
   const b = trackedFields(after)
   const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])]
-  return fields.filter((field) => (a[field] ?? '—') !== (b[field] ?? '—'))
-    .map((field) => ({ field, before: a[field] ?? '—', after: b[field] ?? '—' }))
+  const replaced = new Set<string>()
+  for (const [key, label] of [['drawing', 'PDF drawing'], ['step', 'STEP file'], ['preview', 'Part preview']] as const) {
+    if (before[key]?.id !== after[key]?.id) replaced.add(label)
+  }
+  const display = (field: string, value: unknown) => /^Quote .+ price$/.test(field) && !blank(value) ? `₹${value}` : clean(value)
+  return fields.filter((field) => !(blank(a[field]) && blank(b[field])) && JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null) || replaced.has(field))
+    .map((field) => ({ field, before: display(field, a[field]), after: display(field, b[field]), ...(a[field] === '—' ? { beforeEmpty: false } : {}) }))
 }
 
 const materialSteps = ['Needed', 'Ordered', 'Received']
 const deliveryNextSteps: Record<string, string[]> = {
-  'Not ordered': ['Ordered'],
-  Ordered: ['In transit'],
-  'In transit': ['Delivered'],
+  'Not ordered': ['Ordered', 'In transit', 'Delayed', 'Delivered'],
+  Ordered: ['In transit', 'Delayed', 'Delivered'],
+  'In transit': ['Delayed', 'Delivered'],
   Delayed: ['In transit', 'Delivered'],
 }
 const systemDefaults: Record<string, string> = {
@@ -75,11 +81,14 @@ const systemDefaults: Record<string, string> = {
  * A reason is needed only when a value someone already set is overwritten.
  * First-time entries, system defaults and normal forward status steps are free.
  */
-export function requiresReason({ field, before, after }: Change): boolean {
-  if (before === after || before === '—') return false
-  if (field === 'Raw material status') return materialSteps.indexOf(after) !== materialSteps.indexOf(before) + 1
+export function requiresReason({ field, before, after, beforeEmpty }: Change): boolean {
+  if (['PDF drawing', 'STEP file', 'Part preview'].includes(field)) return !(beforeEmpty ?? before === '—')
+  if (beforeEmpty ?? before === '—') return false
+  if (before === after && beforeEmpty === undefined) return false
+  if (field === 'Raw material status') return !(materialSteps.indexOf(before) >= 0 && materialSteps.indexOf(after) > materialSteps.indexOf(before))
   if (field === 'Delivery status') return !(deliveryNextSteps[before] ?? []).includes(after)
   if (systemDefaults[field] === before) return false
+  if (field === 'RFQ message' && before === 'Please quote for this part.') return false
   // Adding vendors (or RFQ recipients) is a first entry for the new ones; removing needs a reason.
   if (field === 'RFQ vendors' || field === 'RFQ sent to') {
     const selected = after.split(', ')

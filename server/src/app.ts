@@ -12,12 +12,15 @@ import type { IdentityService } from './modules/identity/application/identity-se
 import type pg from 'pg'
 import { projectRoutes } from './modules/workflow/http/projects.routes.js'
 import { workflowRoutes } from './modules/workflow/http/routes.js'
+import { vendorRoutes } from './modules/workflow/http/vendor.routes.js'
 import { secureMailRoutes } from './modules/workflow/http/secure-mail.routes.js'
 import { adminUsersRoutes } from './modules/identity/http/admin-users.routes.js'
 import { authPlugin, SESSION_COOKIE } from './modules/identity/http/auth-plugin.js'
 import { authRoutes } from './modules/identity/http/auth.routes.js'
 import type { MailDeps } from './modules/procurement/application/send-mail.js'
 import { MAX_FILE_BYTES, mailRoutes } from './modules/procurement/http/mail.routes.js'
+import { createPdfPages, type PdfPages } from './modules/workflow/infrastructure/pdf-pages.js'
+import { withoutPdfDownloads } from './modules/workflow/application/pdf-access.js'
 
 export interface AppDeps {
   config: Config
@@ -26,11 +29,12 @@ export interface AppDeps {
   identity: IdentityService | null
   pool?: pg.Pool | null
   logger?: FastifyServerOptions['logger']
+  pdfPages?: PdfPages
 }
 
 /** Composition root: shared plugins, then each module's routes. */
-export async function buildApp({ config, mail, identity, pool, logger = false }: AppDeps) {
-  const app = Fastify({ logger }).withTypeProvider<ZodTypeProvider>()
+export async function buildApp({ config, mail, identity, pool, logger = false, pdfPages = createPdfPages() }: AppDeps) {
+  const app = Fastify({ logger, trustProxy: config.trustProxy }).withTypeProvider<ZodTypeProvider>()
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
   registerErrorHandler(app)
@@ -51,11 +55,37 @@ export async function buildApp({ config, mail, identity, pool, logger = false }:
     },
     transform: jsonSchemaTransform,
   })
-  await app.register(swaggerUi, { routePrefix: '/api/docs' })
-  app.get('/api/openapi.json', { schema: { hide: true } }, async () => app.swagger())
+  if (config.apiDocsEnabled) {
+    await app.register(swaggerUi, { routePrefix: '/api/docs' })
+    app.get('/api/openapi.json', { schema: { hide: true } }, async () => app.swagger())
+  }
+  app.get('/api/health/live', { schema: { hide: true } }, async () => ({ status: 'ok' }))
+  app.get('/api/health/ready', { schema: { hide: true } }, async (_, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    if (!pool || !identity) return reply.status(503).send({ status: 'unavailable' })
+    try {
+      const query = {
+        text: "select to_regclass('public.users') is not null and to_regclass('public.workflow_state') is not null and to_regclass('public.workflow_mail_dispatches') is not null as ready",
+        query_timeout: 3000,
+      }
+      const result = await pool.query<{ ready: boolean }>(query)
+      if (!result.rows[0]?.ready) return reply.status(503).send({ status: 'unavailable' })
+      return { status: 'ok' }
+    } catch { return reply.status(503).send({ status: 'unavailable' }) }
+  })
 
   // ---- identity: who you are and what you may do ----
   await app.register(authPlugin, { identity, cookieSecure: config.identity.cookieSecure, allowedOrigins: config.identity.allowedOrigins })
+  // All read/write/mail responses use the same policy, including retries and error responses.
+  app.addHook('onSend', async (request, reply, payload) => {
+    const route = request.routeOptions.url ?? ''
+    if (request.auth && !request.auth.permissions.includes('drawings:download') &&
+      (route === '/api/workspace' || route === '/api/parts/batch' || route.startsWith('/api/mail/')) &&
+      typeof payload === 'string' && String(reply.getHeader('content-type')).includes('application/json')) {
+      return JSON.stringify(withoutPdfDownloads(JSON.parse(payload), request.auth))
+    }
+    return payload
+  })
   if (identity) {
     await app.register(authRoutes, { prefix: '/api/auth', identity, cookieSecure: config.identity.cookieSecure })
     await app.register(adminUsersRoutes, { prefix: '/api/admin', identity })
@@ -69,7 +99,8 @@ export async function buildApp({ config, mail, identity, pool, logger = false }:
   if (pool && identity) await app.register(secureMailRoutes, { prefix: '/api/mail', pool, deps: mail, fromName: config.mail.fromName })
   else await app.register(mailRoutes, { prefix: '/api/mail', deps: mail, fromName: config.mail.fromName, requiresAuth: identity ? config.mail.requiresAuth : true })
   if (pool && identity) {
-    await app.register(workflowRoutes, { prefix: '/api', pool })
+    await app.register(workflowRoutes, { prefix: '/api', pool, pdfPages })
+    await app.register(vendorRoutes, { prefix: '/api', pool })
     await app.register(projectRoutes, { prefix: '/api', pool })
   }
 

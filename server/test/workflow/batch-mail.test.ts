@@ -32,6 +32,25 @@ async function setup(parts: PartRecord[], redirectTo?: string, mail?: MailDeps) 
 }
 
 describe('combined vendor mail', () => {
+  it('withholds drawing URLs in batch/replayed responses without changing vendor mail or stored evidence', async () => {
+    const test = await setup([part(1), part(2)])
+    const requestId = randomUUID()
+    const result = await test.request('rfq', requestId)
+    expect(result.statusCode).toBe(200)
+    expect(result.body).not.toContain('https://drive.test/')
+    expect((await test.request('rfq', requestId)).body).not.toContain('https://drive.test/')
+    expect(test.mailer.sent).toHaveLength(1)
+    expect(test.mailer.sent[0].text).toContain('https://drive.test/')
+    expect(JSON.stringify(test.database.getState().emails)).toContain('https://drive.test/')
+    const workspace = await test.app.inject({ url: '/api/workspace', headers: test.headers })
+    expect(workspace.body).not.toContain('https://drive.test/'); expect(workspace.body).not.toContain('driveFileId')
+    const orders = await setup([orderPart(1)])
+    const sentOrder = await orders.request('order')
+    expect(sentOrder.statusCode).toBe(200); expect(sentOrder.body).not.toContain('https://drive.test/')
+    expect(orders.mailer.sent[0].text).toContain('https://drive.test/')
+    expect(sentOrder.json().results[0].poNumber).toBeTruthy()
+  })
+
   it('sends five RFQ parts as one vendor email, stores one email and five audit entries', async () => {
     const test = await setup([1, 2, 3, 4, 5].map((n) => part(n)))
     const response = await test.request()
@@ -277,6 +296,7 @@ describe('combined vendor mail', () => {
     expect((await test.app.inject({ method: 'POST', url, headers: test.headers, payload: { delivery: 'not-sent', mailboxChecked: false } })).statusCode).toBe(400)
     const review = await test.app.inject({ method: 'POST', url, headers: test.headers, payload: { delivery: 'not-sent', mailboxChecked: true } })
     expect(review.statusCode).toBe(200)
+    expect(review.body).not.toContain('https://drive.test/')
     expect(test.mailer.sent).toHaveLength(0)
     test.mailer.send = send
     const retry = await test.request('order')
@@ -294,6 +314,7 @@ describe('combined vendor mail', () => {
     expect(denied.statusCode).toBe(403)
     const review = await test.app.inject({ method: 'POST', url, headers: test.headers, payload: { delivery: 'sent', mailboxChecked: true, messageId: 'msg-1' } })
     expect(review.statusCode).toBe(200)
+    expect(review.body).not.toContain('https://drive.test/')
     await test.request()
     expect(test.mailer.sent).toHaveLength(1)
     expect(test.database.getState().emails).toHaveLength(1)

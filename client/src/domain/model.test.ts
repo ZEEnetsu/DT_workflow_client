@@ -123,23 +123,40 @@ describe('vendor RFQ and order flow', () => {
 })
 
 describe('reason only when overwriting', () => {
+  it('requires a reason for same-name file replacements and literal saved dashes', () => {
+    const state = createSeedState()
+    const current = part(state, 'mfg-01')
+    expect(() => commitPart(state, { ...current, drawing: { ...current.drawing!, id: 'replacement' } }, demoUsers.designer, '')).toThrow(/reason/)
+    expect(() => commitPart(state, { ...current, hardening: '50 HRC' }, demoUsers.designer, '')).toThrow(/reason/)
+  })
+
+  it('uses saved values when a first entry is revised before saving, then protects the saved entry', () => {
+    const state = createSeedState()
+    const current = part(state, 'mfg-08')
+    current.hardening = ''
+    const first = { ...current, hardening: '40 HRC' }
+    const saved = commitPart(state, { ...first, hardening: '50 HRC' }, demoUsers.designer, '')
+    expect(saved.audit[0].reason).toBe('')
+    expect(() => commitPart(saved, { ...part(saved, current.id), hardening: '60 HRC' }, demoUsers.designer, '')).toThrow(/reason/)
+  })
   it('saves first-time entries without a reason and records them as initial entries', () => {
     const state = createSeedState()
     const current = part(state, 'mfg-08')
+    current.hardening = ''
     const filled = commitPart(state, { ...current, hardening: '45–50 HRC', drawing: { id: 'local-pdf', name: 'plate.pdf', type: 'PDF', attachedAt: '2026-09-30T10:00:00.000Z' } }, demoUsers.designer, '')
     expect(part(filled, 'mfg-08').hardening).toBe('45–50 HRC')
     expect(filled.audit[0].reason).toBe('')
     expect(() => commitPart(filled, { ...part(filled, 'mfg-08'), drawing: { id: 'other', name: 'plate-rev-b.pdf', type: 'PDF', attachedAt: '2026-09-30T11:00:00.000Z' } }, demoUsers.designer, '')).toThrow(/reason/i)
   })
 
-  it('lets statuses move forward freely but asks for a reason to go back, skip, or flag an exception', () => {
+  it('allows forward jumps and delays but asks for a reason to go back', () => {
     expect(requiresReason({ field: 'Raw material status', before: 'Ordered', after: 'Received' })).toBe(false)
-    expect(requiresReason({ field: 'Raw material status', before: 'Needed', after: 'Received' })).toBe(true)
+    expect(requiresReason({ field: 'Raw material status', before: 'Needed', after: 'Received' })).toBe(false)
     expect(requiresReason({ field: 'Raw material status', before: 'Received', after: 'Ordered' })).toBe(true)
     expect(requiresReason({ field: 'Delivery status', before: 'Ordered', after: 'In transit' })).toBe(false)
     expect(requiresReason({ field: 'Delivery status', before: 'Delayed', after: 'Delivered' })).toBe(false)
-    expect(requiresReason({ field: 'Delivery status', before: 'Ordered', after: 'Delayed' })).toBe(true)
-    expect(requiresReason({ field: 'Delivery status', before: 'Ordered', after: 'Delivered' })).toBe(true)
+    expect(requiresReason({ field: 'Delivery status', before: 'Ordered', after: 'Delayed' })).toBe(false)
+    expect(requiresReason({ field: 'Delivery status', before: 'Ordered', after: 'Delivered' })).toBe(false)
     expect(requiresReason({ field: 'Route', before: 'Unassigned', after: 'Vendor' })).toBe(false)
     expect(requiresReason({ field: 'Route', before: 'Vendor', after: 'In-house' })).toBe(true)
     expect(requiresReason({ field: 'RFQ vendors', before: 'VEN-001', after: 'VEN-001, VEN-002' })).toBe(false)
@@ -163,6 +180,7 @@ describe('bulk sheet saves', () => {
   it('saves several rows as one batch that sheet history groups together', () => {
     const state = createSeedState()
     const first = part(state, 'mfg-08')
+    first.hardening = ''
     const second = part(state, 'mfg-12')
     const edits = [{ ...first, hardening: '40 HRC' }, { ...second, partName: 'Inspection cover plate' }]
     expect(() => commitParts(state, edits, demoUsers.designer, '')).toThrow(/reason before changing Part name/i)

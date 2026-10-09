@@ -1,0 +1,24 @@
+[Unit]
+Description=Denso Workflow API (native installation)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=densotechin
+Group=densotechin
+WorkingDirectory=/home/densotechin/apps/denso-workflow/server
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --env-file=.env dist/main.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/densotechin/apps/denso-workflow/server/.data /home/densotechin/apps/denso-workflow/server/outbox
+
+[Install]
+WantedBy=multi-user.target

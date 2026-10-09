@@ -1,28 +1,37 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import path from 'node:path'
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DomainError } from '../../../shared/domain/errors.js'
+import { loadStorageConfig } from '../../../shared/storage/config.js'
+import { createFileStorage } from '../../../shared/storage/index.js'
+import { localStorage } from '../../../shared/storage/local.js'
+import { assertStorageKey, type PrivateFileStorage, type StorageExtension } from '../../../shared/storage/ports.js'
 
-const bucket = process.env.S3_BUCKET
-const s3 = bucket ? new S3Client({ region: process.env.AWS_REGION ?? 'ap-south-1' }) : null
-const localRoot = path.resolve(process.cwd(), '.data', 'objects')
-
-export async function putPrivate(data: Buffer, group: 'imports' | 'attachments'): Promise<string> {
-  const key = `${group}/${randomUUID()}`
-  if (bucket && s3) await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: data, ServerSideEncryption: 'AES256' }))
-  else {
-    await mkdir(path.dirname(path.join(localRoot, key)), { recursive: true })
-    await writeFile(path.join(localRoot, key), data, { flag: 'wx' })
+/** The same facade also accepts an isolated test adapter without changing process-wide configuration. */
+export function privateFiles(storage: PrivateFileStorage) {
+  return {
+    async putPrivate(data: Buffer, group: 'imports' | 'attachments', extension: StorageExtension): Promise<string> {
+      const key = `${group}/${randomUUID()}.${extension}`
+      assertStorageKey(key)
+      await storage.put(key, data)
+      return key
+    },
+    async getPrivate(key: string): Promise<Buffer> { assertStorageKey(key); return storage.get(key) },
   }
-  return key
+}
+
+export async function putPrivate(data: Buffer, group: 'imports' | 'attachments', extension: StorageExtension): Promise<string> {
+  return privateFiles(createFileStorage(loadStorageConfig())).putPrivate(data, group, extension)
 }
 
 export async function getPrivate(key: string): Promise<Buffer> {
-  if (!/^(imports|attachments)\/[0-9a-f-]{36}$/.test(key)) throw new Error('Invalid private file key.')
-  if (bucket && s3) {
-    const result = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))
-    if (!result.Body) throw new Error('Private file is missing.')
-    return Buffer.from(await result.Body.transformToByteArray())
+  assertStorageKey(key)
+  const config = loadStorageConfig()
+  try { return await createFileStorage(config).get(key) }
+  catch (error) {
+    // Read-only compatibility for existing local uploads after Cloudinary activation. Only a
+    // genuine missing asset permits this; credentials/timeouts/quota errors never do.
+    if (config.provider === 'cloudinary' && error instanceof DomainError && error.code === 'not_found') {
+      return localStorage(config.localRoot).get(key)
+    }
+    throw error
   }
-  return readFile(path.join(localRoot, key))
 }

@@ -5,6 +5,7 @@ import { MemoryAuthEventLog, MemorySessionRepository, MemoryUserRepository, plai
 import type { MailDeps } from '../../src/modules/procurement/application/send-mail.js'
 import type { DriveStore, FileInput, Mailer, OutgoingMail } from '../../src/modules/procurement/application/ports.js'
 import type pg from 'pg'
+import type { PdfPages } from '../../src/modules/workflow/infrastructure/pdf-pages.js'
 
 export const DEV_PASSWORD = 'denso-dev-2026'
 export const APP_ORIGIN = 'http://localhost:5173'
@@ -58,14 +59,14 @@ export async function seedRoles(identity: IdentityService) {
   for (const role of roles) await identity.createUser({ loginId: role, displayName: `${role} user`, roles: [role] })
 }
 
-export async function testApp(options: { env?: Record<string, string>; redirectTo?: string; withIdentity?: boolean; pool?: pg.Pool; mail?: MailDeps } = {}) {
+export async function testApp(options: { env?: Record<string, string>; redirectTo?: string; withIdentity?: boolean; pool?: pg.Pool; mail?: MailDeps; pdfPages?: PdfPages } = {}) {
   const config = loadConfig({ DEFAULT_USER_PASSWORD: DEV_PASSWORD, MAIL_REQUIRES_AUTH: 'false', ...options.env }, 'test-root')
   const mailer = new FakeMailer()
   const drive = new FakeDrive()
   const mail: MailDeps = options.mail ?? { mode: 'google', mailer, drive, redirectTo: options.redirectTo }
   const accounts = options.withIdentity === false ? null : memoryIdentity()
   if (accounts) await seedRoles(accounts.identity)
-  const app = await buildApp({ config, mail, identity: accounts?.identity ?? null, pool: options.pool })
+  const app = await buildApp({ config, mail, identity: accounts?.identity ?? null, pool: options.pool, pdfPages: options.pdfPages })
   return { app, mailer, drive, accounts }
 }
 

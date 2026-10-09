@@ -2,6 +2,7 @@ import { tw } from '../styles/classes'
 import { useRef, useState, type ReactNode } from 'react'
 import { Check, Lock } from 'lucide-react'
 import { acceptsFile } from '../../lib/storage'
+import { attachmentSizeError } from '../../lib/attachment-upload'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
 import { DropdownMenu } from '../components/Dropdown'
@@ -86,6 +87,8 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
       event.preventDefault()
       const file = event.dataTransfer.files[0]
       if (!file || !column.fileType) return
+      const sizeError = attachmentSizeError(column.fileType, file)
+      if (sizeError) { notify('error', sizeError); return }
       if (acceptsFile(column.fileType, file)) sheet.setCell(part.id, column.key, file)
       else notify('error', dropHints[column.fileType])
     } : undefined}
@@ -122,7 +125,7 @@ export function SheetFooter({ sheet, children }: { sheet: SheetController; child
   const [showNotes, setShowNotes] = useState(false)
   const { cells, rows, reasonItems, issueCount } = sheet.summary
   if (!cells) return <>{children}</>
-  const blocked = sheet.saving || issueCount > 0 || !sheet.reason.trim()
+  const blocked = sheet.saving || issueCount > 0 || (reasonItems.length > 0 && !sheet.reason.trim())
   return <div className={tw('sheet-footer')} role="region" aria-label="Unsaved sheet changes">
     {showNotes && reasonItems.length > 0 && <div className={tw('savebar-notes')}>
       {reasonItems.map((item) => <label key={item.key}>
@@ -135,10 +138,10 @@ export function SheetFooter({ sheet, children }: { sheet: SheetController; child
     <div className={tw('savebar')}>
       <div>
         <b>{cells} {cells === 1 ? 'cell' : 'cells'} edited</b> in {rows} {rows === 1 ? 'row' : 'rows'}
-        {reasonItems.length ? <> · <b>{reasonItems.length}</b> overwritten</> : null} · reason required
+        {reasonItems.length ? <> · <b>{reasonItems.length}</b> overwritten · reason required</> : <> · initial entry or workflow progress</>}
         {issueCount > 0 && <> · <b>{issueCount}</b> to fix</>}
       </div>
-      <>
+      {reasonItems.length > 0 && <>
         <input
           className={tw('reason-input')}
           value={sheet.reason}
@@ -148,7 +151,7 @@ export function SheetFooter({ sheet, children }: { sheet: SheetController; child
           onKeyDown={(event) => { if (event.key === 'Enter' && !blocked) sheet.saveAll() }}
         />
         {reasonItems.length > 0 && <button className={tw('text-link')} type="button" aria-expanded={showNotes} onClick={() => setShowNotes((value) => !value)}>{showNotes ? 'Hide cell notes' : 'Per-cell notes'}</button>}
-      </>
+      </>}
       <button className={tw('button button-ghost')} type="button" disabled={!sheet.canUndo} onClick={sheet.undo} title="Undo last edit (Ctrl+Z)">Undo</button>
       <button className={tw('button button-ghost')} type="button" onClick={sheet.discard}>Discard</button>
       <button className={tw('button button-primary')} type="button" disabled={blocked} onClick={sheet.saveAll}><Check size={16} /> {sheet.saving ? 'Saving…' : 'Save all'}</button>

@@ -5,6 +5,8 @@ import { Clock3, Download, FileText, History, Paperclip, Search, Sparkles, X } f
 import { activityForPart } from '../../domain/model'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
 import type { AppState, Attachment, Change, EmailLog, Part, Priority } from '../../domain/types'
+import { useAuth } from '../../state/auth'
+import { PdfViewer } from './PdfViewer'
 
 export function money(value: string | number | undefined) {
   if (value === undefined || value === '') return '—'
@@ -25,7 +27,7 @@ export function shortDateTime(value: string) {
 /** History line for a save: its reason, per-cell notes, or a first-time entry. */
 export function historyReason(reason: string, changes: Change[]) {
   if (reason) return reason
-  return changes.some((change) => change.note) ? 'Reasons given per cell' : 'Initial entry — no reason needed'
+  return changes.some((change) => change.note) ? 'Reasons given per cell' : 'Initial entry or workflow progress · no reason required'
 }
 
 export function initials(name: string) {
@@ -113,6 +115,8 @@ function FilePreviewDialog({ attachment, url, stepText = '', onClose }: { attach
 }
 
 export function AttachmentButton({ attachment, label }: { attachment?: Attachment; label?: string }) {
+  const { has } = useAuth()
+  const [viewOnlyOpen, setViewOnlyOpen] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [stepText, setStepText] = useState('')
   const [loading, setLoading] = useState(false)
@@ -122,6 +126,7 @@ export function AttachmentButton({ attachment, label }: { attachment?: Attachmen
   }, [previewUrl])
   if (!attachment) return <span className={tw("muted-cell")}>Not attached</span>
   return <><button className={tw("attachment-link")} type="button" disabled={loading} onClick={async () => {
+    if (attachment.type === 'PDF' && !has('drawings:download')) { setViewOnlyOpen(true); return }
     try {
       setLoading(true)
       const url = await attachmentPreviewUrl(attachment)
@@ -136,7 +141,7 @@ export function AttachmentButton({ attachment, label }: { attachment?: Attachmen
   }} title={attachment.name}>
     {attachment.type === 'PDF' ? <FileText size={15} /> : <Paperclip size={15} />}
     {label ?? (attachment.type === 'PDF' ? 'View PDF' : 'STEP file')}
-  </button>{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} onClose={() => setPreviewUrl(null)} />}</>
+  </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} onClose={() => setPreviewUrl(null)} />}</>
 }
 
 /** Object URL for a picked file, revoked when the file changes or the component unmounts. */

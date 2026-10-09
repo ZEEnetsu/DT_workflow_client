@@ -8,6 +8,6 @@ export const schema = { ...identitySchema, ...workflowSchema }
 export type Database = NodePgDatabase<typeof schema>
 
 export function createDatabase(url: string) {
-  const pool = new pg.Pool({ connectionString: url, max: 10 })
+  const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 5000 })
   return { db: drizzle(pool, { schema }), pool }
 }

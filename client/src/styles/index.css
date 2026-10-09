@@ -192,3 +192,13 @@
   50% { transform: translateY(var(--mid-y)); }
   100% { left: calc(100% + 8px); transform: translateY(var(--drift-y)); }
 }
+
+@keyframes project-step-in {
+  from { opacity: 0; transform: translate3d(18px, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes project-step-back {
+  from { opacity: 0; transform: translate3d(-18px, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}

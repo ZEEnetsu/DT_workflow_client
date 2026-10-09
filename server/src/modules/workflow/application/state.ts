@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
+import { withoutPdfDownloads } from './pdf-access.js'
+import { partCorrections } from './reason-policy.js'
 
 export interface PartRecord {
   id: string; machineCode: string; kind: 'MFG' | 'STD'; partNo: string; partName: string
@@ -115,7 +117,9 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
   if (!['Unassigned', 'In-house', 'Vendor'].includes(String(route))) throw new DomainError('invalid', 'Choose Unassigned, In-house, or Vendor.')
   if (before.ppc.route !== route) {
     const ppc = route === 'Vendor' ? { route, vendor: defaultVendor() } : route === 'In-house' ? { route, material: defaultMaterial() } : { route: 'Unassigned' }
-    return { ...proposed, ppc }
+    const candidate = route === 'Vendor' ? { route, vendor: proposed.ppc.vendor ?? defaultVendor() } : route === 'In-house' ? { route, material: proposed.ppc.material ?? defaultMaterial() } : ppc
+    // Validate against a clean route so old actions are cleared but newly entered fields survive.
+    return validatePlanning({ ...before, ppc }, { ...proposed, ppc: candidate }, vendors)
   }
   if (route === 'Vendor') {
     const old = before.ppc.vendor as VendorFlow | undefined
@@ -134,6 +138,7 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     }
     if (flow.winningVendorCode && (!codes.includes(flow.winningVendorCode) || !flow.quotes.some((quote) => quote.vendorCode === flow.winningVendorCode && quote.price))) throw new DomainError('invalid', 'The winning vendor needs a recorded price.')
     if (!old?.orderSentAt && flow.deliveryStatus !== 'Not ordered') throw new DomainError('invalid', 'Delivery tracking begins after the order is sent.')
+    if (!['Not ordered', 'Ordered', 'In transit', 'Delayed', 'Delivered'].includes(flow.deliveryStatus)) throw new DomainError('invalid', 'Invalid delivery status.')
     return { ...proposed, ppc: { route, vendor: { ...flow, selectedVendorCodes: codes } } }
   }
   if (route === 'In-house') {
@@ -152,7 +157,6 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
   const permission = designer ? 'parts.design:write' : 'parts.planning:write'
   if (!auth.permissions.includes(permission as never)) throw new DomainError('forbidden', `Missing permission: ${permission}.`)
   const reason = input.reason.trim()
-  if (!reason) throw new DomainError('invalid', 'Enter a reason for this save.')
   if (!input.parts.length || input.parts.length > 500) throw new DomainError('invalid', 'Save between 1 and 500 parts.')
   return withLockedState(pool, async (state, _, client) => {
     const parts = [...state.parts]
@@ -166,13 +170,23 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       if (designer) {
         if (FILE_FIELDS.some((field) => !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'Upload files through the attachment endpoint.')
       } else {
-        if (DESIGN_FIELDS.some((field) => !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'PPC cannot edit Designer fields.')
+        // A view-only user round-trips public metadata; hidden Drive IDs remain server-owned.
+        const visible = withoutPdfDownloads(before, auth)
+        if (DESIGN_FIELDS.some((field) => !same(proposed[field], visible[field]) && !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'PPC cannot edit Designer fields.')
         if (before.kind !== 'MFG' || !before.drawing) throw new DomainError('forbidden', 'PPC can update only MFG parts with drawings.')
       }
-      const candidate = designer ? { ...before, ...Object.fromEntries(DESIGN_FIELDS.filter((field) => !(FILE_FIELDS as readonly string[]).includes(field)).map((field) => [field, proposed[field]])) } as PartRecord : validatePlanning(before, proposed, state.vendors)
+      const planning = { ...before, ppc: structuredClone(proposed.ppc) }
+      if (!designer && !auth.permissions.includes('drawings:download') && before.ppc.route === 'Vendor' && planning.ppc.route === 'Vendor') {
+        const stored = before.ppc.vendor as VendorFlow | undefined, submitted = planning.ppc.vendor as VendorFlow | undefined
+        // Saving an unrelated cell must not replace hidden links in custom RFQ wording.
+        for (const field of ['rfqBody', 'rfqSubject'] as const) if (stored && submitted && same(submitted[field], withoutPdfDownloads(stored[field], auth))) submitted[field] = stored[field]
+      }
+      const candidate = designer ? { ...before, ...Object.fromEntries(DESIGN_FIELDS.filter((field) => !(FILE_FIELDS as readonly string[]).includes(field)).map((field) => [field, proposed[field]])) } as PartRecord : validatePlanning(before, planning, state.vendors)
       validatePart(candidate, parts, proposed.id)
       const changes = fieldChanges(before, candidate)
       if (!changes.length) continue
+      const corrections = partCorrections(before, candidate)
+      if (corrections.length && !reason) throw new DomainError('invalid', `Enter a reason before correcting ${corrections[0]} on ${before.partNo}.`)
       const after = { ...candidate, revision: (before.revision ?? 0) + 1 }
       parts[index] = after
       const event = { id: randomUUID(), partId: before.id, actor: auth.displayName, actorId: auth.userId, role: designer ? 'Designer' : 'PPC', at: new Date().toISOString(), reason, changes }

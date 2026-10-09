@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew standalone Denso HTTPS certificates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/denso-workflow/deploy/scripts/renew-certificates.sh

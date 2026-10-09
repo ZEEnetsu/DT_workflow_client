@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { DirectorPage } from "../features/director/Director";
+import { DirectorVendorsPage } from '../features/director/Vendors';
 import { DesignerPage } from "../features/designer/Designer";
 import { PpcPage } from "../features/ppc/Ppc";
 import { QuotationPage } from "../features/ppc/Quotations";
@@ -251,6 +252,7 @@ function WorkspaceApp() {
         </div>}
         <div
           className={tw("sidebar-nav-frame")}
+          data-machine={canDesigner || canPpc}
           data-start={navEdges.start}
           data-end={navEdges.end}
         >
@@ -337,13 +339,14 @@ function WorkspaceApp() {
               </NavLink>
             </div>
           </div>}
-          {has('projects:read') && <NavLink to="/director" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
-          {blankRoles.some(({ role }) => profile?.user.roles.includes(role)) && <div className={tw("nav-label future-label")}>WORKSPACES</div>}
+          {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
+          {has('vendors:create') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Truck size={17} /><span>Vendors</span></NavLink>}
           {blankRoles.filter(({ role }) => profile?.user.roles.includes(role)).map(({ role, label }) => (
             <NavLink
               className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}
               key={role}
               to={`/${role}`}
+              title={label}
             >
               <Boxes size={17} />
               <span>{label}</span>
@@ -388,6 +391,8 @@ function WorkspaceApp() {
             <Route path="/" element={<Navigate to={initialPath} replace />} />
             <Route path="/login" element={<Navigate to={initialPath} replace />} />
             <Route path="/director/*" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
+            <Route path="/director/vendors" element={has('vendors:create') ? <DirectorVendorsPage /> : <AccessDenied />} />
+            <Route path="/director/vendors/:code" element={has('vendors:create') ? <DirectorVendorsPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code/edit" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
             <Route path="/designer" element={canDesigner ? (state.machines.length ? <DesignerPage /> : <NoPublishedMachine />) : <AccessDenied />} />

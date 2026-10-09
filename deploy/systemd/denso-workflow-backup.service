@@ -1,0 +1,11 @@
+[Unit]
+Description=Verified Denso PostgreSQL backup with optional offsite transfer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/denso-workflow/backup.env
+# Compose installation. For native PostgreSQL replace with backup-native.sh.
+ExecStart=/bin/bash /opt/denso-workflow/deploy/scripts/backup-compose.sh
+UMask=0077

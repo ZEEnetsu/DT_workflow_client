@@ -9,3 +9,12 @@ server/outbox/
 server/.data/
 coverage/
 playwright-report/
+deploy/secrets/
+deploy/backups/
+deploy/releases/
+deploy/certificates/
+deploy/acme/
+deploy/site/*
+!deploy/site/README.md
+*.dump
+*.dump.sha256

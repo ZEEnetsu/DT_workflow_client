@@ -1,5 +1,7 @@
 import path from 'node:path'
+import { isIP } from 'node:net'
 import { z } from 'zod'
+import { loadStorageConfig, type StorageConfig } from './shared/storage/config.js'
 
 const blankToUndefined = (value: unknown) => typeof value === 'string' && value.trim() === '' ? undefined : value
 const optionalText = z.preprocess(blankToUndefined, z.string().trim().optional())
@@ -23,16 +25,21 @@ const schema = z.object({
   SESSION_TTL_HOURS: z.coerce.number().positive().max(24 * 30).default(12),
   COOKIE_SECURE: flag(false),
   ALLOWED_ORIGINS: z.preprocess(blankToUndefined, z.string().default('http://localhost:5173')),
-  S3_BUCKET: optionalText,
-  AWS_REGION: optionalText,
   // Server
   PORT: z.coerce.number().int().positive().default(4000),
+  HOST: z.string().default('127.0.0.1'),
+  TRUST_PROXY: optionalText,
+  API_DOCS_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).optional()),
   PUBLIC_URL: optionalText,
 })
 
 export interface Config {
+  storage: StorageConfig
   appEnv: 'demo' | 'staging' | 'production'
   port: number
+  host: string
+  trustProxy: false | string[]
+  apiDocsEnabled: boolean
   publicUrl: string
   mail: {
     mode: 'preview' | 'google' | 'simulated'
@@ -64,19 +71,44 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, rootDir = proce
   }
   const values = parsed.data
   if (values.APP_ENV === 'production') {
-    if (values.MAIL_MODE === 'simulated') throw new Error('Simulated mail is restricted to demo/staging.');
+    if (values.MAIL_MODE === 'simulated') throw new Error('Simulated mail is restricted to demo/staging.')
     if (values.DEFAULT_USER_PASSWORD) throw new Error('Production must use individual account passwords; remove DEFAULT_USER_PASSWORD.')
-    if (!values.DATABASE_URL || !values.S3_BUCKET || !values.COOKIE_SECURE) throw new Error('Production requires DATABASE_URL, S3_BUCKET, and COOKIE_SECURE=true.')
-    if (values.ALLOWED_ORIGINS.split(',').some((origin) => !origin.trim().startsWith('https://'))) throw new Error('Production ALLOWED_ORIGINS must use HTTPS.')
+    if (!values.MAIL_REQUIRES_AUTH) throw new Error('Production requires MAIL_REQUIRES_AUTH=true.')
+  }
+  const storage = loadStorageConfig(env, rootDir)
+  const proxies = values.TRUST_PROXY?.split(',').map((value) => value.trim()).filter(Boolean) ?? []
+  if (proxies.some((value) => {
+    const [address, prefix, extra] = value.split('/')
+    const family = isIP(address)
+    return !family || extra !== undefined || (prefix !== undefined && (!/^\d+$/.test(prefix) || Number(prefix) < 1 || Number(prefix) > (family === 4 ? 32 : 128)))
+  })) throw new Error('TRUST_PROXY must contain explicit proxy IP addresses or CIDR ranges, never true or a wildcard.')
+  const publicUrl = (values.PUBLIC_URL ?? `http://localhost:${values.PORT}`).replace(/\/$/, '')
+  let publicOrigin: string
+  try {
+    const url = new URL(publicUrl)
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error()
+    publicOrigin = url.origin
+  } catch { throw new Error('PUBLIC_URL must be an HTTP(S) origin without credentials or a path.') }
+  if (values.APP_ENV === 'production') {
+    if (!values.DATABASE_URL || storage.provider !== 'cloudinary' || !values.COOKIE_SECURE) throw new Error('Production requires DATABASE_URL, STORAGE_PROVIDER=cloudinary, and COOKIE_SECURE=true.')
+    const origins = values.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim().replace(/\/$/, ''))
+    if (origins.some((origin) => {
+      try { const url = new URL(origin); return url.protocol !== 'https:' || url.origin !== origin } catch { return true }
+    })) throw new Error('Production ALLOWED_ORIGINS must use HTTPS origins.')
+    if (!publicUrl.startsWith('https://') || !origins.includes(publicOrigin)) throw new Error('Production PUBLIC_URL must use HTTPS and match an ALLOWED_ORIGINS entry.')
   }
   const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret, GOOGLE_REFRESH_TOKEN: refreshToken } = values
   if (values.MAIL_MODE === 'google' && !(clientId && clientSecret && refreshToken)) {
     throw new Error('MAIL_MODE=google needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN. Run `pnpm google:auth` after adding the client ID and secret.')
   }
   return {
+    storage,
     appEnv: values.APP_ENV,
     port: values.PORT,
-    publicUrl: (values.PUBLIC_URL ?? `http://localhost:${values.PORT}`).replace(/\/$/, ''),
+    host: values.HOST,
+    trustProxy: proxies.length ? proxies : false,
+    apiDocsEnabled: values.API_DOCS_ENABLED === undefined ? values.APP_ENV !== 'production' : values.API_DOCS_ENABLED === 'true',
+    publicUrl,
     mail: {
       mode: values.MAIL_MODE,
       fromName: values.MAIL_FROM_NAME,
