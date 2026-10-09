@@ -39,6 +39,15 @@ describe('role routes and visible controls', () => {
     expect(renderRoute('/ppc', ppcOnly)).toContain('Production planning')
   })
 
+  it('links the login to public Privacy Policy and Terms of Service pages', () => {
+    const login = renderRoute('/login', null)
+    expect(login).toContain('href="/terms"')
+    expect(login).toContain('href="/privacy"')
+    expect(renderRoute('/privacy', null)).toContain('Back to sign in')
+    expect(renderRoute('/terms', null)).toContain('Terms of Service')
+    expect(renderRoute('/privacy')).toContain('Back to workspace')
+  })
+
   it('shows account actions and machine-specific sample downloads only in Designer', () => {
     const designer = renderRoute('/designer')
     const ppc = renderRoute('/ppc')

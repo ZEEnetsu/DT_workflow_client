@@ -34,6 +34,7 @@ import { QuotationPage } from "../features/ppc/Quotations";
 import { OrderPage } from "../features/ppc/Orders";
 import { VendorDetailPage, VendorListPage } from "../features/ppc/Vendors";
 import { LoginPage } from "../features/auth/Login";
+import { LegalPage } from "../features/auth/Legal";
 import { AccountMenu } from "../features/auth/AccountMenu";
 import { MigrationPage } from "../features/setup/Migration";
 import { useAuth, type Role } from "../state/auth";
@@ -93,7 +94,16 @@ type ViewTransitionDocument = Document & {
   startViewTransition?: (update: () => void) => unknown;
 };
 
+// Legal pages are public: they open the same way before and after sign-in.
 export function App() {
+  return <Routes>
+    <Route path="/privacy" element={<LegalPage doc="privacy" />} />
+    <Route path="/terms" element={<LegalPage doc="terms" />} />
+    <Route path="*" element={<SessionApp />} />
+  </Routes>;
+}
+
+function SessionApp() {
   const { status, signOutIntent } = useAuth();
   if (status === 'loading') return <main className="grid min-h-dvh place-items-center bg-page text-ink" role="status">Checking session…</main>;
   if (status === 'signed-out') return <Routes><Route path="/login" element={<LoginPage />} /><Route path="*" element={<Navigate to={signOutIntent === 'switch' ? '/login?switch=1' : signOutIntent === 'logout' ? '/login?signed-out=1' : '/login'} replace />} /></Routes>;

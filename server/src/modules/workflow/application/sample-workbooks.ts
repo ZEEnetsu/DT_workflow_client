@@ -3,8 +3,8 @@ import { HEADERS, PREVIEW_HEADER, type Kind } from './import-workbook.js'
 import { samplePreview } from './sample-previews.js'
 import { embedPictures } from './workbook-pictures.js'
 
-type CoreRow = [partNo: string, partName: string, assemblyName: string, priority: 'Urgent' | 'High' | 'Normal', quantity: number, material: string]
-type MfgRow = [...CoreRow, hardening: string, surfaceTreatment: string, drawnBy: string]
+export type CoreRow = [partNo: string, partName: string, assemblyName: string, priority: 'Urgent' | 'High' | 'Normal', quantity: number, material: string]
+export type MfgRow = [...CoreRow, hardening: string, surfaceTreatment: string, drawnBy: string]
 
 /** Download examples are independent of database state and never seed parts automatically. */
 const samples: Record<string, { MFG: MfgRow[]; STD: CoreRow[] }> = {
@@ -39,7 +39,11 @@ const samples: Record<string, { MFG: MfgRow[]; STD: CoreRow[] }> = {
 /** Sample rows carry a picture in the Preview column, as a SolidWorks BOM export does. */
 export function sampleWorkbook(machineCode: string, kind: Kind): Buffer | null {
   const rows = samples[machineCode]?.[kind]
-  if (!rows) return null
+  return rows ? buildSampleWorkbook(kind, rows) : null
+}
+
+/** Import-ready workbook for the given rows: the template headers plus a Preview picture per row. */
+export function buildSampleWorkbook(kind: Kind, rows: CoreRow[] | MfgRow[]): Buffer {
   const [partNo, ...rest] = HEADERS[kind]
   const headers = [partNo, PREVIEW_HEADER, ...rest]
   const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows.map(([number, ...values]) => [number, '', ...values])])

@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { ArrowRight, LockKeyhole, UserRound } from 'lucide-react'
 import { useAuth } from '../../state/auth'
+
+const legalLink = 'font-bold text-ink-soft underline decoration-line underline-offset-[3px] transition-colors hover:text-accent hover:decoration-current focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
 
 export function LoginPage() {
   const { status, profile, login } = useAuth()
@@ -71,7 +73,10 @@ export function LoginPage() {
             {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-xs leading-relaxed text-danger-ink">{error}</p>}
             <button disabled={busy} className="group flex w-full cursor-pointer items-center justify-between rounded-xl bg-[#0a21c0] px-5 py-4 text-[13px] font-bold text-white shadow-[0_8px_18px_#0a21c030] transition-colors hover:bg-[#071889] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><span>{busy ? 'Signing in…' : 'Sign in to workspace'}</span><ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
           </form>
-          <p className="mt-9 border-t border-line-soft pt-5 text-[11px] leading-5 text-muted">Your workspace and permissions are assigned to your account.</p>
+          <div className="mt-9 border-t border-line-soft pt-5 text-[11px] leading-5 text-muted">
+            <p>Your workspace and permissions are assigned to your account.</p>
+            <p className="mt-1">By signing in, you agree to the <Link to="/terms" className={legalLink}>Terms of Service</Link> and <Link to="/privacy" className={legalLink}>Privacy Policy</Link>.</p>
+          </div>
         </div>
       </div>
     </section>
