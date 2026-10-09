@@ -13,6 +13,7 @@ COPY --from=build --chown=node:node /app/server/package.json ./
 COPY --from=build --chown=node:node /app/server/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/server/dist ./dist
 COPY --from=build --chown=node:node /app/server/drizzle ./drizzle
+COPY --from=build --chown=node:node /app/server/assets ./assets
 RUN mkdir -p .data outbox && chown -R node:node .data outbox
 USER node
 EXPOSE 3184

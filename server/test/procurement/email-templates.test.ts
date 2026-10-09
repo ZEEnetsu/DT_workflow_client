@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { orderEmail, rfqEmail } from '../../src/modules/procurement/domain/email-templates.js'
+import { combinedEmail, orderEmail, rfqEmail } from '../../src/modules/procurement/domain/email-templates.js'
 
 const part = { machineCode: '5069', partNo: '5069-003-001', partName: 'Punch <mounting> block', assemblyName: 'Press head', quantity: 2, material: 'EN24', hardening: '52–56 HRC', surfaceTreatment: '—' }
 const sender = { name: 'Rahul Mehta', role: 'PPC' }
@@ -29,5 +29,37 @@ describe('email templates', () => {
     expect(mail.subject).toBe('Purchase order PO-5069-003-001-20260930 · 5069-003-001 · Punch <mounting> block')
     expect(mail.text).toContain('Agreed price: ₹12,500')
     expect(mail.text).toContain('Required delivery: 08 October 2026')
+  })
+
+  it('brands every email with the logo, the company footer and the document reference', () => {
+    const mail = rfqEmail({ part, vendorName: 'Apex', links: [pdf], sender, date: new Date('2026-10-09T08:00:00Z') })
+    expect(mail.html).toContain('src="cid:logo@densotech"')
+    expect(mail.html).toContain('REQUEST FOR QUOTATION')
+    expect(mail.html).toContain('RFQ · Machine 5069 · 09 October 2026')
+    for (const detail of ['Plot No: 272, JLPL Industrial Area, Sector 82, Mohali-140308, Punjab, India.', '+91 94630-00105', '+91 94630-00106', 'info@densotech.in', 'densotech.in']) {
+      expect(mail.html).toContain(detail)
+      expect(mail.text).toContain(detail)
+    }
+    expect(mail.html).toContain('href="tel:+919463000105"')
+    const order = orderEmail({ part, vendorName: 'Apex', links: [pdf], sender, order: { poNumber: 'PO-1', price: '500', expectedDate: '2026-10-08', quantity: 2 } })
+    expect(order.html).toContain('PURCHASE ORDER')
+    expect(order.html).toContain('₹500')
+  })
+
+  it('shows a part picture only when a preview Content-ID is given', () => {
+    expect(rfqEmail({ part, vendorName: 'Apex', links: [pdf], sender, previewCid: 'part-a@densotech' }).html).toContain('src="cid:part-a@densotech"')
+    const without = rfqEmail({ part, vendorName: 'Apex', links: [pdf], sender }).html
+    expect(without).not.toContain('cid:part-')
+    expect(without).toContain('No preview')
+  })
+
+  it('groups a combined email by assembly in part-number order', () => {
+    const line = (partNo: string, assemblyName: string) => ({ part: { ...part, partNo, assemblyName }, links: [pdf] })
+    const mail = combinedEmail('RFQ', '5069', 'Apex', [line('5069-002-001', 'Drive'), line('5069-001-002', 'Frame'), line('5069-001-001', 'Frame')], sender)
+    expect(mail.subject).toBe('Request for quotation · Machine 5069 · 3 parts')
+    expect(mail.html.indexOf('ASSEMBLY 001 · FRAME')).toBeLessThan(mail.html.indexOf('ASSEMBLY 002 · DRIVE'))
+    expect(mail.html.split('ASSEMBLY 001 · FRAME')).toHaveLength(2)
+    expect(mail.html.indexOf('5069-001-001')).toBeLessThan(mail.html.indexOf('5069-001-002'))
+    expect(mail.text).toContain('Please quote for the 3 parts below.')
   })
 })

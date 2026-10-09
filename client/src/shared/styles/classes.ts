@@ -285,6 +285,12 @@ const recipes = {
   'history-filters': 'mb-3 flex flex-wrap items-center gap-2 [&>label]:min-w-[190px]',
   'history-jump': `flex w-full cursor-pointer flex-wrap items-center gap-2 rounded border-0 bg-transparent p-0 text-left text-[10px] text-muted hover:[&_b]:text-accent hover:[&_b]:underline ${focusable}`,
   'sr-only': 'sr-only',
+  // Busy and done states: an indeterminate rail, a placeholder row and a completion mark.
+  'progress-rail': 'relative block h-1 w-full overflow-hidden rounded-full bg-accent-soft',
+  'progress-rail-bar': 'absolute inset-y-0 left-0 w-2/5 rounded-full bg-accent animate-progress-sweep motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-40',
+  'skeleton-line': 'block h-3 rounded-full bg-surface-soft animate-pulse motion-reduce:animate-none',
+  'success-pop': 'motion-safe:animate-success-pop',
+  'enter-up': 'motion-safe:animate-[project-step-in_320ms_cubic-bezier(.22,1,.36,1)_both]',
 } as const
 
 type Recipe = keyof typeof recipes

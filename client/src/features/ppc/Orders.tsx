@@ -1,23 +1,23 @@
 import { tw } from '../../shared/styles/classes'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowUpRight, Award, PackageCheck, Send, Truck } from 'lucide-react'
+import { ArrowUpRight, Award, CheckCircle2, PackageCheck, Send, Truck } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { orderBlocker, winningQuote } from '../../domain/model'
 import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { BatchMailSummary } from './BatchMailSummary'
+import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
-import { AttachmentButton, DemoHint, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { AttachmentButton, BusyIcon, DemoHint, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type OrderState = 'To send' | 'Sent' | 'Delivered'
 const orderState = (part: Part): OrderState => !part.ppc.vendor?.orderSentAt ? 'To send' : part.ppc.vendor.deliveryStatus === 'Delivered' ? 'Delivered' : 'Sent'
 
 /** Locked winning quotations, ready for the purchase-order email. */
 export function OrderPage() {
-  const { state, sendOrderForPart, sending, sendAllPending, mailBusy } = useDemo()
+  const { state, sendOrderForPart, sending, sendAllPending, mailBusy, batchSending, justSent } = useDemo()
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<OrderState | 'All orders'>('All orders')
@@ -46,9 +46,10 @@ export function OrderPage() {
         <div className={tw("toolbar-right")}>
           <SearchBox value={search} onChange={setSearch} />
           <select className={tw("toolbar-select")} aria-label="Filter by order status" value={filter} onChange={(event) => setFilter(event.target.value as OrderState | 'All orders')}><option>All orders</option><option>To send</option><option>Sent</option><option>Delivered</option></select>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('order')}><Send size={16} /> {mailBusy ? 'Sending emails…' : `Send all pending orders (${winners.filter((part) => !part.ppc.vendor?.orderSentAt).length})`}</button>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('order')}><BusyIcon busy={batchSending === 'order'} icon={Send} /> {batchSending === 'order' ? 'Sending orders…' : mailBusy ? 'Sending emails…' : `Send all pending orders (${winners.filter((part) => !part.ppc.vendor?.orderSentAt).length})`}</button>
         </div>
       </div>
+      <BatchMailProgress kind="order" vendors={new Set(ready.map((part) => part.ppc.vendor?.winningVendorCode)).size} />
       <BatchMailSummary kind="order" />
       <div className={tw("list-meta")}><span><b>{visible.length}</b> of {winners.length} winning quotations across {groups.length} assemblies</span>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span>{ready.length} ready to order</span>}</div>
       <ScrollableTable>
@@ -75,8 +76,8 @@ export function OrderPage() {
                 ? <StatusBadge tone={flow.deliveryStatus === 'Delivered' ? 'green' : flow.deliveryStatus === 'Delayed' ? 'red' : 'blue'}>{flow.deliveryStatus}</StatusBadge>
                 : <StatusBadge tone="amber">Not sent</StatusBadge>}</td>
               <td>{flow.orderSentAt
-                ? <span className={tw("muted-cell")}>Sent {shortDate(flow.orderSentAt)}</span>
-                : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => sendOrderForPart(part.id, demoUsers.ppc)}><Send size={14} /> {busy ? 'Sending…' : 'Send order'}</button>}</td>
+                ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}</span>
+                : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => sendOrderForPart(part.id, demoUsers.ppc)}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : 'Send order'}</button>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>
           })])}</tbody>

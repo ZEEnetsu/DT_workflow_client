@@ -44,6 +44,8 @@
   --animate-liquid-a: liquid-a 16s ease-in-out infinite alternate;
   --animate-liquid-b: liquid-b 21s ease-in-out infinite alternate;
   --animate-liquid-c: liquid-c 13s ease-in-out infinite alternate;
+  --animate-progress-sweep: progress-sweep 1.25s cubic-bezier(.65, 0, .35, 1) infinite;
+  --animate-success-pop: success-pop 520ms cubic-bezier(.34, 1.56, .64, 1) both;
 }
 
 :root {
@@ -201,4 +203,17 @@
 @keyframes project-step-back {
   from { opacity: 0; transform: translate3d(-18px, 6px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* Work in progress without a known length: a short bar sweeps across its track. */
+@keyframes progress-sweep {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(260%); }
+}
+
+/* Completion mark: grows in with a slight overshoot. */
+@keyframes success-pop {
+  0% { opacity: 0; transform: scale(.55); }
+  60% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
 }

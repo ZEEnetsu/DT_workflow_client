@@ -1,8 +1,17 @@
+/** A picture shown inside the HTML body, referenced there as `cid:<cid>`. */
+export interface InlineImage {
+  cid: string
+  filename: string
+  content: Buffer
+  contentType: 'image/png' | 'image/jpeg'
+}
+
 export interface OutgoingMail {
   to: string
   subject: string
   html: string
   text: string
+  images?: InlineImage[]
 }
 
 export interface Mailer {

@@ -9,7 +9,14 @@ import { workflowPool } from '../support/workflow-pool.js'
 import { PreviewDrive, PreviewMailer } from '../../src/modules/procurement/infrastructure/preview.js'
 import type { MailDeps } from '../../src/modules/procurement/application/send-mail.js'
 
-vi.mock('../../src/modules/workflow/infrastructure/private-files.js', () => ({ getPrivate: async () => Buffer.from('%PDF-1.4 test drawing') }))
+vi.mock('../../src/modules/workflow/infrastructure/private-files.js', () => ({
+  getPrivate: async (key: string) => {
+    if (key === 'attachments/missing.png') throw new Error('Stored file not found.')
+    // A tiny valid PNG stands in for a workbook preview picture.
+    if (key.endsWith('.png')) return (await import('../../src/modules/procurement/infrastructure/email-images.js')).placeholderImage('x').content
+    return Buffer.from('%PDF-1.4 test drawing')
+  },
+}))
 const apps: Awaited<ReturnType<typeof testApp>>['app'][] = []
 afterEach(async () => { await Promise.all(apps.splice(0).map((app) => app.close())) })
 
@@ -58,13 +65,28 @@ describe('combined vendor mail', () => {
     expect(test.mailer.sent).toHaveLength(1)
     expect(test.mailer.sent[0].text).toContain('Assembly: Head')
     for (const value of [1, 2, 3, 4, 5]) expect(test.mailer.sent[0].text).toContain(`Mounting plate ${value}`)
-    expect(test.mailer.sent[0].html).toContain('<thead>')
+    expect(test.mailer.sent[0].html).toContain('ASSEMBLY 001 · BASE')
+    expect(test.mailer.sent[0].html).toContain('ASSEMBLY 002 · HEAD')
+    expect(test.mailer.sent[0].images?.map((image) => image.cid)).toEqual(['logo@densotech'])
     expect(test.mailer.sent[0].text).not.toContain('CUSTOM BODY')
     expect(test.mailer.sent[0].subject).not.toContain('CUSTOM SUBJECT')
     expect(test.drive.files).toHaveLength(5)
     expect(test.database.getState().emails).toHaveLength(1)
     expect(test.database.getState().emails[0].partIds).toHaveLength(5)
     expect(test.database.getEvents()).toHaveLength(5)
+  })
+
+  it('embeds each part preview picture and falls back to a neutral tile when one cannot be loaded', async () => {
+    const withPreview = { ...part(1), preview: { id: 'shown.png', name: '5069-001-001.png', type: 'IMAGE', attachedAt: '2026-10-01' } }
+    const missing = { ...part(2), preview: { id: 'missing.png', name: '5069-001-002.png', type: 'IMAGE', attachedAt: '2026-10-01' } }
+    const test = await setup([withPreview, missing, part(3)])
+    expect((await test.request()).statusCode).toBe(200)
+    const mail = test.mailer.sent[0]
+    expect(mail.html).toContain('cid:part-shown.png@densotech')
+    expect(mail.html).toContain('cid:part-missing.png@densotech')
+    expect(mail.html).toContain('No preview')
+    expect(mail.images?.map((image) => image.cid).sort()).toEqual(['logo@densotech', 'part-missing.png@densotech', 'part-shown.png@densotech'])
+    expect(JSON.stringify(test.database.getState())).not.toContain('base64')
   })
 
   it('groups overlapping vendor selections and shares each file only with its intended recipients', async () => {
@@ -177,7 +199,8 @@ describe('combined vendor mail', () => {
     const test = await setup([part(1), part(2)])
     const individual = await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: part(1).id } })
     expect(individual.statusCode).toBe(200)
-    expect(test.mailer.sent[0].subject).toBe('CUSTOM SUBJECT')
+    expect(test.mailer.sent[0].subject).toBe('Request for quotation · 5069-001-001 · Mounting plate 1')
+    expect(test.mailer.sent[0].text).not.toContain('CUSTOM BODY')
     const combined = await test.request()
     expect(combined.json().results[0].partIds).toEqual([part(2).id])
     expect(test.mailer.sent).toHaveLength(2)

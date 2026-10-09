@@ -36,6 +36,10 @@ interface DemoContextValue {
   /** Parts with an email in flight. */
   sending: Record<string, 'rfq' | 'order'>
   mailBusy: boolean
+  /** The combined send in flight, if any. */
+  batchSending: 'rfq' | 'order' | null
+  /** Parts whose email was confirmed a moment ago; drives the completion mark. */
+  justSent: Record<string, true>
   batchResult: { machineCode: string; kind: 'rfq' | 'order'; response: BatchMailResponse } | null
   sendAllPending: (kind: 'rfq' | 'order') => Promise<void>
   reconcileDelivery: (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => Promise<void>
@@ -58,6 +62,8 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const [sending, setSending] = useState<Record<string, 'rfq' | 'order'>>({})
   const [mailBusy, setMailBusy] = useState(false)
   const [batchResult, setBatchResult] = useState<DemoContextValue['batchResult']>(null)
+  const [batchSending, setBatchSending] = useState<DemoContextValue['batchSending']>(null)
+  const [justSent, setJustSent] = useState<Record<string, true>>({})
   const mailGate = useRef(false)
   const batchRequests = useRef(new Map<string, { requestId: string; excludedPartIds: string[] }>())
   // Mail replies arrive later; they are recorded against the latest state, not the one at click time.
@@ -154,6 +160,16 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     }
   }
 
+  const markSent = (partIds: string[]) => {
+    if (!partIds.length) return
+    setJustSent((current) => ({ ...current, ...Object.fromEntries(partIds.map((id) => [id, true as const])) }))
+    window.setTimeout(() => setJustSent((current) => {
+      const next = { ...current }
+      for (const id of partIds) delete next[id]
+      return next
+    }), 1600)
+  }
+
   const track = (partId: string, kind: 'rfq' | 'order' | null) => setSending((current) => {
     const next = { ...current }
     if (kind) next[partId] = kind
@@ -178,7 +194,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     try {
       const response = await sendRfqMail(part, recipients, user)
       const sent = response.results.filter((result) => result.ok).length
-      if (sent) await refresh()
+      if (sent) { await refresh(); markSent([partId]) }
       const problems = failures(response)
       const invited = response.results.some((result) => result.invited) ? ' Drive emailed an access invite to vendors without a Google account.' : ''
       const where = response.mode === 'simulated' ? ' (simulated sent; no external delivery)' : response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : ''
@@ -209,6 +225,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       const response = await sendOrderMail(part, vendor, user, { poNumber: purchaseOrderNumber(part), price: quote.price, expectedDate: quote.expectedDate })
       if (!response.results.some((result) => result.ok)) { fail(null, `Order not sent. ${failures(response).join('; ')}`); return false }
       await refresh()
+      markSent([partId])
       setNotice({ kind: 'success', text: `Purchase order for ${part.partNo} emailed to ${vendor.name}${response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : ''}.` })
       return true
     } catch (error) {
@@ -226,8 +243,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     const key = `${machineCode}:${kind}`
     // Keep the request identity after a transport error: retry asks the server for the same dispatches.
     let request = batchRequests.current.get(key)
-    mailGate.current = true; setMailBusy(true)
-    setNotice({ kind: 'success', text: 'Preparing combined vendor emails…' })
+    mailGate.current = true; setMailBusy(true); setBatchSending(kind); setNotice(null)
     try {
       request ??= { requestId: requestId(), excludedPartIds: [...new Set(Object.values(drafts).flatMap((draft) => Object.keys(draft.patches)))] }
       batchRequests.current.set(key, request)
@@ -237,8 +253,9 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       const sent = response.results.filter((result) => result.ok).length
       setNotice({ kind: response.results.some((result) => !result.ok) ? 'error' : 'success', text: sent ? `${sent} vendor email${sent === 1 ? '' : 's'} ${response.mode === 'simulated' ? 'simulated sent' : 'sent'}. See the result above the sheet.` : 'No emails sent. See skipped parts or vendor failures above the sheet.' })
       await refresh()
+      markSent(response.results.filter((result) => result.ok).flatMap((result) => result.partIds))
     } catch (error) { fail(error, 'Could not complete the combined send. Retry to retrieve its saved outcome.') }
-    finally { mailGate.current = false; setMailBusy(false) }
+    finally { mailGate.current = false; setMailBusy(false); setBatchSending(null) }
   }
 
   const reconcileDelivery = async (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => {
@@ -272,7 +289,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
 
   return <DemoContext.Provider value={{
     state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
-    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, reconcileDelivery, mailBusy, batchResult, sending, selectMachine,
+    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending, selectMachine,
     drafts, setPatches, undoPatches, clearPatches,
   }}>
     {children}

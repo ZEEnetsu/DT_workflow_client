@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
-import { customRfqEmail, orderEmail, rfqEmail, type EmailContent, type FileLink } from '../domain/email-templates.js'
-import type { DriveStore, Mailer, StoredFile } from './ports.js'
+import { orderEmail, rfqEmail, type EmailContent, type FileLink } from '../domain/email-templates.js'
+import { logoImage, partImage, referencedImages } from '../infrastructure/email-images.js'
+import type { DriveStore, InlineImage, Mailer, StoredFile } from './ports.js'
 
 /** A request the caller got wrong (HTTP 400), as opposed to a Google or disk failure. */
 export const invalidRequest = (message: string) => new DomainError('invalid', message)
@@ -24,7 +25,7 @@ const baseSchema = z.object({
   files: z.object({ drawing: fileRefSchema, step: fileRefSchema.optional() }),
   sender: z.object({ name: text, role: text }),
 })
-export const rfqSchema = baseSchema.extend({ recipients: z.array(recipientSchema).min(1).max(5), rfqSubject: z.string().max(200).optional(), rfqBody: z.string().max(5000).optional() })
+export const rfqSchema = baseSchema.extend({ recipients: z.array(recipientSchema).min(1).max(5) })
 export const orderSchema = baseSchema.extend({
   recipient: recipientSchema,
   order: z.object({ poNumber: text, price: text, expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), quantity: z.number().int().positive() }),
@@ -36,6 +37,8 @@ type Recipient = z.infer<typeof recipientSchema>
 export interface Uploads {
   drawing?: Buffer
   step?: Buffer
+  /** The part's preview picture, shown in the email when it can be made small enough. */
+  preview?: Buffer
 }
 
 export interface MailDeps {
@@ -98,29 +101,35 @@ export async function storeDrawings(deps: MailDeps, files: RfqInput['files'], up
 }
 
 // Shares the drawings with one recipient, then sends; a failure is reported for that vendor only.
-async function deliver(deps: MailDeps, recipient: Recipient, fileIds: string[], content: EmailContent): Promise<SendResult> {
+async function deliver(deps: MailDeps, recipient: Recipient, fileIds: string[], content: EmailContent, images: InlineImage[]): Promise<SendResult> {
   const to = deps.redirectTo ?? recipient.email
   const subject = deps.redirectTo ? `[TEST for ${recipient.email}] ${content.subject}` : content.subject
   const base = { vendorCode: recipient.vendorCode, to, sentAt: new Date().toISOString(), subject, text: content.text }
   try {
     let invited = false
     for (const fileId of fileIds) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
-    const { messageId } = await deps.mailer.send({ to, subject, html: content.html, text: content.text })
+    const { messageId } = await deps.mailer.send({ to, subject, html: content.html, text: content.text, images: referencedImages(content.html, images) })
     return { ...base, ok: true, messageId, invited, sentAt: new Date().toISOString() }
   } catch (error) {
     return { ...base, ok: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
 
+// The logo, plus the part picture when it can be shown; the template only references what exists.
+function inlineImages(uploads: Uploads): { images: InlineImage[]; previewCid?: string } {
+  const preview = uploads.preview && partImage('preview', uploads.preview)
+  return { images: [logoImage(), ...(preview ? [preview] : [])], previewCid: preview?.cid }
+}
+
 export async function sendRfqEmails(deps: MailDeps, input: RfqInput, uploads: Uploads): Promise<SendResponse> {
   const { stored, links } = await storeDrawings(deps, input.files, uploads)
   const fileIds = [stored.drawing.fileId, ...(stored.step ? [stored.step.fileId] : [])]
+  const { images, previewCid } = inlineImages(uploads)
   const results: SendResult[] = []
   // One at a time keeps within Gmail's sending rate and gives each vendor its own message.
   for (const recipient of input.recipients) {
-    const details = { part: input.part, vendorName: recipient.name, links, sender: input.sender }
-    const content = input.rfqSubject && input.rfqBody ? customRfqEmail({ ...details, subject: input.rfqSubject, body: input.rfqBody }) : rfqEmail(details)
-    results.push(await deliver(deps, recipient, fileIds, content))
+    const content = rfqEmail({ part: input.part, vendorName: recipient.name, links, sender: input.sender, previewCid })
+    results.push(await deliver(deps, recipient, fileIds, content, images))
   }
   return { mode: deps.mode, redirectedTo: deps.redirectTo, links: stored, results }
 }
@@ -128,6 +137,7 @@ export async function sendRfqEmails(deps: MailDeps, input: RfqInput, uploads: Up
 export async function sendOrderEmail(deps: MailDeps, input: OrderInput, uploads: Uploads): Promise<SendResponse> {
   const { stored, links } = await storeDrawings(deps, input.files, uploads)
   const fileIds = [stored.drawing.fileId, ...(stored.step ? [stored.step.fileId] : [])]
-  const content = orderEmail({ part: input.part, vendorName: input.recipient.name, links, sender: input.sender, order: input.order })
-  return { mode: deps.mode, redirectedTo: deps.redirectTo, links: stored, results: [await deliver(deps, input.recipient, fileIds, content)] }
+  const { images, previewCid } = inlineImages(uploads)
+  const content = orderEmail({ part: input.part, vendorName: input.recipient.name, links, sender: input.sender, order: input.order, previewCid })
+  return { mode: deps.mode, redirectedTo: deps.redirectTo, links: stored, results: [await deliver(deps, input.recipient, fileIds, content, images)] }
 }

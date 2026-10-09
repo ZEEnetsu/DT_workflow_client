@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { composeMime, fromHeader } from './compose.js'
+import { composeMime, fromHeader, withDataUris } from './compose.js'
 import type { DriveStore, FileInput, Mailer, OutgoingMail, StoredFile } from '../application/ports.js'
 
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60)
@@ -18,7 +18,7 @@ export class PreviewMailer implements Mailer {
     const base = path.join(this.outboxDir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${slug(`${mail.to}-${mail.subject}`)}`)
     const mime = await composeMime(mail, fromHeader(this.fromName, 'ppc@preview.local'))
     await writeFile(`${base}.eml`, mime)
-    await writeFile(`${base}.html`, mail.html)
+    await writeFile(`${base}.html`, withDataUris(mail))
     return { messageId }
   }
 }

@@ -1,7 +1,7 @@
 import { tw } from '../styles/classes'
 import { cloneElement, isValidElement, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Clock3, Download, FileText, History, Paperclip, Search, Sparkles, X } from 'lucide-react'
+import { Clock3, Download, FileText, History, LoaderCircle, Paperclip, Search, Sparkles, X, type LucideIcon } from 'lucide-react'
 import { activityForPart } from '../../domain/model'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
 import type { AppState, Attachment, Change, EmailLog, Part, Priority } from '../../domain/types'
@@ -40,6 +40,16 @@ export function PriorityBadge({ priority }: { priority: Priority }) {
 
 export function StatusBadge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'purple' }) {
   return <span className={tw(`status-pill status-${tone}`)}>{children}</span>
+}
+
+/** Indeterminate progress: the length of the work is unknown, so the bar sweeps instead of filling. */
+export function ProgressRail({ label }: { label: string }) {
+  return <span role="progressbar" aria-busy="true" aria-label={label} className={tw('progress-rail')}><span className={tw('progress-rail-bar')} /></span>
+}
+
+/** A button icon that turns into a spinner while its action runs. */
+export function BusyIcon({ busy, icon: Icon, size = 16 }: { busy: boolean; icon: LucideIcon; size?: number }) {
+  return busy ? <LoaderCircle size={size} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" /> : <Icon size={size} aria-hidden="true" className="shrink-0" />
 }
 
 export function PageHeading({ eyebrow, title, description, aside }: { eyebrow: string; title: string; description: string; aside?: React.ReactNode }) {

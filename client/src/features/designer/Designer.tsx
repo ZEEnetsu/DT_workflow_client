@@ -13,7 +13,8 @@ import { useSheet } from '../../shared/sheet/useSheet'
 import { useDemo } from '../../state/store'
 import { commitImport, previewImport, type ImportPreview } from '../../lib/workflow-api'
 import type { Part, Priority } from '../../domain/types'
-import { DemoHint, PageHeading, PartHistory, SearchBox, StatCard } from '../../shared/components/ui'
+import { BusyIcon, DemoHint, PageHeading, PartHistory, SearchBox, StatCard } from '../../shared/components/ui'
+import { ImportReview, type ImportPhase } from './ImportReview'
 
 type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
 
@@ -27,8 +28,25 @@ export function DesignerPage() {
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importFile, setImportFile] = useState('')
   const [importReason, setImportReason] = useState('')
-  const [importBusy, setImportBusy] = useState(false)
+  const [importPhase, setImportPhase] = useState<ImportPhase>('idle')
   const machineCode = state.selectedMachineCode
+  // Commit, hold the success state briefly, then collapse the review (instantly with reduced motion).
+  const commitReviewed = async () => {
+    if (!importPreview?.id) return
+    setImportPhase('committing')
+    try {
+      await commitImport(importPreview.id, importPreview.requiresReason ? importReason : '')
+      await refresh()
+      setImportPhase('done')
+      notify('success', 'Workbook imported with history.')
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      window.setTimeout(() => setImportPhase('closing'), still ? 0 : 1100)
+      window.setTimeout(() => { setImportPhase('idle'); setImportPreview(null); setImportReason('') }, still ? 0 : 1450)
+    } catch (error) {
+      notify('error', error instanceof Error ? error.message : 'Import failed.')
+      setImportPhase('review')
+    }
+  }
   const { list, visible } = selectDesignerParts(state.parts, machineCode, kind, search, priority)
   const selectedId = panel?.kind === 'part' ? panel.id : null
   const selected = state.parts.find((part) => part.id === selectedId && part.machineCode === machineCode)
@@ -75,7 +93,7 @@ export function DesignerPage() {
           <SearchBox value={search} onChange={setSearch} />
           <select className={tw("toolbar-select")} aria-label="Filter by priority" value={priority} onChange={(event) => setPriority(event.target.value as Priority | 'All priorities')}><option>All priorities</option>{priorities.map((item) => <option key={item}>{item}</option>)}</select>
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={panel?.kind === 'history'} onClick={() => setPanel(panel?.kind === 'history' ? null : { kind: 'history' })}><History size={16} /> Sheet history</button>
-          {kind !== 'MERGED' && <button className={tw("button button-primary toolbar-button")} type="button" onClick={() => uploadInput.current?.click()}><UploadCloud size={16} /> Upload {kind} list</button>}
+          {kind !== 'MERGED' && <button className={tw("button button-primary toolbar-button")} type="button" disabled={importPhase !== 'idle' && importPhase !== 'review'} onClick={() => uploadInput.current?.click()}><BusyIcon busy={importPhase === 'checking'} icon={UploadCloud} /> {importPhase === 'checking' ? 'Checking…' : `Upload ${kind} list`}</button>}
           {kind !== 'MERGED' && <a className={tw("button button-secondary toolbar-button")} href={`/api/imports/templates/${kind}`}>Download {kind} template</a>}
           {kind !== 'MERGED' && <details className="relative z-20 max-[640px]:col-span-full">
             <summary className={`${tw('button button-secondary')} list-none select-none [&::-webkit-details-marker]:hidden max-[640px]:w-full`}>Sample workbooks <span aria-hidden="true">⌄</span></summary>
@@ -87,10 +105,9 @@ export function DesignerPage() {
           {kind !== 'MERGED' && <input ref={uploadInput} className={tw("sr-only")} type="file" accept=".xlsx,.xls" aria-label={`Select ${kind} Excel list`} onChange={async (event) => {
             const file = event.target.files?.[0]
             if (file) {
-              setImportBusy(true); setImportPreview(null); setImportFile(file.name)
-              try { setImportPreview(await previewImport(machineCode, kind, file)) }
-              catch (error) { notify('error', error instanceof Error ? error.message : 'Could not preview workbook.') }
-              finally { setImportBusy(false) }
+              setImportPhase('checking'); setImportPreview(null); setImportReason(''); setImportFile(file.name)
+              try { setImportPreview(await previewImport(machineCode, kind, file)); setImportPhase('review') }
+              catch (error) { notify('error', error instanceof Error ? error.message : 'Could not preview workbook.'); setImportPhase('idle') }
             }
             event.target.value = ''
           }} />}
@@ -117,15 +134,7 @@ export function DesignerPage() {
         <div className={tw("surface-foot")}><DemoHint>Click or drag to select cells, click a header for the whole column, double-click to edit every selected cell · Ctrl+V pastes from Excel · Ctrl+Z undoes.</DemoHint><span>Scroll sideways to see every column →</span></div>
       </SheetFooter>
     </section>
-    {(importBusy || importPreview) && <section className="mt-5 rounded-2xl bg-surface p-6 shadow-sm" aria-label="Import review">
-      <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-widest text-muted">{kind} workbook review</p><h2 className="mt-1 text-xl font-semibold text-ink">{importFile}</h2></div><button type="button" aria-label="Close import review" onClick={() => setImportPreview(null)}><X size={18} /></button></div>
-      {importBusy ? <p className="mt-4 text-muted">Checking workbook…</p> : importPreview && <>
-        <p className="mt-4 text-sm text-ink-soft">{importPreview.summary.add} new · {importPreview.summary.update} changed · {importPreview.summary.unchanged} unchanged{importPreview.summary.previews !== undefined && <> · {importPreview.summary.previews} with preview pictures</>}</p>
-        {!!importPreview.issues.length && <div className="mt-4 max-h-56 overflow-auto rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" role="alert">{importPreview.issues.map((issue, index) => <p key={index}>Row {issue.row}, {issue.column}: {issue.message}</p>)}</div>}
-        {!importPreview.issues.length && <div className="mt-4 max-h-64 overflow-auto text-sm text-ink-soft">{importPreview.preview.map((row) => <div key={row.row} className="flex gap-4 border-b border-line-soft py-2"><strong className="min-w-40 text-ink">{row.partNo}</strong><span>{row.action === 'add' ? (row.picture ? 'New part with preview' : 'New part') : row.changes.length ? row.changes.map((change) => `${change.field}: ${String(change.before || '—')} → ${String(change.after || '—')}`).join(' · ') : 'Unchanged'}</span></div>)}</div>}
-        {!!importPreview.id && <div className="mt-5 flex flex-wrap items-end gap-3">{importPreview.requiresReason ? <label className="min-w-64 flex-1 text-sm text-ink">Reason for corrections<input className="mt-2 w-full rounded-xl bg-input px-3 py-2 outline outline-1 outline-line focus:outline-accent" value={importReason} onChange={(event) => setImportReason(event.target.value)} /></label> : <p className="mr-auto text-sm text-muted">No correction reason needed. Changes will still be recorded.</p>}<button className={tw('button button-primary')} disabled={!!importPreview.requiresReason && !importReason.trim() || importBusy} onClick={async () => { if (!importPreview.id) return; setImportBusy(true); try { await commitImport(importPreview.id, importPreview.requiresReason ? importReason : ''); await refresh(); setImportPreview(null); setImportReason(''); notify('success', 'Workbook imported with history.') } catch (error) { notify('error', error instanceof Error ? error.message : 'Import failed.') } finally { setImportBusy(false) } }}>Commit reviewed import</button></div>}
-      </>}
-    </section>}
+    <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
     {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}
     {selected && <PartPanel key={selected.id} part={selected} onClose={() => setPanel(null)} />}
   </>

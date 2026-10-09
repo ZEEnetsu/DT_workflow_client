@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const entries = [
   '.dockerignore', '.gitattributes', '.gitignore', 'README.md', '.github', 'docs', 'deploy',
   ...['src', 'public', 'scripts', 'Dockerfile', 'index.html', 'package.json', 'pnpm-lock.yaml', 'README.md', 'tsconfig.app.json', 'tsconfig.node.json', 'tsconfig.json', 'vite.config.ts'].map(name => `client/${name}`),
-  ...['src', 'scripts', 'test', 'drizzle', 'Dockerfile', 'package.json', 'pnpm-lock.yaml', 'README.md', '.env.example', 'tsconfig.json', 'vitest.config.ts', 'drizzle.config.ts'].map(name => `server/${name}`),
+  ...['src', 'scripts', 'test', 'drizzle', 'assets', 'Dockerfile', 'package.json', 'pnpm-lock.yaml', 'README.md', '.env.example', 'tsconfig.json', 'vitest.config.ts', 'drizzle.config.ts'].map(name => `server/${name}`),
 ];
 const excludedDirectories = new Set(['node_modules', 'dist', '.git', '.data', 'outbox', 'secrets', 'backups', 'certificates', 'acme', 'releases', 'site', 'coverage', '.ssh', '.aws', '.codex', '.agents', '.pnpm-store']);
 const extensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.yaml', '.yml', '.md', '.html', '.css', '.sql', '.conf', '.sh', '.service', '.timer', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2', '.ttf']);

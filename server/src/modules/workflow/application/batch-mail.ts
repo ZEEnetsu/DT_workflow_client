@@ -4,7 +4,8 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { combinedEmail, type EmailContent, type FileLink, type PartDetails } from '../../procurement/domain/email-templates.js'
 import { storeDrawings, type MailDeps, type SendResult } from '../../procurement/application/send-mail.js'
-import type { StoredFile } from '../../procurement/application/ports.js'
+import type { InlineImage, StoredFile } from '../../procurement/application/ports.js'
+import { logoImage, partImage, placeholderImage, previewCid, PREVIEW_BUDGET_BYTES, referencedImages } from '../../procurement/infrastructure/email-images.js'
 import { getPrivate } from '../infrastructure/private-files.js'
 import { readState, withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
 
@@ -15,7 +16,7 @@ interface Flow {
   orderSentAt?: string; orderDate: string; deliveryStatus: string
 }
 interface Line {
-  partId: string; part: PartDetails; drawing: AttachmentRecord; step?: AttachmentRecord
+  partId: string; part: PartDetails; drawing: AttachmentRecord; step?: AttachmentRecord; preview?: AttachmentRecord
   price?: string; expectedDate?: string; links?: FileLink[]; stored?: { drawing: StoredFile; step?: StoredFile }
 }
 interface Snapshot {
@@ -55,7 +56,7 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
       const vendor = state.vendors.find((vendor) => vendor.code === code)
       const quote = flow.quotes?.find((quote) => quote.vendorCode === code)
       if (!vendor || typeof vendor.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email) || (kind === 'ORDER' && (!flow.rfqSentTo?.[code] || !quote?.price || !Number.isFinite(Number(quote.price)) || Number(quote.price) < 0 || !quote.expectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(quote.expectedDate)))) { skipped.add(part.id); continue }
-      const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, step: part.step, ...(kind === 'ORDER' ? { price: quote!.price, expectedDate: quote!.expectedDate } : {}) }
+      const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, step: part.step, ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { price: quote!.price, expectedDate: quote!.expectedDate } : {}) }
       groups.set(code, [...groups.get(code) ?? [], line])
     }
   }
@@ -108,9 +109,24 @@ async function prepare(client: pg.PoolClient, dispatch: Dispatch, deps: MailDeps
     line.stored = await stored
     line.links = [{ label: 'Drawing (PDF)', name: line.drawing.name, url: line.stored.drawing.url }, ...(line.step && line.stored.step ? [{ label: '3D model (STEP)', name: line.step.name, url: line.stored.step.url }] : [])]
   }
-  dispatch.data.content = combinedEmail(dispatch.kind, dispatch.machine_code, dispatch.data.recipient.name, dispatch.data.lines.map((line) => ({ part: line.part, links: line.links!, price: line.price, expectedDate: line.expectedDate })), { name: dispatch.data.actorName, role: 'PPC' }, dispatch.po_number)
+  dispatch.data.content = combinedEmail(dispatch.kind, dispatch.machine_code, dispatch.data.recipient.name, dispatch.data.lines.map((line) => ({ part: line.part, links: line.links!, price: line.price, expectedDate: line.expectedDate, previewCid: line.preview && previewCid(line.preview.id) })), { name: dispatch.data.actorName, role: 'PPC' }, dispatch.po_number)
   if (dispatch.data.redirectTo) dispatch.data.content.subject = `[TEST for ${dispatch.data.recipient.email}] ${dispatch.data.content.subject}`
   await client.query('update workflow_mail_dispatches set data=$2 where id=$1', [dispatch.id, JSON.stringify(dispatch.data)])
+}
+
+// Part pictures are loaded at send time and never stored in the dispatch snapshot.
+async function previewImages(lines: Line[]): Promise<InlineImage[]> {
+  const images: InlineImage[] = []
+  let budget = PREVIEW_BUDGET_BYTES
+  for (const line of lines) {
+    if (!line.preview) continue
+    const cid = previewCid(line.preview.id)
+    if (images.some((image) => image.cid === cid)) continue
+    const image = budget > 0 ? partImage(line.preview.id, await getPrivate(`attachments/${line.preview.id}`).catch(() => undefined)) : undefined
+    budget -= image?.content.length ?? 0
+    images.push(image && budget >= 0 ? image : placeholderImage(cid))
+  }
+  return images
 }
 
 async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dispatch, outcome: BatchResult, reconciliation?: AuthContext) {
@@ -179,7 +195,8 @@ export async function sendBatch(pool: pg.Pool, deps: MailDeps, kind: Kind, input
         for (const fileId of ids) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
         await client.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [id, 'sending', null])
         attemptingDelivery = true
-        const { messageId } = await deps.mailer.send({ to, ...dispatch.data.content! })
+        const images = referencedImages(dispatch.data.content!.html, [logoImage(), ...await previewImages(dispatch.data.lines)])
+        const { messageId } = await deps.mailer.send({ to, ...dispatch.data.content!, images })
         outcome = { ...resultOf(dispatch), ok: true, status: 'sent', sentAt: new Date().toISOString(), subject: dispatch.data.content!.subject, text: dispatch.data.content!.text, messageId, invited, error: undefined }
       } catch (error) {
         const status = attemptingDelivery && !knownRejection(error) ? 'uncertain' : 'failed'

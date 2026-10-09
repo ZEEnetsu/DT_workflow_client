@@ -1,20 +1,20 @@
 import { tw } from '../../shared/styles/classes'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowUpRight, Award, History, Mail, Send, Truck, Users } from 'lucide-react'
+import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { unsentVendors } from '../../domain/model'
 import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { BatchMailSummary } from './BatchMailSummary'
+import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
 import { useSheet } from '../../shared/sheet/useSheet'
 import { useDemo } from '../../state/store'
 import { isQuoteField, quoteColumns, VENDOR_SLOTS } from './quoteColumns'
 import type { Part } from '../../domain/types'
-import { AttachmentButton, DemoHint, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { AttachmentButton, BusyIcon, DemoHint, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type Stage = 'Needs vendors' | 'Ready for RFQ' | 'Awaiting prices' | 'Choose winner' | 'Winner locked' | 'Ordered'
 const stages: Stage[] = ['Needs vendors', 'Ready for RFQ', 'Awaiting prices', 'Choose winner', 'Winner locked', 'Ordered']
@@ -38,7 +38,7 @@ const lastSent = (part: Part) => Object.values(part.ppc.vendor?.rfqSentTo ?? {})
 
 /** Quotation sheet: up to five vendors per vendor-route part, RFQ emails per vendor, prices side by side, and the winner. */
 export function QuotationPage() {
-  const { state, sendRfqForPart, sending, sendAllPending, mailBusy } = useDemo()
+  const { state, sendRfqForPart, sending, sendAllPending, mailBusy, batchSending, justSent } = useDemo()
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
   const [stage, setStage] = useState<Stage | 'All stages'>('All stages')
@@ -54,6 +54,7 @@ export function QuotationPage() {
   const sheet = useSheet({ sheet: 'Quotation', user: demoUsers.ppc, rows: groups.flatMap((group) => group.parts), columns })
   const count = (value: Stage) => vendorParts.filter((part) => stageOf(part) === value).length
   const waiting = vendorParts.filter((part) => !part.ppc.vendor!.orderSentAt && unsentVendors(part.ppc.vendor!).length)
+  const waitingVendors = new Set(waiting.flatMap((part) => unsentVendors(part.ppc.vendor!))).size
   const sendAllBlocker = sendBlocker(mail,
     [mailBusy, 'Sending emails…'],
     [!waiting.length, 'No vendors are waiting for an RFQ'])
@@ -87,9 +88,10 @@ export function QuotationPage() {
           <SearchBox value={search} onChange={setSearch} />
           <select className={tw("toolbar-select")} aria-label="Filter by quote status" value={stage} onChange={(event) => setStage(event.target.value as Stage | 'All stages')}><option>All stages</option>{stages.map((item) => <option key={item}>{item}</option>)}</select>
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History size={16} /> Sheet history</button>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('rfq')}><Send size={16} /> {mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('rfq')}><BusyIcon busy={batchSending === 'rfq'} icon={Send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>
         </div>
       </div>
+      <BatchMailProgress kind="rfq" vendors={waitingVendors} />
       <BatchMailSummary kind="rfq" />
       <div className={tw("list-meta")}><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts across {groups.length} assemblies</span></SelectionHint>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span>{waiting.length} {waiting.length === 1 ? 'part has' : 'parts have'} vendors waiting for an RFQ</span>}</div>
       <ScrollableTable>
@@ -119,8 +121,8 @@ export function QuotationPage() {
               {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
               <td><StatusBadge tone={stageTone[current]}>{current === 'Awaiting prices' ? `${pricedCount(part)} of ${flow.selectedVendorCodes.length} priced` : current}</StatusBadge></td>
               <td>{unsent
-                ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => sendRfqForPart(part.id, demoUsers.ppc)}><Send size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
-                : flow.rfqSentAt ? <span className={tw("muted-cell")}>Sent to all · {shortDate(lastSent(part))}</span> : <span className={tw("muted-cell")}>Choose vendors</span>}</td>
+                ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => sendRfqForPart(part.id, demoUsers.ppc)}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
+                : flow.rfqSentAt ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent to all · {shortDate(lastSent(part))}</span> : <span className={tw("muted-cell")}>Choose vendors</span>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>
           })])}</tbody>

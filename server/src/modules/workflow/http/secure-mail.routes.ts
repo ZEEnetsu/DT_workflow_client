@@ -10,7 +10,7 @@ import { batchMailRoutes } from './batch-mail.routes.js'
 import { assertNoPendingDispatch } from '../application/batch-mail.js'
 import { getPrivate } from '../infrastructure/private-files.js'
 
-interface VendorFlow { selectedVendorCodes: string[]; rfqSubject?: string; rfqBody?: string; rfqSentAt?: string; rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string }
+interface VendorFlow { selectedVendorCodes: string[]; rfqSentAt?: string; rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string }
 const flowOf = (part: PartRecord): VendorFlow => {
   const flow = part.ppc.vendor as VendorFlow | undefined
   if (part.kind !== 'MFG' || part.ppc.route !== 'Vendor' || !part.drawing || !flow) throw new DomainError('invalid', 'This MFG part is not ready for vendor mail.')
@@ -24,7 +24,12 @@ const vendorOf = (vendors: Record<string, unknown>[], code: string) => {
 const senderOf = (name: string) => ({ name, role: 'PPC' })
 const partOf = (part: PartRecord) => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: part.quantity, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
 const filesOf = (part: PartRecord) => ({ drawing: { name: part.drawing!.name, fileId: part.drawing!.driveFileId }, step: part.step ? { name: part.step.name, fileId: part.step.driveFileId } : undefined })
-const uploadsOf = async (part: PartRecord) => ({ drawing: await getPrivate(`attachments/${part.drawing!.id}`), step: part.step ? await getPrivate(`attachments/${part.step.id}`) : undefined })
+// A missing preview picture never blocks a send; the email then shows a neutral tile.
+const uploadsOf = async (part: PartRecord) => ({
+  drawing: await getPrivate(`attachments/${part.drawing!.id}`),
+  step: part.step ? await getPrivate(`attachments/${part.step.id}`) : undefined,
+  preview: part.preview ? await getPrivate(`attachments/${part.preview.id}`).catch(() => undefined) : undefined,
+})
 
 export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps; fromName: string }> = async (app, { pool, deps, fromName }) => {
   await app.register(batchMailRoutes, { pool, deps })
@@ -41,7 +46,7 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
     if (kind === 'RFQ') {
       const codes = flow.selectedVendorCodes.filter((code) => code && !flow.rfqSentTo?.[code])
       if (!codes.length || codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose one to five unsent vendors.')
-      response = await sendRfqEmails(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipients: codes.map((code) => vendorOf(state.vendors, code)), rfqSubject: flow.rfqSubject, rfqBody: flow.rfqBody }, uploads)
+      response = await sendRfqEmails(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipients: codes.map((code) => vendorOf(state.vendors, code)) }, uploads)
     } else {
       if (flow.orderSentAt) throw new DomainError('conflict', 'The order was already sent.')
       const winner = flow.winningVendorCode
