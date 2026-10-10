@@ -17,10 +17,12 @@ describe('role permissions (RBAC matrix)', () => {
 
   it('gives PPC planning and procurement, but not design edits or user management', () => {
     const ppc = permissionsFor(['ppc'])
-    expect(ppc).toEqual(expect.arrayContaining(['parts.planning:write', 'quotations:write', 'rfq:send', 'orders:send', 'vendors:read']))
+    expect(ppc).toEqual(expect.arrayContaining(['parts.planning:write', 'quotations:write', 'rfq:send', 'orders:send', 'vendors:read', 'machinists:read', 'machinists:write']))
     expect(ppc).not.toContain('vendors:write')
     expect(ppc).not.toContain('vendors:create')
-    expect(permissionsFor(['director'])).toEqual(expect.arrayContaining(['vendors:read', 'vendors:create', 'vendors:write']))
+    expect(ppc).not.toContain('vendors:delete')
+    expect(permissionsFor(['director'])).toEqual(expect.arrayContaining(['vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete']))
+    expect(permissionsFor(['director'])).not.toContain('machinists:write')
     expect(ppc).not.toContain('parts.design:write')
     expect(ppc).not.toContain('users:manage')
     expect(ppc).not.toContain('drawings:download')

@@ -42,24 +42,42 @@ describe('Director vendors', () => {
     expect(close).toHaveBeenCalled()
   })
 
-  it('shows a contact reason only for overwrites and sends revision on a blank-phone fill', async () => {
+  it('edits every detail without asking for a reason and sends the revision', async () => {
     const fetcher = vi.fn().mockResolvedValue(response({ vendors: [vendor], history: [] }))
     vi.stubGlobal('fetch', fetcher)
     await act(async () => root.render(<MemoryRouter initialEntries={['/director/vendors/VEN-008']}><TestDetail /></MemoryRouter>))
     await flush()
-    const inputs = host.querySelectorAll('input')
-    expect(host.textContent).not.toContain('Reason for contact corrections')
-    await inputValue(inputs[1], '+91 98765 43210')
-    expect(host.textContent).not.toContain('Reason for contact corrections')
-    const updated = { ...vendor, revision: 2, phone: '+91 98765 43210' }
+    const form = host.querySelector<HTMLFormElement>('form[aria-label="Vendor details editor"]')!
+    const inputs = form.querySelectorAll('input')
+    await inputValue(inputs[0], 'Precision Works Pvt Ltd')
+    await inputValue(host.querySelector('input[type=email]')!, 'corrected@vendor.example')
+    expect(host.textContent).not.toContain('Reason')
+    const updated = { ...vendor, revision: 2, name: 'Precision Works Pvt Ltd', email: 'corrected@vendor.example' }
     fetcher.mockResolvedValueOnce(response(updated)).mockResolvedValueOnce(response({ vendors: [updated], history: [] }))
-    await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
     await flush()
     const patch = fetcher.mock.calls.find((call) => call[1]?.method === 'PATCH')!
-    expect(JSON.parse(patch[1].body)).toMatchObject({ revision: 1, reason: '', phone: '+91 98765 43210' })
-    await inputValue(host.querySelector('input[type=email]')!, 'corrected@vendor.example')
-    expect(host.textContent).toContain('Reason for contact corrections')
-    expect(host.querySelector<HTMLButtonElement>('form button:last-child')!.disabled).toBe(true)
+    const body = JSON.parse(patch[1].body)
+    expect(body).toMatchObject({ revision: 1, name: 'Precision Works Pvt Ltd', email: 'corrected@vendor.example', phone: '', city: '', address: '', gstNumber: '' })
+    expect(body).not.toHaveProperty('reason')
+  })
+
+  it('confirms deletion and shows why a vendor in use cannot be deleted', async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ vendors: [vendor], history: [] }))
+    vi.stubGlobal('fetch', fetcher)
+    await act(async () => root.render(<MemoryRouter initialEntries={['/director/vendors/VEN-008']}><TestDetail /></MemoryRouter>))
+    await flush()
+    const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.includes(label))!
+    await act(async () => button('Delete vendor').click())
+    const dialog = host.querySelector('dialog[aria-labelledby="delete-vendor-title"]')!
+    expect(dialog.textContent).toContain('Its details, emails and history are kept')
+    fetcher.mockResolvedValueOnce(response({ error: 'Used on 1 open part: 5069-001-001. Remove it from those parts or finish their orders first.' }, 409))
+    await act(async () => button('Delete vendor', dialog).click())
+    await flush()
+    expect(dialog.querySelector('[role=alert]')?.textContent).toContain('Used on 1 open part: 5069-001-001')
+    const request = fetcher.mock.calls.find((call) => call[1]?.method === 'DELETE')!
+    expect(request[0]).toBe('/api/vendors/VEN-008')
+    expect(JSON.parse(request[1].body)).toEqual({ revision: 1 })
   })
 })
 

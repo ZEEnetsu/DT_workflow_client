@@ -55,7 +55,7 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
     for (const code of codes) {
       const vendor = state.vendors.find((vendor) => vendor.code === code)
       const quote = flow.quotes?.find((quote) => quote.vendorCode === code)
-      if (!vendor || typeof vendor.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email) || (kind === 'ORDER' && (!flow.rfqSentTo?.[code] || !quote?.price || !Number.isFinite(Number(quote.price)) || Number(quote.price) < 0 || !quote.expectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(quote.expectedDate)))) { skipped.add(part.id); continue }
+      if (!vendor || vendor.deletedAt || typeof vendor.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email) || (kind === 'ORDER' && (!flow.rfqSentTo?.[code] || !quote?.price || !Number.isFinite(Number(quote.price)) || Number(quote.price) < 0 || !quote.expectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(quote.expectedDate)))) { skipped.add(part.id); continue }
       const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, step: part.step, ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { price: quote!.price, expectedDate: quote!.expectedDate } : {}) }
       groups.set(code, [...groups.get(code) ?? [], line])
     }

@@ -33,6 +33,7 @@ export async function resetWorkflow(pool: pg.Pool, options: { appEnv: string; ro
     for (const table of tables) snapshot[table] = (await client.query(`select * from ${table}`)).rows
     const stored = snapshot.workflow_state[0] as { data?: ReturnType<typeof emptyState>; version?: number } | undefined
     const vendors = stored?.data?.vendors ?? emptyState().vendors
+    const machinists = stored?.data?.machinists ?? []
     const accounts = (await client.query('select count(*)::int as count from users')).rows[0].count as number
     const summary = { projects: stored?.data?.machines.length ?? 0, parts: stored?.data?.parts.length ?? 0, imports: snapshot.workflow_imports.length, events: snapshot.workflow_events.length, dispatches: snapshot.workflow_mail_dispatches.length, emails: stored?.data?.emails.length ?? 0, accountsRetained: accounts, vendorsRetained: vendors.length }
     if (!options.execute) { await client.query('rollback'); return { executed: false, summary } }
@@ -45,7 +46,7 @@ export async function resetWorkflow(pool: pg.Pool, options: { appEnv: string; ro
     await writeFile(path.join(backup, 'workflow.json'), JSON.stringify({ version: 1, capturedAt: new Date().toISOString(), summary, tables: snapshot, files }, null, 2), { mode: 0o600, flag: 'wx' })
     // Delete generated directories only after the database transaction succeeds; the backup keeps originals.
     for (const table of ['workflow_events', 'workflow_imports', 'workflow_mail_batches', 'workflow_mail_dispatches'] as const) await client.query(`delete from ${table}`)
-    const state = { ...emptyState(), vendors }
+    const state = { ...emptyState(), vendors, machinists }
     await client.query('delete from workflow_state')
     await client.query('insert into workflow_state(id,data,version,updated_at) values(1,$1,$2,now())', [JSON.stringify(state), (stored?.version ?? 0) + 1])
     await client.query('delete from sessions')

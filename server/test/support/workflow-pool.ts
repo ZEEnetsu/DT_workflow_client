@@ -49,6 +49,7 @@ export function workflowPool(initial: WorkflowState) {
       if (sql.startsWith('select * from workflow_mail_dispatches')) {
         if (sql.includes('where id=$1')) return rows(dispatches.has(String(values[0])) ? [dispatches.get(String(values[0]))!] : [])
         const active = [...dispatches.values()].filter((row) => ['prepared', 'failed', 'sending', 'uncertain'].includes(String(row.status)))
+        if (sql.includes('vendor_code=$1')) return rows(active.filter((row) => row.vendor_code === values[0]))
         return rows(sql.includes('machine_code=$1') ? active.filter((row) => row.machine_code === values[0] && row.kind === values[1]) : active.filter((row) => row.kind === values[0]))
       }
       if (sql.startsWith('insert into workflow_mail_dispatches')) {

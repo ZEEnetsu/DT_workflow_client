@@ -1,4 +1,4 @@
-import type { AppState, DemoUser, Machine, MaterialFlow, Part, Vendor, VendorFlow } from '../domain/types'
+import type { AppState, DemoUser, Machine, Machinist, MaterialFlow, Part, Vendor, VendorFlow } from '../domain/types'
 
 export const machines: Machine[] = [
   { code: '5069', name: 'Bolt Press Machine', status: 'Active' },
@@ -32,7 +32,8 @@ export const demoUsers: Record<'designer' | 'ppc', DemoUser> = {
   ppc: { name: 'Rahul Mehta', role: 'PPC', initials: 'RM' },
 }
 
-export const machinists = ['Sanjay Kumar', 'Arvind Patel', 'Neha Joshi', 'Imran Shaikh']
+// Demo roster; in the workspace PPC maintains machinists on the Machinists page.
+const demoMachinists: Machinist[] = ['Sanjay Kumar', 'Arvind Patel', 'Neha Joshi', 'Imran Shaikh'].map((name, index) => ({ id: `mch-${index + 1}`, employeeId: `DT-${101 + index}`, name, addedAt: '2026-09-20T09:00:00.000Z', addedBy: 'Rahul Mehta' }))
 
 export const vendors: Vendor[] = [
   { code: 'VEN-001', name: 'Apex Precision Works', email: 'quotes@apexprecision.example', phone: '+91 98765 10001', gstNumber: '27AAACA1001A1Z5', city: 'Pune', address: '18 Industrial Estate, Bhosari, Pune' },
@@ -127,6 +128,7 @@ export function createSeedState(): AppState {
     selectedMachineCode: '5069',
     machines: machines.map((machine) => ({ ...machine })),
     vendors: vendors.map((vendor) => ({ ...vendor })),
+    machinists: demoMachinists.map((person) => ({ ...person })),
     importedFiles: { '5069': { MFG: '5069_MFG_LIST.xlsx', STD: '5069_STD_LIST.xlsx' } },
     parts: seedParts(),
     audit: [],

@@ -1,6 +1,6 @@
 import { tw } from "../../shared/styles/classes";
 import { emailPartIds } from '../../domain/mail';
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   ArrowUpRight,
@@ -109,14 +109,15 @@ export function PpcPage() {
   const selectedId = panel?.kind === "part" ? panel.id : null;
   const selected = ready.find((part) => part.id === selectedId);
   const groups = groupPartsByAssembly(visible);
+  const columns = useMemo(() => ppcColumns(state.machinists ?? []), [state.machinists]);
   const sheet = useSheet({
     sheet: "PPC",
     user: demoUsers.ppc,
     rows: groups.flatMap((group) => group.parts),
-    columns: ppcColumns,
+    columns,
   });
-  const [routeColumn, ...materialColumns] = ppcColumns.slice(0, 7);
-  const orderColumns = ppcColumns.slice(7);
+  const [routeColumn, ...materialColumns] = columns.slice(0, 7);
+  const orderColumns = columns.slice(7);
   const toggleRow = (id: string) =>
     setPanel(selectedId === id ? null : { kind: "part", id });
   // Close the panel on a machine switch, but keep one opened by a ?part= link on first load.

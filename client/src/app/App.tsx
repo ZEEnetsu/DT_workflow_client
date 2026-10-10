@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ClipboardList,
   Factory,
+  HardHat,
   LayoutGrid,
   ListChecks,
   Moon,
@@ -28,6 +29,7 @@ import {
 } from "lucide-react";
 import { DirectorPage } from "../features/director/Director";
 import { DirectorVendorsPage } from '../features/director/Vendors';
+import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
 import { PpcPage } from "../features/ppc/Ppc";
 import { QuotationPage } from "../features/ppc/Quotations";
@@ -135,6 +137,8 @@ function WorkspaceApp() {
     ? "Designer"
     : location.pathname.includes("/vendors")
       ? "Vendor directory"
+      : location.pathname.includes("/machinists")
+      ? "Machinists"
       : location.pathname.includes("/quotations")
         ? "Get quotation"
         : location.pathname.includes("/orders")
@@ -347,6 +351,16 @@ function WorkspaceApp() {
                 <Truck size={16} />
                 <span>Vendors</span>
               </NavLink>
+              {has('machinists:read') && <NavLink
+                to="/ppc/machinists"
+                title="Machinists"
+                className={({ isActive }) =>
+                  tw(`nav-link nav-sublink ${isActive ? "active" : ""}`)
+                }
+              >
+                <HardHat size={16} />
+                <span>Machinists</span>
+              </NavLink>}
             </div>
           </div>}
           {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
@@ -411,6 +425,7 @@ function WorkspaceApp() {
             <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/vendors" element={canPpc ? <VendorListPage /> : <AccessDenied />} />
             <Route path="/ppc/vendors/:code" element={canPpc ? <VendorDetailPage /> : <AccessDenied />} />
+            <Route path="/ppc/machinists" element={has('machinists:read') ? <MachinistsPage /> : <AccessDenied />} />
             {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={profile?.user.roles.includes(role) ? <BlankWorkspace /> : <AccessDenied />} />)}
             <Route path="/setup/migrate" element={has('legacy:migrate') ? <MigrationPage /> : <AccessDenied />} />
             <Route

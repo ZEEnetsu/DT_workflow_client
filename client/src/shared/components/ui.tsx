@@ -42,6 +42,19 @@ export function StatusBadge({ children, tone = 'neutral' }: { children: React.Re
   return <span className={tw(`status-pill status-${tone}`)}>{children}</span>
 }
 
+export interface RecordEvent { id: string; actor: string; role?: string; at: string; reason: string; changes: { field: string; before: unknown; after: unknown }[] }
+
+/** Change log for a directory record (vendor, machinist): what changed, who changed it, in which role, and when. */
+export function RecordHistory({ events, labels, empty }: { events: RecordEvent[]; labels: Record<string, string>; empty: string }) {
+  const shown = (value: unknown) => value === null || value === undefined || value === '' ? '—' : String(value)
+  if (!events.length) return <p className="text-sm text-muted">{empty}</p>
+  return <ol className="space-y-4">{events.map((event) => <li className="border-b border-line-soft pb-4 last:border-0 last:pb-0" key={event.id}>
+    <p className="text-sm font-semibold text-ink">{event.reason}</p>
+    <p className="mt-1 text-xs text-muted">{event.actor}{event.role ? ` · ${event.role}` : ''} · {shortDateTime(event.at)}</p>
+    <dl className="mt-3 space-y-1.5 text-sm">{event.changes.map((change) => <div key={change.field} className="flex flex-wrap gap-x-2"><dt className="font-semibold text-ink-soft">{labels[change.field] ?? change.field}</dt><dd className="break-words text-muted">{change.before === null || change.before === undefined ? shown(change.after) : `${shown(change.before)} → ${shown(change.after)}`}</dd></div>)}</dl>
+  </li>)}</ol>
+}
+
 /** Indeterminate progress: the length of the work is unknown, so the bar sweeps instead of filling. */
 export function ProgressRail({ label }: { label: string }) {
   return <span role="progressbar" aria-busy="true" aria-label={label} className={tw('progress-rail')}><span className={tw('progress-rail-bar')} /></span>

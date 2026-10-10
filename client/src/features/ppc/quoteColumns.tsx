@@ -32,12 +32,12 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
   const vendorChip = (code: string) => {
     const vendor = vendors.find((item) => item.code === code)
     return vendor
-      ? <span className={tw('quote-vendor')}><strong>{vendor.name}</strong><small>{vendor.code} · {vendor.city}</small></span>
+      ? <span className={tw('quote-vendor')}><strong>{vendor.name}</strong><small>{vendor.code}{vendor.deletedAt ? ' · deleted' : ` · ${vendor.city}`}</small></span>
       : <span className={tw('muted-cell')}>No vendor</span>
   }
   const vendorLabel = (code: string) => {
     const vendor = vendors.find((item) => item.code === code)
-    return vendor ? `${vendor.name} (${vendor.code})` : 'No vendor'
+    return vendor ? `${vendor.name} (${vendor.code})${vendor.deletedAt ? ' · deleted' : ''}` : code ? code : 'No vendor'
   }
 
   const vendorColumn = (slot: number): SheetColumn => ({
@@ -45,8 +45,8 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     applies: onVendorRoute,
     // Each vendor locks once its own RFQ is out; empty and unsent slots stay open.
     lockReason: (part) => sentTo(part, slotCode(part, slot)) ? `RFQ sent to this vendor on ${shortDate(part.ppc.vendor?.rfqSentTo?.[slotCode(part, slot)])}.` : null,
-    // A vendor can fill only one slot per part.
-    options: (part) => ['', ...vendors.map((vendor) => vendor.code).filter((code) => !codesOf(part).some((taken, index) => index !== slot && taken === code))],
+    // A vendor can fill only one slot per part; deleted vendors cannot be chosen again.
+    options: (part) => ['', ...vendors.filter((vendor) => !vendor.deletedAt).map((vendor) => vendor.code).filter((code) => !codesOf(part).some((taken, index) => index !== slot && taken === code))],
     optionLabel: vendorLabel,
     renderOption: vendorChip,
     get: (part) => slotCode(part, slot),

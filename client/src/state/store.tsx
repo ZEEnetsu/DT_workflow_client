@@ -187,6 +187,8 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     if (Object.values(drafts).some((draft) => draft.patches[partId])) { fail(null, 'Save this part before sending.'); return false }
     const recipients = unsentVendors(flow).map((code) => latest.current.vendors.find((vendor) => vendor.code === code)).filter((vendor): vendor is Vendor => !!vendor)
     if (!recipients.length) { fail(null, 'Every chosen vendor has already received the RFQ.'); return false }
+    const deleted = recipients.find((vendor) => vendor.deletedAt)
+    if (deleted) { fail(null, `${deleted.name} was deleted from the vendor directory. Choose another vendor.`); return false }
     const missing = recipients.find((vendor) => !vendor.email)
     if (missing) { fail(null, `${missing.name} has no email address. Add it in the Vendor directory.`); return false }
     mailGate.current = true; setMailBusy(true)
@@ -218,6 +220,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     if (blocker) { fail(null, blocker); return false }
     const quote = winningQuote(part.ppc.vendor!)!
     const vendor = latest.current.vendors.find((item) => item.code === quote.vendorCode)
+    if (vendor?.deletedAt) { fail(null, `${vendor.name} was deleted from the vendor directory.`); return false }
     if (!vendor?.email) { fail(null, `${vendor?.name ?? quote.vendorCode} has no email address. Add it in the Vendor directory.`); return false }
     mailGate.current = true; setMailBusy(true)
     track(partId, 'order')

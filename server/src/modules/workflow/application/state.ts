@@ -27,11 +27,17 @@ export interface MachineRecord {
   client?: { name: string; company: string; email: string; phone: string; gst: string; address: string }
   createdAt?: string; updatedAt?: string; publishedAt?: string; completedAt?: string
 }
+/** A person PPC can assign in-house work to. Removed machinists stay on record for history. */
+export interface MachinistRecord { id: string; employeeId: string; name: string; addedAt: string; addedBy: string; removedAt?: string; removedBy?: string }
 export interface WorkflowState {
   version: 3; selectedMachineCode: string; machines: MachineRecord[]; vendors: Record<string, unknown>[]
   importedFiles: Record<string, Record<string, string>>; parts: PartRecord[]
   audit: Record<string, unknown>[]; emails: Record<string, unknown>[]
+  /** Absent on workspaces saved before the roster existed. */
+  machinists?: MachinistRecord[]
 }
+/** Deleted vendors stay in the directory so names and history still resolve. */
+export const vendorActive = (vendor: Record<string, unknown> | undefined) => !!vendor && !vendor.deletedAt
 export const demoMachines = [
   { code: '5069', name: 'Bolt Press Machine', status: 'Active' as const },
   { code: '5070', name: 'Rotary Indexing Station', status: 'Active' as const },
@@ -47,7 +53,7 @@ const demoVendors: Record<string, unknown>[] = [
   ['VEN-006', 'Sierra Industrial Fabrication', 'quotes@sierrafab.example', 'Hyderabad'],
   ['VEN-007', 'Prism Motion Parts', 'hello@prismmotion.example', 'Coimbatore'],
 ].map(([code, name, email, city]) => ({ code, name, email, city, phone: '', gstNumber: '', address: '' }))
-export const emptyState = (): WorkflowState => ({ version: 3, selectedMachineCode: '', machines: [], vendors: process.env.APP_ENV === 'production' ? [] : demoVendors, importedFiles: {}, parts: [], audit: [], emails: [] })
+export const emptyState = (): WorkflowState => ({ version: 3, selectedMachineCode: '', machines: [], vendors: process.env.APP_ENV === 'production' ? [] : demoVendors, importedFiles: {}, parts: [], audit: [], emails: [], machinists: [] })
 
 export async function readState(pool: pg.Pool | pg.PoolClient): Promise<{ state: WorkflowState; version: number }> {
   const result = await pool.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1')
@@ -112,14 +118,15 @@ interface MaterialFlow { supplier: string; price: string; orderDate: string; exp
 const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
 const defaultMaterial = (): MaterialFlow => ({ supplier: '', price: '', orderDate: '', expectedDate: '', status: 'Needed', assignedMachinist: '' })
 
-export function validatePlanning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[]): PartRecord {
+/** `machinists` is the roster; when given, a newly assigned Mechanist must be an active member. */
+export function validatePlanning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[]): PartRecord {
   const route = proposed.ppc?.route
   if (!['Unassigned', 'In-house', 'Vendor'].includes(String(route))) throw new DomainError('invalid', 'Choose Unassigned, In-house, or Vendor.')
   if (before.ppc.route !== route) {
     const ppc = route === 'Vendor' ? { route, vendor: defaultVendor() } : route === 'In-house' ? { route, material: defaultMaterial() } : { route: 'Unassigned' }
     const candidate = route === 'Vendor' ? { route, vendor: proposed.ppc.vendor ?? defaultVendor() } : route === 'In-house' ? { route, material: proposed.ppc.material ?? defaultMaterial() } : ppc
     // Validate against a clean route so old actions are cleared but newly entered fields survive.
-    return validatePlanning({ ...before, ppc }, { ...proposed, ppc: candidate }, vendors)
+    return validatePlanning({ ...before, ppc }, { ...proposed, ppc: candidate }, vendors, machinists)
   }
   if (route === 'Vendor') {
     const old = before.ppc.vendor as VendorFlow | undefined
@@ -128,6 +135,9 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     const codes = flow.selectedVendorCodes.filter(Boolean)
     if (codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose no more than five distinct vendors.')
     if (codes.some((code) => !vendors.some((vendor) => vendor.code === code))) throw new DomainError('invalid', 'Choose vendors from the directory.')
+    // Vendors already on the part may since have been deleted; only newly chosen ones must be active.
+    const added = codes.filter((code) => !old?.selectedVendorCodes?.includes(code))
+    if (added.some((code) => !vendorActive(vendors.find((vendor) => vendor.code === code)))) throw new DomainError('invalid', 'This vendor was deleted. Choose an active vendor.')
     if (Object.keys(old?.rfqSentTo ?? {}).some((code) => !codes.includes(code))) throw new DomainError('invalid', 'A vendor who received the RFQ cannot be removed from this route.')
     for (const key of ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber'] as const) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
     if (old?.orderSentAt && (!same(flow.quotes, old.quotes) || flow.winningVendorCode !== old.winningVendorCode)) throw new DomainError('forbidden', 'The sent purchase order is final.')
@@ -145,6 +155,8 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     const material = proposed.ppc.material as MaterialFlow | undefined
     if (!material || !['Needed', 'Ordered', 'Received'].includes(material.status)) throw new DomainError('invalid', 'Invalid raw-material status.')
     if (material.assignedMachinist && material.status !== 'Received') throw new DomainError('invalid', 'Receive raw material before assigning a Mechanist.')
+    const previous = (before.ppc.material as MaterialFlow | undefined)?.assignedMachinist
+    if (machinists && material.assignedMachinist && material.assignedMachinist !== previous && !machinists.some((person) => !person.removedAt && person.name === material.assignedMachinist)) throw new DomainError('invalid', 'Choose a Mechanist from the machinist roster.')
     if (material.price && (!Number.isFinite(Number(material.price)) || Number(material.price) < 0)) throw new DomainError('invalid', 'Raw-material price must be non-negative.')
     for (const date of [material.orderDate, material.expectedDate]) if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new DomainError('invalid', 'Raw-material date is invalid.')
     return { ...proposed, ppc: { route, material } }
@@ -181,7 +193,7 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
         // Saving an unrelated cell must not replace hidden links in custom RFQ wording.
         for (const field of ['rfqBody', 'rfqSubject'] as const) if (stored && submitted && same(submitted[field], withoutPdfDownloads(stored[field], auth))) submitted[field] = stored[field]
       }
-      const candidate = designer ? { ...before, ...Object.fromEntries(DESIGN_FIELDS.filter((field) => !(FILE_FIELDS as readonly string[]).includes(field)).map((field) => [field, proposed[field]])) } as PartRecord : validatePlanning(before, planning, state.vendors)
+      const candidate = designer ? { ...before, ...Object.fromEntries(DESIGN_FIELDS.filter((field) => !(FILE_FIELDS as readonly string[]).includes(field)).map((field) => [field, proposed[field]])) } as PartRecord : validatePlanning(before, planning, state.vendors, state.machinists ?? [])
       validatePart(candidate, parts, proposed.id)
       const changes = fieldChanges(before, candidate)
       if (!changes.length) continue

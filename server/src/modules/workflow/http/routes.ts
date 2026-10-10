@@ -51,11 +51,11 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const { state: stored } = await readState(pool)
     const machines = stored.machines.filter((machine) => machine.status !== 'Draft').map(({ code, name, status }) => ({ code, name, status }))
     const published = new Set(machines.map((machine) => machine.code))
-    const state = { ...stored, machines, selectedMachineCode: published.has(stored.selectedMachineCode) ? stored.selectedMachineCode : machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)) }
+    const state = { ...stored, machinists: stored.machinists ?? [], machines, selectedMachineCode: published.has(stored.selectedMachineCode) ? stored.selectedMachineCode : machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)) }
     const auth = requireAuth(request)
     if (auth.permissions.includes('parts.design:write')) {
       if (auth.permissions.includes('parts.planning:write')) return state
-      return { ...state, parts: state.parts.map((part) => ({ ...part, ppc: { route: 'Unassigned' } })), vendors: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer') }
+      return { ...state, parts: state.parts.map((part) => ({ ...part, ppc: { route: 'Unassigned' } })), vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer') }
     }
     const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing)
     const ids = new Set(parts.map((part) => part.id))
@@ -361,7 +361,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       const vendors = [...state.vendors]
       for (const vendor of batch.rows.vendors) {
         const index = vendors.findIndex((existing) => existing.code === vendor.code)
-        if (index >= 0) vendors[index] = vendor; else vendors.push(vendor)
+        // An imported copy never brings back a vendor deleted on the server.
+        if (index >= 0) vendors[index] = vendors[index].deletedAt ? vendors[index] : vendor; else vendors.push(vendor)
       }
       const machines = [...state.machines]
       for (const machine of batch.rows.machines) if (!machines.some((existing) => existing.code === machine.code)) machines.push(machine)

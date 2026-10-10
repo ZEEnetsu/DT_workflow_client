@@ -90,6 +90,20 @@ export interface Vendor {
   gstNumber: string
   city: string
   address: string
+  /** Deleted vendors stay listed so names and history still resolve; they cannot be chosen again. */
+  deletedAt?: string
+  deletedBy?: string
+}
+
+/** A person PPC can assign in-house work to. Removed machinists keep their existing assignments. */
+export interface Machinist {
+  id: string
+  employeeId: string
+  name: string
+  addedAt: string
+  addedBy: string
+  removedAt?: string
+  removedBy?: string
 }
 
 export interface Change {
@@ -144,6 +158,8 @@ export interface AppState {
   parts: Part[]
   audit: AuditEvent[]
   emails: EmailLog[]
+  /** The machinist roster; sent to PPC only. */
+  machinists?: Machinist[]
   /** PPC accounts receive only drawing-ready parts; this counts the MFG parts per machine still waiting for a drawing. */
   awaitingDrawings?: Record<string, number>
 }

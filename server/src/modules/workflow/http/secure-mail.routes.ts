@@ -18,6 +18,7 @@ const flowOf = (part: PartRecord): VendorFlow => {
 }
 const vendorOf = (vendors: Record<string, unknown>[], code: string) => {
   const vendor = vendors.find((item) => item.code === code)
+  if (vendor?.deletedAt) throw new DomainError('invalid', `Vendor ${String(vendor.name ?? code)} was deleted.`)
   if (!vendor || typeof vendor.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email)) throw new DomainError('invalid', `Vendor ${code} has no valid email.`)
   return { vendorCode: code, name: String(vendor.name), email: vendor.email }
 }

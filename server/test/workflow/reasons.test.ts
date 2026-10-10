@@ -42,7 +42,8 @@ describe('conditional reason policy', () => {
   })
 
   it('allows route initialization, forward jumps and assignment but requires reasons for reassignment/reset', async () => {
-    const database = workflowPool({ ...emptyState(), machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts: [{ ...part(), drawing }] })
+    const roster = ['Sanjay Kumar', 'Neha Joshi'].map((name, index) => ({ id: `m-${index}`, employeeId: `E-${index}`, name, addedAt: '', addedBy: 'PPC' }))
+    const database = workflowPool({ ...emptyState(), machinists: roster, machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts: [{ ...part(), drawing }] })
     const { app } = await testApp({ pool: database.pool })
     try {
       const headers = await signIn(app, 'ppc')

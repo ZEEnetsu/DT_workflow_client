@@ -2,10 +2,10 @@ import { tw } from "../../shared/styles/classes";
 import {
   defaultMaterialFlow,
   defaultVendorFlow,
-  machinists,
 } from "../../data/demo";
 import type {
   DeliveryStatus,
+  Machinist,
   MaterialFlow,
   MaterialStatus,
   Part,
@@ -47,8 +47,14 @@ const deliveryBadge = (status: string) => (
     {status}
   </StatusBadge>
 );
-const mechanistName = (name: string) =>
-  name || <span className={tw("muted-cell")}>Not assigned</span>;
+// Removed machinists keep their assignments, marked so PPC can see they are no longer on the roster.
+const mechanistName = (roster: Machinist[]) => (name: string) => {
+  if (!name) return <span className={tw("muted-cell")}>Not assigned</span>;
+  const person = roster.find((item) => item.name === name && !item.removedAt);
+  return person
+    ? <span>{name} <span className={tw("muted-cell")}>· {person.employeeId}</span></span>
+    : <span>{name} <span className={tw("muted-cell")}>· removed</span></span>;
+};
 
 const withMaterial = (part: Part, patch: Partial<MaterialFlow>): Part =>
   part.ppc.material
@@ -89,8 +95,14 @@ const materialText = (
       : muted,
 });
 
-/** PPC sheet columns, in apply order: the route comes first so its details can follow in the same save. */
-export const ppcColumns: SheetColumn[] = [
+/**
+ * PPC sheet columns, in apply order: the route comes first so its details can follow in the same save.
+ * The Mechanist options come from the active machinist roster.
+ */
+export function ppcColumns(roster: Machinist[]): SheetColumn[] {
+  const active = roster.filter((person) => !person.removedAt);
+  const mechanist = mechanistName(roster);
+  return [
   {
     key: "route",
     field: "Route",
@@ -167,13 +179,16 @@ export const ppcColumns: SheetColumn[] = [
       part.ppc.material?.status === "Received"
         ? null
         : "Available after raw material is marked Received.",
-    options: () => ["", ...machinists],
-    optionLabel: (value) => value || "Not assigned",
+    options: () => ["", ...active.map((person) => person.name)],
+    optionLabel: (value) => {
+      const person = active.find((item) => item.name === value);
+      return !value ? "Not assigned" : person ? `${person.name} · ${person.employeeId}` : value;
+    },
     get: (part) => part.ppc.material?.assignedMachinist ?? "",
     set: (part, value) =>
       withMaterial(part, { assignedMachinist: String(value) }),
-    display: (part) => mechanistName(part.ppc.material?.assignedMachinist ?? ""),
-    renderOption: mechanistName,
+    display: (part) => mechanist(part.ppc.material?.assignedMachinist ?? ""),
+    renderOption: mechanist,
   },
   {
     key: "vendor.orderDate",
@@ -204,3 +219,4 @@ export const ppcColumns: SheetColumn[] = [
     renderOption: deliveryBadge,
   },
 ];
+}

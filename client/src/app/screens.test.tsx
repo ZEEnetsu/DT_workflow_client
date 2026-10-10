@@ -39,6 +39,12 @@ describe('role routes and visible controls', () => {
     expect(renderRoute('/ppc', ppcOnly)).toContain('Production planning')
   })
 
+  it('shows the Machinists page link only to accounts that manage the roster', () => {
+    expect(renderRoute('/ppc')).not.toContain('href="/ppc/machinists"')
+    const ppc: Profile = { ...profile, permissions: [...profile.permissions, 'machinists:read', 'machinists:write'] }
+    expect(renderRoute('/ppc', ppc)).toContain('href="/ppc/machinists"')
+  })
+
   it('links the login to public Privacy Policy and Terms of Service pages', () => {
     const login = renderRoute('/login', null)
     expect(login).toContain('href="/terms"')
