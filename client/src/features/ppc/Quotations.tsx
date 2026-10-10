@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } 
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { unsentVendors } from '../../domain/model'
-import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, useMailStatus } from '../../lib/api'
+import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, testModeText, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from '../../shared/sheet/SheetParts'
@@ -93,7 +93,7 @@ export function QuotationPage() {
       </div>
       <BatchMailProgress kind="rfq" vendors={waitingVendors} />
       <BatchMailSummary kind="rfq" />
-      <div className={tw("list-meta")}><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts across {groups.length} assemblies</span></SelectionHint>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span>{waiting.length} {waiting.length === 1 ? 'part has' : 'parts have'} vendors waiting for an RFQ</span>}</div>
+      <div className={tw("list-meta")}><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts across {groups.length} assemblies</span></SelectionHint>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span className="inline-flex flex-wrap items-center gap-2">{testModeText(mail) && <StatusBadge tone="amber">{testModeText(mail)}</StatusBadge>}<span>{waiting.length} {waiting.length === 1 ? 'part has' : 'parts have'} vendors waiting for an RFQ</span></span>}</div>
       <ScrollableTable>
         <table className={tw("data-table quote-table")} {...sheet.tableProps}>
           <thead>

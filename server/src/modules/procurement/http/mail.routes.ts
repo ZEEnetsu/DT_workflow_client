@@ -37,7 +37,7 @@ export const mailRoutes: FastifyPluginAsync<MailRoutesOptions> = async (app, { d
   const guard = (permission: Permission) => requiresAuth ? { preHandler: requirePermission(permission) } : {}
 
   app.get('/status', { schema: { tags: ['mail'], summary: 'Mail mode (preview or Gmail) and test redirect' } }, async () => ({
-    mode: deps.mode, from: fromName, redirectTo: deps.redirectTo ?? null, ready: true, requiresAuth,
+    mode: deps.mode, from: fromName, redirectTo: deps.redirectTo ?? null, fromAddress: deps.fromAddress ?? null, account: await deps.sender?.() ?? null, ready: true, requiresAuth,
   }))
 
   app.post('/rfq', {

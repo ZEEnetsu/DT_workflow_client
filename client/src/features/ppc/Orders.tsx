@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, PackageCheck, Send, Truck } from 'lu
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { orderBlocker, winningQuote } from '../../domain/model'
-import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, useMailStatus } from '../../lib/api'
+import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, testModeText, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { useDemo } from '../../state/store'
@@ -51,7 +51,7 @@ export function OrderPage() {
       </div>
       <BatchMailProgress kind="order" vendors={new Set(ready.map((part) => part.ppc.vendor?.winningVendorCode)).size} />
       <BatchMailSummary kind="order" />
-      <div className={tw("list-meta")}><span><b>{visible.length}</b> of {winners.length} winning quotations across {groups.length} assemblies</span>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span>{ready.length} ready to order</span>}</div>
+      <div className={tw("list-meta")}><span><b>{visible.length}</b> of {winners.length} winning quotations across {groups.length} assemblies</span>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span className="inline-flex flex-wrap items-center gap-2">{testModeText(mail) && <StatusBadge tone="amber">{testModeText(mail)}</StatusBadge>}<span>{ready.length} ready to order</span></span>}</div>
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
           <thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th>Drawing</th><th>Winning vendor</th><th className={tw("number-col")}>Price</th><th>Delivery date</th><th>Order status</th><th>Order email</th><th className={tw("action-col")}>Open</th></tr></thead>

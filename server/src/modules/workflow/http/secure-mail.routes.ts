@@ -34,7 +34,7 @@ const uploadsOf = async (part: PartRecord) => ({
 
 export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps; fromName: string }> = async (app, { pool, deps, fromName }) => {
   await app.register(batchMailRoutes, { pool, deps })
-  app.get('/status', { preHandler: requirePermission('rfq:send') }, async () => ({ mode: deps.mode, from: fromName, redirectTo: deps.redirectTo ?? null, ready: true, requiresAuth: true }))
+  app.get('/status', { preHandler: requirePermission('rfq:send') }, async () => ({ mode: deps.mode, from: fromName, redirectTo: deps.redirectTo ?? null, fromAddress: deps.fromAddress ?? null, account: await deps.sender?.() ?? null, ready: true, requiresAuth: true }))
 
   const send = async (partId: string, kind: 'RFQ' | 'ORDER', auth: AuthContext): Promise<SendResponse> => withWorkflowLock(pool, async (connection) => {
     await assertNoPendingDispatch(connection, partId, kind)

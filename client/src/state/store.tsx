@@ -199,7 +199,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       if (sent) { await refresh(); markSent([partId]) }
       const problems = failures(response)
       const invited = response.results.some((result) => result.invited) ? ' Drive emailed an access invite to vendors without a Google account.' : ''
-      const where = response.mode === 'simulated' ? ' (simulated sent; no external delivery)' : response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : ''
+      const where = response.mode === 'simulated' ? ' (simulated sent; no external delivery)' : response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : response.redirectedTo ? ` (test: delivered to ${response.redirectedTo}, not the vendors)` : ''
       if (!sent) fail(null, `RFQ not sent. ${problems.join('; ')}`)
       else setNotice({ kind: problems.length ? 'error' : 'success', text: `RFQ emailed to ${sent} of ${recipients.length} ${recipients.length === 1 ? 'vendor' : 'vendors'} for ${part.partNo}${where}.${problems.length ? ` Not sent: ${problems.join('; ')}.` : ''}${invited}` })
       return sent > 0
@@ -229,7 +229,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       if (!response.results.some((result) => result.ok)) { fail(null, `Order not sent. ${failures(response).join('; ')}`); return false }
       await refresh()
       markSent([partId])
-      setNotice({ kind: 'success', text: `Purchase order for ${part.partNo} emailed to ${vendor.name}${response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : ''}.` })
+      setNotice({ kind: 'success', text: `Purchase order for ${part.partNo} emailed to ${vendor.name}${response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : response.redirectedTo ? ` (test: delivered to ${response.redirectedTo}, not the vendor)` : ''}.` })
       return true
     } catch (error) {
       fail(error, 'Could not send the order.')

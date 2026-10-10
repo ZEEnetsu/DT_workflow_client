@@ -18,6 +18,7 @@
     "db:seed": "tsx src/modules/identity/cli/seed.ts",
     "user:create": "tsx src/modules/identity/cli/create-user.ts",
     "google:auth": "tsx scripts/google-auth.ts",
+    "mail:check": "tsx src/cli/mail-check.ts",
     "samples:export": "tsx scripts/export-sample-workbooks.ts",
     "db:reset-workflow": "tsx scripts/db-reset-workflow.ts"
   },

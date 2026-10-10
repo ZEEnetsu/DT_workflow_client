@@ -5,6 +5,9 @@ export interface MailStatus {
   state: 'loading' | 'ready' | 'offline'
   mode?: 'google' | 'preview' | 'simulated'
   redirectTo?: string | null
+  /** The Gmail account that actually sends (the account that approved the server's Google token). */
+  account?: string | null
+  fromAddress?: string | null
 }
 
 const OFFLINE = 'The mail server is not running. Start it with `pnpm dev` in the project folder.'
@@ -53,7 +56,7 @@ export function useMailStatus(): MailStatus {
     let retry: number | undefined
     const check = () => fetch('/api/mail/status')
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('offline')))
-      .then((body) => { if (live) setStatus({ state: 'ready', mode: body.mode, redirectTo: body.redirectTo }) })
+      .then((body) => { if (live) setStatus({ state: 'ready', mode: body.mode, redirectTo: body.redirectTo, account: body.account, fromAddress: body.fromAddress }) })
       .catch(() => {
         if (!live) return
         setStatus({ state: 'offline' })
@@ -77,9 +80,12 @@ export function sendBlocker(status: MailStatus, ...checks: [blocked: boolean, re
 export function mailStatusText(status: MailStatus): string {
   if (status.state === 'loading') return 'Checking the mail server…'
   if (status.state === 'offline') return `${MAIL_OFFLINE_REASON} to send emails.`
-  const redirect = status.redirectTo ? ` Test switch on: every email goes to ${status.redirectTo}.` : ''
+  const redirect = status.redirectTo ? ` Test mode: every email goes to ${status.redirectTo}, not to vendors.` : ''
   if (status.mode === 'simulated') return 'Simulated vendor sends: messages are recorded per vendor; no external emails are delivered.'
   return status.mode === 'google'
-    ? `Emails are sent through Gmail with drawings shared from Google Drive.${redirect}`
+    ? `Sending as ${status.account ?? status.fromAddress ?? 'the configured Gmail account'} through Gmail, with drawings shared from Google Drive.${redirect}`
     : `Preview mode: emails are saved in server/outbox and not delivered.${redirect}`
 }
+
+/** Shown next to the send controls while the server's test redirect is on, so nobody mistakes test sends for real ones. */
+export const testModeText = (status: MailStatus) => status.state === 'ready' && status.redirectTo && status.mode !== 'simulated' ? `Test mode: every email goes to ${status.redirectTo}` : null

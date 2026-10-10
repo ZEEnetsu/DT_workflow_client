@@ -46,6 +46,10 @@ export interface MailDeps {
   drive: DriveStore
   mode: 'preview' | 'google' | 'simulated'
   redirectTo?: string
+  /** The From address configured in MAIL_FROM_ADDRESS (Gmail still sends as the token's account). */
+  fromAddress?: string
+  /** Looks up the Google account that actually sends, for the status endpoint. */
+  sender?: () => Promise<string | null>
 }
 
 export interface SendResult {
