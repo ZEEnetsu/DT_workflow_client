@@ -262,7 +262,7 @@ export function PpcPage() {
                   <SheetHeader key={column.key} sheet={sheet} column={column} />
                 ))}
                 <th>Vendors</th>
-                <th className={tw("number-col")}>Vendor price</th>
+                <th className={tw("number-col")}>Vendor unit price</th>
                 {orderColumns.map((column) => (
                   <SheetHeader key={column.key} sheet={sheet} column={column} />
                 ))}

@@ -125,9 +125,10 @@ function inlineImages(uploads: Uploads): { images: InlineImage[]; previewCid?: s
   return { images: [logoImage(), ...(preview ? [preview] : [])], previewCid: preview?.cid }
 }
 
+// An RFQ carries the PDF drawing only; the STEP model goes out with the purchase order.
 export async function sendRfqEmails(deps: MailDeps, input: RfqInput, uploads: Uploads): Promise<SendResponse> {
-  const { stored, links } = await storeDrawings(deps, input.files, uploads)
-  const fileIds = [stored.drawing.fileId, ...(stored.step ? [stored.step.fileId] : [])]
+  const { stored, links } = await storeDrawings(deps, { drawing: input.files.drawing }, { drawing: uploads.drawing })
+  const fileIds = [stored.drawing.fileId]
   const { images, previewCid } = inlineImages(uploads)
   const results: SendResult[] = []
   // One at a time keeps within Gmail's sending rate and gives each vendor its own message.

@@ -81,7 +81,7 @@ describe('role routes and visible controls', () => {
     expect(designer).toContain('5069-001')
     expect(designer).toContain('Select machine')
     expect(ppc).toContain('View PDF')
-    expect(ppc).toContain('Vendor price')
+    expect(ppc).toContain('Vendor unit price')
     expect(ppc).toContain('Delivery status')
     expect(ppc).not.toContain('Upload MFG list')
     expect(ppc).not.toContain('STEP file</th>')

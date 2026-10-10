@@ -61,7 +61,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
   })
 
   const priceColumn = (slot: number): SheetColumn => ({
-    key: `price.${slot}`, label: `Vendor ${slot + 1} price`, kind: 'number', className: 'number-col',
+    key: `price.${slot}`, label: `Vendor ${slot + 1} unit price`, kind: 'number', className: 'number-col',
     field: (part) => `Quote ${slotCode(part, slot)} price`,
     applies: (part) => onVendorRoute(part) && !!slotCode(part, slot),
     lockReason: (part) => {

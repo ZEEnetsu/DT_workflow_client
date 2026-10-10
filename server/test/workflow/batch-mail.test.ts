@@ -84,7 +84,6 @@ describe('combined vendor mail', () => {
     const mail = test.mailer.sent[0]
     expect(mail.html).toContain('cid:part-shown.png@densotech')
     expect(mail.html).toContain('cid:part-missing.png@densotech')
-    expect(mail.html).toContain('No preview')
     expect(mail.images?.map((image) => image.cid).sort()).toEqual(['logo@densotech', 'part-missing.png@densotech', 'part-shown.png@densotech'])
     expect(JSON.stringify(test.database.getState())).not.toContain('base64')
   })
@@ -128,8 +127,9 @@ describe('combined vendor mail', () => {
     expect(test.mailer.sent).toHaveLength(2)
     const numbers = response.json().results.map((result: { poNumber: string }) => result.poNumber)
     expect(new Set(numbers).size).toBe(2)
-    expect(test.mailer.sent[0].text).toContain('Agreed price: ₹500')
-    expect(test.mailer.sent[0].text).toContain('Agreed price: ₹1,000')
+    expect(test.mailer.sent[0].text).toContain('Unit price: ₹500 · Amount: ₹500')
+    expect(test.mailer.sent[0].text).toContain('Unit price: ₹1,000 · Amount: ₹2,000')
+    expect(test.mailer.sent[0].text).toContain('Order total: ₹2,500')
     expect(test.mailer.sent[0].text).toContain('11 October 2026')
     const state = test.database.getState()
     expect((state.parts[0].ppc.vendor as { poNumber: string }).poNumber).toBe(numbers[0])
@@ -190,9 +190,21 @@ describe('combined vendor mail', () => {
     await test.request()
     expect(test.mailer.sent).toHaveLength(2)
     expect(test.mailer.sent.every((mail) => mail.to === 'tester@company.test')).toBe(true)
-    expect(test.mailer.sent[0].text).toContain('3D model (STEP)')
-    expect(test.drive.files).toHaveLength(2)
+    // An RFQ shares the PDF drawing only; the STEP model waits for the purchase order.
+    expect(test.mailer.sent[0].text).not.toContain('3D model (STEP)')
+    expect(test.drive.files).toHaveLength(1)
     expect(test.drive.shares.every((share) => share.email === 'tester@company.test')).toBe(true)
+    expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf'])
+  })
+
+  it('links and shares the STEP model with the winning vendor on the purchase order', async () => {
+    const value = orderPart(1); value.step = { id: 'step-1', name: 'plate.step', type: 'STEP', attachedAt: '2026-10-01' }
+    const test = await setup([value])
+    expect((await test.request('order')).statusCode).toBe(200)
+    expect(test.mailer.sent[0].text).toContain('3D model (STEP)')
+    expect(test.drive.files.map((file) => file.name)).toEqual(['plate-1.pdf', 'plate.step'])
+    expect(test.drive.shares).toHaveLength(2)
+    expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf', 'plate.step'])
   })
 
   it('keeps individual sends and serializes a concurrent bulk send against them', async () => {

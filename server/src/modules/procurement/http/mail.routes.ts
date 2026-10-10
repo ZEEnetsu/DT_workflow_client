@@ -42,7 +42,7 @@ export const mailRoutes: FastifyPluginAsync<MailRoutesOptions> = async (app, { d
 
   app.post('/rfq', {
     ...guard('rfq:send'),
-    schema: { tags: ['mail'], summary: 'Email a request for quotation to up to five vendors (multipart: payload, drawing, step)', consumes: ['multipart/form-data'] },
+    schema: { tags: ['mail'], summary: 'Email a request for quotation to up to five vendors (multipart: payload, drawing). A STEP upload is ignored; it is sent with the purchase order.', consumes: ['multipart/form-data'] },
   }, async (request) => {
     const { payload, uploads } = await readMailForm(request)
     return sendRfqEmails(deps, parsePayload(rfqSchema, payload), uploads)

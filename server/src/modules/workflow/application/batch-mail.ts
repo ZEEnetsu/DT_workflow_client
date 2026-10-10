@@ -98,16 +98,20 @@ async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: Ma
 }
 
 async function prepare(client: pg.PoolClient, dispatch: Dispatch, deps: MailDeps, files: Map<string, Promise<{ drawing: StoredFile; step?: StoredFile }>>) {
+  // An RFQ snapshot rendered while RFQs still carried STEP models is rebuilt, so that link is never resent.
+  if (dispatch.kind === 'RFQ' && dispatch.data.lines.some((line) => line.stored?.step)) dispatch.data.content = undefined
   if (dispatch.data.content) return
   for (const line of dispatch.data.lines) {
-    const key = `${line.drawing.id}:${line.step?.id ?? ''}`
+    // Only a purchase order carries the STEP model; an RFQ shares the PDF drawing alone.
+    const step = dispatch.kind === 'ORDER' ? line.step : undefined
+    const key = `${line.drawing.id}:${step?.id ?? ''}`
     let stored = files.get(key)
     if (!stored) {
-      stored = (async () => (await storeDrawings(deps, { drawing: { name: line.drawing.name, fileId: line.drawing.driveFileId }, step: line.step && { name: line.step.name, fileId: line.step.driveFileId } }, { drawing: await getPrivate(`attachments/${line.drawing.id}`), step: line.step ? await getPrivate(`attachments/${line.step.id}`) : undefined })).stored)()
+      stored = (async () => (await storeDrawings(deps, { drawing: { name: line.drawing.name, fileId: line.drawing.driveFileId }, step: step && { name: step.name, fileId: step.driveFileId } }, { drawing: await getPrivate(`attachments/${line.drawing.id}`), step: step ? await getPrivate(`attachments/${step.id}`) : undefined })).stored)()
       files.set(key, stored)
     }
     line.stored = await stored
-    line.links = [{ label: 'Drawing (PDF)', name: line.drawing.name, url: line.stored.drawing.url }, ...(line.step && line.stored.step ? [{ label: '3D model (STEP)', name: line.step.name, url: line.stored.step.url }] : [])]
+    line.links = [{ label: 'Drawing (PDF)', name: line.drawing.name, url: line.stored.drawing.url }, ...(step && line.stored.step ? [{ label: '3D model (STEP)', name: step.name, url: line.stored.step.url }] : [])]
   }
   dispatch.data.content = combinedEmail(dispatch.kind, dispatch.machine_code, dispatch.data.recipient.name, dispatch.data.lines.map((line) => ({ part: line.part, links: line.links!, price: line.price, expectedDate: line.expectedDate, previewCid: line.preview && previewCid(line.preview.id) })), { name: dispatch.data.actorName, role: 'PPC' }, dispatch.po_number)
   if (dispatch.data.redirectTo) dispatch.data.content.subject = `[TEST for ${dispatch.data.recipient.email}] ${dispatch.data.content.subject}`
@@ -145,7 +149,7 @@ async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dis
       events.push(event)
       await transaction.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, line.partId, reconciliation?.userId ?? dispatch.data.actorId, event.actor, 'PPC', event.reason, JSON.stringify(changes), outcome.sentAt])
     }
-    const email = { id: dispatch.id, partIds: dispatch.data.lines.map((line) => line.partId), vendorCode: dispatch.vendor_code, kind: dispatch.kind, poNumber: dispatch.po_number, subject: outcome.subject, body: outcome.text, html: dispatch.data.content!.html, attachmentNames: dispatch.data.lines.flatMap((line) => [line.drawing.name, ...(line.step ? [line.step.name] : [])]), actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId, mode: dispatch.data.mode, links: dispatch.data.lines.flatMap((line) => line.links!.map((link) => ({ label: `${line.part.partNo} · ${link.label}`, url: link.url }))) }
+    const email = { id: dispatch.id, partIds: dispatch.data.lines.map((line) => line.partId), vendorCode: dispatch.vendor_code, kind: dispatch.kind, poNumber: dispatch.po_number, subject: outcome.subject, body: outcome.text, html: dispatch.data.content!.html, attachmentNames: dispatch.data.lines.flatMap((line) => [line.drawing.name, ...(line.step && line.stored?.step ? [line.step.name] : [])]), actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId, mode: dispatch.data.mode, links: dispatch.data.lines.flatMap((line) => line.links!.map((link) => ({ label: `${line.part.partNo} · ${link.label}`, url: link.url }))) }
     await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [dispatch.id, 'sent', JSON.stringify(outcome)])
     return { state: { ...state, parts, emails: [email, ...state.emails], audit: [...events, ...state.audit] }, result: undefined }
   }, client)

@@ -81,7 +81,7 @@ export function QuotationPage() {
     </div>
 
     <section className={tw("surface table-surface")}>
-      <div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>QUOTATION SHEET / {machineCode}</span><h2>Vendor quotations</h2><p>Each vendor locks once its RFQ is emailed; add more vendors any time. Prices unlock per vendor, the lowest is highlighted, and the saved winner moves to Order.</p></div></div>
+      <div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>QUOTATION SHEET / {machineCode}</span><h2>Vendor quotations</h2><p>Each vendor locks once its RFQ is emailed; add more vendors any time. Unit prices (per piece) unlock per vendor, the lowest is highlighted, and the saved winner moves to Order. RFQ emails carry the PDF drawing; the STEP model is sent with the purchase order.</p></div></div>
       <div className={tw("list-toolbar")}>
         <div className={tw("toolbar-title")}><span className={tw("active-dot")} /> Vendor-route parts <span className={tw("count-chip")}>{vendorParts.length}</span></div>
         <div className={tw("toolbar-right")}>
@@ -103,7 +103,7 @@ export function QuotationPage() {
               <th colSpan={2} className={tw("quote-group-head")}>Winning quotation</th>
               <th rowSpan={2}>Quote status</th><th rowSpan={2}>RFQ email</th><th rowSpan={2} className={tw("action-col")}>Open</th>
             </tr>
-            <tr>{columns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.key.startsWith('vendor.') ? 'Vendor' : column.key.startsWith('price.') ? 'Price ₹' : column.label} className={`thead-sub ${column.className?.includes('quote-slot') ? 'quote-slot' : ''}`} />)}</tr>
+            <tr>{columns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.key.startsWith('vendor.') ? 'Vendor' : column.key.startsWith('price.') ? 'Unit price ₹' : column.label} className={`thead-sub ${column.className?.includes('quote-slot') ? 'quote-slot' : ''}`} />)}</tr>
           </thead>
           <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={6 + columns.length + 3}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!

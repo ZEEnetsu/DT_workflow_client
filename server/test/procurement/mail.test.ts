@@ -23,7 +23,7 @@ describe('POST /api/mail/rfq', () => {
       expect(mailer.sent).toHaveLength(0)
     } finally { await app.close() }
   })
-  it('uploads the drawing once, shares it with each vendor, and sends one email per vendor', async () => {
+  it('uploads the drawing once, shares it with each vendor, sends one email per vendor, and keeps the STEP model for the order', async () => {
     const { app, mailer, drive } = await testApp()
     const response = await app.inject({
       method: 'POST', url: '/api/mail/rfq',
@@ -34,14 +34,13 @@ describe('POST /api/mail/rfq', () => {
     })
     expect(response.statusCode).toBe(200)
     const body = response.json()
-    expect(drive.files.map((file) => file.name)).toEqual(['plate.pdf', 'plate.step'])
-    expect(drive.shares).toEqual([
-      { fileId: 'file-1', email: 'quotes@apex.test' }, { fileId: 'file-2', email: 'quotes@apex.test' },
-      { fileId: 'file-1', email: 'sales@meridian.noaccount' }, { fileId: 'file-2', email: 'sales@meridian.noaccount' },
-    ])
+    // An RFQ carries the PDF drawing only; the uploaded STEP model is neither stored nor shared.
+    expect(drive.files.map((file) => file.name)).toEqual(['plate.pdf'])
+    expect(drive.shares).toEqual([{ fileId: 'file-1', email: 'quotes@apex.test' }, { fileId: 'file-1', email: 'sales@meridian.noaccount' }])
     expect(mailer.sent.map((mail) => mail.to)).toEqual(['quotes@apex.test', 'sales@meridian.noaccount'])
     expect(mailer.sent[0].text).toContain('https://drive.test/file-1')
-    expect(mailer.sent[0].text).toContain('https://drive.test/file-2')
+    expect(mailer.sent[0].text).not.toContain('STEP')
+    expect(body.links.step).toBeUndefined()
     expect(body.results.map((result: { ok: boolean; invited: boolean }) => [result.ok, result.invited])).toEqual([[true, false], [true, true]])
     expect(body.links.drawing).toEqual({ fileId: 'file-1', url: 'https://drive.test/file-1' })
   })
@@ -85,12 +84,19 @@ describe('POST /api/mail/order', () => {
     const order = { poNumber: 'PO-5069-003-001-20260930', price: '12500', expectedDate: '2026-10-08', quantity: 2 }
     const response = await app.inject({
       method: 'POST', url: '/api/mail/order',
-      ...await multipart({ payload: JSON.stringify({ part, recipient: recipients[0], sender, order, files: { drawing: { name: 'plate.pdf' } } }) }, [{ field: 'drawing', name: 'plate.pdf', content: pdf }]),
+      ...await multipart({ payload: JSON.stringify({ part, recipient: recipients[0], sender, order, files: { drawing: { name: 'plate.pdf' }, step: { name: 'plate.step' } } }) }, [
+        { field: 'drawing', name: 'plate.pdf', content: pdf },
+        { field: 'step', name: 'plate.step', content: Buffer.from('ISO-10303-21;') },
+      ]),
     })
     expect(response.statusCode).toBe(200)
     expect(response.json().results).toHaveLength(1)
     expect(mailer.sent[0].subject).toBe('Purchase order PO-5069-003-001-20260930 · 5069-003-001 · Punch mounting block')
-    expect(mailer.sent[0].text).toContain('Agreed price: ₹12,500')
+    // Unit price × quantity, with the order total, and the STEP model shared with the winner.
+    expect(mailer.sent[0].text).toContain('Unit price: ₹12,500 · Amount: ₹25,000')
+    expect(mailer.sent[0].text).toContain('Order total: ₹25,000')
+    expect(mailer.sent[0].text).toContain('3D model (STEP): https://drive.test/file-2')
+    expect(response.json().links.step).toEqual({ fileId: 'file-2', url: 'https://drive.test/file-2' })
   })
 })
 
