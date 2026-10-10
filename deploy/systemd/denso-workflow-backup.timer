@@ -1,8 +1,9 @@
 [Unit]
-Description=Hourly Denso database backup
+Description=Daily Denso database backup
 
 [Timer]
-OnCalendar=hourly
+# Once a day at 21:00 UTC = 02:30 India time, outside working hours. UTC needs no time-zone data.
+OnCalendar=*-*-* 21:00:00 UTC
 RandomizedDelaySec=120
 Persistent=true
 Unit=denso-workflow-backup.service

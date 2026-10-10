@@ -216,7 +216,7 @@ systemctl list-timers 'denso-workflow-*'
 journalctl -u denso-workflow-backup.service -n 30 --no-pager
 ```
 
-Backups run hourly to `/opt/denso-workflow/deploy/backups/`; certificate checks run twice daily. Transfer dumps/checksums privately off the droplet and test a restore into a disposable database. Configure encrypted rclone offsite copies separately using `/etc/denso-workflow/backup.env`; until then, these backups are **local only**. PostgreSQL dumps do not contain Cloudinary file bytes; keep an independent private asset backup too. Nothing automatically deletes old backups; monitor disk usage and review retention after a restore test.
+Backups run daily at 02:30 IST to `/opt/denso-workflow/deploy/backups/`; certificate checks run twice daily. Transfer dumps/checksums privately off the droplet and test a restore into a disposable database. Configure encrypted rclone offsite copies separately using `/etc/denso-workflow/backup.env`; until then, these backups are **local only**. PostgreSQL dumps do not contain Cloudinary file bytes; keep an independent private asset backup too. Nothing automatically deletes old backups; monitor disk usage and review retention after a restore test.
 
 ## 10. Mail and updates
 

@@ -51,7 +51,7 @@ export function RecordHistory({ events, labels, empty }: { events: RecordEvent[]
   return <ol className="space-y-4">{events.map((event) => <li className="border-b border-line-soft pb-4 last:border-0 last:pb-0" key={event.id}>
     <p className="text-sm font-semibold text-ink">{event.reason}</p>
     <p className="mt-1 text-xs text-muted">{event.actor}{event.role ? ` · ${event.role}` : ''} · {shortDateTime(event.at)}</p>
-    <dl className="mt-3 space-y-1.5 text-sm">{event.changes.map((change) => <div key={change.field} className="flex flex-wrap gap-x-2"><dt className="font-semibold text-ink-soft">{labels[change.field] ?? change.field}</dt><dd className="break-words text-muted">{change.before === null || change.before === undefined ? shown(change.after) : `${shown(change.before)} → ${shown(change.after)}`}</dd></div>)}</dl>
+    <dl className="mt-3 space-y-1.5 text-sm">{event.changes.map((change) => <div key={change.field} className="flex flex-wrap gap-x-2"><dt className="font-semibold text-ink-soft">{labels[change.field] ?? change.field}</dt><dd className="wrap-break-word text-muted">{change.before === null || change.before === undefined ? shown(change.after) : `${shown(change.before)} → ${shown(change.after)}`}</dd></div>)}</dl>
   </li>)}</ol>
 }
 
