@@ -4,6 +4,8 @@ import type pg from 'pg'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { withLockedState, type MachineRecord, type WorkflowState } from './state.js'
+import { notify } from '../../notifications/application/notify.js'
+import { handoffs } from '../../notifications/domain/handoffs.js'
 
 const canonical = (value: unknown) => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item)
 const short = z.string().trim().max(160)
@@ -59,6 +61,8 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
     const changes = Object.keys(next).filter((key) => !['revision', 'updatedAt'].includes(key) && canonical(before?.[key as keyof MachineRecord] ?? null) !== canonical(next[key as keyof MachineRecord])).map((field) => ({ field, before: before?.[field as keyof MachineRecord] ?? null, after: next[field as keyof MachineRecord] }))
     const event = { id: randomUUID(), projectId: next.projectId, machineCode: next.code, actor: auth.displayName, role: 'Director', at: new Date().toISOString(), reason: `Project ${action}`, changes }
     await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, 'Director', event.reason, JSON.stringify({ machineCode: next.code, changes }), event.at])
+    if (next.status !== before?.status && next.status === 'Active') await notify(client, handoffs.projectPublished(next, auth.displayName))
+    if (next.status !== before?.status && next.status === 'Completed') await notify(client, handoffs.projectCompleted(next, auth.displayName))
     const machines = before ? state.machines.map((item) => item === before ? next : item) : [...state.machines, next]
     const updated = { ...state, machines, audit: [event, ...state.audit], selectedMachineCode: state.selectedMachineCode === before?.code ? next.code : state.selectedMachineCode || (next.status !== 'Draft' ? next.code : '') }
     return { state: updated, result: viewProject(updated, next) }

@@ -10,6 +10,7 @@ export function workflowPool(initial: WorkflowState) {
   let batches = new Map<string, Record<string, unknown>>()
   let dispatches = new Map<string, Record<string, unknown>>()
   const events: unknown[][] = []
+  const notifications: Record<string, unknown>[] = []
   let tail = Promise.resolve()
   const lock = async () => {
     const previous = tail
@@ -22,8 +23,8 @@ export function workflowPool(initial: WorkflowState) {
     let unlock: (() => void) | undefined
     let sessionLock = false
     let transaction = false
-    let backup: { state: WorkflowState; version: number; batches: typeof batches; dispatches: typeof dispatches; eventCount: number } | undefined
-    const snapshot = () => { backup = { state: copy(state), version, batches: new Map([...batches].map(([id, value]) => [id, copy(value)])), dispatches: new Map([...dispatches].map(([id, value]) => [id, copy(value)])), eventCount: events.length } }
+    let backup: { state: WorkflowState; version: number; batches: typeof batches; dispatches: typeof dispatches; eventCount: number; notices: typeof notifications } | undefined
+    const snapshot = () => { backup = { state: copy(state), version, batches: new Map([...batches].map(([id, value]) => [id, copy(value)])), dispatches: new Map([...dispatches].map(([id, value]) => [id, copy(value)])), eventCount: events.length, notices: copy(notifications) } }
     const query = async (sql: string, values: unknown[] = []) => {
       const rows = (value: unknown[]) => ({ rows: copy(value), rowCount: value.length })
       if (sql.startsWith('select pg_advisory_unlock')) { unlock?.(); unlock = undefined; sessionLock = false; return rows([]) }
@@ -31,7 +32,7 @@ export function workflowPool(initial: WorkflowState) {
       if (sql.startsWith('select pg_advisory_xact_lock')) { if (!sessionLock) unlock = await lock(); snapshot(); return rows([]) }
       if (sql === 'begin') { transaction = true; if (sessionLock) snapshot(); return rows([]) }
       if (sql === 'commit' || sql === 'rollback') {
-        if (sql === 'rollback' && backup) { state = backup.state; version = backup.version; batches = backup.batches; dispatches = backup.dispatches; events.splice(backup.eventCount) }
+        if (sql === 'rollback' && backup) { state = backup.state; version = backup.version; batches = backup.batches; dispatches = backup.dispatches; events.splice(backup.eventCount); notifications.splice(0, notifications.length, ...backup.notices) }
         transaction = false; backup = undefined
         if (!sessionLock) { unlock?.(); unlock = undefined }
         return rows([])
@@ -62,10 +63,23 @@ export function workflowPool(initial: WorkflowState) {
         else { row.status = values[1]; if (sql.includes('outcome=')) row.outcome = values[2] == null ? null : JSON.parse(String(values[2])) }
         return rows([])
       }
+      // Notices: an open (unresolved) role + key pair is unique, as with the partial index in PostgreSQL.
+      if (sql.startsWith('insert into notifications')) {
+        const [id, role, kind, type, severity, title, body, link, machine_code, dedupe_key, created_at] = values
+        const open = dedupe_key == null ? undefined : notifications.find((row) => row.role === role && row.dedupe_key === dedupe_key && !row.resolved_at)
+        if (!open) notifications.push({ id, role, kind, type, severity, title, body, link, machine_code, dedupe_key, created_at, resolved_at: null })
+        else if (sql.includes('do update')) Object.assign(open, { title, body, severity, created_at })
+        return rows([])
+      }
+      if (sql.startsWith('delete from notification_reads')) return rows([])
+      if (sql.startsWith('update notifications set resolved_at')) {
+        for (const row of notifications) if (row.dedupe_key === values[0] && !row.resolved_at) row.resolved_at = values[1]
+        return rows([])
+      }
       throw new Error(`Unexpected SQL: ${sql}`)
     }
     return { query, release: () => { if (transaction || unlock) throw new Error('Connection released with an active transaction/lock') } }
   }
   const pool = { connect, query: async (sql: string, values: unknown[] = []) => { const client = await connect(); try { return await client.query(sql, values) } finally { client.release() } } } as unknown as pg.Pool
-  return { pool, getState: () => copy(state), getDispatches: () => [...dispatches.values()].map(copy), getEvents: () => copy(events), setState: (next: WorkflowState) => { state = copy(next) } }
+  return { pool, getState: () => copy(state), getDispatches: () => [...dispatches.values()].map(copy), getEvents: () => copy(events), getNotifications: () => copy(notifications), setState: (next: WorkflowState) => { state = copy(next) } }
 }

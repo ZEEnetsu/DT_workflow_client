@@ -187,12 +187,19 @@ describe('combined vendor mail', () => {
     const first = await test.request('order')
     expect(first.json().results.map((result: { ok: boolean }) => result.ok)).toEqual([false, true])
     const originalPo = first.json().results[0].poNumber
+    // PPC is reminded about the rejected order; Director hears about the one that went out.
+    const failure = test.database.getNotifications().find((notice) => notice.role === 'ppc')!
+    expect(failure).toMatchObject({ kind: 'reminder', type: 'mail-failed', severity: 'danger', link: '/ppc/orders', dedupe_key: `mail:${first.json().results[0].dispatchId}`, resolved_at: null })
+    expect(failure.title).toContain(`Purchase order ${originalPo}`)
+    expect(test.database.getNotifications().filter((notice) => notice.role === 'director').map((notice) => notice.title)).toEqual([`Purchase order ${first.json().results[1].poNumber} sent to Meridian Toolcraft`])
     reject = false
     const second = await test.request('order')
     expect(second.json().results).toHaveLength(1)
     expect(second.json().results[0].poNumber).toBe(originalPo)
     expect(test.mailer.sent).toHaveLength(2)
     expect(test.database.getState().emails).toHaveLength(2)
+    expect(test.database.getNotifications().find((notice) => notice.role === 'ppc')!.resolved_at).toBeTruthy()
+    expect(test.database.getNotifications().filter((notice) => notice.role === 'director')).toHaveLength(2)
   })
 
   it('does not automatically resend an uncertain provider timeout, including through row actions', async () => {

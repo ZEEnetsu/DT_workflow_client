@@ -4,6 +4,7 @@ import { loadConfig } from './config.js'
 import { createDatabase } from './shared/infrastructure/db/client.js'
 import { createIdentityService } from './modules/identity/infrastructure/create-identity.js'
 import { createMailDeps } from './modules/procurement/infrastructure/mail-deps.js'
+import { runNotificationJobs } from './modules/notifications/application/jobs.js'
 
 if (existsSync('.env')) process.loadEnvFile('.env')
 const config = loadConfig()
@@ -39,8 +40,17 @@ if (config.mail.mode === 'preview') console.log(`Preview emails are written to $
 const sweep = identity ? setInterval(() => identity.purgeExpiredSessions().catch(() => undefined), 60 * 60_000) : undefined
 sweep?.unref()
 
+// Reminders open and resolve every 15 minutes; the same run sends each day's digests from the configured hour.
+const notifyJobs = () => runNotificationJobs(database!.pool, mail.mailer, { digestHour: config.notifications.digestHour, publicUrl: config.publicUrl, redirectTo: config.mail.redirectTo })
+  .catch((error) => console.error(`Notification job failed: ${error instanceof Error ? error.message : error}`))
+const reminders = database && accounts === 'on' && config.notifications.enabled ? setInterval(notifyJobs, 15 * 60_000) : undefined
+reminders?.unref()
+if (reminders) void notifyJobs()
+console.log(`Notifications: ${reminders ? `on · digest from ${String(config.notifications.digestHour).padStart(2, '0')}:00 IST` : 'off'}`)
+
 const shutdown = async () => {
   clearInterval(sweep)
+  clearInterval(reminders)
   await app.close()
   await database?.pool.end()
   process.exit(0)

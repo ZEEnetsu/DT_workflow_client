@@ -10,6 +10,7 @@ export const users = pgTable('users', {
   id: uuid('id').primaryKey(),
   loginId: text('login_id').notNull().unique(),
   displayName: text('display_name').notNull(),
+  email: text('email'),
   passwordHash: text('password_hash').notNull(),
   status: userStatusEnum('status').notNull().default('active'),
   failedAttempts: integer('failed_attempts').notNull().default(0),

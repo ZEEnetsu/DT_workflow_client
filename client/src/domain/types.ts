@@ -39,6 +39,8 @@ export interface VendorFlow {
   rfqSentTo?: Record<string, string>
   quotes: Quote[]
   winningVendorCode?: string
+  /** Set by the server when the winner changes; drives the "order not sent" reminder. */
+  winnerChosenAt?: string
   orderSentAt?: string
   poNumber?: string
   orderDate: string

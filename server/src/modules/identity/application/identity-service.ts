@@ -23,6 +23,8 @@ export interface AuthContext {
   userId: string
   loginId: string
   displayName: string
+  /** Reminder digest address; absent on contexts built outside a session. */
+  email?: string | null
   roles: Role[]
   permissions: Permission[]
   sessionId: string
@@ -37,6 +39,7 @@ export interface UserSummary {
   id: string
   loginId: string
   displayName: string
+  email: string | null
   roles: Role[]
   status: UserStatus
   lockedUntil: string | null
@@ -133,7 +136,7 @@ export class IdentityService {
   /** The signed-in user's profile, permissions and the dashboards they can open. */
   profile(auth: AuthContext) {
     return {
-      user: { id: auth.userId, loginId: auth.loginId, displayName: auth.displayName, roles: auth.roles },
+      user: { id: auth.userId, loginId: auth.loginId, displayName: auth.displayName, email: auth.email ?? null, roles: auth.roles },
       permissions: auth.permissions,
       workspaces: workspacesFor(auth.roles),
       comingSoon: comingSoonFor(auth.roles),
@@ -150,6 +153,14 @@ export class IdentityService {
     await this.deps.sessions.deleteForUser(user.id, auth.sessionId)
   }
 
+  /** Sets (or, when blank, clears) your own reminder email. */
+  async changeEmail(auth: AuthContext, email: string, request: RequestInfo = {}) {
+    const user = await this.requireUser(auth.userId)
+    user.setEmail(email, this.deps.clock.now())
+    await this.persist(user, request)
+    return this.profile(this.contextFor(user, auth.sessionId))
+  }
+
   // ---- Admin: user management ----
 
   async listUsers(): Promise<UserSummary[]> {
@@ -160,11 +171,11 @@ export class IdentityService {
     return ROLES.map((role) => ({ role, label: ROLE_LABELS[role], permissions: [...ROLE_PERMISSIONS[role]] }))
   }
 
-  async createUser(input: { loginId: string; displayName: string; roles: string[]; password?: string }, request: RequestInfo = {}) {
+  async createUser(input: { loginId: string; displayName: string; email?: string; roles: string[]; password?: string }, request: RequestInfo = {}) {
     const password = this.passwordOrDefault(input.password)
     const loginId = normalizeLoginId(input.loginId)
     if (await this.deps.users.findByLoginId(loginId)) throw new DomainError('conflict', `Login ID "${loginId}" is already taken.`)
-    const user = User.create({ id: this.newId(), loginId, displayName: input.displayName, roles: input.roles, passwordHash: await this.deps.hasher.hash(password), now: this.deps.clock.now() })
+    const user = User.create({ id: this.newId(), loginId, displayName: input.displayName, email: input.email, roles: input.roles, passwordHash: await this.deps.hasher.hash(password), now: this.deps.clock.now() })
     await this.persist(user, request)
     return this.summary(user)
   }
@@ -186,6 +197,13 @@ export class IdentityService {
     return this.summary(user)
   }
 
+  async setEmail(userId: string, email: string, request: RequestInfo = {}) {
+    const user = await this.requireUser(userId)
+    user.setEmail(email, this.deps.clock.now())
+    await this.persist(user, request)
+    return this.summary(user)
+  }
+
   async setStatus(userId: string, status: UserStatus, request: RequestInfo = {}) {
     const user = await this.requireUser(userId)
     if (status === 'disabled' && user.hasRole('admin') && user.status === 'active') await this.assertNotLastAdmin('disable')
@@ -199,7 +217,7 @@ export class IdentityService {
 
   private contextFor(user: User, sessionId: string): AuthContext {
     const roles = [...user.roles]
-    return { userId: user.id, loginId: user.loginId, displayName: user.displayName, roles, permissions: permissionsFor(roles), sessionId }
+    return { userId: user.id, loginId: user.loginId, displayName: user.displayName, email: user.email, roles, permissions: permissionsFor(roles), sessionId }
   }
 
   private async persist(user: User, request: RequestInfo) {
@@ -227,7 +245,7 @@ export class IdentityService {
   private summary(user: User): UserSummary {
     const props = user.toProps()
     return {
-      id: props.id, loginId: props.loginId, displayName: props.displayName, roles: props.roles, status: props.status,
+      id: props.id, loginId: props.loginId, displayName: props.displayName, email: props.email, roles: props.roles, status: props.status,
       // Only a lock that is still in force; an expired one is just history.
       lockedUntil: user.isLocked(this.deps.clock.now()) ? props.lockedUntil!.toISOString() : null,
       createdAt: props.createdAt.toISOString(),

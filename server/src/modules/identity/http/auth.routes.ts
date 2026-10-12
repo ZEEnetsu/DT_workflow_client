@@ -2,7 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import type { IdentityService } from '../application/identity-service.js'
 import { requestInfo, requireAuth, SESSION_COOKIE, sessionCookieOptions } from './auth-plugin.js'
-import { errorSchema, noContent, profileSchema } from './schemas.js'
+import { emailInput, errorSchema, noContent, profileSchema } from './schemas.js'
 
 /** Sign in, sign out, current user and own password. Mounted at /api/auth. */
 export const authRoutes: FastifyPluginAsyncZod<{ identity: IdentityService; cookieSecure: boolean }> = async (app, { identity, cookieSecure }) => {
@@ -44,4 +44,13 @@ export const authRoutes: FastifyPluginAsyncZod<{ identity: IdentityService; cook
     await identity.changePassword(requireAuth(request), request.body.currentPassword, request.body.newPassword, requestInfo(request))
     return reply.status(204).send(null)
   })
+
+  app.put('/me/email', {
+    schema: {
+      tags: ['auth'],
+      summary: 'Set or clear your own email for the daily reminder digest',
+      body: z.object({ email: emailInput }),
+      response: { 200: profileSchema, 400: errorSchema, 401: errorSchema },
+    },
+  }, async (request) => identity.changeEmail(requireAuth(request), request.body.email, requestInfo(request)))
 }

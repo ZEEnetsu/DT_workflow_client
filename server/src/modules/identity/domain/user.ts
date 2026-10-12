@@ -22,6 +22,14 @@ export function normalizeDisplayName(raw: string): string {
   return name
 }
 
+/** Email for reminder digests; blank clears it. Stored lower-case. */
+export function normalizeEmail(raw: string): string | null {
+  const email = raw.trim().toLowerCase()
+  if (!email) return null
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new DomainError('invalid', 'Enter a valid email address.')
+  return email
+}
+
 export function assertPasswordPolicy(password: string): void {
   if (password.length < PASSWORD_LENGTH.min || password.length > PASSWORD_LENGTH.max) {
     throw new DomainError('invalid', `Password must be ${PASSWORD_LENGTH.min}–${PASSWORD_LENGTH.max} characters.`)
@@ -40,6 +48,8 @@ export interface UserProps {
   id: string
   loginId: string
   displayName: string
+  /** Where reminder digests go; null until the user (or an admin) sets it. */
+  email: string | null
   roles: Role[]
   status: UserStatus
   passwordHash: string
@@ -57,11 +67,12 @@ export class User {
 
   private constructor(private props: UserProps) {}
 
-  static create(input: { id: string; loginId: string; displayName: string; roles: readonly string[]; passwordHash: string; now: Date }): User {
+  static create(input: { id: string; loginId: string; displayName: string; email?: string; roles: readonly string[]; passwordHash: string; now: Date }): User {
     const user = new User({
       id: input.id,
       loginId: normalizeLoginId(input.loginId),
       displayName: normalizeDisplayName(input.displayName),
+      email: normalizeEmail(input.email ?? ''),
       roles: normalizeRoles(input.roles),
       status: 'active',
       passwordHash: input.passwordHash,
@@ -77,12 +88,13 @@ export class User {
   }
 
   static restore(props: UserProps): User {
-    return new User({ ...props, roles: [...props.roles] })
+    return new User({ ...props, email: props.email ?? null, roles: [...props.roles] })
   }
 
   get id() { return this.props.id }
   get loginId() { return this.props.loginId }
   get displayName() { return this.props.displayName }
+  get email() { return this.props.email }
   get roles(): readonly Role[] { return this.props.roles }
   get status() { return this.props.status }
   get passwordHash() { return this.props.passwordHash }
@@ -129,6 +141,14 @@ export class User {
     const next = normalizeRoles(roles)
     this.record('UserRolesChanged', now, { from: this.props.roles, to: next })
     this.props.roles = next
+    this.touch(now)
+  }
+
+  setEmail(raw: string, now: Date): void {
+    const email = normalizeEmail(raw)
+    if (email === this.props.email) return
+    this.record('EmailChanged', now, { email })
+    this.props.email = email
     this.touch(now)
   }
 

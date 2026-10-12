@@ -16,6 +16,9 @@ import { imageType } from '../application/workbook-pictures.js'
 import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
+import { notify } from '../../notifications/application/notify.js'
+import { handoffs } from '../../notifications/domain/handoffs.js'
+import { dayOf, istDay } from '../../notifications/domain/time.js'
 
 const kindOf = (value: unknown): Kind => value === 'MFG' || value === 'STD' ? value : (() => { throw new DomainError('invalid', 'Choose MFG or STD.') })()
 const machineOf = (value: unknown) => typeof value === 'string' && /^\d{4}$/.test(value) ? value : (() => { throw new DomainError('invalid', 'Machine code must contain four digits.') })()
@@ -108,6 +111,12 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       const changes = [{ field, before: before[field]?.name ?? '', after: filename }]
       const event = { id: randomUUID(), partId: id, actor: auth.displayName, role: 'Designer', at: new Date().toISOString(), reason, changes }
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
+      const machine = state.machines.find((item) => item.code === after.machineCode)
+      if (type === 'PDF' && machine) {
+        const today = istDay(new Date())
+        const ready = parts.filter((part) => part.machineCode === machine.code && part.kind === 'MFG' && dayOf(part.drawing?.attachedAt) === today).length
+        await notify(client, handoffs.drawingsReady(machine, ready, today), { refresh: true })
+      }
       return { state: { ...state, parts, audit: [event, ...state.audit] }, result: { attachment, revision: after.revision } }
     })
   })
@@ -287,6 +296,11 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
         await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, after.id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
       }
       await client.query('update workflow_imports set status=$2 where id=$1', [id, 'committed'])
+      const machine = state.machines.find((item) => item.code === batch.machine_code)
+      if (machine && events.length) {
+        const added = events.filter((event) => (event.changes as { field: string }[])[0]?.field === 'Imported row').length
+        await notify(client, handoffs.partsImported(machine, batch.kind, auth.displayName, added, events.length - added))
+      }
       const machines = state.machines.map((machine) => machine.code === batch.machine_code ? { ...machine, codeLocked: true } : machine)
       const importedFiles = { ...state.importedFiles, [batch.machine_code]: { ...state.importedFiles[batch.machine_code], [batch.kind]: batch.filename } }
       return { state: { ...state, machines, parts, importedFiles, audit: [...events, ...state.audit] }, result: { addedOrUpdated: events.length, batchId: id } }

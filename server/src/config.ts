@@ -31,6 +31,9 @@ const schema = z.object({
   TRUST_PROXY: optionalText,
   API_DOCS_ENABLED: z.preprocess(blankToUndefined, z.enum(['true', 'false']).optional()),
   PUBLIC_URL: optionalText,
+  // Notifications: reminders every 15 minutes and one digest email per person per day
+  NOTIFY_ENABLED: flag(true),
+  NOTIFY_DIGEST_HOUR: z.coerce.number().int().min(0).max(23).default(9),
 })
 
 export interface Config {
@@ -41,6 +44,11 @@ export interface Config {
   trustProxy: false | string[]
   apiDocsEnabled: boolean
   publicUrl: string
+  notifications: {
+    enabled: boolean
+    /** India-time hour from which each day's digest email is sent. */
+    digestHour: number
+  }
   mail: {
     mode: 'preview' | 'google' | 'simulated'
     fromName: string
@@ -109,6 +117,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, rootDir = proce
     trustProxy: proxies.length ? proxies : false,
     apiDocsEnabled: values.API_DOCS_ENABLED === undefined ? values.APP_ENV !== 'production' : values.API_DOCS_ENABLED === 'true',
     publicUrl,
+    notifications: { enabled: values.NOTIFY_ENABLED, digestHour: values.NOTIFY_DIGEST_HOUR },
     mail: {
       mode: values.MAIL_MODE,
       fromName: values.MAIL_FROM_NAME,

@@ -2,7 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import type { IdentityService } from '../application/identity-service.js'
 import { requestInfo, requirePermission } from './auth-plugin.js'
-import { errorSchema, roleMatrixSchema, roleSchema, userSummarySchema } from './schemas.js'
+import { emailInput, errorSchema, roleMatrixSchema, roleSchema, userSummarySchema } from './schemas.js'
 
 const userParams = z.object({ id: z.uuid() })
 const failures = { 401: errorSchema, 403: errorSchema }
@@ -24,7 +24,7 @@ export const adminUsersRoutes: FastifyPluginAsyncZod<{ identity: IdentityService
     schema: {
       tags: ['admin'],
       summary: 'Create a user; without a password the shared development password is used',
-      body: z.object({ loginId: z.string().min(1).max(64), displayName: z.string().min(1).max(80), roles: z.array(roleSchema).min(1), password: z.string().max(256).optional() }),
+      body: z.object({ loginId: z.string().min(1).max(64), displayName: z.string().min(1).max(80), email: emailInput.optional(), roles: z.array(roleSchema).min(1), password: z.string().max(256).optional() }),
       response: { 201: userSummarySchema, 409: errorSchema, ...failures },
     },
   }, async (request, reply) => reply.status(201).send(await identity.createUser(request.body, requestInfo(request))))
@@ -46,6 +46,15 @@ export const adminUsersRoutes: FastifyPluginAsyncZod<{ identity: IdentityService
       response: { 200: userSummarySchema, 404: errorSchema, ...failures },
     },
   }, async (request) => identity.resetPassword(request.params.id, request.body?.password, requestInfo(request)))
+
+  app.put('/users/:id/email', {
+    preHandler: requirePermission('users:manage'),
+    schema: {
+      tags: ['admin'], summary: 'Set or clear a user\'s reminder email', params: userParams,
+      body: z.object({ email: emailInput }),
+      response: { 200: userSummarySchema, 404: errorSchema, ...failures },
+    },
+  }, async (request) => identity.setEmail(request.params.id, request.body.email, requestInfo(request)))
 
   app.put('/users/:id/status', {
     preHandler: requirePermission('users:manage'),

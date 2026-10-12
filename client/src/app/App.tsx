@@ -38,6 +38,7 @@ import { VendorDetailPage, VendorListPage } from "../features/ppc/Vendors";
 import { LoginPage } from "../features/auth/Login";
 import { LegalPage } from "../features/auth/Legal";
 import { AccountMenu } from "../features/auth/AccountMenu";
+import { NotificationBell } from "../features/notifications/NotificationBell";
 import { MigrationPage } from "../features/setup/Migration";
 import { useAuth, type Role } from "../state/auth";
 import { MachinePicker } from "../shared/components/MachinePicker";
@@ -407,6 +408,7 @@ function WorkspaceApp() {
             </div>
           </div>
           <div className={tw("topbar-actions")}>
+            <NotificationBell />
             <AccountMenu />
           </div>
         </header>

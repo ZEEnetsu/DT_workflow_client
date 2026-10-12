@@ -135,6 +135,8 @@ interface VendorFlow {
   selectedVendorCodes: string[]; rfqSubject: string; rfqBody: string; rfqSentAt?: string
   rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]
   winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string; poNumber?: string
+  /** Server-set when the winner changes; drives the "order not sent" reminder. */
+  winnerChosenAt?: string
 }
 interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
 const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
@@ -171,7 +173,9 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     if (flow.winningVendorCode && (!codes.includes(flow.winningVendorCode) || !flow.quotes.some((quote) => quote.vendorCode === flow.winningVendorCode && quote.price))) throw new DomainError('invalid', 'The winning vendor needs a recorded price.')
     if (!old?.orderSentAt && flow.deliveryStatus !== 'Not ordered') throw new DomainError('invalid', 'Delivery tracking begins after the order is sent.')
     if (!['Not ordered', 'Ordered', 'In transit', 'Delayed', 'Delivered'].includes(flow.deliveryStatus)) throw new DomainError('invalid', 'Invalid delivery status.')
-    return { ...proposed, ppc: { route, vendor: { ...flow, selectedVendorCodes: codes } } }
+    const { winnerChosenAt: _submitted, ...vendor } = flow
+    const chosenAt = !flow.winningVendorCode ? undefined : flow.winningVendorCode === old?.winningVendorCode ? old?.winnerChosenAt : new Date().toISOString()
+    return { ...proposed, ppc: { route, vendor: { ...vendor, selectedVendorCodes: codes, ...(chosenAt ? { winnerChosenAt: chosenAt } : {}) } } }
   }
   if (route === 'In-house') {
     const material = proposed.ppc.material as MaterialFlow | undefined

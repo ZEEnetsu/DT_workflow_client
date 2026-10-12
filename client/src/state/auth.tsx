@@ -3,7 +3,8 @@ import { clearDirectorDrafts } from '../features/director/project-draft'
 
 export type Role = 'admin' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical'
 export interface Profile {
-  user: { id: string; loginId: string; displayName: string; roles: Role[] }
+  /** `email` receives the daily reminder digest; null when not set. */
+  user: { id: string; loginId: string; displayName: string; email?: string | null; roles: Role[] }
   permissions: string[]
   workspaces: { key: string; label: string; path: string }[]
   comingSoon: { role: Role; label: string }[]
@@ -13,6 +14,8 @@ type AuthState = { status: 'loading' | 'signed-out' | 'signed-in'; profile: Prof
 interface AuthContextValue extends AuthState {
   login: (loginId: string, password: string) => Promise<void>
   logout: (intent?: 'switch' | 'logout') => Promise<void>
+  /** Sets your own reminder email; blank clears it. */
+  saveEmail: (email: string) => Promise<void>
   has: (permission: string) => boolean
 }
 const Context = createContext<AuthContextValue | null>(null)
@@ -51,7 +54,13 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
     if (auth.profile) clearDirectorDrafts(auth.profile.user.id)
     setAuth({ status: 'signed-out', profile: null, signOutIntent: intent })
   }
-  return <Context.Provider value={{ ...auth, login, logout, has: (permission) => !!auth.profile?.permissions.includes(permission) }}>{children}</Context.Provider>
+  const saveEmail = async (email: string) => {
+    const response = await request('/api/auth/me/email', { method: 'PUT', body: JSON.stringify({ email: email.trim() }) })
+    const body = await response.json().catch(() => null)
+    if (!response.ok) throw new Error(response.status === 400 ? 'Enter a valid email address.' : body?.error ?? 'Could not save the email.')
+    setAuth((current) => ({ ...current, profile: body as Profile }))
+  }
+  return <Context.Provider value={{ ...auth, login, logout, saveEmail, has: (permission) => !!auth.profile?.permissions.includes(permission) }}>{children}</Context.Provider>
 }
 
 export function useAuth() {

@@ -1,21 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, LogOut, UsersRound } from 'lucide-react'
+import { ChevronDown, LogOut, Mail, UsersRound } from 'lucide-react'
 import { useLocation } from 'react-router'
+import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
 
+const DIGEST_ROLES = ['director', 'designer', 'ppc']
+
 export function AccountMenu() {
-  const { profile, logout } = useAuth()
+  const { profile, logout, saveEmail } = useAuth()
   const location = useLocation()
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [editingEmail, setEditingEmail] = useState(false)
+  const [email, setEmail] = useState('')
+  const [emailNotice, setEmailNotice] = useState('')
+  const digest = !!profile?.user.roles.some((role) => DIGEST_ROLES.includes(role))
   const name = profile?.user.displayName ?? 'Account'
   const roles = profile?.user.roles.join(', ') ?? ''
   const initials = name.split(' ').map((word) => word[0]).join('').slice(0, 2).toUpperCase()
 
   useEffect(() => { setOpen(false); setError('') }, [location.pathname])
+  useEffect(() => { if (!open) { setEditingEmail(false); setEmailNotice('') } }, [open])
   useEffect(() => {
     if (!open) return
     const dismiss = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
@@ -39,6 +47,19 @@ export function AccountMenu() {
     }
   }
 
+  const submitEmail = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true); setError(''); setEmailNotice('')
+    try {
+      await saveEmail(email)
+      setEditingEmail(false)
+      setEmailNotice(email.trim() ? 'Saved. The daily summary goes to this address.' : 'Removed. No daily summary will be emailed.')
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save the email.')
+    } finally { setBusy(false) }
+  }
+
   return <div ref={root} className="relative min-w-0">
     <button ref={trigger} type="button" aria-label="Account options" aria-controls="account-actions" aria-expanded={open} onClick={() => { setOpen((value) => !value); setError('') }} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-surface-soft px-2 py-1.5 text-left transition-colors hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] max-[640px]:p-1">
       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-[11px] font-extrabold text-accent">{initials}</span>
@@ -48,6 +69,18 @@ export function AccountMenu() {
     {open && <div id="account-actions" className="absolute right-0 z-50 mt-2 w-60 rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft">
       <div className="px-2.5 pt-1.5 pb-2"><strong className="block truncate text-xs">{name}</strong><span className="text-[10px] text-muted">{profile?.user.loginId}</span></div>
       <div className="my-1 h-px bg-line-soft" />
+      {digest && <>
+        <button type="button" disabled={busy} aria-expanded={editingEmail} onClick={() => { setEditingEmail((value) => !value); setEmail(profile?.user.email ?? ''); setError(''); setEmailNotice('') }} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold text-ink-soft hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><Mail size={16} /><span className="min-w-0 flex-1">Reminder email<small className="block truncate text-[10px] font-normal text-muted">{profile?.user.email || 'Not set'}</small></span></button>
+        {editingEmail && <form onSubmit={(event) => void submitEmail(event)} className="px-2.5 pt-1 pb-2.5">
+          <label htmlFor="reminder-email" className={tw('field-label')}>Daily summary at 09:00</label>
+          <input id="reminder-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" className={`${tw('field-control')} mt-1.5`} />
+          <div className="mt-2 flex justify-end gap-2">
+            <button type="button" disabled={busy} onClick={() => setEditingEmail(false)} className={tw('button button-secondary')}>Cancel</button>
+            <button type="submit" disabled={busy} className={tw('button button-primary')}>Save</button>
+          </div>
+        </form>}
+        {emailNotice && <p role="status" className="mx-2.5 mb-2 rounded-lg bg-positive-soft px-3 py-2 text-[11px] leading-relaxed text-positive-ink">{emailNotice}</p>}
+      </>}
       <button type="button" disabled={busy} onClick={() => void endSession(true)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold text-ink-soft hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><UsersRound size={16} />Switch account</button>
       <button type="button" disabled={busy} onClick={() => void endSession(false)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold text-ink-soft hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><LogOut size={16} />Log out</button>
       {error && <p role="alert" className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-[11px] leading-relaxed text-danger-ink">{error}</p>}

@@ -5,6 +5,7 @@ export interface IdentityEvent {
     | 'UserRolesChanged'
     | 'PasswordChanged'
     | 'UserStatusChanged'
+    | 'EmailChanged'
     | 'LoginSucceeded'
     | 'LoginFailed'
     | 'AccountLocked'

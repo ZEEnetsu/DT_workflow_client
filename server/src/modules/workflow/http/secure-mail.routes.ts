@@ -9,6 +9,8 @@ import { nextPoNumber, readState, withLockedState, withWorkflowLock, type PartRe
 import { batchMailRoutes } from './batch-mail.routes.js'
 import { assertNoPendingDispatch } from '../application/batch-mail.js'
 import { getPrivate } from '../infrastructure/private-files.js'
+import { notify } from '../../notifications/application/notify.js'
+import { handoffs } from '../../notifications/domain/handoffs.js'
 
 interface VendorFlow { selectedVendorCodes: string[]; rfqSentAt?: string; rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string }
 const flowOf = (part: PartRecord): VendorFlow => {
@@ -66,6 +68,8 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
       response = await sendOrderEmail(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipient, order: { poNumber, price: quote.price, expectedDate: quote.expectedDate, quantity: part.quantity } }, uploads)
     }
     const successes = response.results.filter((result) => result.ok)
+    const failures = response.results.filter((result) => !result.ok)
+    if (failures.length) await notify(connection, handoffs.sendFailed(kind, part.machineCode, part.partNo, failures.map((result) => String(state.vendors.find((vendor) => vendor.code === result.vendorCode)?.name ?? result.vendorCode)), failures[0].error ?? 'Delivery failed.'))
     if (!successes.length) return response
     await withLockedState(pool, async (latest, _, client) => {
       const index = latest.parts.findIndex((item) => item.id === partId)
@@ -81,6 +85,8 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
       const changes = [{ field: kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: successes.map((result) => result.vendorCode) }]
       const event = { id: randomUUID(), partId, actor: auth.displayName, role: 'PPC', at: new Date().toISOString(), reason: `${kind} ${deps.mode === 'simulated' ? 'simulated sent' : 'sent'}`, changes }
       await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, partId, auth.userId, auth.displayName, event.role, event.reason, JSON.stringify(changes), event.at])
+      const machine = latest.machines.find((item) => item.code === current.machineCode)
+      if (kind === 'ORDER' && machine) await notify(client, handoffs.orderSent(machine, String(latest.vendors.find((vendor) => vendor.code === successes[0].vendorCode)?.name ?? successes[0].vendorCode), poNumber, 1, auth.displayName))
       const poReservations = { ...latest.poReservations }
       delete poReservations[partId]
       return { state: { ...latest, parts, poReservations, emails: [...emails, ...latest.emails], audit: [event, ...latest.audit] }, result: undefined }

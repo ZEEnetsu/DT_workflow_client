@@ -7,6 +7,9 @@ import { storeDrawings, type MailDeps, type SendResult } from '../../procurement
 import type { InlineImage, StoredFile } from '../../procurement/application/ports.js'
 import { logoImage, partImage, placeholderImage, previewCid, PREVIEW_BUDGET_BYTES, referencedImages } from '../../procurement/infrastructure/email-images.js'
 import { getPrivate } from '../infrastructure/private-files.js'
+import { notify, resolveNotices } from '../../notifications/application/notify.js'
+import { handoffs } from '../../notifications/domain/handoffs.js'
+import { dispatchReminder } from '../../notifications/domain/reminders.js'
 import { allocatePoNumber, readState, withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
 
 type Kind = 'RFQ' | 'ORDER'
@@ -151,6 +154,9 @@ async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dis
     }
     const email = { id: dispatch.id, partIds: dispatch.data.lines.map((line) => line.partId), vendorCode: dispatch.vendor_code, kind: dispatch.kind, poNumber: dispatch.po_number, subject: outcome.subject, body: outcome.text, html: dispatch.data.content!.html, attachmentNames: dispatch.data.lines.flatMap((line) => [line.drawing.name, ...(line.step && line.stored?.step ? [line.step.name] : [])]), actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId, mode: dispatch.data.mode, links: dispatch.data.lines.flatMap((line) => line.links!.map((link) => ({ label: `${line.part.partNo} · ${link.label}`, url: link.url }))) }
     await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [dispatch.id, 'sent', JSON.stringify(outcome)])
+    await resolveNotices(transaction, `mail:${dispatch.id}`)
+    const machine = state.machines.find((item) => item.code === dispatch.machine_code)
+    if (dispatch.kind === 'ORDER' && machine) await notify(transaction, handoffs.orderSent(machine, dispatch.data.recipient.name, dispatch.po_number, dispatch.data.lines.length, reconciliation?.displayName ?? dispatch.data.actorName))
     return { state: { ...state, parts, emails: [email, ...state.emails], audit: [...events, ...state.audit] }, result: undefined }
   }, client)
 }
@@ -206,6 +212,7 @@ export async function sendBatch(pool: pg.Pool, deps: MailDeps, kind: Kind, input
         const status = attemptingDelivery && !knownRejection(error) ? 'uncertain' : 'failed'
         outcome = { ...resultOf(dispatch), ok: false, status, error: status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : message(error) }
         await client.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [id, status, JSON.stringify(outcome)])
+        await notify(client, dispatchReminder({ id, machineCode: dispatch.machine_code, kind: dispatch.kind, vendorName: dispatch.data.recipient.name, status, parts: dispatch.data.lines.length, poNumber: dispatch.po_number }))
         results.push(outcome); continue
       }
       // If this transaction fails after provider acceptance, durable 'sending' prevents an automatic duplicate.

@@ -14,6 +14,7 @@ import { projectRoutes } from './modules/workflow/http/projects.routes.js'
 import { workflowRoutes } from './modules/workflow/http/routes.js'
 import { vendorRoutes } from './modules/workflow/http/vendor.routes.js'
 import { machinistRoutes } from './modules/workflow/http/machinist.routes.js'
+import { notificationRoutes } from './modules/notifications/http/routes.js'
 import { secureMailRoutes } from './modules/workflow/http/secure-mail.routes.js'
 import { adminUsersRoutes } from './modules/identity/http/admin-users.routes.js'
 import { authPlugin, SESSION_COOKIE } from './modules/identity/http/auth-plugin.js'
@@ -104,6 +105,7 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
     await app.register(vendorRoutes, { prefix: '/api', pool })
     await app.register(machinistRoutes, { prefix: '/api', pool })
     await app.register(projectRoutes, { prefix: '/api', pool })
+    await app.register(notificationRoutes, { prefix: '/api/notifications', pool })
   }
 
   return app
