@@ -255,7 +255,6 @@ export function unsentVendors(flow: VendorFlow): string[] {
   return flow.selectedVendorCodes.filter((code) => code && !flow.rfqSentTo?.[code])
 }
 
-export const purchaseOrderNumber = (part: Part, at = new Date().toISOString()) => `PO-${part.partNo}-${at.slice(0, 10).replaceAll('-', '')}`
 
 /** Why an order email cannot go yet, or null when it can. */
 export function orderBlocker(part: Part): string | null {

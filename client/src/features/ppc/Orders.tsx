@@ -76,7 +76,7 @@ export function OrderPage() {
                 ? <StatusBadge tone={flow.deliveryStatus === 'Delivered' ? 'green' : flow.deliveryStatus === 'Delayed' ? 'red' : 'blue'}>{flow.deliveryStatus}</StatusBadge>
                 : <StatusBadge tone="amber">Not sent</StatusBadge>}</td>
               <td>{flow.orderSentAt
-                ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}</span>
+                ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
                 : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => sendOrderForPart(part.id, demoUsers.ppc)}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : 'Send order'}</button>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>

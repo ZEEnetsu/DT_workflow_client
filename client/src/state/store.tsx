@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { requestId } from '../lib/request-id'
-import { orderBlocker, purchaseOrderNumber, unsentVendors, winningQuote } from '../domain/model'
+import { orderBlocker, unsentVendors, winningQuote } from '../domain/model'
 import { reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail } from '../lib/api'
 import { useAuth } from './auth'
 import { saveServerParts, workflowState } from '../lib/workflow-api'
@@ -212,7 +212,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     }
   }
 
-  const sendOrderForPart = async (partId: string, user: DemoUser) => {
+  const sendOrderForPart = async (partId: string, _user: DemoUser) => {
     const part = latest.current.parts.find((item) => item.id === partId)
     if (!part || mailGate.current || sending[partId]) return false
     if (Object.values(drafts).some((draft) => draft.patches[partId])) { fail(null, 'Save this part before sending.'); return false }
@@ -225,11 +225,11 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     mailGate.current = true; setMailBusy(true)
     track(partId, 'order')
     try {
-      const response = await sendOrderMail(part, vendor, user, { poNumber: purchaseOrderNumber(part), price: quote.price, expectedDate: quote.expectedDate })
+      const response = await sendOrderMail(part)
       if (!response.results.some((result) => result.ok)) { fail(null, `Order not sent. ${failures(response).join('; ')}`); return false }
       await refresh()
       markSent([partId])
-      setNotice({ kind: 'success', text: `Purchase order for ${part.partNo} emailed to ${vendor.name}${response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : response.redirectedTo ? ` (test: delivered to ${response.redirectedTo}, not the vendor)` : ''}.` })
+      setNotice({ kind: 'success', text: `Purchase order ${response.poNumber ?? ''} for ${part.partNo} emailed to ${vendor.name}${response.mode === 'preview' ? ' (preview: saved in server/outbox, not delivered)' : response.redirectedTo ? ` (test: delivered to ${response.redirectedTo}, not the vendor)` : ''}.` })
       return true
     } catch (error) {
       fail(error, 'Could not send the order.')

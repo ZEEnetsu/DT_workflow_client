@@ -7,7 +7,7 @@ import { storeDrawings, type MailDeps, type SendResult } from '../../procurement
 import type { InlineImage, StoredFile } from '../../procurement/application/ports.js'
 import { logoImage, partImage, placeholderImage, previewCid, PREVIEW_BUDGET_BYTES, referencedImages } from '../../procurement/infrastructure/email-images.js'
 import { getPrivate } from '../infrastructure/private-files.js'
-import { readState, withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
+import { allocatePoNumber, readState, withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
 
 type Kind = 'RFQ' | 'ORDER'
 interface Flow {
@@ -87,7 +87,7 @@ async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: Ma
     // Changed terms represent a new order, rather than a retry of the immutable old snapshot.
     for (const old of prior) await client.query('update workflow_mail_dispatches set status=$2 where id=$1', [old.id, 'superseded'])
     const id = randomUUID()
-    const poNumber = kind === 'ORDER' ? retry?.po_number ?? `PO-${input.machineCode}-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${id}` : undefined
+    const poNumber = kind === 'ORDER' ? retry?.po_number ?? await allocatePoNumber(client) : undefined
     const data: Snapshot = { actorId: auth.userId, actorName: auth.displayName, recipient, lines, mode: deps.mode, redirectTo: deps.redirectTo, signature: signature(recipient, lines, deps) }
     await client.query('insert into workflow_mail_dispatches(id,machine_code,kind,vendor_code,status,po_number,data) values($1,$2,$3,$4,$5,$6,$7)', [id, input.machineCode, kind, vendorCode, 'prepared', poNumber ?? null, JSON.stringify(data)])
     dispatchIds.push(id)

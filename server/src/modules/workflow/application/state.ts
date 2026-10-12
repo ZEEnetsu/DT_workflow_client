@@ -35,6 +35,10 @@ export interface WorkflowState {
   audit: Record<string, unknown>[]; emails: Record<string, unknown>[]
   /** Absent on workspaces saved before the roster existed. */
   machinists?: MachinistRecord[]
+  /** Last purchase-order number issued; the count restarts each calendar year. */
+  poCounter?: { year: number; last: number }
+  /** Numbers held for single orders not yet sent, so a retry reuses the same number. */
+  poReservations?: Record<string, string>
 }
 /** Deleted vendors stay in the directory so names and history still resolve. */
 export const vendorActive = (vendor: Record<string, unknown> | undefined) => !!vendor && !vendor.deletedAt
@@ -72,6 +76,24 @@ export async function withWorkflowLock<T>(pool: pg.Pool, run: (client: pg.PoolCl
     try { await client.query('select pg_advisory_unlock(hashtext($1))', [WORKFLOW_LOCK]) }
     finally { client.release() }
   }
+}
+
+const indiaYear = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' })
+
+/** Issues the next purchase-order number, PO-000123-26: a 6-digit count that restarts every calendar year (India time). */
+export function nextPoNumber(state: WorkflowState, now = new Date()): { state: WorkflowState; poNumber: string } {
+  const year = Number(indiaYear.format(now))
+  const last = state.poCounter?.year === year ? state.poCounter.last + 1 : 1
+  if (last > 999_999) throw new DomainError('conflict', `Purchase-order numbers for ${year} are exhausted.`)
+  return { state: { ...state, poCounter: { year, last } }, poNumber: `PO-${String(last).padStart(6, '0')}-${String(year).slice(-2)}` }
+}
+
+/** For callers already inside a transaction that holds the workflow lock; a rollback releases the number. */
+export async function allocatePoNumber(client: pg.PoolClient, now = new Date()): Promise<string> {
+  const row = await client.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1 for update')
+  const { state, poNumber } = nextPoNumber(row.rows[0].data, now)
+  await client.query('update workflow_state set data=$1, version=$2, updated_at=now() where id=1', [state, row.rows[0].version + 1])
+  return poNumber
 }
 
 export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowState, version: number, client: pg.PoolClient) => Promise<{ state: WorkflowState; result: T }>, connection?: pg.PoolClient): Promise<T> {

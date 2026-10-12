@@ -5,7 +5,7 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { sendOrderEmail, sendRfqEmails, type MailDeps, type SendResponse } from '../../procurement/application/send-mail.js'
-import { readState, withLockedState, withWorkflowLock, type PartRecord } from '../application/state.js'
+import { nextPoNumber, readState, withLockedState, withWorkflowLock, type PartRecord } from '../application/state.js'
 import { batchMailRoutes } from './batch-mail.routes.js'
 import { assertNoPendingDispatch } from '../application/batch-mail.js'
 import { getPrivate } from '../infrastructure/private-files.js'
@@ -45,6 +45,7 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
     const flow = flowOf(part)
     const uploads = await uploadsOf(part, kind)
     let response: SendResponse
+    let poNumber: string | undefined
     if (kind === 'RFQ') {
       const codes = flow.selectedVendorCodes.filter((code) => code && !flow.rfqSentTo?.[code])
       if (!codes.length || codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose one to five unsent vendors.')
@@ -54,7 +55,15 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
       const winner = flow.winningVendorCode
       const quote = flow.quotes.find((item) => item.vendorCode === winner)
       if (!winner || !flow.rfqSentTo?.[winner] || !quote?.price || !quote.expectedDate) throw new DomainError('invalid', 'Choose an RFQ recipient with a priced quotation and delivery date.')
-      response = await sendOrderEmail(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipient: vendorOf(state.vendors, winner), order: { poNumber: `PO-${part.partNo}-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`, price: quote.price, expectedDate: quote.expectedDate, quantity: part.quantity } }, uploads)
+      const recipient = vendorOf(state.vendors, winner)
+      // The number is held for this part until the order is sent, so a failed send retries with the same number.
+      poNumber = await withLockedState(pool, async (latest) => {
+        const held = latest.poReservations?.[partId]
+        if (held) return { state: latest, result: held }
+        const issued = nextPoNumber(latest)
+        return { state: { ...issued.state, poReservations: { ...latest.poReservations, [partId]: issued.poNumber } }, result: issued.poNumber }
+      }, connection)
+      response = await sendOrderEmail(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipient, order: { poNumber, price: quote.price, expectedDate: quote.expectedDate, quantity: part.quantity } }, uploads)
     }
     const successes = response.results.filter((result) => result.ok)
     if (!successes.length) return response
@@ -65,16 +74,18 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
       const currentFlow = flowOf(current)
       const nextFlow = kind === 'RFQ'
         ? { ...currentFlow, rfqSentAt: currentFlow.rfqSentAt ?? successes[0].sentAt, rfqSentTo: { ...currentFlow.rfqSentTo, ...Object.fromEntries(successes.map((result) => [result.vendorCode, result.sentAt])) } }
-        : { ...currentFlow, orderSentAt: successes[0].sentAt, orderDate: new Date().toISOString().slice(0, 10), deliveryStatus: 'Ordered' }
+        : { ...currentFlow, poNumber, orderSentAt: successes[0].sentAt, orderDate: new Date().toISOString().slice(0, 10), deliveryStatus: 'Ordered' }
       const next = { ...current, drawing: current.drawing && { ...current.drawing, driveFileId: response.links.drawing.fileId }, step: current.step && response.links.step ? { ...current.step, driveFileId: response.links.step.fileId } : current.step, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
       const parts = [...latest.parts]; parts[index] = next
-      const emails = successes.map((result) => ({ id: result.messageId ?? randomUUID(), partId, vendorCode: result.vendorCode, kind, subject: result.subject, body: result.text, attachmentNames: [part.drawing?.name, response.links.step ? part.step?.name : undefined].filter(Boolean), actor: auth.displayName, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode, links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : [])] }))
+      const emails = successes.map((result) => ({ id: result.messageId ?? randomUUID(), partId, vendorCode: result.vendorCode, kind, ...(poNumber ? { poNumber } : {}), subject: result.subject, body: result.text, attachmentNames: [part.drawing?.name, response.links.step ? part.step?.name : undefined].filter(Boolean), actor: auth.displayName, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode, links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : [])] }))
       const changes = [{ field: kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: successes.map((result) => result.vendorCode) }]
       const event = { id: randomUUID(), partId, actor: auth.displayName, role: 'PPC', at: new Date().toISOString(), reason: `${kind} ${deps.mode === 'simulated' ? 'simulated sent' : 'sent'}`, changes }
       await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, partId, auth.userId, auth.displayName, event.role, event.reason, JSON.stringify(changes), event.at])
-      return { state: { ...latest, parts, emails: [...emails, ...latest.emails], audit: [event, ...latest.audit] }, result: undefined }
+      const poReservations = { ...latest.poReservations }
+      delete poReservations[partId]
+      return { state: { ...latest, parts, poReservations, emails: [...emails, ...latest.emails], audit: [event, ...latest.audit] }, result: undefined }
     }, connection)
-    return response
+    return poNumber ? { ...response, poNumber } : response
   })
 
   app.post('/rfq', { preHandler: requirePermission('rfq:send') }, async (request) => {

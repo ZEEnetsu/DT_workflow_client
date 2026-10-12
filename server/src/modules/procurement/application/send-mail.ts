@@ -66,6 +66,8 @@ export interface SendResult {
 }
 
 export interface SendResponse {
+  /** The purchase-order number, for order sends. */
+  poNumber?: string
   mode: 'preview' | 'google' | 'simulated'
   redirectedTo?: string
   links: { drawing: StoredFile; step?: StoredFile }

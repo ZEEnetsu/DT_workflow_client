@@ -39,6 +39,29 @@ async function setup(parts: PartRecord[], redirectTo?: string, mail?: MailDeps) 
 }
 
 describe('combined vendor mail', () => {
+  const yy = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: '2-digit' }).format(new Date())
+
+  it('numbers purchase orders in sequence across bulk and single sends, keeping a number through a failed single send', async () => {
+    const test = await setup([orderPart(1), orderPart(2, 'VEN-002'), orderPart(3, 'VEN-003')])
+    // Single order for part 3: the first attempt fails, the retry keeps the same number.
+    const vendor3 = String(test.database.getState().vendors.find((vendor) => vendor.code === 'VEN-003')!.email)
+    test.mailer.failFor.add(vendor3)
+    const single = (partId: string) => test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId } })
+    expect((await single(part(3).id)).json().results[0].ok).toBe(false)
+    expect(test.database.getState().poReservations).toEqual({ [part(3).id]: `PO-000001-${yy}` })
+    test.mailer.failFor.delete(vendor3)
+    const sent = await single(part(3).id)
+    expect(sent.json().poNumber).toBe(`PO-000001-${yy}`)
+    expect(test.mailer.sent[0].subject).toContain(`PO-000001-${yy}`)
+    const state = test.database.getState()
+    expect((state.parts[2].ppc.vendor as { poNumber: string }).poNumber).toBe(`PO-000001-${yy}`)
+    expect(state.emails[0].poNumber).toBe(`PO-000001-${yy}`)
+    expect(state.poReservations).toEqual({})
+    // The bulk send continues the count: one PO per winning vendor.
+    const bulk = (await test.request('order')).json().results.map((result: { poNumber: string }) => result.poNumber).sort()
+    expect(bulk).toEqual([`PO-000002-${yy}`, `PO-000003-${yy}`])
+  })
+
   it('withholds drawing URLs in batch/replayed responses without changing vendor mail or stored evidence', async () => {
     const test = await setup([part(1), part(2)])
     const requestId = randomUUID()

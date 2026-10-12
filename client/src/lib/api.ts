@@ -28,7 +28,8 @@ export async function sendRfqMail(part: Part, _vendors: Vendor[], _sender: DemoU
   return post('/api/mail/rfq', part.id)
 }
 
-export async function sendOrderMail(part: Part, _vendor: Vendor, _sender: DemoUser, _order: { poNumber: string; price: string; expectedDate: string }): Promise<MailResponse> {
+// The server numbers the purchase order and reads price and delivery from the saved quotation.
+export async function sendOrderMail(part: Part): Promise<MailResponse> {
   return post('/api/mail/order', part.id)
 }
 
