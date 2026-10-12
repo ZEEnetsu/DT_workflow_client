@@ -3,7 +3,9 @@ import { emptyState, type PartRecord, type WorkflowState } from '../../src/modul
 import { signIn, testApp } from '../support/harness.js'
 import { workflowPool } from '../support/workflow-pool.js'
 
-const fields = { name: 'Precision Works', email: 'sales@precision.example', phone: '+91 98765 43210', city: 'Pune', address: 'Industrial Estate', gstNumber: '' }
+const fields = { name: 'Precision Works', email: 'sales@precision.example', phone: '+91 98765 43210', city: 'Pune', address: 'Industrial Estate', gstNumber: '', categories: ['Job work'] }
+// Every register attribute, set to values that differ from the demo vendor VEN-001.
+const attributes = { categories: ['Hardware', 'Job work'], contactPerson: 'Asha Rani', alternatePhone: '0172 500 1234', preferenceRank: 2, machines: { CNC: 2, Lathe: 0 }, qualityRating: 9, deliveryRating: 6, areaOfWork: 'Turning and facing', remarks: 'Reliable on urgent work' }
 const flow = (codes: string[], extra: Record<string, unknown> = {}) => ({ selectedVendorCodes: codes, rfqSubject: '', rfqBody: '', quotes: [], orderDate: '', deliveryStatus: 'Not ordered', ...extra })
 const part = (id: string, partNo: string, vendor: Record<string, unknown>): PartRecord => ({ id, machineCode: '5069', kind: 'MFG', partNo, partName: 'Plate', assemblyName: 'Frame', priority: 'Normal', quantity: 1, material: 'EN8', hardening: '', surfaceTreatment: '', drawnBy: '', drawing: { id: 'd.pdf', name: 'd.pdf', type: 'PDF', attachedAt: '' }, ppc: { route: 'Vendor', vendor }, revision: 0 })
 const withParts = (...parts: PartRecord[]): WorkflowState => ({ ...emptyState(), machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts })
@@ -57,18 +59,27 @@ describe('Director vendor management', () => {
       const headers = await signIn(app, 'director')
       const patch = (payload: object) => app.inject({ method: 'PATCH', url: '/api/vendors/VEN-001', headers, payload })
       const original = initial.vendors[0]
-      const unchanged = { name: original.name, email: original.email, phone: original.phone, gstNumber: original.gstNumber, city: original.city, address: original.address }
-      expect((await patch({ ...unchanged, revision: 0 })).json().revision).toBe(0)
+      const unchanged = { name: original.name, email: original.email, phone: original.phone, gstNumber: original.gstNumber, city: original.city, address: original.address, categories: original.categories, contactPerson: original.contactPerson, preferenceRank: original.preferenceRank, qualityRating: original.qualityRating, deliveryRating: original.deliveryRating }
+      // Same machines in another key order, plus an explicit zero, is not an edit; absent optional text equals blank.
+      expect((await patch({ ...unchanged, machines: { Lathe: 3, VMC: 1, Milling: 1, CNC: 0 }, remarks: '', revision: 0 })).json().revision).toBe(0)
       expect(database.getEvents()).toHaveLength(0)
-      const edited = await patch({ ...fields, city: 'Mohali', gstNumber: '03ABCDE1234F1Z5', revision: 0 })
+      const edited = await patch({ ...fields, ...attributes, city: 'Mohali', gstNumber: '03ABCDE1234F1Z5', revision: 0 })
       expect(edited.statusCode).toBe(200)
-      expect(edited.json()).toMatchObject({ ...fields, city: 'Mohali', gstNumber: '03ABCDE1234F1Z5', code: 'VEN-001', revision: 1 })
+      expect(edited.json()).toMatchObject({ ...fields, ...attributes, categories: ['Job work', 'Hardware'], machines: { CNC: 2 }, city: 'Mohali', gstNumber: '03ABCDE1234F1Z5', code: 'VEN-001', revision: 1 })
       const event = database.getState().audit[0]
       expect(event).toMatchObject({ vendorCode: 'VEN-001', reason: 'Vendor edited', role: 'Director', actor: 'director user' })
-      expect((event.changes as { field: string }[]).map((change) => change.field).sort()).toEqual(['address', 'city', 'email', 'gstNumber', 'name', 'phone'])
+      const changes = event.changes as { field: string; before: unknown; after: unknown }[]
+      expect(changes.map((change) => change.field).sort()).toEqual(['address', 'alternatePhone', 'areaOfWork', 'categories', 'city', 'contactPerson', 'deliveryRating', 'email', 'gstNumber', 'machines', 'name', 'phone', 'preferenceRank', 'qualityRating', 'remarks'])
+      expect(changes.find((change) => change.field === 'machines')).toEqual({ field: 'machines', before: 'VMC 1, Milling 1, Lathe 3', after: 'CNC 2' })
+      expect(changes.find((change) => change.field === 'categories')).toEqual({ field: 'categories', before: 'Job work', after: 'Job work, Hardware' })
+      // Clearing a rating records a blank, not "null".
+      expect((await patch({ ...fields, ...attributes, city: 'Mohali', gstNumber: '03ABCDE1234F1Z5', qualityRating: null, revision: 1 })).statusCode).toBe(200)
+      expect(database.getState().audit[0].changes).toEqual([{ field: 'qualityRating', before: 9, after: '' }])
+      await patch({ ...fields, revision: 2 })
       expect((await patch({ ...fields, name: 'Stale copy', revision: 0 })).statusCode).toBe(409)
-      expect((await patch({ ...fields, phone: '', revision: 1 })).statusCode).toBe(200)
-      expect((await patch({ ...fields, email: 'bad', revision: 2 })).statusCode).toBe(400)
+      expect((await patch({ ...fields, phone: '', revision: 3 })).statusCode).toBe(200)
+      expect((await patch({ ...fields, email: 'bad', revision: 4 })).statusCode).toBe(400)
+      expect((await patch({ ...fields, categories: [], revision: 4 })).json().error).toBe('Choose at least one vendor type.')
       expect(database.getState().emails).toEqual(initial.emails)
     } finally { await app.close() }
   })
@@ -119,7 +130,12 @@ describe('Director vendor management', () => {
     } finally { await app.close() }
   })
 
-  it.each([{ ...fields, name: '' }, { ...fields, email: 'bad' }, { ...fields, phone: 'abc' }, { ...fields, address: 'a'.repeat(501) }])('validates vendor input without storing invalid records', async (payload) => {
+  it.each([
+    { ...fields, name: '' }, { ...fields, email: 'bad' }, { ...fields, phone: 'abc' }, { ...fields, address: 'a'.repeat(501) },
+    { ...fields, categories: undefined }, { ...fields, categories: [] }, { ...fields, categories: ['Plating'] },
+    { ...fields, qualityRating: 0 }, { ...fields, deliveryRating: 11 }, { ...fields, qualityRating: 7.5 }, { ...fields, preferenceRank: 0 },
+    { ...fields, machines: { Drill: 1 } }, { ...fields, machines: { CNC: -1 } }, { ...fields, alternatePhone: 'abc' }, { ...fields, remarks: 'a'.repeat(501) },
+  ])('validates vendor input without storing invalid records', async (payload) => {
     const database = workflowPool(emptyState())
     const { app } = await testApp({ pool: database.pool })
     try {

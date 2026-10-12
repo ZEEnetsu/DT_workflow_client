@@ -1,18 +1,29 @@
 import type { Vendor } from '../../domain/types'
+import type { VendorCategory, VendorMachine } from '../../domain/vendor-fields'
 export interface VendorEvent {
   id: string; vendorCode: string; actor: string; role?: string; at: string; reason: string
   changes: { field: string; before: unknown; after: unknown }[]
 }
 export interface VendorDirectory { vendors: Vendor[]; history: VendorEvent[] }
-export type NewVendor = Omit<Vendor, 'code' | 'revision' | 'deletedAt' | 'deletedBy'>
+/** Every editable detail, all present: the add dialog and the edit form send the full set. */
+export interface NewVendor {
+  name: string; email: string; phone: string; gstNumber: string; city: string; address: string
+  categories: VendorCategory[]; contactPerson: string; alternatePhone: string
+  preferenceRank: number | null; machines: Partial<Record<VendorMachine, number>>
+  qualityRating: number | null; deliveryRating: number | null; areaOfWork: string; remarks: string
+}
 async function request(path = '', method = 'GET', body?: unknown) {
   const response = await fetch(`/api/vendors${path}`, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })
   const result = await response.json().catch(() => null)
   if (!response.ok) throw new Error(result?.error ?? `Vendor request failed (${response.status}).`)
   return result
 }
-const trimmed = (fields: NewVendor): NewVendor => ({ name: fields.name.trim(), email: fields.email.trim(), phone: fields.phone.trim(), gstNumber: fields.gstNumber.trim(), city: fields.city.trim(), address: fields.address.trim() })
+/** Trims text and leaves out machines without a count. */
+export const trimmed = (fields: NewVendor): NewVendor => ({
+  ...(Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])) as unknown as NewVendor),
+  machines: Object.fromEntries(Object.entries(fields.machines).filter(([, count]) => (count ?? 0) > 0)),
+})
 export const listVendors = (): Promise<VendorDirectory> => request()
-export const createVendor = (fields: NewVendor): Promise<Vendor> => request('', 'POST', fields)
+export const createVendor = (fields: NewVendor): Promise<Vendor> => request('', 'POST', trimmed(fields))
 export const saveVendor = (vendor: Vendor, fields: NewVendor): Promise<Vendor> => request(`/${encodeURIComponent(vendor.code)}`, 'PATCH', { ...trimmed(fields), revision: vendor.revision ?? 0 })
 export const deleteVendor = (vendor: Vendor): Promise<Vendor> => request(`/${encodeURIComponent(vendor.code)}`, 'DELETE', { revision: vendor.revision ?? 0 })

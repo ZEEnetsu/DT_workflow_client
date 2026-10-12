@@ -1,3 +1,5 @@
+import type { VendorCategory, VendorMachine } from './vendor-fields'
+
 export type Role = 'Designer' | 'PPC'
 export type PartKind = 'MFG' | 'STD'
 export type Priority = 'Urgent' | 'High' | 'Normal'
@@ -92,6 +94,20 @@ export interface Vendor {
   gstNumber: string
   city: string
   address: string
+  // Supplier register attributes; absent on vendors saved before they existed.
+  categories?: VendorCategory[]
+  contactPerson?: string
+  alternatePhone?: string
+  /** 1 = most preferred. */
+  preferenceRank?: number | null
+  /** How many of each machine the vendor runs; machines it lacks are absent. */
+  machines?: Partial<Record<VendorMachine, number>>
+  /** 1–10, higher is better. */
+  qualityRating?: number | null
+  /** On-time delivery, 1–10, higher is better. */
+  deliveryRating?: number | null
+  areaOfWork?: string
+  remarks?: string
   /** Deleted vendors stay listed so names and history still resolve; they cannot be chosen again. */
   deletedAt?: string
   deletedBy?: string

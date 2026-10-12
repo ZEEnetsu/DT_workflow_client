@@ -48,6 +48,16 @@ export const demoMachines = [
   { code: '5071', name: 'Conveyor Transfer Unit', status: 'Completed' as const },
   { code: '5072', name: 'Vision Inspection Cell', status: 'Active' as const },
 ]
+// Register attributes for the demo directory (types, machines, ratings); production starts empty.
+const demoAttributes: Record<string, unknown>[] = [
+  { categories: ['Job work'], contactPerson: 'Balwinder', preferenceRank: 1, machines: { VMC: 1, Milling: 1, Lathe: 3 }, qualityRating: 7, deliveryRating: 8 },
+  { categories: ['Job work'], contactPerson: 'Bunty', preferenceRank: 1, machines: { VMC: 1, Milling: 2, Lathe: 2 }, qualityRating: 8, deliveryRating: 7 },
+  { categories: ['Job work'], contactPerson: 'Gurmeet', preferenceRank: 2, machines: { VMC: 5, CNC: 1, Lathe: 1 }, qualityRating: 9, deliveryRating: 8 },
+  { categories: ['Other job work'], areaOfWork: 'Powder coating, zinc and nickel plating' },
+  { categories: ['Job work', 'Hardware'], contactPerson: 'Sanjay', preferenceRank: 3, machines: { Lathe: 2, 'Big lathe': 1 }, qualityRating: 7, deliveryRating: 6 },
+  { categories: ['Other job work'], areaOfWork: 'CNC laser cutting, CNC bending, steel fabrication', machines: { 'Sheet metal': 1 }, remarks: 'With laser' },
+  { categories: ['Raw material'], contactPerson: 'Mr. Vishal', areaOfWork: 'SS sheets, rods, hex and flat; tool alloy steel' },
+]
 const demoVendors: Record<string, unknown>[] = [
   ['VEN-001', 'Apex Precision Works', 'quotes@apexprecision.example', 'Pune'],
   ['VEN-002', 'Meridian Toolcraft', 'sales@meridiantoolcraft.example', 'Bengaluru'],
@@ -56,7 +66,7 @@ const demoVendors: Record<string, unknown>[] = [
   ['VEN-005', 'Blueforge Components', 'orders@blueforge.example', 'Chennai'],
   ['VEN-006', 'Sierra Industrial Fabrication', 'quotes@sierrafab.example', 'Hyderabad'],
   ['VEN-007', 'Prism Motion Parts', 'hello@prismmotion.example', 'Coimbatore'],
-].map(([code, name, email, city]) => ({ code, name, email, city, phone: '', gstNumber: '', address: '' }))
+].map(([code, name, email, city], index) => ({ code, name, email, city, phone: '', gstNumber: '', address: '', ...demoAttributes[index] }))
 export const emptyState = (): WorkflowState => ({ version: 3, selectedMachineCode: '', machines: [], vendors: process.env.APP_ENV === 'production' ? [] : demoVendors, importedFiles: {}, parts: [], audit: [], emails: [], machinists: [] })
 
 export async function readState(pool: pg.Pool | pg.PoolClient): Promise<{ state: WorkflowState; version: number }> {

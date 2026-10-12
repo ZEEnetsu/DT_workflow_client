@@ -6,13 +6,21 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { readState, vendorActive, withLockedState, type WorkflowState } from '../application/state.js'
+import { historyValue, phone, vendorAttributes } from '../application/vendor-fields.js'
 
-const phone = z.string().trim().max(80).refine((value) => /^[+\d\s().-]+$/.test(value) && value.replace(/\D/g, '').length >= 7 && value.replace(/\D/g, '').length <= 15, 'Enter a valid phone number.')
 const details = {
   name: z.string().trim().min(1).max(160), email: z.email().max(254), phone,
   gstNumber: z.string().trim().max(40).default(''), city: z.string().trim().max(120).default(''), address: z.string().trim().max(500).default(''),
+  ...vendorAttributes,
 }
-const FIELDS = ['name', 'email', 'phone', 'gstNumber', 'city', 'address'] as const
+const FIELDS = Object.keys(details) as (keyof typeof details)[]
+// JSONB returns object keys in its own order, so values are compared with sorted keys.
+const canonical = (value: unknown) => JSON.stringify(value ?? '', (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : item)
+// A field missing on an older record reads as its empty form, so saving it unchanged is not an edit.
+const blank = (value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length) || (typeof value === 'object' && !Object.keys(value as object).length)
+const same = (before: unknown, after: unknown) => (blank(before) && blank(after)) || canonical(before) === canonical(after)
 const createPayload = z.object(details).strict()
 // Every detail is editable without a reason; the history records who changed what and when.
 // Older records may have no phone, so an edit may keep it blank.
@@ -59,7 +67,7 @@ export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, {
       const largest = Math.max(0, ...state.vendors.map((vendor) => /^VEN-\d+$/.test(String(vendor.code)) ? Number(String(vendor.code).slice(4)) : 0))
       const code = `VEN-${String(largest + 1).padStart(3, '0')}`
       const vendor = { ...parsed.data, code, revision: 1 }
-      const audit = await record(client, state, auth, code, 'Vendor created', Object.entries(parsed.data).map(([field, after]) => ({ field, before: null, after })))
+      const audit = await record(client, state, auth, code, 'Vendor created', Object.entries(parsed.data).filter(([, after]) => !blank(after)).map(([field, after]) => ({ field, before: null, after: historyValue(after) })))
       return { state: { ...state, vendors: [...state.vendors, vendor], audit }, result: vendor }
     })
   })
@@ -72,7 +80,7 @@ export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, {
     const { revision, ...next } = parsed.data
     return withLockedState(pool, async (state, _, client) => {
       const { index, vendor: before } = vendorAt(state, code, revision)
-      const changes = FIELDS.filter((field) => (before[field] ?? '') !== next[field]).map((field) => ({ field, before: before[field] ?? '', after: next[field] }))
+      const changes = FIELDS.filter((field) => !same(before[field], next[field])).map((field) => ({ field, before: historyValue(before[field]), after: historyValue(next[field]) }))
       if (!changes.length) return { state, result: { ...before, revision } }
       const vendor = { ...before, ...next, revision: revision + 1 }
       const audit = await record(client, state, auth, code, 'Vendor edited', changes)

@@ -6,6 +6,7 @@ import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DirectorVendorsPage, VendorCreateDialog } from './Vendors'
 
+// Saved before vendor types existed, so it has none of the register attributes.
 const vendor = { code: 'VEN-008', revision: 1, name: 'Precision Works', email: 'sales@vendor.example', phone: '', gstNumber: '', city: '', address: '' }
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 let host: HTMLDivElement, root: Root
@@ -17,49 +18,101 @@ beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
 })
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal') })
-const inputValue = async (input: HTMLInputElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) }) }
+
+/** The control inside the field whose label starts with `label`. */
+const field = <T extends HTMLElement = HTMLInputElement>(label: string, scope: ParentNode = host) => {
+  const found = [...scope.querySelectorAll('label')].find((item) => item.textContent?.trim().startsWith(label))
+  if (!found) throw new Error(`No field labelled ${label}`)
+  return found.querySelector('input, select, textarea') as T
+}
+const type = async (control: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(control), 'value')!.set!.call(control, value); control.dispatchEvent(new Event('input', { bubbles: true })) }) }
+const choose = async (control: HTMLSelectElement, value: string) => { await act(async () => { control.value = value; control.dispatchEvent(new Event('change', { bubbles: true })) }) }
+const submit = async (form: HTMLFormElement = host.querySelector('form')!) => { await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))) }
 
 describe('Director vendors', () => {
-  it('opens an accessible creation form, posts fields, and reports failures without losing input', async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(response({ error: 'Could not create vendor' }, 500)).mockResolvedValueOnce(response(vendor))
+  it('collects the register attributes, requires a vendor type, and reports failures without losing input', async () => {
+    const created = { ...vendor, revision: 1, categories: ['Job work', 'Hardware'] }
+    const fetcher = vi.fn().mockResolvedValueOnce(response({ error: 'Could not create vendor' }, 500)).mockResolvedValueOnce(response(created))
     vi.stubGlobal('fetch', fetcher)
-    const created = vi.fn(), close = vi.fn()
-    await act(async () => root.render(<VendorCreateDialog onCreated={created} onClose={close} />))
+    const onCreated = vi.fn(), close = vi.fn()
+    await act(async () => root.render(<VendorCreateDialog onCreated={onCreated} onClose={close} />))
     expect(host.querySelector('dialog')?.getAttribute('aria-labelledby')).toBe('new-vendor-title')
-    const inputs = host.querySelectorAll('input')
-    await inputValue(inputs[0], vendor.name); await inputValue(inputs[1], vendor.email); await inputValue(inputs[2], '+91 98765 43210')
-    await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(host.textContent).toMatch(/COMPANY & CONTACT.*WORK.*RATING & NOTES/)
+    await type(field('Company name'), vendor.name)
+    await type(field('Contact person'), '  Balwinder  ')
+    await type(field('Email for RFQs and orders'), vendor.email)
+    await type(field('Phone'), '+91 98765 43210')
+    await type(field('Alternate phone'), '9464952090')
+
+    // A vendor type is required before anything is sent.
+    await submit()
+    expect(host.querySelector('[role=alert]')?.textContent).toBe('Choose at least one vendor type.')
+    expect(fetcher).not.toHaveBeenCalled()
+
+    await act(async () => field('Job work').click())
+    await act(async () => field('Hardware').click())
+    await type(field('VMC'), '2')
+    await type(field('Lathe'), '0')
+    await type(field('Area of work', host), 'Turning and milling')
+    await type(field('Preference rank'), '1')
+    await choose(field<HTMLSelectElement>('Quality rating'), '8')
+    await submit()
     expect(host.querySelector('[role=alert]')?.textContent).toContain('Could not create vendor')
-    expect(inputs[0].value).toBe(vendor.name)
-    await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-    expect(created).toHaveBeenCalledWith(vendor)
+    expect(field('Company name').value).toBe(vendor.name)
+    await submit()
+    expect(onCreated).toHaveBeenCalledWith(created)
     expect(fetcher.mock.calls[1][0]).toBe('/api/vendors')
     const payload = JSON.parse(fetcher.mock.calls[1][1].body)
-    expect(payload.name).toBe(vendor.name)
-    expect(payload).not.toHaveProperty('code')
+    expect(payload).toEqual({
+      name: vendor.name, email: vendor.email, phone: '+91 98765 43210', gstNumber: '', city: '', address: '',
+      categories: ['Job work', 'Hardware'], contactPerson: 'Balwinder', alternatePhone: '9464952090', preferenceRank: 1,
+      machines: { VMC: 2 }, qualityRating: 8, deliveryRating: null, areaOfWork: 'Turning and milling', remarks: '',
+    })
     expect(host.textContent).not.toContain('Reason')
     await act(async () => host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })))
     expect(close).toHaveBeenCalled()
   })
 
-  it('edits every detail without asking for a reason and sends the revision', async () => {
+  it('edits every detail without asking for a reason, asks an older vendor for a type, and sends the revision', async () => {
     const fetcher = vi.fn().mockResolvedValue(response({ vendors: [vendor], history: [] }))
     vi.stubGlobal('fetch', fetcher)
     await act(async () => root.render(<MemoryRouter initialEntries={['/director/vendors/VEN-008']}><TestDetail /></MemoryRouter>))
     await flush()
     const form = host.querySelector<HTMLFormElement>('form[aria-label="Vendor details editor"]')!
-    const inputs = form.querySelectorAll('input')
-    await inputValue(inputs[0], 'Precision Works Pvt Ltd')
-    await inputValue(host.querySelector('input[type=email]')!, 'corrected@vendor.example')
+    await type(field('Company name', form), 'Precision Works Pvt Ltd')
+    await type(field('Email for RFQs and orders', form), 'corrected@vendor.example')
     expect(host.textContent).not.toContain('Reason')
-    const updated = { ...vendor, revision: 2, name: 'Precision Works Pvt Ltd', email: 'corrected@vendor.example' }
+    await submit(form)
+    expect(form.querySelector('[role=alert]')?.textContent).toBe('Choose at least one vendor type.')
+    await act(async () => field('Other job work', form).click())
+    await choose(field<HTMLSelectElement>('On-time delivery rating', form), '7')
+    const updated = { ...vendor, revision: 2, name: 'Precision Works Pvt Ltd', email: 'corrected@vendor.example', categories: ['Other job work'], deliveryRating: 7 }
     fetcher.mockResolvedValueOnce(response(updated)).mockResolvedValueOnce(response({ vendors: [updated], history: [] }))
-    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await submit(form)
     await flush()
     const patch = fetcher.mock.calls.find((call) => call[1]?.method === 'PATCH')!
     const body = JSON.parse(patch[1].body)
-    expect(body).toMatchObject({ revision: 1, name: 'Precision Works Pvt Ltd', email: 'corrected@vendor.example', phone: '', city: '', address: '', gstNumber: '' })
+    expect(body).toMatchObject({ revision: 1, name: 'Precision Works Pvt Ltd', email: 'corrected@vendor.example', phone: '', city: '', address: '', gstNumber: '', categories: ['Other job work'], deliveryRating: 7, qualityRating: null, machines: {} })
     expect(body).not.toHaveProperty('reason')
+  })
+
+  it('lists types, contacts and ranks, sorted by preference, and filters by type', async () => {
+    const vendors = [
+      { ...vendor, code: 'VEN-001', name: 'Unranked Works', categories: ['Raw material'] },
+      { ...vendor, code: 'VEN-002', name: 'Alfa Auto', categories: ['Job work'], contactPerson: 'Balwinder', preferenceRank: 1 },
+      { ...vendor, code: 'VEN-003', name: 'Saini Plating', categories: ['Other job work'], preferenceRank: 2, areaOfWork: 'Zinc plating' },
+    ]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ vendors, history: [] })))
+    await act(async () => root.render(<MemoryRouter initialEntries={['/director/vendors']}><DirectorVendorsPage /></MemoryRouter>))
+    await flush()
+    const names = () => [...host.querySelectorAll('tbody tr td:nth-child(2)')].map((cell) => cell.textContent)
+    expect(names()).toEqual(['Alfa Auto', 'Saini Plating', 'Unranked Works'])
+    expect(host.querySelector('tbody tr')!.textContent).toContain('Balwinder')
+    await choose(host.querySelector<HTMLSelectElement>('select[aria-label="Filter vendor type"]')!, 'Other job work')
+    expect(names()).toEqual(['Saini Plating'])
+    await choose(host.querySelector<HTMLSelectElement>('select[aria-label="Filter vendor type"]')!, '')
+    await type(host.querySelector<HTMLInputElement>('input[type=search], input[placeholder^="Search"]')!, 'zinc')
+    expect(names()).toEqual(['Saini Plating'])
   })
 
   it('confirms deletion and shows why a vendor in use cannot be deleted', async () => {

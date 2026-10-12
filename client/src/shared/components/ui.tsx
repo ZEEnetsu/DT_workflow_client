@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 import { Clock3, Download, FileText, History, LoaderCircle, Paperclip, Search, Sparkles, X, type LucideIcon } from 'lucide-react'
 import { activityForPart } from '../../domain/model'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
-import type { AppState, Attachment, Change, EmailLog, Part, Priority } from '../../domain/types'
+import type { AppState, Attachment, Change, EmailLog, Part, Priority, Vendor } from '../../domain/types'
+import type { VendorCategory } from '../../domain/vendor-fields'
 import { useAuth } from '../../state/auth'
 import { PdfViewer } from './PdfViewer'
 
@@ -40,6 +41,13 @@ export function PriorityBadge({ priority }: { priority: Priority }) {
 
 export function StatusBadge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'purple' }) {
   return <span className={tw(`status-pill status-${tone}`)}>{children}</span>
+}
+
+const VENDOR_TYPE_TONES: Record<VendorCategory, 'blue' | 'purple' | 'neutral' | 'green'> = { 'Job work': 'blue', 'Other job work': 'purple', 'Raw material': 'neutral', Hardware: 'green' }
+/** A vendor's register types as badges; a dash for vendors saved before types existed. */
+export function VendorTypes({ vendor }: { vendor: Pick<Vendor, 'categories'> }) {
+  if (!vendor.categories?.length) return <span className={tw('muted-cell')}>—</span>
+  return <span className="inline-flex gap-1">{vendor.categories.map((category) => <StatusBadge key={category} tone={VENDOR_TYPE_TONES[category]}>{category}</StatusBadge>)}</span>
 }
 
 export interface RecordEvent { id: string; actor: string; role?: string; at: string; reason: string; changes: { field: string; before: unknown; after: unknown }[] }

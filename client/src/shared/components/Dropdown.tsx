@@ -45,6 +45,13 @@ export function DropdownMenu({ anchor, options, value, label, onSelect, onClose,
   }
   const opened = place !== null
   useLayoutEffect(() => { measure() }, [anchor, options.length])
+  // Options never wrap, so a menu with long lines can be wider than its cell; keep it inside the window.
+  useLayoutEffect(() => {
+    const node = menu.current
+    if (!node || !place) return
+    const overflow = node.getBoundingClientRect().right - (window.innerWidth - EDGE)
+    if (overflow > 0.5 && place.left > EDGE) setPlace({ ...place, left: Math.max(EDGE, place.left - overflow) })
+  }, [place])
 
   useEffect(() => { if (opened) menu.current?.focus({ preventScroll: true }) }, [opened])
 

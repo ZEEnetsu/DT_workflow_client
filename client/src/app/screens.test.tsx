@@ -109,7 +109,13 @@ describe('role routes and visible controls', () => {
 
   it('routes to the vendor directory and detail screens', () => {
     expect(renderRoute('/ppc/vendors')).toContain('VEN-007')
-    expect(renderRoute('/ppc/vendors/VEN-001')).toContain('VEN-001')
+    const detail = renderRoute('/ppc/vendors/VEN-001')
+    expect(detail).toContain('VEN-001')
+    // The supplier register attributes the Director recorded.
+    expect(detail).toContain('Capabilities')
+    expect(detail).toContain('VMC × 1, Milling × 1, Lathe × 3')
+    expect(detail).toContain('Balwinder')
+    expect(detail).toContain('7/10')
   })
 
   it('keeps icon-only row actions accessible on each table', () => {

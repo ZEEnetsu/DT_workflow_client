@@ -2,6 +2,12 @@ import { tw } from '../../shared/styles/classes'
 import type { Part, Vendor, VendorFlow } from '../../domain/types'
 import { money, shortDate, StatusBadge } from '../../shared/components/ui'
 import type { SheetColumn } from '../../shared/sheet/useSheet'
+import { vendorPickerOrder } from '../../domain/vendor-fields'
+
+/** The picker's second line: code, city, register types and ratings, skipping what is not recorded. */
+export const vendorDetailLine = (vendor: Vendor) => vendor.deletedAt
+  ? `${vendor.code} · deleted`
+  : [vendor.code, vendor.city, vendor.categories?.join(', '), vendor.qualityRating && `Quality ${vendor.qualityRating}/10`, vendor.deliveryRating && `On-time ${vendor.deliveryRating}/10`].filter(Boolean).join(' · ')
 
 export const VENDOR_SLOTS = [0, 1, 2, 3, 4]
 
@@ -32,7 +38,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
   const vendorChip = (code: string) => {
     const vendor = vendors.find((item) => item.code === code)
     return vendor
-      ? <span className={tw('quote-vendor')}><strong>{vendor.name}</strong><small>{vendor.code}{vendor.deletedAt ? ' · deleted' : ` · ${vendor.city}`}</small></span>
+      ? <span className={tw('quote-vendor')}><strong>{vendor.name}</strong><small>{vendorDetailLine(vendor)}</small></span>
       : <span className={tw('muted-cell')}>No vendor</span>
   }
   const vendorLabel = (code: string) => {
@@ -46,7 +52,8 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     // Each vendor locks once its own RFQ is out; empty and unsent slots stay open.
     lockReason: (part) => sentTo(part, slotCode(part, slot)) ? `RFQ sent to this vendor on ${shortDate(part.ppc.vendor?.rfqSentTo?.[slotCode(part, slot)])}.` : null,
     // A vendor can fill only one slot per part; deleted vendors cannot be chosen again.
-    options: (part) => ['', ...vendors.filter((vendor) => !vendor.deletedAt).map((vendor) => vendor.code).filter((code) => !codesOf(part).some((taken, index) => index !== slot && taken === code))],
+    // Job-work vendors come first, by the Director's preference rank; nobody is hidden.
+    options: (part) => ['', ...vendors.filter((vendor) => !vendor.deletedAt).sort(vendorPickerOrder).map((vendor) => vendor.code).filter((code) => !codesOf(part).some((taken, index) => index !== slot && taken === code))],
     optionLabel: vendorLabel,
     renderOption: vendorChip,
     get: (part) => slotCode(part, slot),
