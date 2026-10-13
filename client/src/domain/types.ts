@@ -212,7 +212,7 @@ export interface MailResponse {
   redirectedTo?: string | null
   links: { drawing: { fileId: string; url: string }; step?: { fileId: string; url: string } }
   results: MailSendResult[]
-  /** Set for purchase orders: the sequential PO number (PO-000001-26). */
+  /** Set for purchase orders: the sequential PO number (PO-26-00001). */
   poNumber?: string
 }
 

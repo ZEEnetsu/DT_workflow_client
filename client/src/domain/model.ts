@@ -63,8 +63,10 @@ export function changesBetween(before: Part, after: Part): Change[] {
   const display = (field: string, value: unknown) => /^Quote .+ price$/.test(field) && !blank(value) ? `₹${value}` : clean(value)
   // Switching to a direct order keeps one vendor; dropping the others is part of that choice.
   const toDirect = isDirect(after.ppc.vendor) && !isDirect(before.ppc.vendor)
+  // ...and so is closing the quotations: the agreed price replaces any earlier quote, which stays in the history.
+  const planned = (field: string) => toDirect && (field === 'RFQ vendors' || /^Quote .+ (price|delivery)$/.test(field))
   return fields.filter((field) => !(blank(a[field]) && blank(b[field])) && JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null) || replaced.has(field))
-    .map((field) => ({ field, before: display(field, a[field]), after: display(field, b[field]), ...(a[field] === '—' ? { beforeEmpty: false } : {}), ...(toDirect && field === 'RFQ vendors' ? { planned: true } : {}) }))
+    .map((field) => ({ field, before: display(field, a[field]), after: display(field, b[field]), ...(a[field] === '—' ? { beforeEmpty: false } : {}), ...(planned(field) ? { planned: true } : {}) }))
 }
 
 const materialSteps = ['Needed', 'Ordered', 'Received']
@@ -143,7 +145,8 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
       if (codes.length > 5) issues.push({ field: 'RFQ vendors', message: 'Choose no more than five vendors for one part.' })
       if (new Set(codes).size !== codes.length) issues.push({ field: 'RFQ vendors', message: 'A vendor cannot be selected twice.' })
       // Each vendor locks once its own RFQ is sent; empty or unsent slots stay open.
-      const dropped = Object.keys(before?.ppc.vendor?.rfqSentTo ?? {}).find((code) => !codes.includes(code))
+      // A direct order may follow RFQs; only the quotation flow keeps every asked vendor.
+      const dropped = isDirect(vendor) ? undefined : Object.keys(before?.ppc.vendor?.rfqSentTo ?? {}).find((code) => !codes.includes(code))
       if (dropped) issues.push({ field: 'RFQ vendors', message: `${dropped} already received the RFQ and cannot be removed. Change the route to restart.` })
       const sentTo = vendor.rfqSentTo ?? {}
       if (isDirect(vendor) && codes.length > 1) issues.push({ field: 'RFQ vendors', message: 'A direct order uses one vendor.' })
@@ -210,6 +213,11 @@ function tidyVendor(part: Part): Part {
 }
 
 export const isDirect = (flow?: VendorFlow) => flow?.sourcing === 'Direct'
+
+/** The flow for ordering `vendor` directly at `price`, deliverable by `date`; RFQ history is kept. */
+export function directOrderFlow(flow: VendorFlow, vendor: string, price: string, date: string): VendorFlow {
+  return tidyDirect({ ...flow, sourcing: 'Direct', selectedVendorCodes: [vendor], quotes: [{ vendorCode: vendor, price, expectedDate: date }] })
+}
 
 /** A direct order's vendor wins once its price is agreed, as the server decides; RFQ flows are unchanged. */
 export function tidyDirect(flow: VendorFlow): VendorFlow {

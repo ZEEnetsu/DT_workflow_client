@@ -45,13 +45,25 @@ async function setup(parts: PartRecord[], redirectTo?: string, mail?: MailDeps) 
 }
 
 describe('combined vendor mail', () => {
+  it('sends only the listed parts for a direct bulk order, one PO per vendor, without listing the rest as skipped', async () => {
+    const test = await setup([directPart(1), directPart(2), directPart(3, 'VEN-002'), orderPart(4)])
+    const response = await test.app.inject({ method: 'POST', url: '/api/mail/order/batch', headers: test.headers, payload: { machineCode: '5069', requestId: randomUUID(), excludedPartIds: [], onlyPartIds: [directPart(1).id, directPart(2).id] } })
+    const body = response.json()
+    expect(body.results).toHaveLength(1)
+    expect(body.results[0].partIds.sort()).toEqual([directPart(1).id, directPart(2).id])
+    expect(body.skippedPartIds).toEqual([])
+    expect(test.mailer.sent).toHaveLength(1)
+    const sent = test.database.getState().parts.filter((item) => (item.ppc.vendor as { orderSentAt?: string }).orderSentAt).map((item) => item.id).sort()
+    expect(sent).toEqual([directPart(1).id, directPart(2).id])
+  })
+
   it('orders direct parts without RFQs: never in an RFQ batch, PO through single and combined sends', async () => {
     const test = await setup([directPart(1), directPart(2, 'VEN-002'), part(3)])
     const rfqs = (await test.request('rfq')).json()
     expect(rfqs.results.flatMap((result: { partIds: string[] }) => result.partIds)).toEqual([part(3).id])
     expect((await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: directPart(1).id } })).json().error).toBe('Direct orders do not send RFQs.')
     const single = await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: directPart(1).id } })
-    expect(single.json().poNumber).toMatch(/^PO-\d{6}-\d{2}$/)
+    expect(single.json().poNumber).toMatch(/^PO-\d{2}-\d{5}$/)
     const bulk = (await test.request('order')).json()
     expect(bulk.results.flatMap((result: { partIds: string[] }) => result.partIds)).toEqual([directPart(2).id])
     const state = test.database.getState()
@@ -70,18 +82,18 @@ describe('combined vendor mail', () => {
     test.mailer.failFor.add(vendor3)
     const single = (partId: string) => test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId } })
     expect((await single(part(3).id)).json().results[0].ok).toBe(false)
-    expect(test.database.getState().poReservations).toEqual({ [part(3).id]: `PO-000001-${yy}` })
+    expect(test.database.getState().poReservations).toEqual({ [part(3).id]: `PO-${yy}-00001` })
     test.mailer.failFor.delete(vendor3)
     const sent = await single(part(3).id)
-    expect(sent.json().poNumber).toBe(`PO-000001-${yy}`)
-    expect(test.mailer.sent[0].subject).toContain(`PO-000001-${yy}`)
+    expect(sent.json().poNumber).toBe(`PO-${yy}-00001`)
+    expect(test.mailer.sent[0].subject).toContain(`PO-${yy}-00001`)
     const state = test.database.getState()
-    expect((state.parts[2].ppc.vendor as { poNumber: string }).poNumber).toBe(`PO-000001-${yy}`)
-    expect(state.emails[0].poNumber).toBe(`PO-000001-${yy}`)
+    expect((state.parts[2].ppc.vendor as { poNumber: string }).poNumber).toBe(`PO-${yy}-00001`)
+    expect(state.emails[0].poNumber).toBe(`PO-${yy}-00001`)
     expect(state.poReservations).toEqual({})
     // The bulk send continues the count: one PO per winning vendor.
     const bulk = (await test.request('order')).json().results.map((result: { poNumber: string }) => result.poNumber).sort()
-    expect(bulk).toEqual([`PO-000002-${yy}`, `PO-000003-${yy}`])
+    expect(bulk).toEqual([`PO-${yy}-00002`, `PO-${yy}-00003`])
   })
 
   it('withholds drawing URLs in batch/replayed responses without changing vendor mail or stored evidence', async () => {

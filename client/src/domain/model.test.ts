@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createSeedState, defaultMaterialFlow, defaultVendorFlow, demoUsers } from '../data/demo'
-import { commitPart, commitParts, orderBlocker, partStatus, recordOrderEmail, recordRfqEmails, requiresReason, sheetHistory, tidyDirect, unsentVendors } from './model'
+import { commitPart, commitParts, directOrderFlow, orderBlocker, partStatus, recordOrderEmail, recordRfqEmails, requiresReason, sheetHistory, tidyDirect, unsentVendors } from './model'
 import type { AppState, MailResponse, Part } from './types'
 
 const part = (state: AppState, id: string) => state.parts.find((item) => item.id === id)!
@@ -264,6 +264,20 @@ describe('direct orders', () => {
     expect(orderBlocker(dated)).toBeNull()
     expect(partStatus({ ...draft, ppc: { route: 'Vendor', vendor: directFlow() } })).toBe('Direct order')
     expect(orderBlocker({ ...draft, ppc: { route: 'Vendor', vendor: directFlow() } })).toBe('Choose the vendor and unit price first.')
+  })
+
+  it('orders directly after RFQs without a reason, keeping their record', () => {
+    const state = createSeedState()
+    const quoting = part(state, 'mfg-04')
+    const flow = directOrderFlow(quoting.ppc.vendor!, 'VEN-006', '9100', '2026-11-20')
+    expect(flow).toMatchObject({ sourcing: 'Direct', selectedVendorCodes: ['VEN-006'], winningVendorCode: 'VEN-006', rfqSentTo: quoting.ppc.vendor!.rfqSentTo })
+    const saved = commitPart(state, { ...quoting, ppc: { route: 'Vendor', vendor: flow } }, demoUsers.ppc, '')
+    expect(partStatus(part(saved, 'mfg-04'))).toBe('Ready to order')
+    expect(saved.audit[0].changes.map((change) => change.field)).toEqual(expect.arrayContaining(['Sourcing', 'RFQ vendors', 'Quote VEN-003 price', 'Quote VEN-006 price']))
+    // Ordering from a vendor who quoted, at a newly agreed price, needs no reason either; their quote stays in the history.
+    const fromQuoter = commitPart(state, { ...quoting, ppc: { route: 'Vendor', vendor: directOrderFlow(quoting.ppc.vendor!, 'VEN-003', '9300', '2026-11-20') } }, demoUsers.ppc, '')
+    expect(part(fromQuoter, 'mfg-04').ppc.vendor).toMatchObject({ winningVendorCode: 'VEN-003', quotes: [{ vendorCode: 'VEN-003', price: '9300' }] })
+    expect(fromQuoter.audit[0].changes).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'Quote VEN-003 price', before: '₹9700', after: '₹9300' })]))
   })
 
   it('takes one vendor only', () => {

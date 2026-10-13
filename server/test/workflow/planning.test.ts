@@ -64,10 +64,25 @@ describe('direct orders', () => {
     expect(() => save(fresh, direct({ quotes: [{ vendorCode: 'V2', price: '5', expectedDate: '' }] }))).toThrow(/chosen vendor/)
   })
 
-  it('keeps the RFQ flow strict and cannot switch to direct once RFQs went out', () => {
+  it('keeps the RFQ flow strict', () => {
     expect(() => save(fresh, { ...vendorFlow(['V1']), quotes: priced })).toThrow(/received the RFQ/)
-    const asked = part({ route: 'Vendor', vendor: { ...vendorFlow(['V1']), rfqSentAt: '2026-10-01T00:00:00Z', rfqSentTo: { V1: '2026-10-01T00:00:00Z' } } })
-    expect(() => save(asked, direct({ rfqSentAt: '2026-10-01T00:00:00Z', rfqSentTo: { V1: '2026-10-01T00:00:00Z' } }))).toThrow(/already emailed/)
+  })
+
+  it('orders directly after RFQs, keeping their record, and going back restores the asked vendors', () => {
+    const sentTo = { V1: '2026-10-01T00:00:00Z', V2: '2026-10-01T00:00:00Z' }
+    const quoting = { ...vendorFlow(['V1', 'V2']), rfqSentAt: '2026-10-01T00:00:00Z', rfqSentTo: sentTo, quotes: [{ vendorCode: 'V1', price: '700', expectedDate: '' }] }
+    const asked = part({ route: 'Vendor', vendor: quoting })
+    const chosen = save(asked, { ...quoting, sourcing: 'Direct', selectedVendorCodes: ['V3'], quotes: [{ vendorCode: 'V3', price: '640', expectedDate: '2026-11-01' }] })
+    expect(chosen).toMatchObject({ sourcing: 'Direct', selectedVendorCodes: ['V3'], winningVendorCode: 'V3', rfqSentTo: sentTo })
+    // Closing the open quotations is part of choosing a direct order: no reason needed.
+    const afterDirect = { ...asked, ppc: { route: 'Vendor', vendor: chosen } } as PartRecord
+    expect(partCorrections(asked, afterDirect)).toEqual([])
+    // So is ordering from a vendor who quoted, at a newly agreed price.
+    const fromQuoter = save(asked, { ...quoting, sourcing: 'Direct', selectedVendorCodes: ['V1'], quotes: [{ vendorCode: 'V1', price: '640', expectedDate: '2026-11-01' }] })
+    expect(partCorrections(asked, { ...asked, ppc: { route: 'Vendor', vendor: fromQuoter } } as PartRecord)).toEqual([])
+    const back = save(afterDirect, { ...chosen, sourcing: 'RFQ' })
+    expect(back).toMatchObject({ selectedVendorCodes: ['V1', 'V2', 'V3'], quotes: [] })
+    expect(back.winningVendorCode).toBeUndefined()
   })
 
   it('drops the agreed price when switching back to RFQ before ordering', () => {
@@ -88,7 +103,7 @@ describe('direct orders', () => {
   })
 
   it('keeps a sent order final: no sourcing switch and no route change', () => {
-    const sent = { ...direct({ quotes: priced, winningVendorCode: 'V1' }), orderSentAt: '2026-10-05T00:00:00Z', orderDate: '2026-10-05', deliveryStatus: 'Ordered', poNumber: 'PO-000001-26' }
+    const sent = { ...direct({ quotes: priced, winningVendorCode: 'V1' }), orderSentAt: '2026-10-05T00:00:00Z', orderDate: '2026-10-05', deliveryStatus: 'Ordered', poNumber: 'PO-26-00001' }
     const ordered = part({ route: 'Vendor', vendor: sent })
     expect(() => save(ordered, { ...sent, sourcing: 'RFQ' })).toThrow(/final/)
     expect(() => validatePlanning(ordered, part({ route: 'In-house' }), vendors)).toThrow(/route can no longer change/)

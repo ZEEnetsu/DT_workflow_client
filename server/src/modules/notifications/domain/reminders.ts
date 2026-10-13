@@ -17,7 +17,7 @@ export const THRESHOLDS = {
 }
 
 interface VendorFlow {
-  rfqSentTo?: Record<string, string>; quotes?: { vendorCode: string; price?: string; expectedDate?: string }[]
+  sourcing?: 'RFQ' | 'Direct'; rfqSentTo?: Record<string, string>; quotes?: { vendorCode: string; price?: string; expectedDate?: string }[]
   winningVendorCode?: string; winnerChosenAt?: string; orderSentAt?: string; deliveryStatus?: string
 }
 interface MaterialFlow { status?: string; expectedDate?: string }
@@ -67,7 +67,8 @@ export function openReminders(state: WorkflowState, dispatches: readonly Dispatc
     if (part.ppc.route === 'Vendor') {
       const flow = part.ppc.vendor as VendorFlow | undefined
       if (!flow) continue
-      if (!flow.winningVendorCode && !flow.orderSentAt) {
+      // A direct order no longer waits for quotes, even if RFQs went out earlier.
+      if (!flow.winningVendorCode && !flow.orderSentAt && flow.sourcing !== 'Direct') {
         for (const [code, sentAt] of Object.entries(flow.rfqSentTo ?? {})) {
           const waited = age(sentAt)
           const quoted = flow.quotes?.some((quote) => quote.vendorCode === code && String(quote.price ?? '').trim())

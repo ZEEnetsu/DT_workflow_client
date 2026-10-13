@@ -33,8 +33,9 @@ export async function sendOrderMail(part: Part): Promise<MailResponse> {
   return post('/api/mail/order', part.id)
 }
 
-export async function sendBatchMail(kind: 'rfq' | 'order', machineCode: string, requestId: string, excludedPartIds: string[]): Promise<BatchMailResponse> {
-  const response = await fetch(`/api/mail/${kind}/batch`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ machineCode, requestId, excludedPartIds }), signal: AbortSignal.timeout(60_000) })
+/** `onlyPartIds` sends just those parts (a direct bulk order); otherwise every ready part on the machine. */
+export async function sendBatchMail(kind: 'rfq' | 'order', machineCode: string, requestId: string, excludedPartIds: string[], onlyPartIds?: string[]): Promise<BatchMailResponse> {
+  const response = await fetch(`/api/mail/${kind}/batch`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ machineCode, requestId, excludedPartIds, ...(onlyPartIds?.length ? { onlyPartIds } : {}) }), signal: AbortSignal.timeout(60_000) })
   const body = await response.json().catch(() => null)
   if (!response.ok) throw new Error(body?.error ?? `Mail request failed (${response.status}).`)
   return body as BatchMailResponse

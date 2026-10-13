@@ -39,12 +39,13 @@ export function partCorrections(before: PartRecord, after: PartRecord): string[]
     if (correction('route', before.ppc.route, after.ppc.route)) found.push('route')
     return found
   }
-  // Switching to a direct order keeps one vendor; dropping the others is part of that choice.
+  // Switching to a direct order keeps one vendor and closes the quotations; both are part of that choice.
+  // The agreed price replaces any earlier quote, which stays in the history.
   const toDirect = record(after.ppc.vendor).sourcing === 'Direct' && record(before.ppc.vendor).sourcing !== 'Direct'
   for (const group of ['vendor', 'material']) {
     const a = record(before.ppc[group]), b = record(after.ppc[group])
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (toDirect && group === 'vendor' && key === 'selectedVendorCodes') continue
+      if (toDirect && group === 'vendor' && (key === 'selectedVendorCodes' || key === 'quotes')) continue
       if (key === 'quotes') {
         const quotes = Array.isArray(a.quotes) ? a.quotes.map(record) : []
         const next = Array.isArray(b.quotes) ? b.quotes.map(record) : []

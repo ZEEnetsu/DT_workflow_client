@@ -53,16 +53,18 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
   const sourcingColumn: SheetColumn = {
     key: 'sourcing', field: 'Sourcing', label: 'Sourcing', kind: 'select',
     applies: onVendorRoute,
-    lockReason: (part) => part.ppc.vendor?.orderSentAt ? 'The order has been sent.' : !direct(part) && part.ppc.vendor?.rfqSentAt ? 'RFQs were already emailed; continue with quotations.' : null,
+    lockReason: (part) => part.ppc.vendor?.orderSentAt ? 'The order has been sent.' : null,
     options: () => ['RFQ', 'Direct'],
     optionLabel: (value) => value === 'Direct' ? 'Direct order' : 'RFQ',
     get: (part) => direct(part) ? 'Direct' : 'RFQ',
     set: (part, value) => {
       const flow = part.ppc.vendor
       if (!flow || (value === 'Direct') === direct(part)) return part
-      // Direct keeps the first vendor; going back to quotations drops the agreed price.
+      // Direct keeps the first vendor; going back to quotations drops the agreed price and brings back
+      // every vendor who already had the RFQ.
       if (value === 'Direct') return withVendor(part, { sourcing: 'Direct', selectedVendorCodes: flow.selectedVendorCodes.filter(Boolean).slice(0, 1) })
-      return withVendor(part, { sourcing: undefined, quotes: [], winningVendorCode: undefined })
+      const asked = Object.keys(flow.rfqSentTo ?? {})
+      return withVendor(part, { sourcing: undefined, quotes: [], winningVendorCode: undefined, selectedVendorCodes: [...new Set([...asked, ...flow.selectedVendorCodes.filter(Boolean)])] })
     },
     display: (part) => direct(part) ? <StatusBadge tone="purple">Direct order</StatusBadge> : <span>RFQ</span>,
   }

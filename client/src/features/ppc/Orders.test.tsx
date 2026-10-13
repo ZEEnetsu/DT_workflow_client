@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { OrderPage } from './Orders'
+import { DemoProvider } from '../../state/store'
+import { AuthProvider } from '../../state/auth'
+import { createSeedState } from '../../data/demo'
+
+// Seed: mfg-03 has vendors but no RFQ, mfg-04 has RFQs out without a winner, mfg-05 has a winning quotation.
+const profile = { user: { id: 'u', loginId: 'ppc', displayName: 'ppc user', roles: ['ppc' as const] }, permissions: ['parts:read', 'parts.planning:write', 'quotations:write', 'orders:send'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }], comingSoon: [] }
+const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
+let host: HTMLDivElement, root: Root
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host)
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
+})
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal') })
+
+const row = (partNo: string) => [...host.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes(partNo))!
+const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(label) || item.getAttribute('aria-label') === label)
+const setValue = async (control: HTMLInputElement | HTMLSelectElement, value: string) => {
+  await act(async () => {
+    if (control instanceof HTMLSelectElement) { control.value = value; control.dispatchEvent(new Event('change', { bubbles: true })) }
+    else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(control, value); control.dispatchEvent(new Event('input', { bubbles: true })) }
+  })
+}
+
+async function render() {
+  const seed = createSeedState()
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/mail/status') return response({ mode: 'preview', redirectTo: null })
+    if (url === '/api/parts/batch') return response({ parts: JSON.parse(String(init!.body)).parts, events: [] })
+    if (url === '/api/mail/order/batch') return response({ requestId: 'r', mode: 'preview', results: [], skippedPartIds: [], skippedParts: [] })
+    return response(seed)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={seed} initialReady><OrderPage /></DemoProvider></AuthProvider></MemoryRouter>))
+  await flush()
+  return fetcher
+}
+
+describe('Order page', () => {
+  it('lists every vendor part with how it is ordered and what can be done next', async () => {
+    await render()
+    expect(host.textContent).toContain('Purchase orders')
+    // A chosen quotation is sent as before; parts without one can be ordered directly.
+    expect(row('5069-003-002').textContent).toContain('Ready to order')
+    expect(button('Send order for 5069-003-002', row('5069-003-002'))).toBeDefined()
+    expect(row('5069-003-002').querySelector('input[type=checkbox]')).toBeNull()
+    expect(row('5069-002-002').textContent).toContain('Quotation in progress')
+    expect(row('5069-002-002').textContent).toContain('Not ordered')
+    expect(button('Direct order for 5069-002-002', row('5069-002-002'))).toBeDefined()
+    expect(row('5069-003-001').querySelector('input[type=checkbox]')).not.toBeNull()
+    expect(button('Direct order')!.disabled).toBe(true)
+  })
+
+  it('orders ticked parts directly from one vendor: saves them as direct orders, then sends one PO batch for just those parts', async () => {
+    const fetcher = await render()
+    for (const partNo of ['5069-003-001', '5069-002-002']) await act(async () => row(partNo).querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+    expect(button('Direct order (2)')!.disabled).toBe(false)
+    await act(async () => button('Direct order (2)')!.click())
+    const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
+    expect(dialog.textContent).toContain('Direct order · 2 parts')
+    await setValue(dialog.querySelector('select')!, 'VEN-006')
+    await setValue(dialog.querySelector('input[type=date]')!, '2026-11-20')
+    await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
+
+    // A missing price is reported in the dialog and nothing is saved.
+    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await flush()
+    expect(dialog.querySelector('[role=alert]')?.textContent).toBe('Enter the unit price for 5069-002-002.')
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/parts/batch')).toBe(false)
+
+    await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-002-002"]')!, '980')
+    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await flush(); await flush()
+    const save = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/parts/batch')![1]!.body))
+    expect(save.sheet).toBe('Quotation')
+    expect(save.parts.map((part: { id: string; ppc: { vendor: unknown } }) => [part.id, part.ppc.vendor])).toEqual([
+      ['mfg-03', expect.objectContaining({ sourcing: 'Direct', selectedVendorCodes: ['VEN-006'], winningVendorCode: 'VEN-006', quotes: [{ vendorCode: 'VEN-006', price: '450', expectedDate: '2026-11-20' }] })],
+      // RFQ history stays on record when ordering directly afterwards.
+      ['mfg-04', expect.objectContaining({ sourcing: 'Direct', selectedVendorCodes: ['VEN-006'], winningVendorCode: 'VEN-006', rfqSentTo: expect.objectContaining({ 'VEN-003': expect.any(String) }) })],
+    ])
+    const batch = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/mail/order/batch')![1]!.body))
+    expect(batch).toMatchObject({ machineCode: '5069', onlyPartIds: ['mfg-03', 'mfg-04'] })
+    expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).toBeNull()
+  })
+})

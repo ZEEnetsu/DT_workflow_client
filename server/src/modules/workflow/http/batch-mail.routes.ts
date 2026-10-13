@@ -5,7 +5,7 @@ import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.
 import { parsePayload, type MailDeps } from '../../procurement/application/send-mail.js'
 import { reconcileDispatch, sendBatch } from '../application/batch-mail.js'
 
-const payload = z.object({ machineCode: z.string().regex(/^\d{4}$/), requestId: z.uuid(), excludedPartIds: z.array(z.string().min(1).max(120)).max(20000).default([]) }).strict()
+const payload = z.object({ machineCode: z.string().regex(/^\d{4}$/), requestId: z.uuid(), excludedPartIds: z.array(z.string().min(1).max(120)).max(20000).default([]), onlyPartIds: z.array(z.string().min(1).max(120)).max(500).optional() }).strict()
 
 export const batchMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps }> = async (app, { pool, deps }) => {
   for (const [path, kind, permission] of [['/rfq/batch', 'RFQ', 'rfq:send'], ['/order/batch', 'ORDER', 'orders:send']] as const) {

@@ -31,7 +31,8 @@ interface Dispatch { id: string; machine_code: string; kind: Kind; vendor_code: 
 interface Batch { id: string; actor_id: string; machine_code: string; kind: Kind; excluded_ids: string[]; skipped_ids: string[]; dispatch_ids: string[] }
 export interface BatchResult extends SendResult { dispatchId: string; partIds: string[]; poNumber?: string; status: string }
 export interface BatchResponse { requestId: string; mode: MailDeps['mode']; redirectedTo?: string; results: BatchResult[]; skippedPartIds: string[]; skippedParts: { id: string; partNo: string }[] }
-export interface BatchInput { machineCode: string; requestId: string; excludedPartIds: string[] }
+/** `onlyPartIds` limits a send to those parts (a direct bulk order); other parts are left out quietly. */
+export interface BatchInput { machineCode: string; requestId: string; excludedPartIds: string[]; onlyPartIds?: string[] }
 
 const details = (part: PartRecord): PartDetails => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: part.quantity, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
 // JSONB changes object-key order on reads; fingerprints must be independent of that order.
@@ -48,7 +49,8 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
   const skipped = new Set<string>()
   const groups = new Map<string, Line[]>()
   const excluded = new Set(input.excludedPartIds)
-  for (const part of state.parts.filter((part) => part.machineCode === input.machineCode && part.kind === 'MFG' && part.ppc.route === 'Vendor')) {
+  const only = input.onlyPartIds?.length ? new Set(input.onlyPartIds) : null
+  for (const part of state.parts.filter((part) => part.machineCode === input.machineCode && part.kind === 'MFG' && part.ppc.route === 'Vendor' && (!only || only.has(part.id)))) {
     const flow = part.ppc.vendor as Flow | undefined
     if (!flow || flow.orderSentAt) continue
     // Direct orders never take part in RFQ batches.

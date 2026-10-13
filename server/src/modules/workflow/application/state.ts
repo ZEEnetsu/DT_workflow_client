@@ -90,12 +90,12 @@ export async function withWorkflowLock<T>(pool: pg.Pool, run: (client: pg.PoolCl
 
 const indiaYear = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' })
 
-/** Issues the next purchase-order number, PO-000123-26: a 6-digit count that restarts every calendar year (India time). */
+/** Issues the next purchase-order number, PO-26-00123: the year, then a 5-digit count that restarts every calendar year (India time). */
 export function nextPoNumber(state: WorkflowState, now = new Date()): { state: WorkflowState; poNumber: string } {
   const year = Number(indiaYear.format(now))
   const last = state.poCounter?.year === year ? state.poCounter.last + 1 : 1
-  if (last > 999_999) throw new DomainError('conflict', `Purchase-order numbers for ${year} are exhausted.`)
-  return { state: { ...state, poCounter: { year, last } }, poNumber: `PO-${String(last).padStart(6, '0')}-${String(year).slice(-2)}` }
+  if (last > 99_999) throw new DomainError('conflict', `Purchase-order numbers for ${year} are exhausted.`)
+  return { state: { ...state, poCounter: { year, last } }, poNumber: `PO-${String(year).slice(-2)}-${String(last).padStart(5, '0')}` }
 }
 
 /** For callers already inside a transaction that holds the workflow lock; a rollback releases the number. */
@@ -172,13 +172,14 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     const sourcing = submitted.sourcing ?? 'RFQ'
     if (sourcing !== 'RFQ' && sourcing !== 'Direct') throw new DomainError('invalid', 'Choose RFQ or Direct order.')
     const previous = old?.sourcing ?? 'RFQ'
-    if (sourcing !== previous) {
-      if (old?.orderSentAt) throw new DomainError('forbidden', 'The sent purchase order is final.')
-      if (sourcing === 'Direct' && Object.keys(old?.rfqSentTo ?? {}).length) throw new DomainError('conflict', 'RFQs were already emailed for this part; continue with quotations.')
-    }
+    if (sourcing !== previous && old?.orderSentAt) throw new DomainError('forbidden', 'The sent purchase order is final.')
     const direct = sourcing === 'Direct'
-    // Leaving a direct order drops its agreed price: quotations must come from RFQ replies.
-    const flow: VendorFlow = previous === 'Direct' && !direct && !old?.orderSentAt ? { ...submitted, quotes: [], winningVendorCode: undefined } : submitted
+    // A direct order may follow RFQs (their record stays). Going back to quotations drops the agreed price
+    // and brings back every vendor who already had the RFQ.
+    const asked = Object.keys(old?.rfqSentTo ?? {})
+    const flow: VendorFlow = previous === 'Direct' && !direct && !old?.orderSentAt
+      ? { ...submitted, quotes: [], winningVendorCode: undefined, selectedVendorCodes: [...new Set([...asked, ...submitted.selectedVendorCodes.filter(Boolean)])] }
+      : submitted
     const codes = flow.selectedVendorCodes.filter(Boolean)
     if (codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose no more than five distinct vendors.')
     if (direct && codes.length > 1) throw new DomainError('invalid', 'A direct order uses one vendor.')
@@ -186,7 +187,7 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     // Vendors already on the part may since have been deleted; only newly chosen ones must be active.
     const added = codes.filter((code) => !old?.selectedVendorCodes?.includes(code))
     if (added.some((code) => !vendorActive(vendors.find((vendor) => vendor.code === code)))) throw new DomainError('invalid', 'This vendor was deleted. Choose an active vendor.')
-    if (Object.keys(old?.rfqSentTo ?? {}).some((code) => !codes.includes(code))) throw new DomainError('invalid', 'A vendor who received the RFQ cannot be removed from this route.')
+    if (!direct && asked.some((code) => !codes.includes(code))) throw new DomainError('invalid', 'A vendor who received the RFQ cannot be removed from this route.')
     for (const key of ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber'] as const) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
     if (old?.orderSentAt && (!same(flow.quotes, old.quotes) || flow.winningVendorCode !== old.winningVendorCode)) throw new DomainError('forbidden', 'The sent purchase order is final.')
     for (const quote of flow.quotes) {

@@ -40,6 +40,9 @@ describe('reminder rules', () => {
     const blank = part(2, vendor({ rfqSentTo: { 'VEN-001': '2026-10-01T00:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '', expectedDate: '' }] }))
     expect(keys(state([priced]))).toEqual([])
     expect(keys(state([blank]))).toEqual(['rfq-no-quote:5069:VEN-001'])
+    // A direct order placed after RFQs stops waiting for their quotes.
+    const directAfterRfq = part(3, vendor({ sourcing: 'Direct', selectedVendorCodes: ['VEN-002'], rfqSentTo: { 'VEN-001': '2026-10-01T00:00:00Z' } }))
+    expect(keys(state([directAfterRfq]))).toEqual([])
   })
 
   it('reminds PPC to send an order two days after the winner was chosen, using the last change for older parts', () => {
@@ -81,12 +84,12 @@ describe('reminder rules', () => {
     const late = part(1, { route: 'In-house', material: { status: 'Ordered', expectedDate: '2026-10-01' } })
     expect(keys(state([late], { machines: [{ ...machine, status: 'Completed', expectedDeliveryDate: '2026-10-01' }] }))).toEqual([])
     const dispatches = [
-      { id: 'd1', machineCode: '5069', kind: 'ORDER' as const, vendorName: 'Apex Precision', status: 'uncertain', parts: 2, poNumber: 'PO-000004-26' },
+      { id: 'd1', machineCode: '5069', kind: 'ORDER' as const, vendorName: 'Apex Precision', status: 'uncertain', parts: 2, poNumber: 'PO-26-00004' },
       { id: 'd2', machineCode: '5069', kind: 'RFQ' as const, vendorName: 'Apex Precision', status: 'failed', parts: 1 },
       { id: 'd3', machineCode: '5069', kind: 'RFQ' as const, vendorName: 'Apex Precision', status: 'sent', parts: 1 },
     ]
     expect(openReminders(state([]), dispatches, NOW)).toMatchObject([
-      { role: 'ppc', dedupeKey: 'mail:d1', link: '/ppc/orders', title: 'Check the mailbox: Purchase order PO-000004-26 to Apex Precision may not have gone out' },
+      { role: 'ppc', dedupeKey: 'mail:d1', link: '/ppc/orders', title: 'Check the mailbox: Purchase order PO-26-00004 to Apex Precision may not have gone out' },
       { role: 'ppc', dedupeKey: 'mail:d2', link: '/ppc/quotations', title: 'RFQ email to Apex Precision failed', body: 'Machine 5069 · 1 part. Retry with Send all pending RFQs.' },
     ])
   })

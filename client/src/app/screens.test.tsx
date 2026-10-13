@@ -176,7 +176,7 @@ describe('role routes and visible controls', () => {
   it('lists locked winners on the Order page with a send action', () => {
     const page = renderRoute('/ppc/orders')
     expect(page).toContain('href="/ppc/orders"')
-    expect(page).toContain('Winning quotations')
+    expect(page).toContain('Purchase orders')
     // Seeded 5069-003-002 has winner Meridian Toolcraft with a price and delivery date.
     expect(page).toContain('5069-003-002')
     expect(page).toContain('Meridian Toolcraft')

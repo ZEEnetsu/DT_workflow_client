@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { requestId } from '../lib/request-id'
-import { orderBlocker, unsentVendors, winningQuote } from '../domain/model'
+import { directOrderFlow, orderBlocker, unsentVendors, winningQuote } from '../domain/model'
 import { reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail } from '../lib/api'
 import { useAuth } from './auth'
 import { saveServerParts, workflowState } from '../lib/workflow-api'
 import type { AppState, BatchMailResponse, DemoUser, MailResponse, Part, Vendor } from '../domain/types'
 
 type Notice = { text: string; kind: 'success' | 'error' } | null
+/** A direct order: one vendor and delivery date for all parts, and each part's agreed unit price. */
+export interface DirectOrder { vendorCode: string; deliveryDate: string; prices: Record<string, string> }
 
 /** Unsaved sheet edits: part ID → column key → new value. Files stay in memory until saved. */
 export type CellValue = string | number | File
@@ -41,7 +43,10 @@ interface DemoContextValue {
   /** Parts whose email was confirmed a moment ago; drives the completion mark. */
   justSent: Record<string, true>
   batchResult: { machineCode: string; kind: 'rfq' | 'order'; response: BatchMailResponse } | null
-  sendAllPending: (kind: 'rfq' | 'order') => Promise<void>
+  /** One combined email per vendor; `onlyPartIds` limits it to those parts. */
+  sendAllPending: (kind: 'rfq' | 'order', onlyPartIds?: string[]) => Promise<void>
+  /** Saves the parts as a direct order to one vendor, then emails one combined PO. Throws when nothing was saved. */
+  directOrder: (partIds: string[], order: DirectOrder) => Promise<void>
   reconcileDelivery: (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => Promise<void>
   selectMachine: (code: string) => void
   drafts: Record<SheetId, SheetDraft>
@@ -240,17 +245,17 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     }
   }
 
-  const sendAllPending = async (kind: 'rfq' | 'order') => {
+  const sendAllPending = async (kind: 'rfq' | 'order', onlyPartIds?: string[]) => {
     if (mailGate.current) return
     const machineCode = latest.current.selectedMachineCode
-    const key = `${machineCode}:${kind}`
+    const key = `${machineCode}:${kind}${onlyPartIds?.length ? `:${[...onlyPartIds].sort().join(',')}` : ''}`
     // Keep the request identity after a transport error: retry asks the server for the same dispatches.
     let request = batchRequests.current.get(key)
     mailGate.current = true; setMailBusy(true); setBatchSending(kind); setNotice(null)
     try {
       request ??= { requestId: requestId(), excludedPartIds: [...new Set(Object.values(drafts).flatMap((draft) => Object.keys(draft.patches)))] }
       batchRequests.current.set(key, request)
-      const response = await sendBatchMail(kind, machineCode, request.requestId, request.excludedPartIds)
+      const response = await sendBatchMail(kind, machineCode, request.requestId, request.excludedPartIds, onlyPartIds)
       batchRequests.current.delete(key)
       setBatchResult({ machineCode, kind, response })
       const sent = response.results.filter((result) => result.ok).length
@@ -259,6 +264,27 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       markSent(response.results.filter((result) => result.ok).flatMap((result) => result.partIds))
     } catch (error) { fail(error, 'Could not complete the combined send. Retry to retrieve its saved outcome.') }
     finally { mailGate.current = false; setMailBusy(false); setBatchSending(null) }
+  }
+
+  const directOrder = async (partIds: string[], order: DirectOrder) => {
+    if (mailGate.current) throw new Error('Emails are being sent. Try again in a moment.')
+    const current = latest.current
+    const vendor = current.vendors.find((item) => item.code === order.vendorCode)
+    if (!vendor || vendor.deletedAt) throw new Error('Choose an active vendor.')
+    if (!vendor.email) throw new Error(`${vendor.name} has no email address. The Director can add it in the Vendor directory.`)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(order.deliveryDate)) throw new Error('Choose the delivery date.')
+    const parts = partIds.map((id) => current.parts.find((part) => part.id === id))
+    if (!parts.length || parts.some((part) => !part || part.ppc.route !== 'Vendor' || !part.ppc.vendor || part.ppc.vendor.orderSentAt || !part.drawing)) throw new Error('Some parts can no longer be ordered. Refresh the page.')
+    for (const part of parts) {
+      const price = order.prices[part!.id]?.trim() ?? ''
+      if (!price || !(Number(price) >= 0)) throw new Error(`Enter the unit price for ${part!.partNo}.`)
+    }
+    if (parts.some((part) => Object.values(drafts).some((draft) => draft.patches[part!.id]))) throw new Error('Save or discard the open sheet edits on these parts first.')
+    const updated = parts.map((part) => ({ ...part!, ppc: { ...part!.ppc, vendor: directOrderFlow(part!.ppc.vendor!, vendor.code, order.prices[part!.id].trim(), order.deliveryDate) } }))
+    await saveServerParts('Quotation', updated, '')
+    await refresh()
+    // Saved and ready to order: a failed email can be retried from the Order page.
+    await sendAllPending('order', partIds)
   }
 
   const reconcileDelivery = async (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => {
@@ -292,7 +318,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
 
   return <DemoContext.Provider value={{
     state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
-    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending, selectMachine,
+    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, directOrder, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending, selectMachine,
     drafts, setPatches, undoPatches, clearPatches,
   }}>
     {children}
