@@ -1,6 +1,6 @@
 import { tw } from '../../shared/styles/classes'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, FileCheck2, FilePlus2, History, Layers3, Pencil, UploadCloud, X } from 'lucide-react'
+import { CheckCircle2, FileCheck2, FilePlus2, History, Layers3, Pencil, Plus, UploadCloud, X } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { designerFilterFields, selectDesignerParts, type ListView } from './designer-list'
 import { groupPartsByAssembly } from '../../domain/grouping'
@@ -17,6 +17,7 @@ import { BusyIcon, PageHeading, PartHistory, SearchBox, StatCard } from '../../s
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters } from '../../shared/components/Filters'
 import { ImportReview, type ImportPhase } from './ImportReview'
+import { AddPartDialog } from './AddPartDialog'
 
 type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
 
@@ -25,6 +26,7 @@ export function DesignerPage() {
   const [kind, setKind] = useState<ListView>('MFG')
   const [search, setSearch] = useState('')
   const [panel, setPanel] = useState<Panel>(null)
+  const [adding, setAdding] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importFile, setImportFile] = useState('')
@@ -106,6 +108,7 @@ export function DesignerPage() {
               {([['5069', 'Bolt Press Machine'], ['5070', 'Rotary Indexing Station']] as const).map(([code, name]) => <a key={code} className="block rounded-lg px-3 py-2.5 text-xs font-semibold text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent focus-visible:outline-none" href={`/api/imports/samples/${code}/${kind}`} onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Download {code} {kind} · {name}</a>)}
             </div>
           </details>}
+          <button className={tw("button button-secondary toolbar-button")} type="button" onClick={() => setAdding(true)}><Plus size={16} /> Add part</button>
           {kind !== 'MERGED' && <button className={tw("button button-primary toolbar-button")} type="button" disabled={importPhase !== 'idle' && importPhase !== 'review'} onClick={() => uploadInput.current?.click()}><BusyIcon busy={importPhase === 'checking'} icon={UploadCloud} /> {importPhase === 'checking' ? 'Checking…' : `Upload ${kind} list`}</button>}
           {kind !== 'MERGED' && <input ref={uploadInput} className={tw("sr-only")} type="file" accept=".xlsx,.xls" aria-label={`Select ${kind} Excel list`} onChange={async (event) => {
             const file = event.target.files?.[0]
@@ -140,6 +143,16 @@ export function DesignerPage() {
     <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
     {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}
     {selected && <PartPanel key={selected.id} part={selected} onClose={() => setPanel(null)} />}
+    {adding && <AddPartDialog machineCode={machineCode} kind={kind === 'MERGED' ? undefined : kind} onClose={() => setAdding(false)} onCreated={(part) => {
+      setAdding(false)
+      notify('success', part.kind === 'MFG' ? `${part.partNo} added. Attach its PDF drawing to send it to PPC.` : `${part.partNo} added.`)
+      // The sheet reveals the row once the refreshed list contains it.
+      if (kind !== 'MERGED' && part.kind !== kind) setKind(part.kind)
+      setSearch('')
+      filters.clear()
+      sheet.revealCell(part.id, 'Part number')
+      void refresh()
+    }} />}
   </>
 }
 

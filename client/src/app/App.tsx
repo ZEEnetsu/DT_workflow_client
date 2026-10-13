@@ -199,6 +199,7 @@ function WorkspaceApp() {
       part.ppc.route === "Vendor" &&
       !!flow &&
       !flow.winningVendorCode &&
+      flow.sourcing !== "Direct" &&
       (!flow.selectedVendorCodes.length ||
         flow.selectedVendorCodes.some((code) => !flow.rfqSentTo?.[code]))
     );

@@ -57,7 +57,7 @@ export const fieldOf = (column: SheetColumn, part: Part) => typeof column.field 
 const signature = (patches: PatchMap) => JSON.stringify(patches, (_, value) => value instanceof File ? `file:${value.name}:${value.size}:${value.lastModified}` : value)
 const isTyped = (kind: CellKind) => kind === 'text' || kind === 'number' || kind === 'date'
 export const canEdit = (column: SheetColumn, part: Part) => (column.applies?.(part) ?? true) && !column.lockReason?.(part)
-const hadDownstreamWork = (part: Part) => !!(part.ppc.vendor?.rfqSentAt || part.ppc.material?.assignedMachinist || part.ppc.material?.status === 'Ordered' || part.ppc.material?.status === 'Received')
+const hadDownstreamWork = (part: Part) => !!(part.ppc.vendor?.rfqSentAt || part.ppc.vendor?.winningVendorCode || part.ppc.vendor?.orderSentAt || part.ppc.material?.assignedMachinist || part.ppc.material?.status === 'Ordered' || part.ppc.material?.status === 'Received')
 const onControl = (target: EventTarget) => target instanceof HTMLElement && !!target.closest('button, input, a, label')
 export interface GridPoint { row: number; column: number }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createSeedState, defaultMaterialFlow, defaultVendorFlow, demoUsers } from '../data/demo'
-import { commitPart, commitParts, recordOrderEmail, recordRfqEmails, requiresReason, sheetHistory, unsentVendors } from './model'
+import { commitPart, commitParts, orderBlocker, partStatus, recordOrderEmail, recordRfqEmails, requiresReason, sheetHistory, tidyDirect, unsentVendors } from './model'
 import type { AppState, MailResponse, Part } from './types'
 
 const part = (state: AppState, id: string) => state.parts.find((item) => item.id === id)!
@@ -235,5 +235,40 @@ describe('quotation sheet vendor slots', () => {
     const [batch] = sheetHistory(saved, '5069', 'Designer')
     expect(batch.events).toHaveLength(3)
     expect(new Set(batch.events.map((event) => event.reason))).toEqual(new Set(['Customer moved the delivery date']))
+  })
+})
+
+describe('direct orders', () => {
+  const directFlow = (extra = {}) => ({ ...defaultVendorFlow(), sourcing: 'Direct' as const, selectedVendorCodes: ['VEN-002'], ...extra })
+
+  it('makes the one vendor the winner once its price is agreed, and never sends RFQs', () => {
+    expect(tidyDirect(directFlow()).winningVendorCode).toBeUndefined()
+    const priced = tidyDirect(directFlow({ quotes: [{ vendorCode: 'VEN-002', price: '520', expectedDate: '2026-11-20' }] }))
+    expect(priced.winningVendorCode).toBe('VEN-002')
+    expect(unsentVendors(priced)).toEqual([])
+    // The RFQ flow is untouched by the direct rule.
+    const rfq = { ...defaultVendorFlow(), selectedVendorCodes: ['VEN-001'], quotes: [{ vendorCode: 'VEN-001', price: '9', expectedDate: '' }] }
+    expect(tidyDirect(rfq)).toBe(rfq)
+    expect(unsentVendors(rfq)).toEqual(['VEN-001'])
+  })
+
+  it('saves a price without an RFQ, then is ready to order once the date is in', () => {
+    const state = createSeedState()
+    const draft = part(state, 'mfg-03')
+    const direct = { ...draft, ppc: { route: 'Vendor' as const, vendor: directFlow({ quotes: [{ vendorCode: 'VEN-002', price: '520', expectedDate: '' }] }) } }
+    const saved = part(commitPart(state, direct, demoUsers.ppc, ''), 'mfg-03')
+    expect(saved.ppc.vendor).toMatchObject({ sourcing: 'Direct', winningVendorCode: 'VEN-002' })
+    expect(partStatus(saved)).toBe('Ready to order')
+    expect(orderBlocker(saved)).toBe('Add the delivery date on Get quotation.')
+    const dated = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '520', expectedDate: '2026-11-20' }] } } }
+    expect(orderBlocker(dated)).toBeNull()
+    expect(partStatus({ ...draft, ppc: { route: 'Vendor', vendor: directFlow() } })).toBe('Direct order')
+    expect(orderBlocker({ ...draft, ppc: { route: 'Vendor', vendor: directFlow() } })).toBe('Choose the vendor and unit price first.')
+  })
+
+  it('takes one vendor only', () => {
+    const state = createSeedState()
+    const draft = part(state, 'mfg-03')
+    expect(() => commitPart(state, { ...draft, ppc: { route: 'Vendor', vendor: directFlow({ selectedVendorCodes: ['VEN-001', 'VEN-002'] }) } }, demoUsers.ppc, '')).toThrow(/one vendor/)
   })
 })

@@ -116,7 +116,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
     ? `Please supply the ${items} below in accordance with the linked drawings and the terms of this order.`
     : `We invite your quotation for the ${items} listed below.`
   const instructions = order
-    ? [`Please acknowledge this order by reply, confirming the delivery date.`, `Quote ${poNumber} on your invoice and delivery challan. Unit prices are per piece, as quoted.`]
+    ? [`Please acknowledge this order by reply, confirming the delivery date.`, `Quote ${poNumber} on your invoice and delivery challan. Unit prices are per piece, as agreed.`]
     : [`Please quote the unit price (per piece), delivery lead time and quote validity${single ? '' : ' for each item'}.`]
   const role = sender.role === 'PPC' ? 'Production Planning & Control' : sender.role
   const preheader = order ? `Purchase order ${poNumber} · ${plural(sorted.length, 'item')}${orderTotal === undefined ? '' : ` · ${money(orderTotal)}`}` : `Request for quotation · ${plural(sorted.length, 'item')} · Machine ${machineCode}`

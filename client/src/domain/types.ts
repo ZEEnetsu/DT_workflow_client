@@ -33,6 +33,8 @@ export interface Quote {
 }
 
 export interface VendorFlow {
+  /** 'Direct' orders one vendor at an agreed price without RFQs; absent means quotations (RFQ). */
+  sourcing?: 'RFQ' | 'Direct'
   selectedVendorCodes: string[]
   rfqSubject: string
   rfqBody: string
@@ -132,6 +134,8 @@ export interface Change {
   beforeEmpty?: boolean
   /** Cell-specific reason that overrides the batch reason. */
   note?: string
+  /** Side effect of a planning choice (switching to a direct order keeps one vendor); needs no reason. */
+  planned?: boolean
 }
 
 export interface AuditEvent {

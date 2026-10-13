@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { ArrowUpRight, Award, CheckCircle2, PackageCheck, Send, Truck } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
-import { orderBlocker, winningQuote } from '../../domain/model'
+import { isDirect, orderBlocker, winningQuote } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -21,6 +21,7 @@ const orderState = (part: Part): OrderState => !part.ppc.vendor?.orderSentAt ? '
 const orderFilterFields = (vendors: Vendor[]): FilterField<Part>[] => [
   { key: 'assembly', label: 'Assembly', values: (part) => part.assemblyName },
   { key: 'priority', label: 'Priority', values: (part) => part.priority, order: ['Urgent', 'High', 'Normal'] },
+  { key: 'sourcing', label: 'Sourcing', values: (part) => isDirect(part.ppc.vendor) ? 'Direct order' : 'RFQ', order: ['RFQ', 'Direct order'] },
   { key: 'status', label: 'Order status', values: (part) => part.ppc.vendor?.orderSentAt ? part.ppc.vendor.deliveryStatus : 'To send', order: ['To send', 'Ordered', 'In transit', 'Delayed', 'Delivered'] },
   { key: 'winner', label: 'Winning vendor', values: (part) => part.ppc.vendor?.winningVendorCode, format: (code) => vendors.find((vendor) => vendor.code === code)?.name ?? code },
 ]
@@ -81,7 +82,7 @@ export function OrderPage() {
               <td><strong className={tw("part-name")}>{part.partName}</strong></td>
               <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
-              <td><span className={tw("quote-vendor")}><strong>{vendor?.name ?? flow.winningVendorCode}</strong><small>{vendor?.email || 'No email — add it in Vendors'}</small></span></td>
+              <td><span className={tw("quote-vendor")}><strong className="inline-flex items-center gap-2">{vendor?.name ?? flow.winningVendorCode}{isDirect(flow) && <StatusBadge tone="purple">Direct</StatusBadge>}</strong><small>{vendor?.email || 'No email — add it in Vendors'}</small></span></td>
               <td className={tw("number-col")}>{money(quote?.price)}</td>
               <td>{quote?.expectedDate ? shortDate(quote.expectedDate) : <span className={tw("muted-cell")}>Add on Get quotation</span>}</td>
               <td>{flow.orderSentAt

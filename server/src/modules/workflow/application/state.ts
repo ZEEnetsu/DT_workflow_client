@@ -147,6 +147,8 @@ interface VendorFlow {
   winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string; poNumber?: string
   /** Server-set when the winner changes; drives the "order not sent" reminder. */
   winnerChosenAt?: string
+  /** 'Direct' orders one vendor at an agreed price without RFQs; absent means the RFQ flow. */
+  sourcing?: 'RFQ' | 'Direct'
 }
 interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
 const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
@@ -157,6 +159,7 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
   const route = proposed.ppc?.route
   if (!['Unassigned', 'In-house', 'Vendor'].includes(String(route))) throw new DomainError('invalid', 'Choose Unassigned, In-house, or Vendor.')
   if (before.ppc.route !== route) {
+    if ((before.ppc.vendor as VendorFlow | undefined)?.orderSentAt) throw new DomainError('conflict', 'The purchase order was sent, so the route can no longer change.')
     const ppc = route === 'Vendor' ? { route, vendor: defaultVendor() } : route === 'In-house' ? { route, material: defaultMaterial() } : { route: 'Unassigned' }
     const candidate = route === 'Vendor' ? { route, vendor: proposed.ppc.vendor ?? defaultVendor() } : route === 'In-house' ? { route, material: proposed.ppc.material ?? defaultMaterial() } : ppc
     // Validate against a clean route so old actions are cleared but newly entered fields survive.
@@ -164,10 +167,21 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
   }
   if (route === 'Vendor') {
     const old = before.ppc.vendor as VendorFlow | undefined
-    const flow = proposed.ppc.vendor as VendorFlow | undefined
-    if (!flow || !Array.isArray(flow.selectedVendorCodes) || !Array.isArray(flow.quotes)) throw new DomainError('invalid', 'Vendor route details are missing.')
+    const submitted = proposed.ppc.vendor as VendorFlow | undefined
+    if (!submitted || !Array.isArray(submitted.selectedVendorCodes) || !Array.isArray(submitted.quotes)) throw new DomainError('invalid', 'Vendor route details are missing.')
+    const sourcing = submitted.sourcing ?? 'RFQ'
+    if (sourcing !== 'RFQ' && sourcing !== 'Direct') throw new DomainError('invalid', 'Choose RFQ or Direct order.')
+    const previous = old?.sourcing ?? 'RFQ'
+    if (sourcing !== previous) {
+      if (old?.orderSentAt) throw new DomainError('forbidden', 'The sent purchase order is final.')
+      if (sourcing === 'Direct' && Object.keys(old?.rfqSentTo ?? {}).length) throw new DomainError('conflict', 'RFQs were already emailed for this part; continue with quotations.')
+    }
+    const direct = sourcing === 'Direct'
+    // Leaving a direct order drops its agreed price: quotations must come from RFQ replies.
+    const flow: VendorFlow = previous === 'Direct' && !direct && !old?.orderSentAt ? { ...submitted, quotes: [], winningVendorCode: undefined } : submitted
     const codes = flow.selectedVendorCodes.filter(Boolean)
     if (codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose no more than five distinct vendors.')
+    if (direct && codes.length > 1) throw new DomainError('invalid', 'A direct order uses one vendor.')
     if (codes.some((code) => !vendors.some((vendor) => vendor.code === code))) throw new DomainError('invalid', 'Choose vendors from the directory.')
     // Vendors already on the part may since have been deleted; only newly chosen ones must be active.
     const added = codes.filter((code) => !old?.selectedVendorCodes?.includes(code))
@@ -176,16 +190,19 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     for (const key of ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber'] as const) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
     if (old?.orderSentAt && (!same(flow.quotes, old.quotes) || flow.winningVendorCode !== old.winningVendorCode)) throw new DomainError('forbidden', 'The sent purchase order is final.')
     for (const quote of flow.quotes) {
-      if (!codes.includes(quote.vendorCode) || !flow.rfqSentTo?.[quote.vendorCode]) throw new DomainError('invalid', 'A quotation needs a vendor who received the RFQ.')
+      if (!codes.includes(quote.vendorCode)) throw new DomainError('invalid', direct ? 'A direct-order price belongs to the chosen vendor.' : 'A quotation needs a vendor who received the RFQ.')
+      if (!direct && !flow.rfqSentTo?.[quote.vendorCode]) throw new DomainError('invalid', 'A quotation needs a vendor who received the RFQ.')
       if (quote.price && (!Number.isFinite(Number(quote.price)) || Number(quote.price) < 0)) throw new DomainError('invalid', 'Quotation price must be non-negative.')
       if (quote.expectedDate && !/^\d{4}-\d{2}-\d{2}$/.test(quote.expectedDate)) throw new DomainError('invalid', 'Quotation delivery date is invalid.')
     }
+    // A direct order's vendor wins as soon as its price is agreed; the server decides, not the client.
+    if (direct && !old?.orderSentAt) flow.winningVendorCode = codes[0] && flow.quotes.some((quote) => quote.vendorCode === codes[0] && quote.price) ? codes[0] : undefined
     if (flow.winningVendorCode && (!codes.includes(flow.winningVendorCode) || !flow.quotes.some((quote) => quote.vendorCode === flow.winningVendorCode && quote.price))) throw new DomainError('invalid', 'The winning vendor needs a recorded price.')
     if (!old?.orderSentAt && flow.deliveryStatus !== 'Not ordered') throw new DomainError('invalid', 'Delivery tracking begins after the order is sent.')
     if (!['Not ordered', 'Ordered', 'In transit', 'Delayed', 'Delivered'].includes(flow.deliveryStatus)) throw new DomainError('invalid', 'Invalid delivery status.')
-    const { winnerChosenAt: _submitted, ...vendor } = flow
-    const chosenAt = !flow.winningVendorCode ? undefined : flow.winningVendorCode === old?.winningVendorCode ? old?.winnerChosenAt : new Date().toISOString()
-    return { ...proposed, ppc: { route, vendor: { ...vendor, selectedVendorCodes: codes, ...(chosenAt ? { winnerChosenAt: chosenAt } : {}) } } }
+    const { winnerChosenAt: _submitted, winningVendorCode, sourcing: _sourcing, ...vendor } = flow
+    const chosenAt = !winningVendorCode ? undefined : winningVendorCode === old?.winningVendorCode ? old?.winnerChosenAt : new Date().toISOString()
+    return { ...proposed, ppc: { route, vendor: { ...vendor, selectedVendorCodes: codes, ...(winningVendorCode ? { winningVendorCode } : {}), ...(direct ? { sourcing } : {}), ...(chosenAt ? { winnerChosenAt: chosenAt } : {}) } } }
   }
   if (route === 'In-house') {
     const material = proposed.ppc.material as MaterialFlow | undefined

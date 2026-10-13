@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, ArrowUpRight, Check, Plus, Trash2, X } from 'lucide-react'
 import type { Vendor } from '../../domain/types'
@@ -7,12 +7,11 @@ import { BusyIcon, Field, PageHeading, RecordHistory, SearchBox, shortDate, Stat
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters } from '../../shared/components/Filters'
+import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
 import { createVendor, deleteVendor, listVendors, saveVendor, trimmed, type NewVendor, type VendorDirectory } from './vendors-api'
 
 const emptyForm: NewVendor = { name: '', email: '', phone: '', gstNumber: '', city: '', address: '', categories: [], contactPerson: '', alternatePhone: '', preferenceRank: null, machines: {}, qualityRating: null, deliveryRating: null, areaOfWork: '', remarks: '' }
-const fieldClass = 'w-full rounded-xl bg-input px-3 py-2.5 text-sm text-ink outline outline-1 outline-line focus:outline-accent'
-const dialogClass = 'fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] overflow-auto rounded-2xl bg-surface p-5 text-ink shadow-xl backdrop:bg-black/55 md:p-6'
 const fieldLabels: Record<string, string> = {
   name: 'Company name', email: 'Email', phone: 'Phone', gstNumber: 'GST number', city: 'City', address: 'Address', status: 'Status',
   categories: 'Vendor type', contactPerson: 'Contact person', alternatePhone: 'Alternate phone', preferenceRank: 'Preference rank', machines: 'Machines',
@@ -69,11 +68,6 @@ function VendorFields({ fields, onChange, phoneRequired }: { fields: NewVendor; 
   </>
 }
 
-function useModal(onClose: () => void, busy: boolean) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => { dialog.current?.showModal() }, [])
-  return { ref: dialog, onCancel: (event: React.SyntheticEvent) => { event.preventDefault(); if (!busy) onClose() } }
-}
 
 export function VendorCreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (vendor: Vendor) => void }) {
   const [fields, setFields] = useState(emptyForm)

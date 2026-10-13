@@ -1,4 +1,4 @@
-import { plural, type Notice } from './notice.js'
+import { partList, plural, type Notice } from './notice.js'
 
 interface Machine { code: string; name: string }
 const label = (machine: Machine) => `${machine.code} · ${machine.name}`
@@ -27,6 +27,14 @@ export const handoffs = {
       title: `MFG part list imported for ${label(machine)}`, body: `${actor} imported ${plural(added + updated, 'part')} (${counts}). Parts become ready to plan as drawings arrive.`,
     }] : [director]
   },
+
+  /** Parts added by hand, one notice per machine per day for the other role, listing today's additions. */
+  partsAdded: (machine: Machine, role: 'designer' | 'director', actor: string, partNos: string[], day: string): Notice => ({
+    role, kind: 'update', type: 'parts-added', severity: 'info', machineCode: machine.code, dedupeKey: `parts-added:${machine.code}:${day}`,
+    link: role === 'designer' ? '/designer' : `/director/projects/${machine.code}`,
+    title: `Parts added to ${label(machine)}`,
+    body: `${actor} added ${partList(partNos)}.${role === 'designer' ? ' Attach PDF drawings to the MFG parts.' : ''}`,
+  }),
 
   /** One notice per machine per day; each upload refreshes the count and marks it unread again. */
   drawingsReady: (machine: Machine, count: number, day: string): Notice => ({

@@ -41,3 +41,16 @@ export async function previewLegacyMigration(form: FormData): Promise<{ id: stri
 export async function commitLegacyMigration(id: string, reason: string) {
   return checked(await fetch(`/api/setup/migration/${encodeURIComponent(id)}/commit`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })).then((response) => response.json())
 }
+
+export interface AssemblyChoice { code: string; name: string; nextPartNo: string | null }
+export interface NewPart {
+  kind: PartKind; partNo: string; partName: string; assemblyName: string; priority: 'Urgent' | 'High' | 'Normal'; quantity: number; material: string
+  hardening: string; surfaceTreatment: string; drawnBy: string
+}
+/** The machine's assemblies with their next free part numbers, for the Add part form. */
+export async function listAssemblies(machineCode: string): Promise<{ assemblies: AssemblyChoice[]; nextAssemblyCode: string | null }> {
+  return checked(await fetch(`/api/machines/${encodeURIComponent(machineCode)}/assemblies`, { credentials: 'same-origin' })).then((response) => response.json())
+}
+export async function createPart(machineCode: string, part: NewPart): Promise<{ part: Part }> {
+  return checked(await fetch(`/api/machines/${encodeURIComponent(machineCode)}/parts`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(part) })).then((response) => response.json())
+}

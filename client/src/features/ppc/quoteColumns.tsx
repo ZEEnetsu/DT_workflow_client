@@ -3,6 +3,7 @@ import type { Part, Vendor, VendorFlow } from '../../domain/types'
 import { money, shortDate, StatusBadge } from '../../shared/components/ui'
 import type { SheetColumn } from '../../shared/sheet/useSheet'
 import { vendorPickerOrder } from '../../domain/vendor-fields'
+import { isDirect, tidyDirect } from '../../domain/model'
 
 /** The picker's second line: code, city, register types and ratings, skipping what is not recorded. */
 export const vendorDetailLine = (vendor: Vendor) => vendor.deletedAt
@@ -15,8 +16,10 @@ const codesOf = (part: Part) => part.ppc.vendor?.selectedVendorCodes ?? []
 const slotCode = (part: Part, slot: number) => codesOf(part)[slot] ?? ''
 const quoteOf = (part: Part, code: string) => part.ppc.vendor?.quotes.find((quote) => quote.vendorCode === code)
 const sentTo = (part: Part, code: string) => !!code && !!part.ppc.vendor?.rfqSentTo?.[code]
+// Every edit re-derives a direct order's winner, so the sheet shows what the server will save.
 const withVendor = (part: Part, patch: Partial<VendorFlow>): Part =>
-  part.ppc.vendor ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor, ...patch } } } : part
+  part.ppc.vendor ? { ...part, ppc: { ...part.ppc, vendor: tidyDirect({ ...part.ppc.vendor, ...patch }) } } : part
+const direct = (part: Part) => isDirect(part.ppc.vendor)
 const onVendorRoute = (part: Part) => part.ppc.route === 'Vendor' && !!part.ppc.vendor
 const orderLock = (part: Part) => part.ppc.vendor?.orderSentAt ? 'The order has been sent; the winning quotation is final.' : null
 const winnerOf = (part: Part) => part.ppc.vendor?.winningVendorCode ?? ''
@@ -28,7 +31,7 @@ export function lowestPrice(part: Part): number | undefined {
 }
 
 /** Fields this page edits, for its sheet history view. */
-export const isQuoteField = (field: string) => ['RFQ vendors', 'RFQ sent', 'RFQ sent to', 'Winning vendor', 'Order sent'].includes(field) || field.startsWith('Quote ')
+export const isQuoteField = (field: string) => ['Sourcing', 'RFQ vendors', 'RFQ sent', 'RFQ sent to', 'Winning vendor', 'Order sent'].includes(field) || field.startsWith('Quote ')
 
 /**
  * Quotation sheet columns, in apply order: each slot's vendor before its price, then the winner
@@ -46,11 +49,31 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     return vendor ? `${vendor.name} (${vendor.code})${vendor.deletedAt ? ' · deleted' : ''}` : code ? code : 'No vendor'
   }
 
+  // RFQ asks up to five vendors for quotations; a direct order goes to one vendor at an agreed price.
+  const sourcingColumn: SheetColumn = {
+    key: 'sourcing', field: 'Sourcing', label: 'Sourcing', kind: 'select',
+    applies: onVendorRoute,
+    lockReason: (part) => part.ppc.vendor?.orderSentAt ? 'The order has been sent.' : !direct(part) && part.ppc.vendor?.rfqSentAt ? 'RFQs were already emailed; continue with quotations.' : null,
+    options: () => ['RFQ', 'Direct'],
+    optionLabel: (value) => value === 'Direct' ? 'Direct order' : 'RFQ',
+    get: (part) => direct(part) ? 'Direct' : 'RFQ',
+    set: (part, value) => {
+      const flow = part.ppc.vendor
+      if (!flow || (value === 'Direct') === direct(part)) return part
+      // Direct keeps the first vendor; going back to quotations drops the agreed price.
+      if (value === 'Direct') return withVendor(part, { sourcing: 'Direct', selectedVendorCodes: flow.selectedVendorCodes.filter(Boolean).slice(0, 1) })
+      return withVendor(part, { sourcing: undefined, quotes: [], winningVendorCode: undefined })
+    },
+    display: (part) => direct(part) ? <StatusBadge tone="purple">Direct order</StatusBadge> : <span>RFQ</span>,
+  }
+
   const vendorColumn = (slot: number): SheetColumn => ({
     key: `vendor.${slot}`, field: 'RFQ vendors', label: `Vendor ${slot + 1}`, kind: 'select', className: 'quote-slot',
     applies: onVendorRoute,
-    // Each vendor locks once its own RFQ is out; empty and unsent slots stay open.
-    lockReason: (part) => sentTo(part, slotCode(part, slot)) ? `RFQ sent to this vendor on ${shortDate(part.ppc.vendor?.rfqSentTo?.[slotCode(part, slot)])}.` : null,
+    // Each vendor locks once its own RFQ is out; empty and unsent slots stay open. A direct order uses slot 1 only.
+    lockReason: (part) => direct(part)
+      ? slot > 0 ? 'A direct order uses one vendor.' : orderLock(part)
+      : sentTo(part, slotCode(part, slot)) ? `RFQ sent to this vendor on ${shortDate(part.ppc.vendor?.rfqSentTo?.[slotCode(part, slot)])}.` : null,
     // A vendor can fill only one slot per part; deleted vendors cannot be chosen again.
     // Job-work vendors come first, by the Director's preference rank; nobody is hidden.
     options: (part) => ['', ...vendors.filter((vendor) => !vendor.deletedAt).sort(vendorPickerOrder).map((vendor) => vendor.code).filter((code) => !codesOf(part).some((taken, index) => index !== slot && taken === code))],
@@ -59,6 +82,12 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     get: (part) => slotCode(part, slot),
     // Keeps other slots in place (gaps allowed while editing); the save compacts them.
     set: (part, value) => {
+      // Changing a direct order's vendor carries the agreed price and date over to the new vendor.
+      if (direct(part)) {
+        const next = String(value)
+        const quote = part.ppc.vendor?.quotes[0]
+        return withVendor(part, { selectedVendorCodes: next ? [next] : [], quotes: next && quote ? [{ ...quote, vendorCode: next }] : [] })
+      }
       const codes = Array.from({ length: Math.max(codesOf(part).length, slot + 1) }, (_, index) => codesOf(part)[index] ?? '')
       codes[slot] = String(value)
       while (codes.length && !codes[codes.length - 1]) codes.pop()
@@ -72,6 +101,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     field: (part) => `Quote ${slotCode(part, slot)} price`,
     applies: (part) => onVendorRoute(part) && !!slotCode(part, slot),
     lockReason: (part) => {
+      if (direct(part)) return orderLock(part)
       if (!sentTo(part, slotCode(part, slot))) return 'Send the RFQ to this vendor first. Prices are recorded from vendor replies.'
       return winnerOf(part) === slotCode(part, slot) ? orderLock(part) : null
     },
@@ -97,7 +127,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
   const winnerColumn: SheetColumn = {
     key: 'winner', field: 'Winning vendor', label: 'Winner', kind: 'select', className: 'quote-slot',
     applies: onVendorRoute,
-    lockReason: orderLock,
+    lockReason: (part) => orderLock(part) ?? (direct(part) ? 'A direct order goes to its chosen vendor once the price is entered.' : null),
     // Only vendors with a recorded price can win.
     options: (part) => ['', ...codesOf(part).filter((code) => code && quoteOf(part, code)?.price)],
     optionLabel: (code) => code ? vendorLabel(code) : 'No winner yet',
@@ -106,7 +136,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     set: (part, value) => withVendor(part, { winningVendorCode: String(value) || undefined }),
     display: (part) => winnerOf(part)
       ? <StatusBadge tone={part.ppc.vendor?.orderSentAt ? 'green' : 'purple'}>{vendors.find((vendor) => vendor.code === winnerOf(part))?.name ?? winnerOf(part)}</StatusBadge>
-      : <span className={tw('muted-cell')}>Choose winner</span>,
+      : <span className={tw('muted-cell')}>{direct(part) ? 'Enter the price' : 'Choose winner'}</span>,
   }
 
   const deliveryColumn: SheetColumn = {
@@ -125,5 +155,5 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     },
   }
 
-  return [...VENDOR_SLOTS.flatMap((slot) => [vendorColumn(slot), priceColumn(slot)]), winnerColumn, deliveryColumn]
+  return [sourcingColumn, ...VENDOR_SLOTS.flatMap((slot) => [vendorColumn(slot), priceColumn(slot)]), winnerColumn, deliveryColumn]
 }

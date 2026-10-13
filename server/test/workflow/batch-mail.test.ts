@@ -28,6 +28,12 @@ function orderPart(n: number, code = 'VEN-001') {
   value.ppc.vendor = { selectedVendorCodes: [code], rfqSentTo: { [code]: '2026-10-01T00:00:00Z' }, quotes: [{ vendorCode: code, price: String(n * 500), expectedDate: `2026-10-${10 + n}` }], winningVendorCode: code, orderDate: '', deliveryStatus: 'Not ordered' }
   return value
 }
+/** One vendor at an agreed price, no RFQ: the direct-order path. */
+function directPart(n: number, code = 'VEN-001') {
+  const value = part(n, [code])
+  value.ppc.vendor = { sourcing: 'Direct', selectedVendorCodes: [code], quotes: [{ vendorCode: code, price: String(n * 300), expectedDate: `2026-11-${10 + n}` }], winningVendorCode: code, orderDate: '', deliveryStatus: 'Not ordered' }
+  return value
+}
 async function setup(parts: PartRecord[], redirectTo?: string, mail?: MailDeps) {
   const state = { ...emptyState(), machines: demoMachines }; state.parts = parts
   state.vendors = state.vendors.map((vendor, i) => ({ ...vendor, email: `vendor-${i + 1}@supplier.test` }))
@@ -39,6 +45,22 @@ async function setup(parts: PartRecord[], redirectTo?: string, mail?: MailDeps) 
 }
 
 describe('combined vendor mail', () => {
+  it('orders direct parts without RFQs: never in an RFQ batch, PO through single and combined sends', async () => {
+    const test = await setup([directPart(1), directPart(2, 'VEN-002'), part(3)])
+    const rfqs = (await test.request('rfq')).json()
+    expect(rfqs.results.flatMap((result: { partIds: string[] }) => result.partIds)).toEqual([part(3).id])
+    expect((await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: directPart(1).id } })).json().error).toBe('Direct orders do not send RFQs.')
+    const single = await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: directPart(1).id } })
+    expect(single.json().poNumber).toMatch(/^PO-\d{6}-\d{2}$/)
+    const bulk = (await test.request('order')).json()
+    expect(bulk.results.flatMap((result: { partIds: string[] }) => result.partIds)).toEqual([directPart(2).id])
+    const state = test.database.getState()
+    expect(state.parts.filter((item) => (item.ppc.vendor as { orderSentAt?: string }).orderSentAt).map((item) => item.id).sort()).toEqual([directPart(1).id, directPart(2).id])
+    const orders = test.mailer.sent.filter((mail) => mail.subject.includes('PO-'))
+    expect(orders).toHaveLength(2)
+    expect(orders[0].text).toContain('as agreed')
+  })
+
   const yy = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: '2-digit' }).format(new Date())
 
   it('numbers purchase orders in sequence across bulk and single sends, keeping a number through a failed single send', async () => {

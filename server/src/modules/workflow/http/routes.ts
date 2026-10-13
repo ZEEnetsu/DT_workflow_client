@@ -16,6 +16,7 @@ import { imageType } from '../application/workbook-pictures.js'
 import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
+import { addPart, assembliesOf } from '../application/add-part.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
@@ -58,7 +59,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const auth = requireAuth(request)
     if (auth.permissions.includes('parts.design:write')) {
       if (auth.permissions.includes('parts.planning:write')) return state
-      return { ...state, parts: state.parts.map((part) => ({ ...part, ppc: { route: 'Unassigned' } })), vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer') }
+      return { ...state, parts: state.parts.map((part) => ({ ...part, ppc: { route: 'Unassigned' } })), vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer' || (event.role === 'Director' && !!event.partId)) }
     }
     const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing)
     const ids = new Set(parts.map((part) => part.id))
@@ -70,6 +71,16 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       return partIds.every((id) => ids.has(id))
     }) }
   })
+
+  app.get('/machines/:code/assemblies', { preHandler: requirePermission('parts:create') }, async (request) => {
+    const machineCode = machineOf((request.params as { code: string }).code)
+    const { state } = await readState(pool)
+    if (!state.machines.some((machine) => machine.code === machineCode && machine.status !== 'Draft')) throw new DomainError('not_found', 'Publish the project before adding parts.')
+    return assembliesOf(state, machineCode)
+  })
+
+  app.post('/machines/:code/parts', { preHandler: requirePermission('parts:create') }, async (request) =>
+    addPart(pool, requireAuth(request), machineOf((request.params as { code: string }).code), request.body))
 
   app.post('/parts/batch', async (request) => {
     const auth = requireAuth(request)

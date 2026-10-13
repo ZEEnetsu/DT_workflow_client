@@ -32,6 +32,7 @@ function trackedFields(part: Part): Record<string, unknown> {
     'STEP file': part.step?.name,
     'Part preview': part.preview?.name,
     'Route': part.ppc.route,
+    'Sourcing': part.ppc.route === 'Vendor' ? vendor?.sourcing === 'Direct' ? 'Direct order' : 'RFQ' : undefined,
     'RFQ vendors': vendorCodes,
     'RFQ subject': vendor?.rfqSubject,
     'RFQ message': vendor?.rfqBody,
@@ -60,8 +61,10 @@ export function changesBetween(before: Part, after: Part): Change[] {
     if (before[key]?.id !== after[key]?.id) replaced.add(label)
   }
   const display = (field: string, value: unknown) => /^Quote .+ price$/.test(field) && !blank(value) ? `₹${value}` : clean(value)
+  // Switching to a direct order keeps one vendor; dropping the others is part of that choice.
+  const toDirect = isDirect(after.ppc.vendor) && !isDirect(before.ppc.vendor)
   return fields.filter((field) => !(blank(a[field]) && blank(b[field])) && JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null) || replaced.has(field))
-    .map((field) => ({ field, before: display(field, a[field]), after: display(field, b[field]), ...(a[field] === '—' ? { beforeEmpty: false } : {}) }))
+    .map((field) => ({ field, before: display(field, a[field]), after: display(field, b[field]), ...(a[field] === '—' ? { beforeEmpty: false } : {}), ...(toDirect && field === 'RFQ vendors' ? { planned: true } : {}) }))
 }
 
 const materialSteps = ['Needed', 'Ordered', 'Received']
@@ -81,7 +84,8 @@ const systemDefaults: Record<string, string> = {
  * A reason is needed only when a value someone already set is overwritten.
  * First-time entries, system defaults and normal forward status steps are free.
  */
-export function requiresReason({ field, before, after, beforeEmpty }: Change): boolean {
+export function requiresReason({ field, before, after, beforeEmpty, planned }: Change): boolean {
+  if (planned) return false
   if (['PDF drawing', 'STEP file', 'Part preview'].includes(field)) return !(beforeEmpty ?? before === '—')
   if (beforeEmpty ?? before === '—') return false
   if (before === after && beforeEmpty === undefined) return false
@@ -89,6 +93,8 @@ export function requiresReason({ field, before, after, beforeEmpty }: Change): b
   if (field === 'Delivery status') return !(deliveryNextSteps[before] ?? []).includes(after)
   if (systemDefaults[field] === before) return false
   if (field === 'RFQ message' && before === 'Please quote for this part.') return false
+  // Choosing RFQ or a direct order is a planning choice; a dropped price is still its own correction.
+  if (field === 'Sourcing') return false
   // Adding vendors (or RFQ recipients) is a first entry for the new ones; removing needs a reason.
   if (field === 'RFQ vendors' || field === 'RFQ sent to') {
     const selected = after.split(', ')
@@ -140,7 +146,9 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
       const dropped = Object.keys(before?.ppc.vendor?.rfqSentTo ?? {}).find((code) => !codes.includes(code))
       if (dropped) issues.push({ field: 'RFQ vendors', message: `${dropped} already received the RFQ and cannot be removed. Change the route to restart.` })
       const sentTo = vendor.rfqSentTo ?? {}
-      const earlyQuote = vendor.quotes.find((quote) => quote.price && !sentTo[quote.vendorCode])
+      if (isDirect(vendor) && codes.length > 1) issues.push({ field: 'RFQ vendors', message: 'A direct order uses one vendor.' })
+      // A direct order's price is agreed with its vendor; quotations need the RFQ first.
+      const earlyQuote = isDirect(vendor) ? undefined : vendor.quotes.find((quote) => quote.price && !sentTo[quote.vendorCode])
       if (earlyQuote) issues.push({ field: `Quote ${earlyQuote.vendorCode} price`, message: 'Record a price after this vendor has received the RFQ.' })
       const winner = vendor.winningVendorCode
       if (winner && !codes.includes(winner)) issues.push({ field: 'Winning vendor', message: 'Choose a winning vendor from the RFQ recipients.' })
@@ -196,8 +204,21 @@ function tidyVendor(part: Part): Part {
   if (!vendor) return part
   const codes = vendor.selectedVendorCodes.filter(Boolean)
   const quotes = vendor.quotes.filter((quote) => codes.includes(quote.vendorCode))
-  if (codes.length === vendor.selectedVendorCodes.length && quotes.length === vendor.quotes.length) return part
-  return { ...part, ppc: { ...part.ppc, vendor: { ...vendor, selectedVendorCodes: codes, quotes } } }
+  const tidied = tidyDirect({ ...vendor, selectedVendorCodes: codes, quotes })
+  if (JSON.stringify(tidied) === JSON.stringify(vendor)) return part
+  return { ...part, ppc: { ...part.ppc, vendor: tidied } }
+}
+
+export const isDirect = (flow?: VendorFlow) => flow?.sourcing === 'Direct'
+
+/** A direct order's vendor wins once its price is agreed, as the server decides; RFQ flows are unchanged. */
+export function tidyDirect(flow: VendorFlow): VendorFlow {
+  if (!isDirect(flow) || flow.orderSentAt) return flow
+  const vendor = flow.selectedVendorCodes.find(Boolean)
+  const winner = vendor && flow.quotes.some((quote) => quote.vendorCode === vendor && quote.price) ? vendor : undefined
+  if (winner === flow.winningVendorCode) return flow
+  const { winningVendorCode: _old, ...rest } = flow
+  return winner ? { ...rest, winningVendorCode: winner } : rest
 }
 
 export interface CommitOptions {
@@ -250,8 +271,9 @@ export function winningQuote(flow: VendorFlow): Quote | undefined {
   return flow.quotes.find((quote) => quote.vendorCode === flow.winningVendorCode)
 }
 
-/** Chosen vendors that have not had an RFQ yet. */
+/** Chosen vendors that have not had an RFQ yet; a direct order never sends RFQs. */
 export function unsentVendors(flow: VendorFlow): string[] {
+  if (isDirect(flow)) return []
   return flow.selectedVendorCodes.filter((code) => code && !flow.rfqSentTo?.[code])
 }
 
@@ -261,7 +283,7 @@ export function orderBlocker(part: Part): string | null {
   const flow = part.ppc.vendor
   if (part.ppc.route !== 'Vendor' || !flow) return 'This part is not on the vendor route.'
   if (flow.orderSentAt) return 'The order has already been sent.'
-  if (!flow.winningVendorCode) return 'Choose a winning quotation first.'
+  if (!flow.winningVendorCode) return isDirect(flow) ? 'Choose the vendor and unit price first.' : 'Choose a winning quotation first.'
   const quote = winningQuote(flow)
   if (!quote?.price) return 'The winning vendor needs a price.'
   if (!quote.expectedDate) return 'Add the delivery date on Get quotation.'
@@ -332,6 +354,7 @@ export function partStatus(part: Part): string {
   const flow = part.ppc.vendor
   if (flow?.deliveryStatus === 'Delivered') return 'Delivered'
   if (flow?.orderSentAt) return flow.deliveryStatus
+  if (isDirect(flow)) return flow?.winningVendorCode ? 'Ready to order' : 'Direct order'
   if (flow?.winningVendorCode) return 'Winner selected'
   if (flow?.rfqSentAt) return 'Awaiting quote decision'
   return 'Choose vendors'

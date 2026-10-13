@@ -12,7 +12,7 @@ import { getPrivate } from '../infrastructure/private-files.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 
-interface VendorFlow { selectedVendorCodes: string[]; rfqSentAt?: string; rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string }
+interface VendorFlow { sourcing?: 'RFQ' | 'Direct'; selectedVendorCodes: string[]; rfqSentAt?: string; rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string }
 const flowOf = (part: PartRecord): VendorFlow => {
   const flow = part.ppc.vendor as VendorFlow | undefined
   if (part.kind !== 'MFG' || part.ppc.route !== 'Vendor' || !part.drawing || !flow) throw new DomainError('invalid', 'This MFG part is not ready for vendor mail.')
@@ -49,6 +49,7 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
     let response: SendResponse
     let poNumber: string | undefined
     if (kind === 'RFQ') {
+      if (flow.sourcing === 'Direct') throw new DomainError('invalid', 'Direct orders do not send RFQs.')
       const codes = flow.selectedVendorCodes.filter((code) => code && !flow.rfqSentTo?.[code])
       if (!codes.length || codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose one to five unsent vendors.')
       response = await sendRfqEmails(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipients: codes.map((code) => vendorOf(state.vendors, code)) }, uploads)
@@ -56,7 +57,8 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
       if (flow.orderSentAt) throw new DomainError('conflict', 'The order was already sent.')
       const winner = flow.winningVendorCode
       const quote = flow.quotes.find((item) => item.vendorCode === winner)
-      if (!winner || !flow.rfqSentTo?.[winner] || !quote?.price || !quote.expectedDate) throw new DomainError('invalid', 'Choose an RFQ recipient with a priced quotation and delivery date.')
+      // A direct order goes to its one vendor at the agreed price; otherwise the winner must have had the RFQ.
+      if (!winner || (flow.sourcing !== 'Direct' && !flow.rfqSentTo?.[winner]) || !quote?.price || !quote.expectedDate) throw new DomainError('invalid', flow.sourcing === 'Direct' ? 'Choose the vendor, unit price and delivery date first.' : 'Choose an RFQ recipient with a priced quotation and delivery date.')
       const recipient = vendorOf(state.vendors, winner)
       // The number is held for this part until the order is sent, so a failed send retries with the same number.
       poNumber = await withLockedState(pool, async (latest) => {

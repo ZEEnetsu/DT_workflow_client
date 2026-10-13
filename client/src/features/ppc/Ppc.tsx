@@ -17,6 +17,7 @@ import {
 import { demoUsers } from "../../data/demo";
 import { groupPartsByAssembly } from "../../domain/grouping";
 import {
+  isDirect,
   partStatus,
   unsentVendors,
   winningQuote,
@@ -69,6 +70,8 @@ function statusTone(
 
 function vendorSummary(flow: VendorFlow): string {
   if (flow.orderSentAt) return "Order sent";
+  if (isDirect(flow))
+    return flow.winningVendorCode ? "Direct order · ready" : "Direct order";
   if (flow.winningVendorCode) return "Winner locked";
   const unsent = unsentVendors(flow).length;
   if (unsent) return `${unsent} RFQ${unsent === 1 ? "" : "s"} to send`;
@@ -81,7 +84,7 @@ const ppcFilterFields: FilterField<Part>[] = [
   { key: "assembly", label: "Assembly", values: (part) => part.assemblyName },
   { key: "priority", label: "Priority", values: (part) => part.priority, order: ["Urgent", "High", "Normal"] },
   { key: "route", label: "Route", values: (part) => part.ppc.route, order: ["Unassigned", "In-house", "Vendor"] },
-  { key: "status", label: "Status", values: (part) => partStatus(part), order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Ordered", "In transit", "Delayed", "Delivered"] },
+  { key: "status", label: "Status", values: (part) => partStatus(part), order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Direct order", "Ready to order", "Ordered", "In transit", "Delayed", "Delivered"] },
   { key: "materialStatus", label: "Material status", values: (part) => part.ppc.route === "In-house" ? part.ppc.material?.status : "", order: ["Needed", "Ordered", "Received"] },
   { key: "mechanist", label: "Mechanist", values: (part) => part.ppc.route === "In-house" ? part.ppc.material?.assignedMachinist : "" },
   { key: "delivery", label: "Delivery status", values: (part) => part.ppc.route === "Vendor" ? part.ppc.vendor?.deliveryStatus : "", order: ["Not ordered", "Ordered", "In transit", "Delayed", "Delivered"] },
@@ -497,11 +500,13 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
           <div className={tw("subsection-title")}>
             <span>{flow.selectedVendorCodes.length}</span>
             <div>
-              <h4>Chosen vendors</h4>
-              <p>
-                {Object.keys(flow.rfqSentTo ?? {}).length} of{" "}
-                {flow.selectedVendorCodes.length} have received the RFQ
-              </p>
+              <h4>{isDirect(flow) ? "Direct order" : "Chosen vendors"}</h4>
+              {!isDirect(flow) && (
+                <p>
+                  {Object.keys(flow.rfqSentTo ?? {}).length} of{" "}
+                  {flow.selectedVendorCodes.length} have received the RFQ
+                </p>
+              )}
             </div>
           </div>
           {flow.selectedVendorCodes.length ? (

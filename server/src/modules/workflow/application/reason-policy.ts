@@ -18,6 +18,8 @@ const defaultMessages = [
 export function correction(field: string, before: unknown, after: unknown): boolean {
   if (equal(before, after) || emptyValue(before)) return false
   if (field === 'route' && before === 'Unassigned') return false
+  // Choosing RFQ or direct ordering is a planning choice; a dropped price is still its own correction.
+  if (field === 'vendor.sourcing') return false
   if (field === 'material.status') {
     const steps = ['Needed', 'Ordered', 'Received']
     return !(steps.indexOf(String(before)) >= 0 && steps.indexOf(String(after)) > steps.indexOf(String(before)))
@@ -37,9 +39,12 @@ export function partCorrections(before: PartRecord, after: PartRecord): string[]
     if (correction('route', before.ppc.route, after.ppc.route)) found.push('route')
     return found
   }
+  // Switching to a direct order keeps one vendor; dropping the others is part of that choice.
+  const toDirect = record(after.ppc.vendor).sourcing === 'Direct' && record(before.ppc.vendor).sourcing !== 'Direct'
   for (const group of ['vendor', 'material']) {
     const a = record(before.ppc[group]), b = record(after.ppc[group])
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (toDirect && group === 'vendor' && key === 'selectedVendorCodes') continue
       if (key === 'quotes') {
         const quotes = Array.isArray(a.quotes) ? a.quotes.map(record) : []
         const next = Array.isArray(b.quotes) ? b.quotes.map(record) : []

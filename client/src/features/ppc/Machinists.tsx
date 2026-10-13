@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus, Trash2, UserMinus, X } from 'lucide-react'
 import type { Machinist } from '../../domain/types'
 import { BusyIcon, Field, PageHeading, RecordHistory, SearchBox, shortDate } from '../../shared/components/ui'
@@ -6,17 +6,11 @@ import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { tw } from '../../shared/styles/classes'
 import { useDemo } from '../../state/store'
+import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { addMachinist, listMachinists, removeMachinist, type MachinistRoster } from './machinists-api'
 
-const fieldClass = 'w-full rounded-xl bg-input px-3 py-2.5 text-sm text-ink outline outline-1 outline-line focus:outline-accent'
-const dialogClass = 'fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-[480px] overflow-auto rounded-2xl bg-surface p-5 text-ink shadow-xl backdrop:bg-black/55 md:p-6'
 const labels = { name: 'Name', employeeId: 'Employee ID', status: 'Status' }
 
-function useModal(onClose: () => void, busy: boolean) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => { dialog.current?.showModal() }, [])
-  return { ref: dialog, onCancel: (event: React.SyntheticEvent) => { event.preventDefault(); if (!busy) onClose() } }
-}
 
 function AddMachinistDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (machinist: Machinist) => void }) {
   const [name, setName] = useState('')
@@ -24,7 +18,7 @@ function AddMachinistDialog({ onClose, onAdded }: { onClose: () => void; onAdded
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const modal = useModal(onClose, busy)
-  return <dialog {...modal} aria-labelledby="add-machinist-title" className={dialogClass}>
+  return <dialog {...modal} aria-labelledby="add-machinist-title" className={`${dialogClass} max-w-[480px]`}>
     <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-xs font-bold uppercase tracking-widest text-accent">Machinist roster</span><h2 id="add-machinist-title" className="mt-2 text-xl font-bold">Add machinist</h2><p className="mt-2 text-sm text-muted">They can be assigned to in-house parts once raw material is received.</p></div><button type="button" className={tw('icon-button')} aria-label="Close add machinist" disabled={busy} onClick={onClose}><X size={18} /></button></div>
     <form onSubmit={async (event) => { event.preventDefault(); if (busy) return; setBusy(true); setError(''); try { onAdded(await addMachinist(name, employeeId)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not add machinist.') } finally { setBusy(false) } }}>
       <fieldset disabled={busy} className="grid gap-4">
@@ -41,7 +35,7 @@ function RemoveMachinistDialog({ machinist, assigned, onClose, onRemoved }: { ma
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const modal = useModal(onClose, busy)
-  return <dialog {...modal} aria-labelledby="remove-machinist-title" className={dialogClass}>
+  return <dialog {...modal} aria-labelledby="remove-machinist-title" className={`${dialogClass} max-w-[480px]`}>
     <h2 id="remove-machinist-title" className="text-xl font-bold">Remove {machinist.name}?</h2>
     <p className="mt-3 text-sm leading-relaxed text-muted">{machinist.employeeId} can no longer be assigned to new work.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name, marked as removed.` : ''} The history is kept.</p>
     {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
