@@ -1,7 +1,7 @@
 import { tw } from '../styles/classes'
 import { cloneElement, isValidElement, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Clock3, Download, FileText, History, LoaderCircle, Paperclip, Search, Sparkles, X, type LucideIcon } from 'lucide-react'
+import { Clock3, Download, FileText, History, LoaderCircle, Paperclip, Search, X, type LucideIcon } from 'lucide-react'
 import { activityForPart } from '../../domain/model'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
 import type { AppState, Attachment, Change, EmailLog, Part, Priority, Vendor } from '../../domain/types'
@@ -73,9 +73,9 @@ export function BusyIcon({ busy, icon: Icon, size = 16 }: { busy: boolean; icon:
   return busy ? <LoaderCircle size={size} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" /> : <Icon size={size} aria-hidden="true" className="shrink-0" />
 }
 
-export function PageHeading({ eyebrow, title, description, aside }: { eyebrow: string; title: string; description: string; aside?: React.ReactNode }) {
+export function PageHeading({ eyebrow, title, description, aside }: { eyebrow: string; title: string; description?: string; aside?: React.ReactNode }) {
   return <div className={tw("page-heading")}>
-    <div><div className={tw("eyebrow")}>{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>
+    <div><div className={tw("eyebrow")}>{eyebrow}</div><h1>{title}</h1>{description && <p>{description}</p>}</div>
     {aside && <div className={tw("page-heading-aside")}>{aside}</div>}
   </div>
 }
@@ -234,6 +234,3 @@ export function EmailRecordDetail({ email }: { email: EmailLog }) {
   </div>
 }
 
-export function DemoHint({ children }: { children: React.ReactNode }) {
-  return <div className={tw("demo-hint")}><Sparkles size={15} /> <span>{children}</span></div>
-}

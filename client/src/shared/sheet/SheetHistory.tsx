@@ -44,7 +44,7 @@ export function SheetHistoryPanel({ sheet, onJump, onClose, fields: showField = 
 
   return <section className={tw("surface editor-surface")} data-row-editor aria-label="Sheet history">
     <div className={tw("editor-header")}>
-      <div><div className={tw("section-kicker")}>{sheet.toUpperCase()} / SHEET HISTORY</div><h2>Sheet updates <span>· {machineCode}</span></h2><p>Each Save all is one entry. Select a cell change to find it in the sheet.</p></div>
+      <div><div className={tw("section-kicker")}>{sheet.toUpperCase()} / SHEET HISTORY</div><h2>Sheet updates <span>· {machineCode}</span></h2></div>
       <button className={tw("icon-button")} type="button" onClick={onClose} aria-label="Close sheet history"><X size={18} /></button>
     </div>
     <div className={tw("history-block")}>

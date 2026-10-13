@@ -1,4 +1,5 @@
 import type { Vendor } from './types'
+import type { FilterField } from '../shared/components/Filters'
 
 /** The supplier register's tabs; a vendor can be several types. Mirrors the server list. */
 export const VENDOR_CATEGORIES = ['Job work', 'Other job work', 'Raw material', 'Hardware'] as const
@@ -22,3 +23,17 @@ export const vendorPickerOrder = (a: Vendor, b: Vendor) => Number(jobWork(b)) - 
 
 /** "8/10", or a dash when not rated. */
 export const ratingLabel = (rating: number | null | undefined) => rating ? `${rating}/10` : '—'
+
+const ratingBand = (rating: number | null | undefined) => !rating ? '' : rating >= 9 ? '9–10' : rating >= 7 ? '7–8' : '6 or less'
+
+/** Vendor directory filters; `full` adds the Director's ratings and rank. */
+export function vendorFilterFields(full: boolean): FilterField<Vendor>[] {
+  return [
+    { key: 'type', label: 'Type', values: (vendor) => vendor.categories ?? [], order: VENDOR_CATEGORIES },
+    { key: 'city', label: 'City', values: (vendor) => vendor.city },
+    { key: 'machines', label: 'Machines', values: (vendor) => VENDOR_MACHINES.filter((machine) => (vendor.machines?.[machine] ?? 0) > 0), order: VENDOR_MACHINES },
+    { key: 'quality', label: 'Quality rating', values: (vendor) => ratingBand(vendor.qualityRating), order: ['9–10', '7–8', '6 or less'], hidden: !full },
+    { key: 'delivery', label: 'On-time rating', values: (vendor) => ratingBand(vendor.deliveryRating), order: ['9–10', '7–8', '6 or less'], hidden: !full },
+    { key: 'rank', label: 'Rank', values: (vendor) => vendor.preferenceRank ? 'Ranked' : 'Unranked', order: ['Ranked', 'Unranked'], hidden: !full },
+  ]
+}

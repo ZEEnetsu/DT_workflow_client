@@ -22,6 +22,8 @@ import {
   winningQuote,
 } from "../../domain/model";
 import { ScrollableTable } from "../../shared/components/ScrollableTable";
+import { ListHeader } from "../../shared/components/ListHeader";
+import { useListFilters, type FilterField } from "../../shared/components/Filters";
 import {
   SelectionHint,
   SheetCell,
@@ -31,11 +33,10 @@ import {
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
 import { useSheet } from "../../shared/sheet/useSheet";
 import { useDemo } from "../../state/store";
-import { ppcColumns, routeOptions } from "./columns";
-import type { Part, Route, VendorFlow } from "../../domain/types";
+import { ppcColumns } from "./columns";
+import type { Part, VendorFlow } from "../../domain/types";
 import {
   AttachmentButton,
-  DemoHint,
   EmailRecordDetail,
   money,
   PageHeading,
@@ -75,13 +76,21 @@ function vendorSummary(flow: VendorFlow): string {
   return "Choose vendors";
 }
 
+/** Production planning filters: OR within a field, AND across fields. */
+const ppcFilterFields: FilterField<Part>[] = [
+  { key: "assembly", label: "Assembly", values: (part) => part.assemblyName },
+  { key: "priority", label: "Priority", values: (part) => part.priority, order: ["Urgent", "High", "Normal"] },
+  { key: "route", label: "Route", values: (part) => part.ppc.route, order: ["Unassigned", "In-house", "Vendor"] },
+  { key: "status", label: "Status", values: (part) => partStatus(part), order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Ordered", "In transit", "Delayed", "Delivered"] },
+  { key: "materialStatus", label: "Material status", values: (part) => part.ppc.route === "In-house" ? part.ppc.material?.status : "", order: ["Needed", "Ordered", "Received"] },
+  { key: "mechanist", label: "Mechanist", values: (part) => part.ppc.route === "In-house" ? part.ppc.material?.assignedMachinist : "" },
+  { key: "delivery", label: "Delivery status", values: (part) => part.ppc.route === "Vendor" ? part.ppc.vendor?.deliveryStatus : "", order: ["Not ordered", "Ordered", "In transit", "Delayed", "Delivered"] },
+];
+
 export function PpcPage() {
   const { state } = useDemo();
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState("");
-  const [routeFilter, setRouteFilter] = useState<Route | "All routes">(
-    "All routes",
-  );
   const [panel, setPanel] = useState<Panel>(() =>
     searchParams.get("part")
       ? { kind: "part", id: searchParams.get("part")! }
@@ -98,14 +107,13 @@ export function PpcPage() {
       (part) =>
         part.machineCode === machineCode && part.kind === "MFG" && !part.drawing,
     ).length;
-  const visible = ready.filter((part) => {
-    const text =
-      `${part.partNo} ${part.partName} ${part.assemblyName} ${part.material}`.toLowerCase();
-    return (
-      text.includes(search.toLowerCase()) &&
-      (routeFilter === "All routes" || part.ppc.route === routeFilter)
-    );
-  });
+  const searched = ready.filter((part) =>
+    `${part.partNo} ${part.partName} ${part.assemblyName} ${part.material}`
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
+  const filters = useListFilters(ppcFilterFields, searched);
+  const visible = filters.apply(searched);
   const selectedId = panel?.kind === "part" ? panel.id : null;
   const selected = ready.find((part) => part.id === selectedId);
   const groups = groupPartsByAssembly(visible);
@@ -126,6 +134,7 @@ export function PpcPage() {
     if (shownMachine.current === machineCode) return;
     shownMachine.current = machineCode;
     setPanel(null);
+    filters.clear();
   }, [machineCode]);
   useEffect(() => {
     if (!panel) return;
@@ -139,7 +148,7 @@ export function PpcPage() {
 
   const jumpToCell = (partId: string, field: string) => {
     setSearch("");
-    setRouteFilter("All routes");
+    filters.clear();
     sheet.revealCell(partId, field);
   };
 
@@ -148,7 +157,6 @@ export function PpcPage() {
       <PageHeading
         eyebrow={`OPERATIONS / ${machineCode}`}
         title="Production planning"
-        description="Route drawing-ready MFG parts by assembly, manage quotations, and prepare in-house work."
         aside={
           <Link className={tw("button button-secondary")} to="/ppc/vendors">
             <Users size={16} /> Vendor directory <ArrowUpRight size={15} />
@@ -187,39 +195,12 @@ export function PpcPage() {
       </div>
 
       <section className={tw("surface table-surface")}>
-        <div className={tw("surface-topline")}>
-          <div>
-            <span className={tw("section-kicker")}>
-              PRODUCTION QUEUE / {machineCode}
-            </span>
-            <h2>MFG part routing</h2>
-            <p>
-              Parts are grouped by assembly. Set routes, raw material, Mechanist
-              and delivery in the sheet; vendor quotations open in the row
-              workspace.
-            </p>
-          </div>
-        </div>
-        <div className={tw("list-toolbar")}>
-          <div className={tw("toolbar-title")}>
-            <span className={tw("active-dot")} /> Drawing-ready parts{" "}
-            <span className={tw("count-chip")}>{ready.length}</span>
-          </div>
-          <div className={tw("toolbar-right")}>
-            <SearchBox value={search} onChange={setSearch} />
-            <select
-              className={tw("toolbar-select")}
-              value={routeFilter}
-              onChange={(event) =>
-                setRouteFilter(event.target.value as Route | "All routes")
-              }
-              aria-label="Filter by route"
-            >
-              <option>All routes</option>
-              {routeOptions.map((route) => (
-                <option key={route}>{route}</option>
-              ))}
-            </select>
+        <ListHeader
+          title="MFG part routing"
+          count={ready.length}
+          search={<SearchBox value={search} onChange={setSearch} />}
+          filters={filters}
+          actions={
             <button
               className={tw("button button-secondary toolbar-button")}
               type="button"
@@ -230,21 +211,21 @@ export function PpcPage() {
             >
               <History size={16} /> Sheet history
             </button>
-          </div>
-        </div>
-        <div className={tw("list-meta")}>
-          <SelectionHint sheet={sheet}>
-            <span>
-              <b>{visible.length}</b> of {ready.length} available rows across{" "}
-              {groups.length} assemblies
-            </span>
-          </SelectionHint>
-          <span>
-            {awaitingDrawing}{" "}
-            {awaitingDrawing === 1 ? "part is" : "parts are"} waiting for a
-            Designer PDF
-          </span>
-        </div>
+          }
+          meta={
+            <>
+              <SelectionHint sheet={sheet}>
+                <span>
+                  <b>{visible.length}</b> of {ready.length} rows ·{" "}
+                  {groups.length} assemblies
+                </span>
+              </SelectionHint>
+              {awaitingDrawing > 0 && (
+                <span>{awaitingDrawing} waiting for a Designer PDF</span>
+              )}
+            </>
+          }
+        />
         <ScrollableTable>
           <table className={tw("data-table ppc-table")} {...sheet.tableProps}>
             <thead>
@@ -395,24 +376,29 @@ export function PpcPage() {
           </table>
           {!visible.length && (
             <div className={tw("empty-table")}>
-              {ready.length
-                ? "No drawing-ready parts match this filter."
-                : awaitingDrawing
-                  ? `No parts are ready yet: ${awaitingDrawing} MFG ${awaitingDrawing === 1 ? "part on this machine is" : "parts on this machine are"} waiting for the Designer to attach a PDF drawing.`
-                  : "No MFG parts on this machine yet. The Designer adds them by uploading the MFG list."}
+              {ready.length ? (
+                <>
+                  No parts match.{" "}
+                  <button
+                    type="button"
+                    className={tw("text-link")}
+                    onClick={() => {
+                      setSearch("");
+                      filters.clear();
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </>
+              ) : awaitingDrawing ? (
+                `No drawing-ready parts yet · ${awaitingDrawing} waiting for a Designer PDF`
+              ) : (
+                "No MFG parts yet."
+              )}
             </div>
           )}
         </ScrollableTable>
-        <SheetFooter sheet={sheet}>
-          <div className={tw("surface-foot")}>
-            <DemoHint>
-              Click or drag to select, double-click to edit every selected cell
-              · Ctrl+V pastes from Excel. Only MFG rows with a PDF drawing
-              appear here.
-            </DemoHint>
-            <span>Scroll sideways to see every column →</span>
-          </div>
-        </SheetFooter>
+        <SheetFooter sheet={sheet} />
       </section>
       {panel?.kind === "history" && (
         <SheetHistoryPanel
@@ -495,14 +481,6 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
         </button>
       </div>
 
-      {part.ppc.route !== "Vendor" && (
-        <div className={tw("attention-line")}>
-          {part.ppc.route === "In-house"
-            ? "Raw material, dates, status and Mechanist are edited directly in the sheet."
-            : "Choose a route in the sheet. Vendor parts get their quotations on the Get quotation page."}
-        </div>
-      )}
-
       {part.ppc.route === "Vendor" && flow && (
         <div className={tw("flow-section")}>
           <div className={tw("flow-heading")}>
@@ -511,10 +489,6 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
             </div>
             <div>
               <h3>Vendor sourcing</h3>
-              <p>
-                RFQs, prices and the winner are handled on Get quotation; the
-                purchase order is sent from Order.
-              </p>
             </div>
             <StatusBadge tone={flow.orderSentAt ? "green" : "purple"}>
               {vendorSummary(flow)}
@@ -585,13 +559,9 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
                     ? `Winner: ${vendorName(flow.winningVendorCode)}`
                     : "No winning quotation yet"}
               </strong>
-              <span>
-                {flow.orderSentAt
-                  ? "Delivery status is updated in the sheet."
-                  : flow.winningVendorCode
-                    ? `${money(winningQuote(flow)?.price)} · ready for the Order page`
-                    : "Send RFQs and record prices on Get quotation, then save a winner."}
-              </span>
+              {!flow.orderSentAt && flow.winningVendorCode && (
+                <span>{money(winningQuote(flow)?.price)}</span>
+              )}
             </div>
             <Link
               className={tw("button button-secondary")}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { HardHat, Plus, Trash2, UserMinus, X } from 'lucide-react'
+import { Plus, Trash2, UserMinus, X } from 'lucide-react'
 import type { Machinist } from '../../domain/types'
 import { BusyIcon, Field, PageHeading, RecordHistory, SearchBox, shortDate } from '../../shared/components/ui'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { ListHeader } from '../../shared/components/ListHeader'
 import { tw } from '../../shared/styles/classes'
 import { useDemo } from '../../state/store'
 import { addMachinist, listMachinists, removeMachinist, type MachinistRoster } from './machinists-api'
@@ -69,18 +70,17 @@ export function MachinistsPage() {
   const nameOf = (id: string) => data.machinists.find((person) => person.id === id)?.name ?? 'Machinist'
   const history = data.history.map((event) => ({ ...event, reason: `${event.reason} · ${nameOf(event.machinistId)}` }))
   return <>
-    <PageHeading eyebrow="PPC / MACHINISTS" title="Machinists" description="The people PPC can assign in-house parts to, with their employee IDs." aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setAdding(true) }}><Plus size={16} />Add machinist</button>} />
+    <PageHeading eyebrow="PPC / MACHINISTS" title="Machinists" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setAdding(true) }}><Plus size={16} />Add machinist</button>} />
     {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error}</p>}
     {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
     {loading ? <p role="status" className="p-6 text-muted">Loading machinists…</p> : <>
-      <section className={`${tw('surface')} overflow-hidden`}>
-        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
-          <h2 className="flex items-center gap-2 font-bold"><HardHat size={18} />{counts.active} on the roster</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className={tw('segmented')} role="tablist" aria-label="Machinist status">{(['active', 'removed'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Removed'} <span>{counts[item]}</span></button>)}</div>
-            <SearchBox value={search} onChange={setSearch} placeholder="Search name or employee ID" />
-          </div>
-        </div>
+      <section className={tw('surface table-surface')}>
+        <ListHeader
+          title="Roster"
+          count={counts.active}
+          tabs={<div className={tw('segmented')} role="tablist" aria-label="Machinist status">{(['active', 'removed'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Removed'} <span>{counts[item]}</span></button>)}</div>}
+          search={<SearchBox value={search} onChange={setSearch} placeholder="Search name or employee ID" />}
+        />
         <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Employee ID</th><th>Name</th><th>{view === 'removed' ? 'Removed' : 'Added'}</th><th className={tw('number-col')}>Assigned parts</th>{view === 'active' && <th className={tw('action-col')}>Action</th>}</tr></thead><tbody>{visible.map((person) => <tr key={person.id}>
           <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{person.employeeId}</span></td>
           <td><strong>{person.name}</strong></td>
@@ -88,7 +88,7 @@ export function MachinistsPage() {
           <td className={tw('number-col')}>{assignedTo(person.name)}</td>
           {view === 'active' && <td className={tw('action-col')}><button type="button" className={tw('table-action')} aria-label={`Remove ${person.name}`} title={`Remove ${person.name}`} onClick={() => { setNotice(''); setRemoving(person) }}><Trash2 size={15} /></button></td>}
         </tr>)}</tbody></table></ScrollableTable>
-        {!visible.length && <p className="p-8 text-center text-sm text-muted">{search ? 'No matching machinists.' : view === 'removed' ? 'No removed machinists.' : 'Add machinists so PPC can assign in-house parts to them.'}</p>}
+        {!visible.length && <p className="p-8 text-center text-sm text-muted">{search ? 'No matching machinists.' : view === 'removed' ? 'No removed machinists.' : 'No machinists yet.'}</p>}
       </section>
       <section className={`${tw('surface')} mt-5 p-5 md:p-6`}><h2 className="mb-4 font-bold">Roster history</h2><RecordHistory events={history} labels={labels} empty="Added and removed machinists will appear here." /></section>
     </>}

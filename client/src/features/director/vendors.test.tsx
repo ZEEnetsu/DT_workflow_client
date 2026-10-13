@@ -108,10 +108,25 @@ describe('Director vendors', () => {
     const names = () => [...host.querySelectorAll('tbody tr td:nth-child(2)')].map((cell) => cell.textContent)
     expect(names()).toEqual(['Alfa Auto', 'Saini Plating', 'Unranked Works'])
     expect(host.querySelector('tbody tr')!.textContent).toContain('Balwinder')
-    await choose(host.querySelector<HTMLSelectElement>('select[aria-label="Filter vendor type"]')!, 'Other job work')
+    // Filters: OR within a field, AND across fields, shown as removable chips.
+    const button = (label: string, scope: ParentNode = document) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(label))!
+    await act(async () => button('Filters').click())
+    const panel = () => document.querySelector('[role="dialog"][aria-label="Filters"]')!
+    const type_ = panel().querySelector('section[aria-label="Type"]')!
+    await act(async () => button('Other job work', type_).click())
     expect(names()).toEqual(['Saini Plating'])
-    await choose(host.querySelector<HTMLSelectElement>('select[aria-label="Filter vendor type"]')!, '')
-    await type(host.querySelector<HTMLInputElement>('input[type=search], input[placeholder^="Search"]')!, 'zinc')
+    await act(async () => button('Job work', type_).click())
+    expect(names()).toEqual(['Alfa Auto', 'Saini Plating'])
+    await act(async () => button('Ranked', panel().querySelector('section[aria-label="Rank"]')!).click())
+    expect(names()).toEqual(['Alfa Auto', 'Saini Plating'])
+    expect(host.querySelector('[aria-label="Active filters"]')!.textContent).toContain('Type: Other job work')
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Remove Type: Other job work"]')!.click())
+    expect(names()).toEqual(['Alfa Auto'])
+    await act(async () => button('Clear all', host).click())
+    expect(names()).toEqual(['Alfa Auto', 'Saini Plating', 'Unranked Works'])
+    await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(document.querySelector('[role="dialog"][aria-label="Filters"]')).toBeNull()
+    await type(host.querySelector<HTMLInputElement>('input[placeholder^="Search"]')!, 'zinc')
     expect(names()).toEqual(['Saini Plating'])
   })
 

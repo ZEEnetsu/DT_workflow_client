@@ -78,14 +78,13 @@ export function sendBlocker(status: MailStatus, ...checks: [blocked: boolean, re
   return checks.find(([blocked]) => blocked)?.[1]
 }
 
-export function mailStatusText(status: MailStatus): string {
-  if (status.state === 'loading') return 'Checking the mail server…'
-  if (status.state === 'offline') return `${MAIL_OFFLINE_REASON} to send emails.`
-  const redirect = status.redirectTo ? ` Test mode: every email goes to ${status.redirectTo}, not to vendors.` : ''
-  if (status.mode === 'simulated') return 'Simulated vendor sends: messages are recorded per vendor; no external emails are delivered.'
-  return status.mode === 'google'
-    ? `Sending as ${status.account ?? status.fromAddress ?? 'the configured Gmail account'} through Gmail, with drawings shared from Google Drive.${redirect}`
-    : `Preview mode: emails are saved in server/outbox and not delivered.${redirect}`
+/** A short badge when emails would not reach vendors as usual; nothing while sending normally. */
+export function mailNotice(status: MailStatus): { tone: 'red' | 'amber'; text: string } | null {
+  if (status.state === 'offline') return { tone: 'red', text: MAIL_OFFLINE_REASON }
+  if (status.state !== 'ready') return null
+  if (status.mode === 'simulated') return { tone: 'amber', text: 'Simulated sends: nothing is delivered' }
+  if (status.mode === 'preview') return { tone: 'amber', text: 'Preview mode: emails are not delivered' }
+  return status.redirectTo ? { tone: 'amber', text: `Test mode: every email goes to ${status.redirectTo}` } : null
 }
 
 /** Shown next to the send controls while the server's test redirect is on, so nobody mistakes test sends for real ones. */

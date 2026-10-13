@@ -121,7 +121,7 @@ export function SheetHeader({ sheet, column, label = column.label, className = '
 }
 
 /** Sticky save bar shown at the foot of the table while edits are pending; otherwise the normal foot. */
-export function SheetFooter({ sheet, children }: { sheet: SheetController; children: ReactNode }) {
+export function SheetFooter({ sheet, children }: { sheet: SheetController; children?: ReactNode }) {
   const [showNotes, setShowNotes] = useState(false)
   const { cells, rows, reasonItems, issueCount } = sheet.summary
   if (!cells) return <>{children}</>
@@ -162,5 +162,5 @@ export function SheetFooter({ sheet, children }: { sheet: SheetController; child
 /** List-meta text while several cells are selected. */
 export function SelectionHint({ sheet, children }: { sheet: SheetController; children: ReactNode }) {
   if (sheet.selectionCount < 2) return <>{children}</>
-  return <span><b>{sheet.selectionCount}</b> cells selected · double-click one to edit them all · Esc to clear</span>
+  return <span><b>{sheet.selectionCount}</b> cells selected</span>
 }

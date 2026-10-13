@@ -1,29 +1,43 @@
 import { tw } from '../../shared/styles/classes'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowUpRight, Award, CheckCircle2, PackageCheck, Send, Truck } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { orderBlocker, winningQuote } from '../../domain/model'
-import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, testModeText, useMailStatus } from '../../lib/api'
+import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { ListHeader } from '../../shared/components/ListHeader'
+import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { useDemo } from '../../state/store'
-import type { Part } from '../../domain/types'
-import { AttachmentButton, BusyIcon, DemoHint, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import type { Part, Vendor } from '../../domain/types'
+import { AttachmentButton, BusyIcon, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type OrderState = 'To send' | 'Sent' | 'Delivered'
 const orderState = (part: Part): OrderState => !part.ppc.vendor?.orderSentAt ? 'To send' : part.ppc.vendor.deliveryStatus === 'Delivered' ? 'Delivered' : 'Sent'
+
+/** Order filters; order status splits "sent" into the delivery steps. */
+const orderFilterFields = (vendors: Vendor[]): FilterField<Part>[] => [
+  { key: 'assembly', label: 'Assembly', values: (part) => part.assemblyName },
+  { key: 'priority', label: 'Priority', values: (part) => part.priority, order: ['Urgent', 'High', 'Normal'] },
+  { key: 'status', label: 'Order status', values: (part) => part.ppc.vendor?.orderSentAt ? part.ppc.vendor.deliveryStatus : 'To send', order: ['To send', 'Ordered', 'In transit', 'Delayed', 'Delivered'] },
+  { key: 'winner', label: 'Winning vendor', values: (part) => part.ppc.vendor?.winningVendorCode, format: (code) => vendors.find((vendor) => vendor.code === code)?.name ?? code },
+]
 
 /** Locked winning quotations, ready for the purchase-order email. */
 export function OrderPage() {
   const { state, sendOrderForPart, sending, sendAllPending, mailBusy, batchSending, justSent } = useDemo()
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<OrderState | 'All orders'>('All orders')
   const machineCode = state.selectedMachineCode
   const winners = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor?.winningVendorCode)
-  const visible = winners.filter((part) => `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'All orders' || orderState(part) === filter))
+  const searched = winners.filter((part) => `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const filterFields = useMemo(() => orderFilterFields(state.vendors), [state.vendors])
+  const filters = useListFilters(filterFields, searched)
+  const visible = filters.apply(searched)
+  const notice = mailNotice(mail)
+  useEffect(() => { filters.clear() }, [machineCode])
   const groups = groupPartsByAssembly(visible)
   const ready = winners.filter((part) => !orderBlocker(part))
   const sendAllBlocker = sendBlocker(mail, [mailBusy, 'Sending emails…'], [!winners.some((part) => !part.ppc.vendor?.orderSentAt), 'No winning quotation is pending'])
@@ -31,7 +45,7 @@ export function OrderPage() {
   const vendorOf = (code?: string) => state.vendors.find((vendor) => vendor.code === code)
 
   return <>
-    <PageHeading eyebrow={`PPC / SOURCING / ${machineCode}`} title="Order" description="Send the purchase order for every locked winning quotation, with the drawings shared from Google Drive." aside={<Link className={tw("button button-secondary")} to="/ppc/quotations"><Award size={16} /> Get quotation <ArrowUpRight size={15} /></Link>} />
+    <PageHeading eyebrow={`PPC / SOURCING / ${machineCode}`} title="Order" aside={<Link className={tw("button button-secondary")} to="/ppc/quotations"><Award size={16} /> Get quotation <ArrowUpRight size={15} /></Link>} />
     <div className={tw("stat-grid")}>
       <StatCard icon={<Award size={19} />} label="Winners locked" value={winners.length} detail="Chosen on Get quotation" />
       <StatCard icon={<Send size={19} />} label="Orders to send" value={count('To send')} detail="Purchase order email pending" tone="amber" animatedPending />
@@ -40,18 +54,16 @@ export function OrderPage() {
     </div>
 
     <section className={tw("surface table-surface")}>
-      <div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>PURCHASE ORDERS / {machineCode}</span><h2>Winning quotations</h2><p>Each order email uses the standard purchase-order format with the PDF drawing and, when attached, the STEP model. After sending, the winner is final.</p></div></div>
-      <div className={tw("list-toolbar")}>
-        <div className={tw("toolbar-title")}><span className={tw("active-dot")} /> Locked winners <span className={tw("count-chip")}>{winners.length}</span></div>
-        <div className={tw("toolbar-right")}>
-          <SearchBox value={search} onChange={setSearch} />
-          <select className={tw("toolbar-select")} aria-label="Filter by order status" value={filter} onChange={(event) => setFilter(event.target.value as OrderState | 'All orders')}><option>All orders</option><option>To send</option><option>Sent</option><option>Delivered</option></select>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('order')}><BusyIcon busy={batchSending === 'order'} icon={Send} /> {batchSending === 'order' ? 'Sending orders…' : mailBusy ? 'Sending emails…' : `Send all pending orders (${winners.filter((part) => !part.ppc.vendor?.orderSentAt).length})`}</button>
-        </div>
-      </div>
+      <ListHeader
+        title="Winning quotations"
+        count={winners.length}
+        search={<SearchBox value={search} onChange={setSearch} />}
+        filters={filters}
+        actions={<button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('order')}><BusyIcon busy={batchSending === 'order'} icon={Send} /> {batchSending === 'order' ? 'Sending orders…' : mailBusy ? 'Sending emails…' : `Send all pending orders (${winners.filter((part) => !part.ppc.vendor?.orderSentAt).length})`}</button>}
+        meta={<><span><b>{visible.length}</b> of {winners.length} quotations · {groups.length} assemblies</span><span className="inline-flex flex-wrap items-center gap-2">{notice && <StatusBadge tone={notice.tone}>{notice.text}</StatusBadge>}{ready.length > 0 && <span>{ready.length} ready to order</span>}</span></>}
+      />
       <BatchMailProgress kind="order" vendors={new Set(ready.map((part) => part.ppc.vendor?.winningVendorCode)).size} />
       <BatchMailSummary kind="order" />
-      <div className={tw("list-meta")}><span><b>{visible.length}</b> of {winners.length} winning quotations across {groups.length} assemblies</span>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span className="inline-flex flex-wrap items-center gap-2">{testModeText(mail) && <StatusBadge tone="amber">{testModeText(mail)}</StatusBadge>}<span>{ready.length} ready to order</span></span>}</div>
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
           <thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th>Drawing</th><th>Winning vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order email</th><th className={tw("action-col")}>Open</th></tr></thead>
@@ -82,9 +94,8 @@ export function OrderPage() {
             </tr>
           })])}</tbody>
         </table>
-        {!visible.length && <div className={tw("empty-table")}>{winners.length ? 'No orders match this filter.' : 'No winning quotations yet. Choose and save a winner on Get quotation.'}</div>}
+        {!visible.length && <div className={tw("empty-table")}>{winners.length ? <>No orders match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'No winning quotations yet.'}</div>}
       </ScrollableTable>
-      <div className={tw("surface-foot")}><DemoHint>{mailStatusText(mail)}</DemoHint><span>Delivery status is tracked in Production planning →</span></div>
     </section>
   </>
 }

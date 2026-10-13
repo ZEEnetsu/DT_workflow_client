@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, ArrowUpRight, Building2, Check, Plus, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Check, Plus, Trash2, X } from 'lucide-react'
 import type { Vendor } from '../../domain/types'
-import { byPreference, machineSummary, ratingLabel, VENDOR_CATEGORIES, VENDOR_MACHINES, type VendorCategory } from '../../domain/vendor-fields'
+import { byPreference, machineSummary, ratingLabel, VENDOR_CATEGORIES, VENDOR_MACHINES, vendorFilterFields, type VendorCategory } from '../../domain/vendor-fields'
 import { BusyIcon, Field, PageHeading, RecordHistory, SearchBox, shortDate, StatusBadge, VendorTypes } from '../../shared/components/ui'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { ListHeader } from '../../shared/components/ListHeader'
+import { useListFilters } from '../../shared/components/Filters'
 import { tw } from '../../shared/styles/classes'
 import { createVendor, deleteVendor, listVendors, saveVendor, trimmed, type NewVendor, type VendorDirectory } from './vendors-api'
 
@@ -129,17 +131,19 @@ export function DirectorVendorsPage() {
   const [deleting, setDeleting] = useState(false)
   const [search, setSearch] = useState('')
   const [view, setView] = useState<'active' | 'deleted'>('active')
-  const [type, setType] = useState<'' | VendorCategory>('')
   const reload = async () => { setData(await listVendors()) }
   useEffect(() => { let live = true; listVendors().then((value) => { if (live) setData(value) }).catch((failure) => { if (live) setError(failure.message) }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
   const saved = (vendor: Vendor, message = `${vendor.name} saved. Available to PPC when its workspace refreshes.`) => { setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) })); setCreating(false); setDeleting(false); setNotice(message); void reload().catch((failure) => setError(failure.message)) }
   const selected = data.vendors.find((vendor) => vendor.code === code)
   const counts = { active: data.vendors.filter((vendor) => !vendor.deletedAt).length, deleted: data.vendors.filter((vendor) => vendor.deletedAt).length }
-  const visible = data.vendors.filter((vendor) => (view === 'deleted') === !!vendor.deletedAt && (!type || !!vendor.categories?.includes(type))
-    && [vendor.code, vendor.name, vendor.city, vendor.email, vendor.contactPerson, vendor.areaOfWork, ...(vendor.categories ?? [])].join(' ').toLowerCase().includes(search.toLowerCase())).sort(byPreference)
+  const searched = data.vendors.filter((vendor) => (view === 'deleted') === !!vendor.deletedAt
+    && [vendor.code, vendor.name, vendor.city, vendor.email, vendor.contactPerson, vendor.areaOfWork, ...(vendor.categories ?? [])].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+  const filterFields = useMemo(() => vendorFilterFields(true), [])
+  const filters = useListFilters(filterFields, searched)
+  const visible = filters.apply(searched).sort(byPreference)
   const history = selected ? data.history.filter((event) => event.vendorCode === selected.code) : []
   return <>
-    <PageHeading eyebrow="DIRECTOR / VENDORS" title={selected?.name ?? 'Vendor directory'} description="Maintain suppliers and the contacts used for RFQs and orders." aside={<button type="button" className={tw('button button-primary')} onClick={() => setCreating(true)}><Plus size={16} />Add vendor</button>} />
+    <PageHeading eyebrow="DIRECTOR / VENDORS" title={selected?.name ?? 'Vendor directory'} aside={<button type="button" className={tw('button button-primary')} onClick={() => setCreating(true)}><Plus size={16} />Add vendor</button>} />
     {error && <div role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error}<button type="button" className={`${tw('button button-ghost')} ml-3`} onClick={() => { setError(''); void reload().catch((failure) => setError(failure.message)) }}>Refresh directory</button></div>}
     {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
     {loading ? <p role="status" className="p-6 text-muted">Loading vendors…</p> : selected ? <>
@@ -152,17 +156,17 @@ export function DirectorVendorsPage() {
       {!selected.deletedAt && <VendorEditor key={`${selected.code}:${selected.revision ?? 0}`} vendor={selected} onSaved={(vendor) => saved(vendor)} onDelete={() => { setNotice(''); setDeleting(true) }} />}
       <section className={`${tw('surface')} mt-5 p-5 md:p-6`}><h2 className="mb-4 font-bold">Vendor history</h2><RecordHistory events={history} labels={fieldLabels} empty="Changes to this vendor will appear here." /></section>
       {deleting && <DeleteVendorDialog vendor={selected} onClose={() => setDeleting(false)} onDeleted={(vendor) => { setView('deleted'); saved(vendor, `${vendor.name} deleted. Its history is kept under Deleted.`) }} />}
-    </> : code ? <p className={`${tw('surface')} p-6`}>Vendor not found. <Link className="text-accent" to="/director/vendors">All vendors</Link></p> : <section className={`${tw('surface')} overflow-hidden`}>
-      <div className="flex flex-wrap items-center justify-between gap-4 p-5">
-        <h2 className="flex items-center gap-2 font-bold"><Building2 size={18} />{counts.active} suppliers</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className={tw('segmented')} role="tablist" aria-label="Vendor status">{(['active', 'deleted'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Deleted'} <span>{counts[item]}</span></button>)}</div>
-          <select aria-label="Filter vendor type" className={tw('toolbar-select')} value={type} onChange={(event) => setType(event.target.value as '' | VendorCategory)}><option value="">All types</option>{VENDOR_CATEGORIES.map((category) => <option key={category}>{category}</option>)}</select>
-          <SearchBox value={search} onChange={setSearch} placeholder="Search vendor, contact, city, or work" />
-        </div>
-      </div>
+    </> : code ? <p className={`${tw('surface')} p-6`}>Vendor not found. <Link className="text-accent" to="/director/vendors">All vendors</Link></p> : <section className={tw('surface table-surface')}>
+      <ListHeader
+        title="Suppliers"
+        count={counts.active}
+        tabs={<div className={tw('segmented')} role="tablist" aria-label="Vendor status">{(['active', 'deleted'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Deleted'} <span>{counts[item]}</span></button>)}</div>}
+        search={<SearchBox value={search} onChange={setSearch} placeholder="Search vendor, contact, city, or work" />}
+        filters={filters}
+        meta={<span><b>{visible.length}</b> of {view === 'deleted' ? counts.deleted : counts.active} vendors</span>}
+      />
       <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Vendor code</th><th>Vendor name</th><th>Type</th><th>Contact person</th><th className={tw('number-col')}>Rank</th><th>City</th><th>Email</th><th>{view === 'deleted' ? 'Deleted' : 'Phone'}</th><th className={tw('action-col')}>Action</th></tr></thead><tbody>{visible.map((vendor) => <tr key={vendor.code}><td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{vendor.code}</span></td><td><strong>{vendor.name}</strong></td><td><VendorTypes vendor={vendor} /></td><td>{vendor.contactPerson || '—'}</td><td className={tw('number-col')}>{vendor.preferenceRank ?? '—'}</td><td>{vendor.city || '—'}</td><td>{vendor.email}</td><td>{vendor.deletedAt ? <StatusBadge tone="red">{shortDate(vendor.deletedAt)}</StatusBadge> : vendor.phone || '—'}</td><td className={tw('action-col')}><Link className={tw('table-action')} aria-label={`Open vendor ${vendor.name}`} to={`/director/vendors/${encodeURIComponent(vendor.code)}`}><ArrowUpRight size={15} /></Link></td></tr>)}</tbody></table></ScrollableTable>
-      {!visible.length && <p className="p-8 text-center text-sm text-muted">{search || type ? 'No matching vendors.' : view === 'deleted' ? 'No deleted vendors.' : 'Add your first vendor to make it available for PPC.'}</p>}
+      {!visible.length && <p className="p-8 text-center text-sm text-muted">{search || filters.active ? <>No matching vendors. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : view === 'deleted' ? 'No deleted vendors.' : 'No vendors yet.'}</p>}
     </section>}
     {creating && <VendorCreateDialog onClose={() => setCreating(false)} onCreated={(vendor) => saved(vendor)} />}
   </>

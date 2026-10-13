@@ -1,5 +1,13 @@
 import { tw } from '../styles/classes'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+
+/**
+ * How far the column titles move down so they sit just under the top of the page scroller:
+ * zero until the table reaches the top, then following it, never past the table's last row.
+ */
+export function followOffset(scrollerTop: number, tableTop: number, tableHeight: number, headHeight: number) {
+  return Math.max(0, Math.min(scrollerTop - tableTop, tableHeight - headHeight))
+}
 
 export function ScrollableTable({ children }: { children: React.ReactNode }) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -23,6 +31,35 @@ export function ScrollableTable({ children }: { children: React.ReactNode }) {
       window.removeEventListener('resize', updateOverflow)
     }
   }, [children, updateOverflow])
+
+  // The table scrolls sideways in its own box, so CSS sticky cannot follow the page vertically.
+  // The column titles are moved down instead while the page scrolls past the table.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current?.closest('main')
+    const table = scrollRef.current?.querySelector('table')
+    const head = table?.querySelector('thead')
+    if (!scroller || !table || !head) return
+    let frame = 0
+    const place = () => {
+      frame = 0
+      // Rounded down so the titles overlap, rather than leave, a sub-pixel sliver of rows at the top.
+      const y = Math.floor(followOffset(scroller.getBoundingClientRect().top, table.getBoundingClientRect().top, table.offsetHeight, head.offsetHeight))
+      head.style.transform = y ? `translateY(${y}px)` : ''
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(place) }
+    place()
+    scroller.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    observer?.observe(table)
+    return () => {
+      cancelAnimationFrame(frame)
+      scroller.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      observer?.disconnect()
+      head.style.transform = ''
+    }
+  }, [children])
 
   return <div className={tw('table-window')} data-overflow={hasOverflow ? 'true' : 'false'}>
     <div ref={scrollRef} className={tw("table-scroll")}>{children}</div>

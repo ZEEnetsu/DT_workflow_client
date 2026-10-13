@@ -5,8 +5,9 @@ const button = 'inline-flex h-[35px] shrink-0 cursor-pointer items-center justif
 const fieldControl = 'min-h-[34px] w-full max-w-full rounded-md border border-line bg-input px-2.5 text-[11px] text-ink outline-none placeholder:text-muted focus:border-[var(--focus-line)] focus:shadow-[0_0_0_2px_var(--accent-soft)] disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted'
 const badge = 'inline-flex items-center whitespace-nowrap rounded-md px-2 py-1 text-[11px] leading-none font-bold'
 const tableAction = 'mx-auto grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-accent/10 p-0 text-accent transition-colors hover:bg-accent/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
-const tableHead = '[&_th]:sticky [&_th]:top-0 [&_th]:z-[2] [&_th]:h-[38px] [&_th]:border-y [&_th]:border-r [&_th]:border-table-grid [&_th:last-child]:border-r-0 [&_th]:bg-surface-soft [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-extrabold [&_th]:tracking-wide [&_th]:text-ink-soft'
-const tableBody = '[&_td]:h-[60px] [&_td]:border-b [&_td]:border-r [&_td]:border-table-grid [&_td:last-child]:border-r-0 [&_td]:bg-surface [&_td]:px-3 [&_td]:text-ink-soft [&_tbody_tr:last-child_td]:border-b-0 [&_tbody_tr:hover_td]:bg-surface-hover'
+// The thead is moved down by ScrollableTable while the page scrolls; it layers above pinned body cells.
+const tableHead = '[&_thead]:relative [&_thead]:z-[5] [&_thead]:bg-surface-soft [&_th]:sticky [&_th]:top-0 [&_th]:z-[2] [&_th]:h-[38px] [&_th]:border-y [&_th]:border-r [&_th]:border-table-grid [&_th:last-child]:border-r-0 [&_th]:bg-surface-soft [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-extrabold [&_th]:tracking-wide [&_th]:text-ink-soft'
+const tableBody = '[&_td]:scroll-mt-[38px] [&_td]:h-[60px] [&_td]:border-b [&_td]:border-r [&_td]:border-table-grid [&_td:last-child]:border-r-0 [&_td]:bg-surface [&_td]:px-3 [&_td]:text-ink-soft [&_tbody_tr:last-child_td]:border-b-0 [&_tbody_tr:hover_td]:bg-surface-hover'
 const tableBase = `w-full min-w-[920px] border-separate border-spacing-0 whitespace-nowrap text-left text-[13px] ${tableHead} ${tableBody}`
 const focusable = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
 
@@ -100,7 +101,6 @@ const recipes = {
   'surface-topline': 'flex items-start justify-between gap-5 px-5 pt-5 pb-4 [&_h2]:mt-1.5 [&_h2]:mb-1 [&_h2]:text-[17px] [&_h2]:font-bold [&_h2]:tracking-tight [&_h2]:text-ink [&_p]:m-0 [&_p]:text-[11px] [&_p]:leading-relaxed [&_p]:text-muted max-[640px]:px-3.5 max-[640px]:pt-4 max-[640px]:pb-3 max-[640px]:[&_h2]:text-[15px]',
   'list-toolbar': 'flex min-h-[58px] items-center justify-between gap-4 border-y border-line-soft px-5 py-3 max-[1050px]:items-start max-[640px]:flex-col max-[640px]:items-stretch max-[640px]:px-3 max-[640px]:py-2.5',
   segmented: 'flex gap-1 rounded-lg bg-surface-soft p-1 [&_button]:cursor-pointer [&_button]:whitespace-nowrap [&_button]:rounded-md [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-3 [&_button]:py-2 [&_button]:text-[11px] [&_button]:font-bold [&_button]:text-muted [&_button[aria-selected=true]]:bg-surface [&_button[aria-selected=true]]:text-accent [&_button[aria-selected=true]]:shadow-sm [&_button_span]:ml-1.5 [&_button_span]:text-[10px] [&_button_span]:text-muted max-[640px]:max-w-full max-[640px]:overflow-x-auto max-[640px]:[&_button]:px-2',
-  'toolbar-right': 'flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-[640px]:grid max-[640px]:grid-cols-[1fr_auto] max-[640px]:justify-stretch max-[640px]:gap-2 max-[640px]:[&>label]:col-span-full max-[640px]:[&>label]:min-w-0 max-[640px]:[&>select]:max-w-none',
   'toolbar-button': 'max-[640px]:col-span-full',
   'search-box': 'flex h-[35px] min-w-[210px] items-center gap-2 rounded-lg border border-line bg-input px-2.5 text-muted focus-within:border-[var(--focus-line)] focus-within:shadow-[0_0_0_2px_var(--accent-soft)] [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-[11px] [&_input]:text-ink [&_input]:outline-none [&_input]:placeholder:text-muted',
   'toolbar-select': `h-[35px] max-w-[165px] cursor-pointer rounded-lg border border-line bg-input px-2.5 text-[11px] font-semibold text-ink-soft ${focusable}`,
@@ -110,11 +110,7 @@ const recipes = {
   'button-ghost': 'border-line bg-surface text-ink-soft hover:enabled:bg-surface-hover',
   'list-meta': 'flex min-h-[35px] items-center justify-between gap-3 bg-surface-soft px-5 text-[12px] text-muted [&_b]:font-bold [&_b]:text-ink-soft max-[640px]:flex-col max-[640px]:items-start max-[640px]:px-3 max-[640px]:py-2',
   'source-files': 'text-right max-[640px]:text-left',
-  'surface-foot': 'flex items-center justify-between gap-5 border-t border-line-soft px-5 py-3 text-[12px] text-muted max-[640px]:px-3 max-[640px]:py-2.5 max-[640px]:[&>span]:hidden',
-  'demo-hint': 'flex items-center gap-2 [&_svg]:shrink-0 [&_svg]:text-accent',
-  'toolbar-title': 'flex items-center gap-2.5 text-[11px] font-bold text-ink-soft',
   'count-chip': 'inline-block min-w-5 rounded-md bg-accent-soft px-1.5 py-0.5 text-center text-[10px] font-extrabold text-accent',
-  'active-dot': 'size-[7px] rounded-full bg-[#198267]',
   'table-window': 'group/table relative min-w-0',
   'table-scroll': 'w-full max-w-full overflow-x-auto [overscroll-behavior-x:contain] [scrollbar-width:thin] [scrollbar-color:var(--line)_transparent]',
   'data-table': tableBase,
@@ -278,10 +274,17 @@ const recipes = {
   'dropdown-option-active': 'bg-surface-hover',
   'dropdown-option-selected': 'font-bold text-accent',
   // Get quotation sheet: five vendor slots, each a Vendor + Price pair.
-  'quote-table': 'min-w-[2490px]',
+  'quote-table': 'min-w-[2490px] [&_td]:!scroll-mt-[76px]',
   'order-table': 'min-w-[1490px]',
   'quote-group-head': '!text-center border-l border-line-soft',
   'quote-slot': 'border-l border-line-soft',
+  // Sheet header: title row, toolbar (tabs, search, Filters), active filter chips, then list-meta.
+  'list-head': 'flex flex-wrap items-center justify-between gap-3 px-5 py-4 [&_h2]:m-0 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h2]:font-bold [&_h2]:tracking-tight [&_h2]:text-ink max-[640px]:px-3.5 max-[640px]:py-3 max-[640px]:[&_h2]:text-[15px]',
+  'list-head-actions': 'flex flex-wrap items-center justify-end gap-2 max-[640px]:w-full max-[640px]:justify-start',
+  'toolbar-left': 'flex min-w-0 flex-1 flex-wrap items-center gap-2 max-[640px]:[&>label]:w-full max-[640px]:[&>label]:min-w-0',
+  'filter-chips': 'flex flex-wrap items-center gap-2 border-b border-line-soft px-5 py-2.5 max-[640px]:px-3',
+  'filter-chip': 'gap-1.5 !py-0.5 pr-0.5 [&_button]:grid [&_button]:size-5 [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-inherit [&_button:hover]:bg-surface',
+  'filter-panel': 'fixed z-50 flex w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft',
   'history-filters': 'mb-3 flex flex-wrap items-center gap-2 [&>label]:min-w-[190px]',
   'history-jump': `flex w-full cursor-pointer flex-wrap items-center gap-2 rounded border-0 bg-transparent p-0 text-left text-[10px] text-muted hover:[&_b]:text-accent hover:[&_b]:underline ${focusable}`,
   'sr-only': 'sr-only',

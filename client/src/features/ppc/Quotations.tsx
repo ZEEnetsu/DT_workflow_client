@@ -5,16 +5,18 @@ import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } 
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { unsentVendors } from '../../domain/model'
-import { MAIL_OFFLINE_REASON, mailStatusText, sendBlocker, testModeText, useMailStatus } from '../../lib/api'
+import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { ListHeader } from '../../shared/components/ListHeader'
+import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
 import { useSheet } from '../../shared/sheet/useSheet'
 import { useDemo } from '../../state/store'
 import { isQuoteField, quoteColumns, VENDOR_SLOTS } from './quoteColumns'
-import type { Part } from '../../domain/types'
-import { AttachmentButton, BusyIcon, DemoHint, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import type { Part, Vendor } from '../../domain/types'
+import { AttachmentButton, BusyIcon, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type Stage = 'Needs vendors' | 'Ready for RFQ' | 'Awaiting prices' | 'Choose winner' | 'Winner locked' | 'Ordered'
 const stages: Stage[] = ['Needs vendors', 'Ready for RFQ', 'Awaiting prices', 'Choose winner', 'Winner locked', 'Ordered']
@@ -36,20 +38,32 @@ function stageOf(part: Part): Stage {
 
 const lastSent = (part: Part) => Object.values(part.ppc.vendor?.rfqSentTo ?? {}).sort().at(-1)
 
+/** Get quotation filters; vendor fields show names and match any of a part's five slots. */
+const quoteFilterFields = (vendors: Vendor[]): FilterField<Part>[] => {
+  const name = (code: string) => vendors.find((vendor) => vendor.code === code)?.name ?? code
+  return [
+    { key: 'assembly', label: 'Assembly', values: (part) => part.assemblyName },
+    { key: 'priority', label: 'Priority', values: (part) => part.priority, order: ['Urgent', 'High', 'Normal'] },
+    { key: 'stage', label: 'Stage', values: (part) => stageOf(part), order: stages },
+    { key: 'vendor', label: 'Vendor', values: (part) => part.ppc.vendor?.selectedVendorCodes ?? [], format: name },
+    { key: 'winner', label: 'Winning vendor', values: (part) => part.ppc.vendor?.winningVendorCode, format: name },
+  ]
+}
+
 /** Quotation sheet: up to five vendors per vendor-route part, RFQ emails per vendor, prices side by side, and the winner. */
 export function QuotationPage() {
   const { state, sendRfqForPart, sending, sendAllPending, mailBusy, batchSending, justSent } = useDemo()
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
-  const [stage, setStage] = useState<Stage | 'All stages'>('All stages')
   const [showHistory, setShowHistory] = useState(false)
   const machineCode = state.selectedMachineCode
   const columns = useMemo(() => quoteColumns(state.vendors), [state.vendors])
   const vendorParts = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor)
-  const visible = vendorParts.filter((part) => {
-    const text = `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase()
-    return text.includes(search.trim().toLowerCase()) && (stage === 'All stages' || stageOf(part) === stage)
-  })
+  const searched = vendorParts.filter((part) => `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const filterFields = useMemo(() => quoteFilterFields(state.vendors), [state.vendors])
+  const filters = useListFilters(filterFields, searched)
+  const visible = filters.apply(searched)
+  const notice = mailNotice(mail)
   const groups = groupPartsByAssembly(visible)
   const sheet = useSheet({ sheet: 'Quotation', user: demoUsers.ppc, rows: groups.flatMap((group) => group.parts), columns })
   const count = (value: Stage) => vendorParts.filter((part) => stageOf(part) === value).length
@@ -58,7 +72,7 @@ export function QuotationPage() {
   const sendAllBlocker = sendBlocker(mail,
     [mailBusy, 'Sending emails…'],
     [!waiting.length, 'No vendors are waiting for an RFQ'])
-  useEffect(() => setShowHistory(false), [machineCode])
+  useEffect(() => { setShowHistory(false); filters.clear() }, [machineCode])
   useEffect(() => {
     if (!showHistory) return
     const frame = requestAnimationFrame(() => document.querySelector('[data-row-editor]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
@@ -67,12 +81,12 @@ export function QuotationPage() {
 
   const jumpToCell = (partId: string, field: string) => {
     setSearch('')
-    setStage('All stages')
+    filters.clear()
     sheet.revealCell(partId, field)
   }
 
   return <>
-    <PageHeading eyebrow={`PPC / SOURCING / ${machineCode}`} title="Get quotation" description="Email RFQs to up to five vendors per part, record their prices side by side, and choose the winning quotation." aside={<Link className={tw("button button-secondary")} to="/ppc/vendors"><Users size={16} /> Vendor directory <ArrowUpRight size={15} /></Link>} />
+    <PageHeading eyebrow={`PPC / SOURCING / ${machineCode}`} title="Get quotation" aside={<Link className={tw("button button-secondary")} to="/ppc/vendors"><Users size={16} /> Vendor directory <ArrowUpRight size={15} /></Link>} />
     <div className={tw("stat-grid")}>
       <StatCard icon={<Truck size={19} />} label="Vendor-route parts" value={vendorParts.length} detail="Drawing-ready parts sent to vendors" />
       <StatCard icon={<Users size={19} />} label="RFQs to send" value={count('Needs vendors') + count('Ready for RFQ')} detail="Choose vendors and send the RFQ" tone="amber" animatedPending />
@@ -81,19 +95,19 @@ export function QuotationPage() {
     </div>
 
     <section className={tw("surface table-surface")}>
-      <div className={tw("surface-topline")}><div><span className={tw("section-kicker")}>QUOTATION SHEET / {machineCode}</span><h2>Vendor quotations</h2><p>Each vendor locks once its RFQ is emailed; add more vendors any time. Unit prices (per piece) unlock per vendor, the lowest is highlighted, and the saved winner moves to Order. RFQ emails carry the PDF drawing; the STEP model is sent with the purchase order.</p></div></div>
-      <div className={tw("list-toolbar")}>
-        <div className={tw("toolbar-title")}><span className={tw("active-dot")} /> Vendor-route parts <span className={tw("count-chip")}>{vendorParts.length}</span></div>
-        <div className={tw("toolbar-right")}>
-          <SearchBox value={search} onChange={setSearch} />
-          <select className={tw("toolbar-select")} aria-label="Filter by quote status" value={stage} onChange={(event) => setStage(event.target.value as Stage | 'All stages')}><option>All stages</option>{stages.map((item) => <option key={item}>{item}</option>)}</select>
+      <ListHeader
+        title="Vendor quotations"
+        count={vendorParts.length}
+        search={<SearchBox value={search} onChange={setSearch} />}
+        filters={filters}
+        actions={<>
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History size={16} /> Sheet history</button>
           <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('rfq')}><BusyIcon busy={batchSending === 'rfq'} icon={Send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>
-        </div>
-      </div>
+        </>}
+        meta={<><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts · {groups.length} assemblies</span></SelectionHint><span className="inline-flex flex-wrap items-center gap-2">{notice && <StatusBadge tone={notice.tone}>{notice.text}</StatusBadge>}{waiting.length > 0 && <span>{waiting.length} waiting for an RFQ</span>}</span></>}
+      />
       <BatchMailProgress kind="rfq" vendors={waitingVendors} />
       <BatchMailSummary kind="rfq" />
-      <div className={tw("list-meta")}><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts across {groups.length} assemblies</span></SelectionHint>{mail.state === 'offline' ? <StatusBadge tone="red">{MAIL_OFFLINE_REASON}</StatusBadge> : <span className="inline-flex flex-wrap items-center gap-2">{testModeText(mail) && <StatusBadge tone="amber">{testModeText(mail)}</StatusBadge>}<span>{waiting.length} {waiting.length === 1 ? 'part has' : 'parts have'} vendors waiting for an RFQ</span></span>}</div>
       <ScrollableTable>
         <table className={tw("data-table quote-table")} {...sheet.tableProps}>
           <thead>
@@ -127,11 +141,9 @@ export function QuotationPage() {
             </tr>
           })])}</tbody>
         </table>
-        {!visible.length && <div className={tw("empty-table")}>{vendorParts.length ? 'No parts match this filter.' : 'No vendor-route parts yet. Set a part’s route to Vendor in Production planning.'}</div>}
+        {!visible.length && <div className={tw("empty-table")}>{vendorParts.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'No vendor-route parts yet.'}</div>}
       </ScrollableTable>
-      <SheetFooter sheet={sheet}>
-        <div className={tw("surface-foot")}><DemoHint>{mailStatusText(mail)}</DemoHint><span>Double-click to edit selected cells · Save before sending →</span></div>
-      </SheetFooter>
+      <SheetFooter sheet={sheet} />
     </section>
     {showHistory && <SheetHistoryPanel sheet="PPC" fields={isQuoteField} onJump={jumpToCell} onClose={() => setShowHistory(false)} />}
   </>

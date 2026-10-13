@@ -103,8 +103,8 @@ describe('role routes and visible controls', () => {
     // A PPC-only account receives no parts without drawings, only a count per machine.
     const seed = createSeedState()
     const page = renderRoute('/ppc', profile, { ...seed, parts: seed.parts.filter((part) => part.machineCode !== seed.selectedMachineCode), awaitingDrawings: { [seed.selectedMachineCode]: 4 } })
-    expect(page).toContain('4 parts are waiting for a Designer PDF')
-    expect(page).toContain('No parts are ready yet: 4 MFG parts on this machine are waiting for the Designer to attach a PDF drawing.')
+    expect(page).toContain('4 waiting for a Designer PDF')
+    expect(page).toContain('No drawing-ready parts yet · 4 waiting for a Designer PDF')
   })
 
   it('routes to the vendor directory and detail screens', () => {
