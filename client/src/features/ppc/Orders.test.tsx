@@ -67,6 +67,13 @@ describe('Order page', () => {
     const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
     expect(dialog.textContent).toContain('Direct order · 2 parts')
     await setValue(dialog.querySelector('select')!, 'VEN-006')
+    // The chosen vendor's details open on top, and closing them keeps the order dialog.
+    await act(async () => button('View details', dialog)!.click())
+    const vendorDetails = host.querySelector('dialog[aria-labelledby="vendor-details-VEN-006"]')!
+    expect(vendorDetails.textContent).toContain('Sheet metal')
+    await act(async () => vendorDetails.dispatchEvent(new Event('cancel', { cancelable: true })))
+    expect(host.querySelector('dialog[aria-labelledby="vendor-details-VEN-006"]')).toBeNull()
+    expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).not.toBeNull()
     await setValue(dialog.querySelector('input[type=date]')!, '2026-11-20')
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
 

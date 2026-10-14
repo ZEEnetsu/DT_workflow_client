@@ -11,6 +11,7 @@ import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { DirectOrderDialog } from './DirectOrderDialog'
+import { VendorInfoButton } from './VendorDetails'
 import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
 import { AttachmentButton, BusyIcon, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
@@ -116,7 +117,7 @@ export function OrderPage() {
               <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
               <td>{flow.winningVendorCode
-                ? <span className={tw("quote-vendor")}><strong>{vendor?.name ?? flow.winningVendorCode}</strong><small>{vendor?.email || 'No email — add it in Vendors'}</small></span>
+                ? <span className="flex items-start gap-2"><span className={tw("quote-vendor")}><strong>{vendor?.name ?? flow.winningVendorCode}</strong><small>{vendor?.email || 'No email — add it in Vendors'}</small></span>{vendor && <VendorInfoButton vendor={vendor} />}</span>
                 : <span className={tw("muted-cell")}>{flow.rfqSentAt ? 'Quotation in progress' : 'Not chosen'}</span>}</td>
               <td className={tw("number-col")}>{quote?.price ? money(quote.price) : <span className={tw("muted-cell")}>—</span>}</td>
               <td>{quote?.expectedDate ? shortDate(quote.expectedDate) : <span className={tw("muted-cell")}>{flow.winningVendorCode ? 'Add on Get quotation' : '—'}</span>}</td>

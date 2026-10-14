@@ -7,6 +7,7 @@ import { BusyIcon, Field, money } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import type { DirectOrder } from '../../state/store'
 import { vendorDetailLine } from './quoteColumns'
+import { VendorInfoButton } from './VendorDetails'
 
 /**
  * Orders one or many vendor parts directly from one vendor, without quotations: one delivery date,
@@ -44,7 +45,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
     <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-xs font-bold uppercase tracking-widest text-accent">Without quotation</span><h2 id="direct-order-title" className="mt-2 text-xl font-bold">Direct order · {parts.length} {parts.length === 1 ? 'part' : 'parts'}</h2></div><button type="button" className={tw('icon-button')} aria-label="Close direct order" disabled={busy} onClick={onClose}><X size={18} /></button></div>
     <form onSubmit={(event) => void submit(event)}>
       <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-        <Field label="Vendor" hint={vendor ? vendorDetailLine(vendor) : undefined}><select className={fieldClass} required value={vendorCode} onChange={(event) => setVendorCode(event.target.value)}><option value="">Choose a vendor</option>{choices.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}</select></Field>
+        <div><Field label="Vendor" hint={vendor ? vendorDetailLine(vendor) : undefined}><select className={fieldClass} required value={vendorCode} onChange={(event) => setVendorCode(event.target.value)}><option value="">Choose a vendor</option>{choices.map((item) => <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}</select></Field>{vendor && <div className="mt-1.5"><VendorInfoButton vendor={vendor} text="View details" /></div>}</div>
         <Field label="Delivery date"><input className={fieldClass} type="date" required value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} /></Field>
         <div className="sm:col-span-2 overflow-x-auto">
           <table className="w-full min-w-[520px] text-left text-sm">

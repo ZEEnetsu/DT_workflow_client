@@ -8,13 +8,16 @@ import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { EmailRecordDetail, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge, VendorTypes } from '../../shared/components/ui'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters } from '../../shared/components/Filters'
-import { byPreference, machineSummary, ratingLabel, vendorFilterFields } from '../../domain/vendor-fields'
+import { byPreference, ratingLabel, vendorFilterFields } from '../../domain/vendor-fields'
+import { VendorDetailsDialog, VendorMachines } from './VendorDetails'
 
 export function VendorListPage() {
   const { state } = useDemo()
   // Deleted vendors leave the directory list but keep their detail page and sourcing history.
   const vendors = state.vendors.filter((vendor) => !vendor.deletedAt)
   const [search, setSearch] = useState('')
+  const [opened, setOpened] = useState<string>()
+  const openedVendor = vendors.find((vendor) => vendor.code === opened)
   const searched = vendors.filter((vendor) => [vendor.code, vendor.name, vendor.city, vendor.contactPerson, vendor.areaOfWork, ...(vendor.categories ?? [])].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const filterFields = useMemo(() => vendorFilterFields(false), [])
   const filters = useListFilters(filterFields, searched)
@@ -29,8 +32,10 @@ export function VendorListPage() {
     <section className={tw("surface table-surface")}><ListHeader title="Vendors" count={vendors.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search vendor, code, city, type, or work" />} filters={filters} meta={<span><b>{visible.length}</b> of {vendors.length} vendors</span>} /><ScrollableTable><table className={tw("data-table vendor-table")}><thead><tr><th className={tw("sticky-col sticky-head")}>Vendor code</th><th>Vendor name</th><th>Type</th><th className={tw("number-col")}>Rank</th><th>City</th><th>Email</th><th>Phone</th><th className={tw("number-col")}>RFQ parts</th><th className={tw("number-col")}>Orders</th><th className={tw("action-col")}>Action</th></tr></thead><tbody>{visible.map((vendor) => {
       const vendorRfqs = new Set(rfqs.filter((email) => email.vendorCode === vendor.code).flatMap(emailPartIds).filter((id) => machinePartIds.has(id))).size
       const vendorOrders = new Set(orders.filter((email) => email.vendorCode === vendor.code).flatMap(emailPartIds).filter((id) => machinePartIds.has(id))).size
-      return <tr className={tw("part-row")} key={vendor.code}><td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{vendor.code}</span></td><td><strong>{vendor.name}</strong></td><td><VendorTypes vendor={vendor} /></td><td className={tw("number-col")}>{vendor.preferenceRank ?? '—'}</td><td>{vendor.city}</td><td>{vendor.email}</td><td>{vendor.phone}</td><td className={tw("number-col")}>{vendorRfqs}</td><td className={tw("number-col")}>{vendorOrders}</td><td className={tw("action-col")}><Link className={tw("table-action")} aria-label={'Open vendor ' + vendor.name} title={'Open ' + vendor.name} to={`/ppc/vendors/${vendor.code}`}><ArrowUpRight size={15} /></Link></td></tr>
+      // Clicking a row shows the vendor's details; the name is the keyboard way in, the arrow opens the full page.
+      return <tr className={`${tw("part-row")} cursor-pointer`} key={vendor.code} onClick={() => setOpened(vendor.code)}><td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{vendor.code}</span></td><td><button type="button" className={`${tw("text-link")} !text-[13px] !text-ink`} aria-label={`View details of ${vendor.name}`} onClick={(event) => { event.stopPropagation(); setOpened(vendor.code) }}>{vendor.name}</button></td><td><VendorTypes vendor={vendor} /></td><td className={tw("number-col")}>{vendor.preferenceRank ?? '—'}</td><td>{vendor.city}</td><td>{vendor.email}</td><td>{vendor.phone}</td><td className={tw("number-col")}>{vendorRfqs}</td><td className={tw("number-col")}>{vendorOrders}</td><td className={tw("action-col")}><Link className={tw("table-action")} onClick={(event) => event.stopPropagation()} aria-label={'Open vendor ' + vendor.name} title={'Open ' + vendor.name} to={`/ppc/vendors/${vendor.code}`}><ArrowUpRight size={15} /></Link></td></tr>
     })}</tbody></table>{!visible.length && <div className={tw("empty-table")}>No vendors match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></div>}</ScrollableTable></section>
+    {openedVendor && <VendorDetailsDialog vendor={openedVendor} onClose={() => setOpened(undefined)} />}
   </>
 }
 
@@ -53,7 +58,6 @@ export function VendorDetailPage() {
     <section className={`${tw("surface")} mb-5`}><div className={tw("surface-topline")}><div><h2>Capabilities</h2></div></div>
       <dl className="grid gap-x-6 gap-y-4 px-5 pb-5 text-xs sm:grid-cols-2 lg:grid-cols-4">{[
         ['Vendor type', <VendorTypes vendor={vendor} />],
-        ['Machines', machineSummary(vendor) || 'None recorded'],
         ['Preference rank', vendor.preferenceRank ? `${vendor.preferenceRank} (1 = most preferred)` : 'Not ranked'],
         ['Area of work', vendor.areaOfWork || '—'],
         ['Quality rating', vendor.qualityRating ? ratingLabel(vendor.qualityRating) : 'Not rated'],
@@ -61,6 +65,7 @@ export function VendorDetailPage() {
         ['Remarks', vendor.remarks || '—'],
       ].map(([label, value]) => <div key={String(label)}><dt className={tw("field-label")}>{label}</dt><dd className="mt-1 break-words text-ink">{value}</dd></div>)}</dl>
     </section>
+    <section className={`${tw("surface")} mb-5`}><div className={tw("surface-topline")}><div><h2>Machines</h2></div></div><div className="px-5 pb-5"><VendorMachines vendor={vendor} /></div></section>
     <section className={tw("surface table-surface")}><div className={tw("surface-topline")}><div><h2>Parts sent to this vendor</h2></div><span className={tw("count-chip")}>{records.length} parts</span></div><ScrollableTable><table className={tw("data-table vendor-parts-table")}><thead><tr><th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th className={tw("number-col")}>Requested</th><th>Outcome</th><th>Last activity</th><th className={tw("action-col")}>Action</th></tr></thead><tbody>{records.map(({ part, messages: partMessages }) => {
       if (!part) return null
       const ordered = partMessages.some((email) => email.kind === 'ORDER')

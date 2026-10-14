@@ -113,7 +113,10 @@ describe('role routes and visible controls', () => {
     expect(detail).toContain('VEN-001')
     // The supplier register attributes the Director recorded.
     expect(detail).toContain('Capabilities')
-    expect(detail).toContain('VMC × 1, Milling × 1, Lathe × 3')
+    // Every machine of the register is listed, with a dash where none is recorded.
+    expect(detail).toContain('<h2>Machines</h2>')
+    expect(detail).toMatch(/>Lathe<\/dt><dd[^>]*>3<\/dd>/)
+    expect(detail).toMatch(/>Sheet metal<\/dt><dd[^>]*><span[^>]*>—<\/span><\/dd>/)
     expect(detail).toContain('Balwinder')
     expect(detail).toContain('7/10')
   })

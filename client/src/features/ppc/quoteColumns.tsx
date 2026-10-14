@@ -4,6 +4,7 @@ import { money, shortDate, StatusBadge } from '../../shared/components/ui'
 import type { SheetColumn } from '../../shared/sheet/useSheet'
 import { vendorPickerOrder } from '../../domain/vendor-fields'
 import { isDirect, tidyDirect } from '../../domain/model'
+import { VendorInfoButton } from './VendorDetails'
 
 /** The picker's second line: code, city, register types and ratings, skipping what is not recorded. */
 export const vendorDetailLine = (vendor: Vendor) => vendor.deletedAt
@@ -38,11 +39,12 @@ export const isQuoteField = (field: string) => ['Sourcing', 'RFQ vendors', 'RFQ 
  * (which needs prices) before its delivery date. Built from the vendor list in state.
  */
 export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
-  const vendorChip = (code: string) => {
+  // In a cell the chip also opens the vendor's details; dropdown options stay plain.
+  const vendorChip = (code: string, withDetails = false) => {
     const vendor = vendors.find((item) => item.code === code)
-    return vendor
-      ? <span className={tw('quote-vendor')}><strong>{vendor.name}</strong><small>{vendorDetailLine(vendor)}</small></span>
-      : <span className={tw('muted-cell')}>No vendor</span>
+    if (!vendor) return <span className={tw('muted-cell')}>No vendor</span>
+    const chip = <span className={tw('quote-vendor')}><strong>{vendor.name}</strong><small>{vendorDetailLine(vendor)}</small></span>
+    return withDetails ? <span className="flex items-start gap-2">{chip}<VendorInfoButton vendor={vendor} /></span> : chip
   }
   const vendorLabel = (code: string) => {
     const vendor = vendors.find((item) => item.code === code)
@@ -80,7 +82,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     // Job-work vendors come first, by the Director's preference rank; nobody is hidden.
     options: (part) => ['', ...vendors.filter((vendor) => !vendor.deletedAt).sort(vendorPickerOrder).map((vendor) => vendor.code).filter((code) => !codesOf(part).some((taken, index) => index !== slot && taken === code))],
     optionLabel: vendorLabel,
-    renderOption: vendorChip,
+    renderOption: (code) => vendorChip(code),
     get: (part) => slotCode(part, slot),
     // Keeps other slots in place (gaps allowed while editing); the save compacts them.
     set: (part, value) => {
@@ -95,7 +97,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
       while (codes.length && !codes[codes.length - 1]) codes.pop()
       return withVendor(part, { selectedVendorCodes: codes })
     },
-    display: (part) => slotCode(part, slot) ? vendorChip(slotCode(part, slot)) : <span className={tw('muted-cell')}>Select vendor</span>,
+    display: (part) => slotCode(part, slot) ? vendorChip(slotCode(part, slot), true) : <span className={tw('muted-cell')}>Select vendor</span>,
   })
 
   const priceColumn = (slot: number): SheetColumn => ({
