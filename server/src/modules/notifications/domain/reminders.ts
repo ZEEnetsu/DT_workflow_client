@@ -14,6 +14,8 @@ export const THRESHOLDS = {
   projectDueSoon: 3,
   /** Designer work still open this long after the project was published. */
   designAfterPublish: 3,
+  /** A delivered lot still without a Quality verdict. */
+  inspectAfterDelivery: 1,
 }
 
 interface VendorFlow {
@@ -64,6 +66,14 @@ export function openReminders(state: WorkflowState, dispatches: readonly Dispatc
   for (const part of state.parts) {
     const machine = active.get(part.machineCode)
     if (!machine || part.kind !== 'MFG') continue
+    for (const lot of part.quality?.lots ?? []) {
+      if (lot.voidedAt || lot.verdict) continue
+      const waited = age(lot.deliveredAt)
+      if (waited !== undefined && waited >= THRESHOLDS.inspectAfterDelivery) add(`inspect-overdue:${machine.code}`, part.partNo, dayOf(lot.deliveredAt)!, {
+        role: 'quality', type: 'inspect-overdue', severity: 'warning', link: '/quality', machine,
+        render: (parts, day) => ({ title: 'Inspection overdue', body: `${label(machine)}: ${parts} delivered ${dayLabel(day)} and not yet inspected.` }),
+      })
+    }
     if (part.ppc.route === 'Vendor') {
       const flow = part.ppc.vendor as VendorFlow | undefined
       if (!flow) continue

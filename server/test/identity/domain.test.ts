@@ -29,9 +29,30 @@ describe('role permissions (RBAC matrix)', () => {
   })
 
   it('leaves roles without screens empty, so their dashboards show as coming soon', () => {
-    for (const role of ['mechanist', 'quality', 'assembly', 'electrical'] as const) expect(ROLE_PERMISSIONS[role]).toEqual([])
+    for (const role of ['mechanist', 'electrical'] as const) expect(ROLE_PERMISSIONS[role]).toEqual([])
     expect(comingSoonFor(['mechanist'])).toEqual([{ role: 'mechanist', label: 'Mechanist' }])
+    expect(comingSoonFor(['quality', 'assembly'])).toEqual([])
     expect(ROLES).toHaveLength(8)
+  })
+
+  it('gives Quality and Assembly their boards and view-only drawings, never the part sheets or PDF downloads', () => {
+    expect(ROLE_PERMISSIONS.quality).toEqual(['quality:read', 'quality:inspect', 'drawings:read'])
+    expect(ROLE_PERMISSIONS.assembly).toEqual(['assembly:read', 'assembly:write', 'drawings:read'])
+    expect([...permissionsFor(['quality'])].sort()).toEqual(['drawings:read', 'quality:inspect', 'quality:read'])
+    expect([...permissionsFor(['assembly'])].sort()).toEqual(['assembly:read', 'assembly:write', 'drawings:read'])
+    for (const role of ['quality', 'assembly'] as const) {
+      expect(permissionsFor([role])).not.toContain('drawings:download')
+      expect(permissionsFor([role])).not.toContain('parts:read')
+      expect(permissionsFor([role])).not.toContain('quality.returns:write')
+    }
+    // PPC confirms Quality returns but cannot inspect; nobody else touches either board.
+    expect(permissionsFor(['ppc'])).toContain('quality.returns:write')
+    expect(permissionsFor(['ppc'])).not.toContain('quality:inspect')
+    for (const role of ['admin', 'director', 'designer', 'mechanist', 'electrical'] as const) {
+      expect(permissionsFor([role]).filter((permission) => permission.startsWith('quality') || permission.startsWith('assembly'))).toEqual([])
+    }
+    expect(workspacesFor(['quality']).map((workspace) => workspace.path)).toEqual(['/quality'])
+    expect(workspacesFor(['assembly']).map((workspace) => workspace.path)).toEqual(['/assembly'])
   })
 
   it('derives protected routes from roles and merges roles', () => {

@@ -1,4 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#010624"/>
-  <path fill="#fff" transform="translate(256 256) scale(1.2) translate(-256 -256)" d="M230.48 72.21A6.0 6.0 0 0 1 240.81 72.46L289.53 159.90L115.05 439.79A6.0 6.0 0 0 1 104.72 439.54L57.72 355.19A6.0 6.0 0 0 1 57.87 349.10ZM287.53 162.83L399.68 162.83A6.0 6.0 0 0 1 404.92 165.91L454.28 254.48A6.0 6.0 0 0 1 454.13 260.58L396.53 352.97A6.0 6.0 0 0 1 391.44 355.80L292.45 355.80A6.0 6.0 0 0 1 287.36 346.62L339.65 262.74A6.0 6.0 0 0 0 339.80 256.64Z"/>
+  <defs>
+    <linearGradient id="chevron" x1="40" y1="40" x2="472" y2="472" gradientUnits="userSpaceOnUse">
+      <stop class="a" offset="0" stop-color="#4f6bff"/>
+      <stop class="b" offset="1" stop-color="#0a21c0"/>
+    </linearGradient>
+    <style>@media (prefers-color-scheme: dark) { .a { stop-color: #8da0ff } .b { stop-color: #4f6bff } }</style>
+  </defs>
+  <path fill="url(#chevron)" transform="translate(256 256) scale(1.2) translate(-256 -256)" d="M230.48 72.21A6.0 6.0 0 0 1 240.81 72.46L289.53 159.90L115.05 439.79A6.0 6.0 0 0 1 104.72 439.54L57.72 355.19A6.0 6.0 0 0 1 57.87 349.10ZM287.53 162.83L399.68 162.83A6.0 6.0 0 0 1 404.92 165.91L454.28 254.48A6.0 6.0 0 0 1 454.13 260.58L396.53 352.97A6.0 6.0 0 0 1 391.44 355.80L292.45 355.80A6.0 6.0 0 0 1 287.36 346.62L339.65 262.74A6.0 6.0 0 0 0 339.80 256.64Z"/>
 </svg>

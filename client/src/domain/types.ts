@@ -49,6 +49,10 @@ export interface VendorFlow {
   poNumber?: string
   orderDate: string
   deliveryStatus: DeliveryStatus
+  /** Server-owned: pieces this order covers when it is not the full required quantity (a re-order). */
+  orderQty?: number
+  /** Server-owned: set on a fresh order for pieces Quality rejected. */
+  reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
 }
 
 export interface MaterialFlow {
@@ -64,6 +68,105 @@ export interface PpcFlow {
   route: Route
   vendor?: VendorFlow
   material?: MaterialFlow
+  /** Server-owned: earlier orders closed by a re-order, kept for history. */
+  vendorHistory?: ArchivedOrder[]
+}
+
+export interface ArchivedOrder {
+  flow: VendorFlow
+  archivedAt: string
+  archivedBy: string
+  reason: 'Quality reject' | 'Shortfall'
+}
+
+export type DefectCategory = 'Dimension' | 'Surface finish' | 'Hardening' | 'Material' | 'Damage' | 'Missing feature' | 'Other'
+export type LotSource = 'Delivery' | 'Replacement' | 'Rework return' | 'Assembly issue'
+export type ReturnStatus = 'At vendor' | 'In transit' | 'Delayed' | 'Delivered'
+
+/** Why pieces were sent to rework or rejected; photos are IMAGE attachments. */
+export interface Finding {
+  defects: DefectCategory[]
+  remark: string
+  photos: Attachment[]
+}
+
+/** Quality's split of one lot; the counts add up to the lot's quantity. */
+export interface Verdict {
+  counts: { ok: number; rework: number; reject: number }
+  /** Present exactly when that count is above zero. */
+  findings: { rework?: Finding; reject?: Finding }
+  at: string
+  by: string
+  byId: string
+  drawingId?: string
+}
+
+/** Pieces that reached Quality together: a delivery, a replacement, a rework return or an assembly issue. */
+export interface InspectionLot {
+  id: string
+  round: number
+  source: LotSource
+  qty: number
+  vendorCode?: string
+  poNumber?: string
+  orderRef?: string
+  reworkId?: string
+  issueId?: string
+  deliveredAt: string
+  deliveredBy: string
+  verdict?: Verdict
+  /** PPC confirmed the verdict, or it needed no confirmation (every piece OK). */
+  finalizedAt?: string
+  finalizedBy?: string
+  voidedAt?: string
+  voidedBy?: string
+  voidReason?: string
+}
+
+export interface ReworkBatch {
+  id: string
+  lotId: string
+  qty: number
+  vendorCode?: string
+  poNumber?: string
+  status: ReturnStatus
+  statusAt: string
+  returnLotId?: string
+  confirmedAt: string
+  confirmedBy: string
+}
+
+export interface AssemblyIssue {
+  id: string
+  pieces: number
+  remark: string
+  raisedAt: string
+  raisedBy: string
+  lotId: string
+  resolvedAt?: string
+}
+
+/** Where every required piece of a part stands; computed by the server. */
+export interface PieceLedger {
+  required: number
+  ok: number
+  awaiting: number
+  reworkToConfirm: number
+  rejectToConfirm: number
+  atVendor: number
+  reordered: number
+  originalPending: number
+  shortfall: number
+}
+
+export interface PartQuality {
+  /** Concurrency token for quality actions; separate from the PPC sheet's part revision. */
+  revision: number
+  lots: InspectionLot[]
+  reworks: ReworkBatch[]
+  issues: AssemblyIssue[]
+  reorderBacklog?: { qty: number; lotIds: string[] }
+  ledger?: PieceLedger
 }
 
 export interface Part {
@@ -85,6 +188,8 @@ export interface Part {
   /** Part picture, normally imported with the workbook row (the SolidWorks thumbnail). */
   preview?: Attachment
   ppc: PpcFlow
+  /** Inspection lots and verdicts; server-owned. */
+  quality?: PartQuality
 }
 
 export interface Vendor {
@@ -138,13 +243,16 @@ export interface Change {
   planned?: boolean
 }
 
+/** Who wrote a history entry: a sheet role, another workspace, or the system. */
+export type AuditRole = Role | 'System' | 'Director' | 'Admin' | 'Quality' | 'Assembly'
+
 export interface AuditEvent {
   id: string
   /** Events saved together by one sheet save share a batch. */
   batchId?: string
   partId: string
   actor: string
-  role: Role | 'System'
+  role: AuditRole
   at: string
   /** Empty when every change was a first-time entry. */
   reason: string
@@ -248,4 +356,91 @@ export interface BatchMailResponse {
   results: BatchMailResult[]
   skippedPartIds: string[]
   skippedParts: { id: string; partNo: string }[]
+}
+
+// Quality board (GET /api/quality/board): what Quality may see of a part. No PO, price, quotes, emails or machinist.
+
+/** A stored file as Quality sees it: no Drive id, hash or URL. */
+export type AttachmentRef = Pick<Attachment, 'id' | 'name' | 'type' | 'attachedAt'>
+
+/** Server-derived; the first match wins in this order: To inspect, Awaiting PPC, In rework, Re-ordered, Approved, Locked, Partial. */
+export type QualityPartStatus = 'Locked' | 'To inspect' | 'Awaiting PPC' | 'In rework' | 'Re-ordered' | 'Approved' | 'Partial'
+
+/** Why a part cannot be inspected yet; only on Locked parts. */
+export interface QualityLock {
+  kind: 'not-ordered' | 'awaiting-delivery' | 'in-house'
+  label: string
+}
+
+export interface QualityFindingView {
+  defects: DefectCategory[]
+  remark: string
+  photos: AttachmentRef[]
+}
+
+export interface QualityVerdictView {
+  counts: { ok: number; rework: number; reject: number }
+  findings: { rework?: QualityFindingView; reject?: QualityFindingView }
+  at: string
+  by: string
+}
+
+/** A live lot; voided lots are left out. */
+export interface QualityBoardLot {
+  id: string
+  round: number
+  source: LotSource
+  qty: number
+  deliveredAt: string
+  vendorName?: string
+  verdict?: QualityVerdictView
+  finalizedAt?: string
+  issueRemark?: string
+  drawingRevised?: boolean
+}
+
+export interface QualityBoardPart {
+  id: string
+  machineCode: string
+  partNo: string
+  assemblyCode: string
+  assemblyName: string
+  partName: string
+  quantity: number
+  priority: Priority
+  material: string
+  hardening: string
+  surfaceTreatment: string
+  preview?: AttachmentRef
+  drawing?: AttachmentRef
+  vendorName?: string
+  qualityRevision: number
+  status: QualityPartStatus
+  lock?: QualityLock
+  ledger: PieceLedger
+  lots: QualityBoardLot[]
+}
+
+export interface QualityBoard {
+  /** Active machines only. */
+  machines: { code: string; name: string }[]
+  /** MFG parts with a drawing, sorted by machine, assembly and part number. */
+  parts: QualityBoardPart[]
+  defects: DefectCategory[]
+}
+
+export interface VerdictFindingInput {
+  defects: DefectCategory[]
+  remark: string
+  /** Photos of an earlier verdict to keep; the rest are removed. */
+  keepPhotoIds?: string[]
+}
+
+/** The `payload` field of POST /api/quality/parts/:partId/lots/:lotId/verdict. */
+export interface VerdictPayload {
+  qualityRevision: number
+  counts: { ok: number; rework: number; reject: number }
+  findings: { rework?: VerdictFindingInput; reject?: VerdictFindingInput }
+  /** Required when changing an existing verdict. */
+  reason?: string
 }

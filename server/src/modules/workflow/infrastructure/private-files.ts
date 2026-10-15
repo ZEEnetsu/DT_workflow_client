@@ -15,11 +15,17 @@ export function privateFiles(storage: PrivateFileStorage) {
       return key
     },
     async getPrivate(key: string): Promise<Buffer> { assertStorageKey(key); return storage.get(key) },
+    async deletePrivate(key: string): Promise<void> { assertStorageKey(key); await storage.remove(key) },
   }
 }
 
 export async function putPrivate(data: Buffer, group: 'imports' | 'attachments', extension: StorageExtension): Promise<string> {
   return privateFiles(createFileStorage(loadStorageConfig())).putPrivate(data, group, extension)
+}
+
+/** For files stored for a change that was then not saved; nothing refers to them. */
+export async function deletePrivate(key: string): Promise<void> {
+  return privateFiles(createFileStorage(loadStorageConfig())).deletePrivate(key)
 }
 
 export async function getPrivate(key: string): Promise<Buffer> {

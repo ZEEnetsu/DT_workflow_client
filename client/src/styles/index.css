@@ -2,6 +2,9 @@
 
 @theme inline {
   --font-sans: Manrope, ui-sans-serif, system-ui, sans-serif;
+  --font-brand: "Chakra Petch", Manrope, ui-sans-serif, system-ui, sans-serif;
+  --color-brand-electric: var(--brand-electric);
+  --color-brand-deep: var(--brand-deep);
   --color-page: var(--page);
   --color-surface: var(--surface);
   --color-surface-soft: var(--surface-soft);
@@ -46,6 +49,8 @@
   --animate-liquid-c: liquid-c 13s ease-in-out infinite alternate;
   --animate-progress-sweep: progress-sweep 1.25s cubic-bezier(.65, 0, .35, 1) infinite;
   --animate-success-pop: success-pop 520ms cubic-bezier(.34, 1.56, .64, 1) both;
+  --animate-drawer-in: drawer-in 340ms cubic-bezier(.22, 1, .36, 1) both;
+  --animate-fade-in: fade-in 220ms ease-out both;
 }
 
 :root {
@@ -69,6 +74,9 @@
   --login-glow-a: #9cb0ff33;
   --login-glow-b: #b8a3ff33;
   --login-shadow: 0 26px 80px #12225b1c;
+  --brand-electric: #4f6bff;
+  --brand-deep: #0a21c0;
+  --brand-glow: #4f6bff59;
   --accent: #0a21c0;
   --accent-soft: #ecefff;
   --accent-ink: #0a21a9;
@@ -99,6 +107,12 @@
   --danger: #b9515c;
   --warning: #b5822b;
   --pin-fade: var(--surface);
+  /* Quality: the side drawer, the hatch over locked parts, the drawer scrim, the red KPI icon, the machine band's deepest blue. */
+  --shadow-drawer: -1px 0 0 #161c2b0f, -28px 0 70px #161c2b29;
+  --locked-hatch: #848d9d2e;
+  --scrim: #0c10196b;
+  --stat-red: #c2414f;
+  --brand-night: #071740;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -120,6 +134,9 @@
   --login-glow-a: #a3b1ff1a;
   --login-glow-b: #a3b1ff14;
   --login-shadow: 0 26px 80px #05070c55;
+  --brand-electric: #4f6bff;
+  --brand-deep: #0a21c0;
+  --brand-glow: #4f6bff73;
   --accent: #a3b1ff;
   --accent-soft: #303b70;
   --accent-ink: #bbc6ff;
@@ -150,6 +167,11 @@
   --danger: #ee929d;
   --warning: #edc178;
   --pin-fade: var(--surface);
+  --shadow-drawer: -1px 0 0 #ffffff12, -28px 0 70px #05070c8c;
+  --locked-hatch: #a4aec026;
+  --scrim: #03050aa6;
+  --stat-red: #c2414f;
+  --brand-night: #071740;
 }
 
 /* Theme switch: the new theme spreads in a circle from the switch (--theme-x/--theme-y). */
@@ -216,4 +238,15 @@
   0% { opacity: 0; transform: scale(.55); }
   60% { opacity: 1; transform: scale(1.12); }
   100% { opacity: 1; transform: scale(1); }
+}
+
+/* Side drawer: slides in from the right edge over a fading scrim. */
+@keyframes drawer-in {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }

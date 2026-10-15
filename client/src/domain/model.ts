@@ -381,13 +381,13 @@ export interface SheetBatch {
   events: AuditEvent[]
 }
 
-/** One entry per sheet save for a machine; the Designer sheet also shows system entries. */
+/** One entry per sheet save for a machine; the Designer sheet also shows system entries and parts the Director added. */
 export function sheetHistory(state: AppState, machineCode: string, sheet: Role): SheetBatch[] {
   const machineParts = new Set(state.parts.filter((part) => part.machineCode === machineCode).map((part) => part.id))
   const batches = new Map<string, SheetBatch>()
   let previous: { key: string; event: AuditEvent } | undefined
   for (const event of state.audit) {
-    if (!machineParts.has(event.partId) || (event.role === 'PPC' ? 'PPC' : 'Designer') !== sheet) continue
+    if (!machineParts.has(event.partId) || !(event.role === sheet || (sheet === 'Designer' && (event.role === 'System' || event.role === 'Director')))) continue
     // Older saves have no batch id: entries written by the same person, with the same reason, within a
     // few seconds of each other came from one Save all.
     const sameSave = !event.batchId && previous && !previous.event.batchId && previous.event.actor === event.actor && previous.event.reason === event.reason

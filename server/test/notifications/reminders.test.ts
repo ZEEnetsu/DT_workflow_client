@@ -80,6 +80,23 @@ describe('reminder rules', () => {
     expect(due('2026-10-10')).toMatchObject([{ type: 'project-overdue', severity: 'danger', dedupeKey: 'project-overdue:5069', body: '5069 · Bolt Press was due 10 Oct (2 days ago) and is still active.' }])
   })
 
+  it('reminds Quality about delivered lots still uninspected from the next India day', () => {
+    const lot = (id: string, deliveredAt: string, extra: Record<string, unknown> = {}) => ({ id, round: 1, source: 'Delivery' as const, qty: 1, deliveredAt, deliveredBy: 'PPC', ...extra })
+    const inspected = { counts: { ok: 1, rework: 0, reject: 0 }, findings: {}, at: '2026-10-11T06:00:00Z', by: 'Quality', byId: 'q' }
+    const delivered = (n: number, lots: ReturnType<typeof lot>[]) => part(n, vendor({ deliveryStatus: 'Delivered' }), { quality: { revision: 1, lots, reworks: [], issues: [] } })
+    // 23:00 IST on 11 Oct is already a day old on 12 Oct.
+    const parts = [delivered(1, [lot('l1', '2026-10-11T17:30:00Z')]), delivered(2, [lot('l2', '2026-10-10T05:00:00Z'), lot('l3', '2026-10-11T05:00:00Z')])]
+    expect(openReminders(state(parts), [], NOW)).toMatchObject([{
+      role: 'quality', kind: 'reminder', type: 'inspect-overdue', severity: 'warning', link: '/quality', machineCode: '5069', dedupeKey: 'inspect-overdue:5069',
+      title: 'Inspection overdue', body: '5069 · Bolt Press: 2 parts (5069-001-001, 5069-001-002) delivered 10 Oct and not yet inspected.',
+    }])
+    // Delivered today, inspected or withdrawn lots do not count; neither do inactive projects.
+    expect(keys(state([delivered(1, [lot('l1', '2026-10-12T01:00:00Z')])]))).toEqual([])
+    expect(keys(state([delivered(1, [lot('l1', '2026-10-01T00:00:00Z', { verdict: inspected })])]))).toEqual([])
+    expect(keys(state([delivered(1, [lot('l1', '2026-10-01T00:00:00Z', { voidedAt: '2026-10-02T00:00:00Z' })])]))).toEqual([])
+    expect(keys(state([delivered(1, [lot('l1', '2026-10-01T00:00:00Z')])], { machines: [{ ...machine, status: 'Completed' }] }))).toEqual([])
+  })
+
   it('ignores completed projects and keeps failed mail open until it is resolved', () => {
     const late = part(1, { route: 'In-house', material: { status: 'Ordered', expectedDate: '2026-10-01' } })
     expect(keys(state([late], { machines: [{ ...machine, status: 'Completed', expectedDeliveryDate: '2026-10-01' }] }))).toEqual([])

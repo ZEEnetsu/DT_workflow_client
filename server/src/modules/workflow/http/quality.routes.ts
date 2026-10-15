@@ -1,0 +1,170 @@
+import { randomUUID } from 'node:crypto'
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
+import type pg from 'pg'
+import { z } from 'zod'
+import { DomainError } from '../../../shared/domain/errors.js'
+import { readAttachment } from '../../../shared/http/attachment-upload.js'
+import type { Permission } from '../../identity/domain/access.js'
+import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
+import { notify } from '../../notifications/application/notify.js'
+import { MAX_PICTURE_BYTES } from '../application/import-workbook.js'
+import { withoutPdfDownloads } from '../application/pdf-access.js'
+import { backfillDelivery, checkVerdict, DEFECTS, FINDING_KINDS, MAX_PHOTOS, needsDeliveryBackfill, recordVerdict, verdictNotices, type FindingKind, type NewPhotos } from '../application/quality.js'
+import { onQualityBoard, qualityBoard, qualityBoardPart } from '../application/quality-views.js'
+import { readState, withLockedState, type WorkflowState } from '../application/state.js'
+import { imageType } from '../application/workbook-pictures.js'
+import { deletePrivate, getPrivate, putPrivate } from '../infrastructure/private-files.js'
+
+/** Same cap as workbook pictures; the browser resizes photos well below it. */
+export const MAX_PHOTO_BYTES = MAX_PICTURE_BYTES
+const INSERT_EVENT = 'insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)'
+
+const findingPayload = z.object({
+  defects: z.array(z.enum(DEFECTS)).max(DEFECTS.length),
+  remark: z.string().max(1000),
+  keepPhotoIds: z.array(z.string().max(120)).max(MAX_PHOTOS).optional(),
+}).strict()
+const count = z.number().int().min(0).max(1_000_000)
+const verdictPayload = z.object({
+  qualityRevision: z.number().int().nonnegative(),
+  counts: z.object({ ok: count, rework: count, reject: count }).strict(),
+  findings: z.object({ rework: findingPayload.optional(), reject: findingPayload.optional() }).strict(),
+  reason: z.string().max(1000).optional(),
+}).strict()
+
+const requireAny = (...permissions: Permission[]) => async (request: FastifyRequest) => {
+  const auth = requireAuth(request)
+  if (!permissions.some((permission) => auth.permissions.includes(permission))) throw new DomainError('forbidden', `Missing permission: ${permissions.join(' or ')}.`)
+}
+
+/** Browser uploads are often named "blob"; the stored name keeps a readable stem and the sniffed type. */
+const photoName = (filename: string | undefined, ext: string, index: number) => {
+  const stem = (filename ?? '').replace(/\.[^.]*$/, '').replace(/[^\w\- ]+/g, '_').trim().slice(0, 80)
+  return `${stem && stem !== 'blob' ? stem : `photo-${index}`}.${ext}`
+}
+
+/** The part a verdict is for: an MFG part with a drawing on an active machine. */
+function inspectable(state: WorkflowState, partId: string) {
+  const index = state.parts.findIndex((part) => part.id === partId)
+  const part = state.parts[index]
+  if (!part || part.kind !== 'MFG' || !part.drawing) throw new DomainError('not_found', 'Part not found.')
+  if (!state.machines.some((machine) => machine.code === part.machineCode && machine.status === 'Active')) throw new DomainError('conflict', 'This project is not active, so its parts can no longer be inspected.')
+  return { index, part }
+}
+
+function findPhoto(state: WorkflowState, id: string) {
+  for (const part of state.parts) for (const lot of part.quality?.lots ?? []) for (const kind of FINDING_KINDS) {
+    const photo = lot.verdict?.findings[kind]?.photos.find((item) => item.id === id)
+    if (photo) return photo
+  }
+  return undefined
+}
+
+/** Quality inspection: the board, verdicts with finding photos, and the photos themselves. */
+export const qualityRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
+  app.get('/quality/board', { preHandler: requirePermission('quality:read') }, async (request) => {
+    const auth = requireAuth(request)
+    const { state } = await readState(pool)
+    if (!state.parts.some((part) => onQualityBoard(state, part) && needsDeliveryBackfill(part))) return qualityBoard(state)
+    // Parts marked Delivered before inspection tracking existed get their lot once.
+    const filled = await withLockedState(pool, async (latest, _, client) => {
+      const at = new Date().toISOString()
+      const events: Record<string, unknown>[] = []
+      const parts = []
+      for (const part of latest.parts) {
+        if (!onQualityBoard(latest, part)) { parts.push(part); continue }
+        const result = backfillDelivery(part, { id: auth.userId, name: 'System' }, at)
+        parts.push(result.part)
+        if (!result.changes.length) continue
+        const event = { id: randomUUID(), partId: part.id, actor: 'System', actorId: auth.userId, role: 'System', at, reason: 'Delivered before inspection tracking began', changes: result.changes }
+        events.push(event)
+        await client.query(INSERT_EVENT, [event.id, part.id, auth.userId, 'System', event.role, event.reason, JSON.stringify(event.changes), at])
+      }
+      const next = { ...latest, parts, audit: [...events, ...latest.audit] }
+      return { state: next, result: next }
+    })
+    return qualityBoard(filled)
+  })
+
+  app.post('/quality/parts/:partId/lots/:lotId/verdict', { preHandler: requirePermission('quality:inspect') }, async (request) => {
+    const auth = requireAuth(request)
+    const { partId, lotId } = request.params as { partId: string; lotId: string }
+    if (!request.isMultipart()) throw new DomainError('invalid', 'Send the inspection as multipart form data.')
+    let raw: string | undefined
+    const uploads: Record<FindingKind, { data: Buffer; ext: 'png' | 'jpg'; filename?: string }[]> = { rework: [], reject: [] }
+    for await (const item of request.parts({ limits: { files: 2 * MAX_PHOTOS, fileSize: MAX_PHOTO_BYTES, fields: 4, fieldSize: 64 * 1024 } })) {
+      if (item.type === 'field') {
+        if (item.fieldname !== 'payload' || raw !== undefined || typeof item.value !== 'string') throw new DomainError('invalid', 'Send one "payload" field with the inspection.')
+        if (item.valueTruncated) throw new DomainError('invalid', 'The inspection payload is too large.')
+        raw = item.value
+        continue
+      }
+      const kind = /^photo:(rework|reject)$/.exec(item.fieldname)?.[1] as FindingKind | undefined
+      if (!kind) throw new DomainError('invalid', 'Photos go in the "photo:rework" or "photo:reject" field.')
+      const data = await readAttachment(item, MAX_PHOTO_BYTES)
+      const type = imageType(data)
+      if (!type) throw new DomainError('invalid', 'Photos must be PNG or JPEG pictures.')
+      uploads[kind].push({ data, ext: type.ext, filename: item.filename })
+    }
+    if (raw === undefined) throw new DomainError('invalid', 'The inspection payload is missing.')
+    let json: unknown
+    try { json = JSON.parse(raw) } catch { throw new DomainError('invalid', 'The inspection payload is not valid JSON.') }
+    const parsed = verdictPayload.safeParse(json)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      throw new DomainError('invalid', `Invalid inspection: ${issue?.path.join('.') || 'payload'}: ${issue?.message ?? 'unknown issue'}`)
+    }
+    const input = parsed.data
+    // Validate before storing anything. Photos are stored before taking the workflow lock: each upload
+    // can take seconds, and every other workflow write waits while the lock is held.
+    const { state: current } = await readState(pool)
+    checkVerdict(inspectable(current, partId).part, lotId, input, { rework: uploads.rework.length, reject: uploads.reject.length })
+    const photos: NewPhotos = { rework: [], reject: [] }
+    const stored: string[] = []
+    try {
+      const attachedAt = new Date().toISOString()
+      for (const kind of FINDING_KINDS) for (const [position, upload] of uploads[kind].entries()) {
+        const key = await putPrivate(upload.data, 'attachments', upload.ext)
+        stored.push(key)
+        photos[kind]!.push({ id: key.split('/')[1], name: photoName(upload.filename, upload.ext, position + 1), type: 'IMAGE', attachedAt })
+      }
+      return await withLockedState(pool, async (state, _, client) => {
+        // The part may have changed during the uploads; recordVerdict checks the verdict again.
+        const { index, part } = inspectable(state, partId)
+        const now = new Date(), at = now.toISOString()
+        const actor = { id: auth.userId, name: auth.displayName }
+        // The inspector saw remarks with links withheld; sending one back unchanged keeps the stored text.
+        const outcome = recordVerdict(part, lotId, input, photos, actor, at, { shown: (remark) => withoutPdfDownloads(remark, auth) })
+        if (!outcome.changed) return { state, result: { part: qualityBoardPart(state, part) } }
+        const parts = [...state.parts]; parts[index] = outcome.part
+        const reason = input.reason?.trim() ?? ''
+        const event = { id: randomUUID(), partId: part.id, actor: auth.displayName, actorId: auth.userId, role: 'Quality', at, reason, changes: outcome.changes }
+        await client.query(INSERT_EVENT, [event.id, part.id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(outcome.changes), at])
+        const next: WorkflowState = { ...state, parts, audit: [event, ...state.audit] }
+        const notices = verdictNotices(state, next, part.id, outcome, now)
+        if (notices.length) await notify(client, notices, { refresh: true })
+        return { state: next, result: { part: qualityBoardPart(next, outcome.part) } }
+      })
+    } catch (error) {
+      // The verdict was not saved, so nothing refers to its photos.
+      await Promise.allSettled(stored.map((key) => deletePrivate(key)))
+      throw error
+    }
+  })
+
+  app.get('/quality/photos/:id', { preHandler: requireAny('quality:read', 'quality.returns:write') }, async (request, reply) => {
+    const { id } = request.params as { id: string }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$/.test(id)) throw new DomainError('not_found', 'Photo not found.')
+    const { state } = await readState(pool)
+    if (!findPhoto(state, id)) throw new DomainError('not_found', 'Photo not found.')
+    const buffer = await getPrivate(`attachments/${id}`)
+    const type = imageType(buffer)
+    if (!type) throw new DomainError('not_found', 'Photo not found.')
+    reply.header('Content-Type', type.mime)
+    reply.header('Content-Disposition', 'inline')
+    // A photo id never changes content, so the browser may keep it.
+    reply.header('Cache-Control', 'private, max-age=31536000, immutable')
+    reply.header('X-Content-Type-Options', 'nosniff')
+    return reply.send(buffer)
+  })
+}

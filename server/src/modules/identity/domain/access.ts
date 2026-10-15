@@ -48,22 +48,30 @@ export const PERMISSIONS = {
   'quotations:write': 'Choose vendors, record prices and pick the winning quotation',
   'rfq:send': 'Email requests for quotation',
   'orders:send': 'Email purchase orders',
+  'quality.returns:write': 'Confirm Quality returns, track rework at the vendor and start re-orders',
+  // quality
+  'quality:read': 'View the Quality inspection board and finding photos',
+  'quality:inspect': 'Record OK, Rework and Reject verdicts on delivered parts',
+  // assembly
+  'assembly:read': 'View the Assembly board',
+  'assembly:write': 'Start and complete builds and raise part issues',
 } as const
 export type Permission = keyof typeof PERMISSIONS
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[]
 
 /**
- * What each role may do. Director, Mechanist, Quality, Assembly and Electrical get permissions
- * when their screens are built; until then they can sign in and see their dashboard as coming soon.
+ * What each role may do. Mechanist and Electrical get permissions when their screens are built;
+ * until then they can sign in and see their dashboard as coming soon. Quality and Assembly view
+ * drawings through the page viewer only (no drawings:download) and never read the part sheets.
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: ['users:read', 'users:manage', 'legacy:migrate'],
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
-  ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read'],
+  ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
   director: ['projects:read', 'projects:write', 'projects:publish', 'parts:create', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete'],
   mechanist: [],
-  quality: [],
-  assembly: [],
+  quality: ['quality:read', 'quality:inspect', 'drawings:read'],
+  assembly: ['assembly:read', 'assembly:write', 'drawings:read'],
   electrical: [],
 }
 

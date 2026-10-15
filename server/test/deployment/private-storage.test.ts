@@ -16,10 +16,10 @@ import { workflowPool } from '../support/workflow-pool.js'
 import { multipart, signIn, testApp } from '../support/harness.js'
 import { sampleWorkbook } from '../../src/modules/workflow/application/sample-workbooks.js'
 
-const { upload, ping } = vi.hoisted(() => ({ upload: vi.fn(), ping: vi.fn() }))
+const { upload, destroy, ping } = vi.hoisted(() => ({ upload: vi.fn(), destroy: vi.fn(), ping: vi.fn() }))
 vi.mock('cloudinary', async () => {
   const sdk = await vi.importActual<typeof import('cloudinary')>('cloudinary')
-  return { ...sdk, v2: { ...sdk.v2, uploader: { ...sdk.v2.uploader, upload_stream: upload }, api: { ...sdk.v2.api, ping } } }
+  return { ...sdk, v2: { ...sdk.v2, uploader: { ...sdk.v2.uploader, upload_stream: upload, destroy }, api: { ...sdk.v2.api, ping } } }
 })
 
 const config = { cloudName: 'test-cloud', apiKey: 'test-api-key', apiSecret: 'private-test-secret', prefix: 'denso-test' }
@@ -33,10 +33,11 @@ beforeEach(() => {
   upload.mockImplementation((options, callback) => new Writable({ write(chunk, _encoding, done) {
     callback(undefined, { public_id: options.public_id, type: 'authenticated', resource_type: 'raw', bytes: chunk.length }); done()
   } }))
+  destroy.mockResolvedValue({ result: 'ok' })
   ping.mockResolvedValue({ status: 'ok' })
 })
 afterEach(async () => {
-  vi.unstubAllEnvs(); vi.restoreAllMocks(); upload.mockReset(); ping.mockReset()
+  vi.unstubAllEnvs(); vi.restoreAllMocks(); upload.mockReset(); destroy.mockReset(); ping.mockReset()
   for (const root of roots) {
     if (path.dirname(root) !== path.resolve(tmpdir()) || !path.basename(root).startsWith('denso-storage-')) throw new Error('Unsafe test cleanup path')
     await rm(root, { recursive: true, force: true })
@@ -119,10 +120,29 @@ describe('private storage adapters', () => {
     expect(await local.get(key)).toEqual(bytes)
     await expect(local.put(key, bytes)).rejects.toMatchObject({ code: 'EEXIST' })
     const files = new Map<string, Buffer>()
-    const provider: PrivateFileStorage = { provider: 'test-memory', put: async (id, value) => { files.set(id, value) }, get: async (id) => files.get(id)!, check: async () => {} }
+    const provider: PrivateFileStorage = { provider: 'test-memory', put: async (id, value) => { files.set(id, value) }, get: async (id) => files.get(id)!, remove: async (id) => { files.delete(id) }, check: async () => {} }
     const service = privateFiles(provider)
     const id = await service.putPrivate(bytes, 'imports', 'pdf')
     expect(await service.getPrivate(id)).toEqual(bytes)
+    await service.deletePrivate(id)
+    expect(files.has(id)).toBe(false)
+  })
+  it('deletes unreferenced objects, treating an already missing one as deleted', async () => {
+    const local = localStorage(await temporaryRoot())
+    await local.put(key, bytes)
+    await local.remove(key)
+    await expect(local.get(key)).rejects.toMatchObject({ code: 'not_found' })
+    await expect(local.remove(key)).resolves.toBeUndefined()
+    await expect(local.remove('attachments/../outside')).rejects.toThrow('Invalid private file key')
+
+    await cloudinaryStorage(config).remove(key)
+    expect(destroy).toHaveBeenCalledWith(`${config.prefix}/${key}`, expect.objectContaining({ resource_type: 'raw', type: 'authenticated', api_key: config.apiKey, api_secret: config.apiSecret }))
+    destroy.mockResolvedValueOnce({ result: 'not found' })
+    await expect(cloudinaryStorage(config).remove(key)).resolves.toBeUndefined()
+    destroy.mockRejectedValueOnce(new Error(config.apiSecret))
+    await expect(cloudinaryStorage(config).remove(key)).rejects.toMatchObject({ code: 'upstream', message: expect.not.stringContaining(config.apiSecret) })
+    destroy.mockResolvedValueOnce({ result: 'error' })
+    await expect(cloudinaryStorage(config).remove(key)).rejects.toMatchObject({ code: 'upstream' })
   })
   it('rejects escaping keys and missing credentials before calling any provider', async () => {
     await expect(cloudinaryStorage(config).get('../outside')).rejects.toThrow('Invalid private file key')

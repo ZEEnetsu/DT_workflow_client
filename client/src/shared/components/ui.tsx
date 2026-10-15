@@ -1,5 +1,5 @@
 import { tw } from '../styles/classes'
-import { cloneElement, isValidElement, useEffect, useState } from 'react'
+import { cloneElement, isValidElement, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Download, FileText, LoaderCircle, Paperclip, Search, X, type LucideIcon } from 'lucide-react'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
@@ -85,7 +85,7 @@ const floatingDots = Array.from({ length: 18 }, (_, index) => {
   }
 })
 
-export function StatCard({ icon, label, value, detail, tone = 'blue', animatedPending = false }: { icon: React.ReactNode; label: string; value: string | number; detail: string; tone?: 'blue' | 'amber' | 'green' | 'purple'; animatedPending?: boolean }) {
+export function StatCard({ icon, label, value, detail, tone = 'blue', animatedPending = false }: { icon: React.ReactNode; label: string; value: string | number; detail: string; tone?: 'blue' | 'amber' | 'green' | 'purple' | 'red'; animatedPending?: boolean }) {
   const isPending = animatedPending && Number(value) > 0
   return <div className={tw(`stat-card${animatedPending ? ` stat-card-attention ${isPending ? 'stat-card-pending' : 'stat-card-cleared'}` : ''}`)} data-attention={animatedPending ? (isPending ? 'pending' : 'cleared') : undefined}>
     {animatedPending && <span className={tw("stat-liquid")} aria-hidden="true"><span className={tw("liquid-blob-a")} /><span className={tw("liquid-blob-b")} /><span className={tw("liquid-blob-c")} /></span>}
@@ -115,19 +115,28 @@ const previewKinds = {
   IMAGE: { kicker: 'PART PREVIEW', label: 'Part' },
 } as const
 
-/** Full-size view of a drawing, STEP source or part picture. Mouse events stop here so they never reach the sheet cell behind. */
-function FilePreviewDialog({ attachment, url, stepText = '', onClose }: { attachment: Attachment; url: string; stepText?: string; onClose: () => void }) {
+/**
+ * Full-size view of a drawing, STEP source or picture (a part preview, an inspection photo). Mouse events stop
+ * here so they never reach the sheet cell behind. `downloadable={false}` leaves out the Download link.
+ */
+export function FilePreviewDialog({ attachment, url, stepText = '', onClose, downloadable = true, kind: label }: { attachment: Pick<Attachment, 'name' | 'type'>; url: string; stepText?: string; onClose: () => void; downloadable?: boolean; kind?: { kicker: string; label: string } }) {
+  const close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
-  const kind = previewKinds[attachment.type]
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null
+    close.current?.focus()
+    return () => opener?.focus()
+  }, [])
+  const kind = label ?? previewKinds[attachment.type]
   return createPortal(<div className={tw("preview-backdrop")} role="presentation" onClick={onClose} onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
     <div className={tw("preview-dialog")} role="dialog" aria-modal="true" aria-label={`${kind.label} preview: ${attachment.name}`} onClick={(event) => event.stopPropagation()}>
-      <div className={tw("preview-header")}><div><span className={tw("section-kicker")}>{kind.kicker}</span><strong>{attachment.name}</strong></div><div><a className={tw("button button-secondary")} href={url} download={attachment.name}><Download size={15} /> Download</a><button className={tw("icon-button")} type="button" aria-label="Close file preview" onClick={onClose}><X size={18} /></button></div></div>
+      <div className={tw("preview-header")}><div><span className={tw("section-kicker")}>{kind.kicker}</span><strong>{attachment.name}</strong></div><div>{downloadable && <a className={tw("button button-secondary")} href={url} download={attachment.name}><Download size={15} /> Download</a>}<button ref={close} className={tw("icon-button")} type="button" aria-label="Close file preview" onClick={onClose}><X size={18} /></button></div></div>
       {attachment.type === 'PDF' ? <iframe src={url} title={attachment.name} />
-        : attachment.type === 'IMAGE' ? <img src={url} alt={`${attachment.name} part preview`} />
+        : attachment.type === 'IMAGE' ? <img src={url} alt={`${kind.label} preview: ${attachment.name}`} />
         : <div className={tw("step-preview")}><p>STEP source preview · first 64 KB. Download the file to inspect its 3D geometry in CAD software.</p><pre>{stepText}</pre></div>}
     </div>
   </div>, document.body)
@@ -176,7 +185,7 @@ function useObjectUrl(file?: File) {
 }
 
 /** Part picture in a sheet row. A picked file shows before Save all; a click opens the picture full size. */
-export function PartPreview({ part, pending }: { part: Part; pending?: File }) {
+export function PartPreview({ part, pending }: { part: Pick<Part, 'partNo' | 'preview'>; pending?: File }) {
   const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const pendingUrl = useObjectUrl(pending)

@@ -17,6 +17,7 @@ import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
 import { addPart, assembliesOf } from '../application/add-part.js'
+import { pieceLedger } from '../application/quality.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
@@ -49,6 +50,9 @@ const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 /** History shows file names for file fields rather than stored attachment records. */
 const historyValue = (field: string, value: unknown) => ['drawing', 'step', 'preview'].includes(field) ? (value as AttachmentRecord | undefined)?.name ?? null : value
 const batchSavePayload = z.object({ sheet: z.enum(['Designer', 'PPC', 'Quotation']), parts: z.array(legacyPart).min(1).max(500), reason: z.string().trim().max(1000).default('') })
+/** PPC sees inspection progress with its server-computed piece ledger; the Designer never sees quality data. */
+const withLedger = (part: PartRecord) => part.quality ? { ...part, quality: { ...part.quality, ledger: pieceLedger(part) } } : part
+const withoutQuality = ({ quality: _quality, ...part }: PartRecord) => part
 
 export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPages }> = async (app, { pool, pdfPages }) => {
   app.get('/workspace', { preHandler: requirePermission('parts:read') }, async (request) => {
@@ -59,9 +63,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const auth = requireAuth(request)
     if (auth.permissions.includes('parts.design:write')) {
       if (auth.permissions.includes('parts.planning:write')) return state
-      return { ...state, parts: state.parts.map((part) => ({ ...part, ppc: { route: 'Unassigned' } })), vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer' || (event.role === 'Director' && !!event.partId)) }
+      return { ...state, parts: state.parts.map((part) => ({ ...withoutQuality(part), ppc: { route: 'Unassigned' } })), vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer' || (event.role === 'Director' && !!event.partId)) }
     }
-    const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing)
+    const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing).map(withLedger)
     const ids = new Set(parts.map((part) => part.id))
     // PPC works only on drawing-ready parts but still sees how many per machine wait for a Designer PDF.
     const awaitingDrawings: Record<string, number> = {}
@@ -86,7 +90,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const auth = requireAuth(request)
     const parsed = batchSavePayload.safeParse(request.body)
     if (!parsed.success) throw new DomainError('invalid', `Invalid sheet save: ${parsed.error.issues[0]?.message ?? 'unknown issue'}`)
-    return saveParts(pool, auth, { sheet: parsed.data.sheet, parts: parsed.data.parts as PartRecord[], reason: parsed.data.reason })
+    const saved = await saveParts(pool, auth, { sheet: parsed.data.sheet, parts: parsed.data.parts as PartRecord[], reason: parsed.data.reason })
+    const view = parsed.data.sheet === 'Designer' ? withoutQuality : withLedger
+    return { ...saved, parts: saved.parts.map((part) => part && view(part)) }
   })
 
   app.post('/parts/:id/attachments', { preHandler: requirePermission('drawings:upload') }, async (request) => {

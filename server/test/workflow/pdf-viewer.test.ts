@@ -63,10 +63,19 @@ describe('server-only PDF views', () => {
   it('requires permission on manifests and pages for all roles and rechecks revoked sessions on cache hits', async () => {
     const { app } = await setup()
     const urls = [`/api/attachments/${drawingId}/pages`, `/api/attachments/${drawingId}/pages/1`]
-    const blocked = await Promise.all(['admin', 'director', 'mechanist', 'quality', 'assembly', 'electrical'].map((role) => signIn(app, role)))
+    const blocked = await Promise.all(['admin', 'director', 'mechanist', 'electrical'].map((role) => signIn(app, role)))
     for (const url of urls) {
       expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401)
       for (const headers of blocked) expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(403)
+    }
+    // Quality and Assembly view drawing pages but never download the original PDF.
+    for (const role of ['quality', 'assembly']) {
+      const headers = await signIn(app, role)
+      expect((await app.inject({ method: 'GET', url: urls[0], headers })).json()).toEqual({ pageCount: 2 })
+      const viewed = await app.inject({ method: 'GET', url: urls[1], headers })
+      expect(viewed.statusCode).toBe(200); expect(viewed.headers['content-type']).toBe('image/png')
+      for (const method of ['GET', 'HEAD'] as const) expect((await app.inject({ method, url: `/api/attachments/${drawingId}`, headers })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'GET', url: `/api/preview-files/${previewId}/drawing.pdf`, headers })).statusCode).toBe(403)
     }
     const ppc = await signIn(app, 'ppc')
     expect((await app.inject({ method: 'GET', url: urls[0], headers: ppc })).json()).toEqual({ pageCount: 2 })

@@ -70,6 +70,23 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('aria-label="Empty workspace"')
     expect(page).not.toContain('Design control')
   })
+  it('opens the Quality board for Quality without the workspace gate or machine picker, and keeps Assembly an empty page', () => {
+    const quality: Profile = { user: { ...profile.user, roles: ['quality'] }, permissions: ['quality:read', 'quality:inspect', 'drawings:read'], workspaces: [{ key: 'quality', label: 'Quality', path: '/quality' }], comingSoon: [] }
+    const page = renderRoute('/quality', quality, { ...createSeedState(), parts: [] })
+    expect(page).toContain('href="/quality"')
+    expect(page).toContain('Quality inspection')
+    expect(page).toContain('aria-label="Loading quality board"')
+    expect(page).not.toContain('Loading workspace')
+    expect(page).not.toContain('Select machine')
+    expect(page).not.toContain('href="/designer"')
+    expect(renderRoute('/quality', profile)).toContain('Access denied')
+    const assembly: Profile = { ...quality, user: { ...quality.user, roles: ['assembly'] }, permissions: [], workspaces: [{ key: 'assembly', label: 'Assembly', path: '/assembly' }] }
+    const blank = renderRoute('/assembly', assembly)
+    expect(blank).toContain('aria-label="Empty workspace"')
+    expect(blank).toContain('href="/assembly"')
+    expect(blank).not.toContain('href="/quality"')
+  })
+
   it('shows Designer upload and file columns only in the Designer panel', () => {
     const designer = renderRoute('/designer')
     const ppc = renderRoute('/ppc')

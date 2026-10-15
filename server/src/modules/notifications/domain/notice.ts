@@ -1,5 +1,5 @@
 /** Roles that receive notices. Admin and the roles without screens get none. */
-export const NOTIFY_ROLES = ['director', 'designer', 'ppc'] as const
+export const NOTIFY_ROLES = ['director', 'designer', 'ppc', 'quality', 'assembly'] as const
 export type NotifyRole = (typeof NOTIFY_ROLES)[number]
 export const notifyRolesOf = (roles: readonly string[]) => NOTIFY_ROLES.filter((role) => roles.includes(role))
 

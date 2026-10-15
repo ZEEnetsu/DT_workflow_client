@@ -73,6 +73,14 @@ export function cloudinaryStorage(config: NonNullable<StorageConfig['cloudinary'
         throw failed('download')
       }
     },
+    async remove(key) {
+      const id = publicId(key)
+      // Passed as a variable: the SDK's destroy type lists no credentials, though it accepts them like upload.
+      const options = { ...credentials, resource_type: 'raw', type: 'authenticated', invalidate: true } as const
+      const result: { result?: string } | undefined = await cloudinary.uploader.destroy(id, options).catch(() => { throw failed('delete') })
+      // 'not found' means it is already gone.
+      if (result?.result !== 'ok' && result?.result !== 'not found') throw failed('delete')
+    },
     async check() {
       try { await cloudinary.api.ping(credentials) }
       catch { throw failed('connection check') }

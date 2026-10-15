@@ -1,0 +1,185 @@
+import { useEffect, useState } from 'react'
+import { Boxes, FileText, History, ImageOff, Lock, Maximize2, PencilLine, ScanSearch, Stamp, TriangleAlert, X } from 'lucide-react'
+import { DEFECTS, isEditable, isLocked, lockLabel, openLots, pieces, stampDay, STATUS_TONE, sumSegments, VERDICT_KEYS, VERDICT_LABEL } from '../../domain/quality'
+import type { DefectCategory, LotSource, QualityBoardLot, QualityBoardPart, QualityFindingView, QualityVerdictView, VerdictPayload } from '../../domain/types'
+import { QualityRequestError, qualityPhotoUrl, saveVerdict } from '../../lib/quality-api'
+import { attachmentUrl } from '../../lib/storage'
+import { Drawer } from '../../shared/components/Drawer'
+import { PdfViewer } from '../../shared/components/PdfViewer'
+import { FilePreviewDialog, PriorityBadge, shortDate, StatusBadge } from '../../shared/components/ui'
+import { tw } from '../../shared/styles/classes'
+import { PieceStack } from './QualityAssemblyCard'
+import { VerdictForm } from './VerdictForm'
+
+const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'Rework return': 'amber', 'Assembly issue': 'red' }
+type Photo = { name: string; url: string }
+
+/** "OK 3 · Rework 1 · by Quality Lead · 15 Oct" with each count in its colour. */
+function VerdictStamp({ verdict }: { verdict: QualityVerdictView }) {
+  const counts = VERDICT_KEYS.filter((key) => verdict.counts[key] > 0)
+  return <p className={tw('q-stamp')}>
+    <Stamp size={15} aria-hidden="true" />
+    <span>{counts.map((key, index) => <span key={key}>{index > 0 && ' · '}<b className={tw(`q-count-${key}`)}>{VERDICT_LABEL[key]} {verdict.counts[key]}</b></span>)} · by {verdict.by} · <time dateTime={verdict.at}>{stampDay(verdict.at)}</time></span>
+  </p>
+}
+
+function FindingView({ kind, finding, onPhoto }: { kind: 'rework' | 'reject'; finding: QualityFindingView; onPhoto: (photo: Photo) => void }) {
+  return <div className={tw(`q-finding-view q-finding-${kind}`)}>
+    <div className="flex flex-wrap items-center gap-1.5"><strong className={tw(`q-count-${kind}`)}>{VERDICT_LABEL[kind]}</strong>{finding.defects.map((defect) => <span key={defect} className={tw('q-defect-tag')}>{defect}</span>)}</div>
+    <p className={tw('q-remark')}>{finding.remark}</p>
+    {finding.photos.length > 0 && <div className={tw('q-photo-strip')}>{finding.photos.map((photo) => <button key={photo.id} type="button" className={tw('q-photo-thumb')} aria-label={`Open photo ${photo.name}`} onClick={() => onPhoto({ name: photo.name, url: qualityPhotoUrl(photo) })}>
+      <img src={qualityPhotoUrl(photo)} alt="" loading="lazy" decoding="async" draggable={false} />
+    </button>)}</div>}
+  </div>
+}
+
+/** The lot's closing state: approved pieces lock at once; the rest lock when PPC confirms. */
+function LotState({ lot }: { lot: QualityBoardLot }) {
+  if (!lot.verdict) return <StatusBadge tone="blue">Awaiting verdict</StatusBadge>
+  const allOk = lot.verdict.counts.rework + lot.verdict.counts.reject === 0
+  if (lot.finalizedAt) return <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{allOk ? 'All OK · locked' : `PPC confirmed ${stampDay(lot.finalizedAt)} · locked`}</span>
+  return <StatusBadge tone="purple">Awaiting PPC</StatusBadge>
+}
+
+/**
+ * Everything Quality needs on one part: picture, view-only drawing, specs, each lot with its verdict,
+ * findings and photos, and the verdict form for the lot being inspected. Locked parts open read-only.
+ */
+export function InspectionDrawer({ part, defects = DEFECTS, canInspect, onClose, onSaved, onBusy, onStale }: {
+  part: QualityBoardPart
+  defects?: readonly DefectCategory[]
+  canInspect: boolean
+  onClose: () => void
+  onSaved: (part: QualityBoardPart) => void
+  onBusy: (busy: boolean) => void
+  onStale: () => void
+}) {
+  const locked = isLocked(part)
+  const [viewing, setViewing] = useState<'drawing' | 'preview' | null>(null)
+  const [photo, setPhoto] = useState<Photo | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
+  // The lot whose form is open: by default (null) the oldest lot still waiting for a verdict; 'none' after Cancel.
+  const [choice, setChoice] = useState<{ lotId: string; edit: boolean } | 'none' | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  // A failed save, with the lot it was for.
+  const [error, setError] = useState<{ lotId: string; message: string } | null>(null)
+  const [saved, setSaved] = useState('')
+  const lots = [...part.lots].sort((a, b) => b.round - a.round)
+  const picked = choice && choice !== 'none' ? choice : null
+  const chosen = picked && part.lots.find((lot) => lot.id === picked.lotId && (picked.edit ? isEditable(lot) : !lot.verdict))
+  const fallback = choice === 'none' ? undefined : [...openLots(part)].sort((a, b) => a.round - b.round)[0]
+  const active = !canInspect || locked ? null : chosen ? { lot: chosen, edit: picked!.edit } : fallback ? { lot: fallback, edit: false } : null
+  const progress = part.ledger
+
+  useEffect(() => { onBusy(dirty || saving) }, [dirty, saving])
+  useEffect(() => () => onBusy(false), [])
+  useEffect(() => { setPreviewFailed(false) }, [part.preview?.id])
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  const discardOk = () => !dirty || window.confirm('Discard the unsaved inspection?')
+  const requestClose = () => { if (!saving && discardOk()) onClose() }
+  const choose = (lotId: string, edit: boolean) => { if (discardOk()) { setChoice({ lotId, edit }); setError(null); setSaved('') } }
+
+  const submit = async (lot: QualityBoardLot, payload: VerdictPayload, photos: { rework: File[]; reject: File[] }) => {
+    setSaving(true); setError(null); setSaved('')
+    try {
+      const { part: next } = await saveVerdict(part.id, lot.id, payload, photos)
+      setChoice(null); setDirty(false)
+      onSaved(next)
+      setSaved(`Round ${lot.round} saved.`)
+    } catch (failure) {
+      setError({ lotId: lot.id, message: failure instanceof Error ? failure.message : 'Could not save the verdict.' })
+      // The part changed under us (another inspector, or PPC confirmed): load the current state.
+      if (failure instanceof QualityRequestError && failure.status === 409) onStale()
+    } finally { setSaving(false) }
+  }
+
+  return <Drawer label={`Inspect ${part.partNo}`} onClose={requestClose}>
+    <header className={tw('q-dhead')}>
+      <span className={tw('machine-code-mark')}>{part.machineCode}</span>
+      <div className={tw('q-dhead-title')}>
+        <small>{part.machineCode}-{part.assemblyCode} · {part.assemblyName}</small>
+        <h2>{part.partNo}</h2>
+        <p>{part.partName}</p>
+      </div>
+      {locked ? <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{lockLabel(part)}</span> : <StatusBadge tone={STATUS_TONE[part.status]}>{part.status}</StatusBadge>}
+      <button type="button" className={tw('q-close')} aria-label="Close inspection" onClick={requestClose}><X size={20} /></button>
+    </header>
+
+    <div className={tw('q-dbody')}>
+      {locked && <div className={tw('q-locked-banner')} role="status"><span><Lock size={18} aria-hidden="true" /></span><strong>{lockLabel(part)}</strong></div>}
+      {saved && <p role="status" className={tw('q-saved')}><Stamp size={15} aria-hidden="true" />{saved}</p>}
+
+      <div className={tw('q-dhero')}>
+        <div className="grid content-start gap-3">
+          <button type="button" className={tw('q-dpreview')} disabled={!part.preview || previewFailed} aria-label={`Enlarge preview of ${part.partNo}`} onClick={() => setViewing('preview')}>
+            {part.preview && !previewFailed
+              ? <><img src={attachmentUrl(part.preview)} alt="" decoding="async" draggable={false} onError={() => setPreviewFailed(true)} /><span className={tw('q-dpreview-zoom')} aria-hidden="true"><Maximize2 size={16} /></span></>
+              : <span className="grid justify-items-center gap-2 text-[12px] font-bold text-muted"><ImageOff size={30} aria-hidden="true" />No preview</span>}
+          </button>
+          <button type="button" className={tw('button button-primary q-touch')} disabled={!part.drawing} onClick={() => setViewing('drawing')}><FileText size={16} aria-hidden="true" />View drawing</button>
+        </div>
+        <dl className={tw('q-specs')}>
+          <div className={tw('q-spec-hero')}><dt>Quantity</dt><dd>{part.quantity}<small>pcs</small></dd></div>
+          <div><dt>Priority</dt><dd><PriorityBadge priority={part.priority} /></dd></div>
+          <div><dt>Material</dt><dd>{part.material || '—'}</dd></div>
+          <div><dt>Hardening</dt><dd>{part.hardening || '—'}</dd></div>
+          <div><dt>Surface treatment</dt><dd>{part.surfaceTreatment || '—'}</dd></div>
+          <div><dt>Vendor</dt><dd>{part.vendorName || '—'}</dd></div>
+        </dl>
+      </div>
+
+      <section className={tw('q-dsection')} aria-label="Pieces">
+        <h3 className={tw('q-dsection-title')}><Boxes size={16} aria-hidden="true" />Pieces<span className={tw('count-chip')}>{Math.min(progress.ok, progress.required)} of {progress.required} OK</span></h3>
+        <PieceStack totals={sumSegments([part])} size="lg" />
+      </section>
+
+      <section className={tw('q-dsection')} aria-label="Inspection lots">
+        <h3 className={tw('q-dsection-title')}><History size={16} aria-hidden="true" />Inspection lots<span className={tw('count-chip')}>{part.lots.length}</span></h3>
+        {/* Shown here when the form it came from has closed, e.g. PPC withdrew the lot or another inspector saved it. */}
+        {error && active?.lot.id !== error.lotId && <p role="alert" className={tw('q-error')}>{error.message}</p>}
+        {lots.length ? <ol className={tw('q-lots')}>{lots.map((lot) => {
+          const open = active?.lot.id === lot.id
+          return <li key={lot.id} className={tw('q-lot')} data-state={!lot.verdict ? 'open' : lot.finalizedAt ? 'final' : 'pending'}>
+            <span className={tw('q-lot-round')} aria-hidden="true">{lot.round}</span>
+            <div className={tw('q-lot-card')}>
+              <div className={tw('q-lot-head')}>
+                <strong>Round {lot.round}</strong>
+                <StatusBadge tone={SOURCE_TONE[lot.source]}>{lot.source}</StatusBadge>
+                <span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span>
+                <span className={tw('q-lot-when')}>Delivered {shortDate(lot.deliveredAt)}{lot.vendorName ? ` · ${lot.vendorName}` : ''}</span>
+              </div>
+              <div className={tw('q-lot-chips')}>
+                <LotState lot={lot} />
+                {lot.drawingRevised && <StatusBadge tone="amber">Drawing revised since</StatusBadge>}
+              </div>
+              {lot.issueRemark && <p className={tw('q-issue')}><TriangleAlert size={15} aria-hidden="true" /><span><b>Assembly issue</b>{lot.issueRemark}</span></p>}
+              {lot.verdict && !(open && active?.edit) && <>
+                <VerdictStamp verdict={lot.verdict} />
+                {(['rework', 'reject'] as const).map((key) => lot.verdict!.findings[key] && <FindingView key={key} kind={key} finding={lot.verdict!.findings[key]!} onPhoto={setPhoto} />)}
+              </>}
+              {open
+                // Keyed by lot, not revision: a reload after a 409 keeps the draft, and Save sends the new revision.
+                ? <VerdictForm key={`${lot.id}:${active.edit}`} lot={lot} revision={part.qualityRevision} defects={defects} saving={saving} error={error?.lotId === lot.id ? error.message : ''}
+                  onDirty={setDirty} onPhoto={setPhoto} onSubmit={(payload, photos) => void submit(lot, payload, photos)}
+                  onCancel={() => { if (discardOk()) { setChoice('none'); setError(null) } }} />
+                : canInspect && !locked && (!lot.verdict
+                  ? <button type="button" className={`${tw('button button-secondary q-touch')} justify-self-start`} onClick={() => choose(lot.id, false)}><ScanSearch size={16} aria-hidden="true" />Inspect round {lot.round}</button>
+                  : isEditable(lot) && <button type="button" className={`${tw('button button-secondary q-touch')} justify-self-start`} onClick={() => choose(lot.id, true)}><PencilLine size={16} aria-hidden="true" />Edit verdict</button>)}
+            </div>
+          </li>
+        })}</ol> : <p className={tw('q-empty')}>Nothing delivered yet.</p>}
+      </section>
+    </div>
+
+    {viewing === 'drawing' && part.drawing && <PdfViewer attachment={part.drawing} onClose={() => setViewing(null)} />}
+    {viewing === 'preview' && part.preview && <FilePreviewDialog attachment={part.preview} url={attachmentUrl(part.preview)} downloadable={false} onClose={() => setViewing(null)} />}
+    {photo && <FilePreviewDialog attachment={{ name: photo.name, type: 'IMAGE' }} url={photo.url} downloadable={false} kind={{ kicker: 'INSPECTION PHOTO', label: 'Inspection photo' }} onClose={() => setPhoto(null)} />}
+  </Drawer>
+}

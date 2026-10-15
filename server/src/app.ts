@@ -14,6 +14,7 @@ import { projectRoutes } from './modules/workflow/http/projects.routes.js'
 import { workflowRoutes } from './modules/workflow/http/routes.js'
 import { vendorRoutes } from './modules/workflow/http/vendor.routes.js'
 import { machinistRoutes } from './modules/workflow/http/machinist.routes.js'
+import { qualityRoutes } from './modules/workflow/http/quality.routes.js'
 import { notificationRoutes } from './modules/notifications/http/routes.js'
 import { secureMailRoutes } from './modules/workflow/http/secure-mail.routes.js'
 import { adminUsersRoutes } from './modules/identity/http/admin-users.routes.js'
@@ -82,7 +83,7 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
   app.addHook('onSend', async (request, reply, payload) => {
     const route = request.routeOptions.url ?? ''
     if (request.auth && !request.auth.permissions.includes('drawings:download') &&
-      (route === '/api/workspace' || route === '/api/parts/batch' || route.startsWith('/api/mail/')) &&
+      (route === '/api/workspace' || route === '/api/parts/batch' || route.startsWith('/api/mail/') || route.startsWith('/api/quality/') || route.startsWith('/api/assembly/')) &&
       typeof payload === 'string' && String(reply.getHeader('content-type')).includes('application/json')) {
       return JSON.stringify(withoutPdfDownloads(JSON.parse(payload), request.auth))
     }
@@ -105,6 +106,7 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
     await app.register(vendorRoutes, { prefix: '/api', pool })
     await app.register(machinistRoutes, { prefix: '/api', pool })
     await app.register(projectRoutes, { prefix: '/api', pool })
+    await app.register(qualityRoutes, { prefix: '/api', pool })
     await app.register(notificationRoutes, { prefix: '/api/notifications', pool })
   }
 

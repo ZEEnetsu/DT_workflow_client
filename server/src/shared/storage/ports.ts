@@ -13,6 +13,8 @@ export interface PrivateFileStorage {
   readonly provider: string
   put(key: string, data: Buffer): Promise<void>
   get(key: string): Promise<Buffer>
+  /** Deletes an object; one that is already gone is not an error. */
+  remove(key: string): Promise<void>
   check(): Promise<void>
 }
 

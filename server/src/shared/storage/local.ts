@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { DomainError } from '../domain/errors.js'
 import { assertStorageKey, type PrivateFileStorage } from './ports.js'
@@ -20,6 +20,10 @@ export function localStorage(root: string): PrivateFileStorage {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new DomainError('not_found', 'Private file is missing.')
         throw error
       }
+    },
+    async remove(key) {
+      assertStorageKey(key)
+      await rm(path.join(root, key), { force: true })
     },
     async check() {
       await mkdir(root, { recursive: true, mode: 0o700 })

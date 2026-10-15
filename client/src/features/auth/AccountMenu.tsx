@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, LogOut, Mail, UsersRound } from 'lucide-react'
 import { useLocation } from 'react-router'
+import { isNotified } from '../../lib/notifications-api'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
-
-const DIGEST_ROLES = ['director', 'designer', 'ppc']
 
 export function AccountMenu() {
   const { profile, logout, saveEmail } = useAuth()
@@ -17,7 +16,8 @@ export function AccountMenu() {
   const [editingEmail, setEditingEmail] = useState(false)
   const [email, setEmail] = useState('')
   const [emailNotice, setEmailNotice] = useState('')
-  const digest = !!profile?.user.roles.some((role) => DIGEST_ROLES.includes(role))
+  // The daily reminder digest goes to the same roles as the notification bell.
+  const digest = isNotified(profile?.user.roles)
   const name = profile?.user.displayName ?? 'Account'
   const roles = profile?.user.roles.join(', ') ?? ''
   const initials = name.split(' ').map((word) => word[0]).join('').slice(0, 2).toUpperCase()

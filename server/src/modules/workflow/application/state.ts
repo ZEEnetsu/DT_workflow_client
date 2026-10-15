@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
+import { notify, resolveNotices } from '../../notifications/application/notify.js'
+import { handoffs } from '../../notifications/domain/handoffs.js'
+import { dayOf, istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from './pdf-access.js'
+import { applyDelivery, hasLiveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
 import { partCorrections } from './reason-policy.js'
 
 export interface PartRecord {
@@ -13,6 +17,8 @@ export interface PartRecord {
   /** Part picture, normally imported with the workbook row (the SolidWorks thumbnail). */
   preview?: AttachmentRecord
   ppc: Record<string, unknown>; revision?: number
+  /** Inspection lots, rework and assembly issues; server-owned, so sheet saves carry it unchanged. */
+  quality?: PartQuality
 }
 export interface AttachmentRecord {
   id: string; name: string; type: 'PDF' | 'STEP' | 'IMAGE'; attachedAt: string; driveFileId?: string
@@ -39,6 +45,8 @@ export interface WorkflowState {
   poCounter?: { year: number; last: number }
   /** Numbers held for single orders not yet sent, so a retry reuses the same number. */
   poReservations?: Record<string, string>
+  /** Builds Assembly started or completed, keyed `${machineCode}:${assemblyCode}`. Collecting and Ready are derived. */
+  assemblyBuilds?: Record<string, AssemblyBuild>
 }
 /** Deleted vendors stay in the directory so names and history still resolve. */
 export const vendorActive = (vendor: Record<string, unknown> | undefined) => !!vendor && !vendor.deletedAt
@@ -141,7 +149,7 @@ const canonical = (value: unknown) => JSON.stringify(value, (_, item) => item &&
 const same = (a: unknown, b: unknown) => canonical(a) === canonical(b)
 const fieldChanges = (before: PartRecord, after: PartRecord) => Object.keys(before).filter((key) => key !== 'revision' && !same(before[key as keyof PartRecord], after[key as keyof PartRecord])).map((field) => ({ field, before: JSON.stringify(before[field as keyof PartRecord] ?? null), after: JSON.stringify(after[field as keyof PartRecord] ?? null) }))
 
-interface VendorFlow {
+export interface VendorFlow {
   selectedVendorCodes: string[]; rfqSubject: string; rfqBody: string; rfqSentAt?: string
   rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]
   winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string; poNumber?: string
@@ -149,21 +157,40 @@ interface VendorFlow {
   winnerChosenAt?: string
   /** 'Direct' orders one vendor at an agreed price without RFQs; absent means the RFQ flow. */
   sourcing?: 'RFQ' | 'Direct'
+  /** Server-owned: pieces a re-order asks for; absent means part.quantity. */
+  orderQty?: number
+  /** Server-owned: set on a fresh order cycle that replaces rejected pieces. */
+  reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
 }
-interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
-const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
+export interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
+/** Shape of PartRecord.ppc. `vendorHistory` is server-owned and survives every sheet save. */
+export interface PpcFlow { route: 'Unassigned' | 'In-house' | 'Vendor'; vendor?: VendorFlow; material?: MaterialFlow; vendorHistory?: ArchivedOrder[] }
+/** Keys of the vendor flow only the server sets: mail actions, and Quality re-orders. */
+const SERVER_FLOW_KEYS = ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber'] as const
+const QUALITY_FLOW_KEYS = ['orderQty', 'reorder'] as const
+export const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
 const defaultMaterial = (): MaterialFlow => ({ supplier: '', price: '', orderDate: '', expectedDate: '', status: 'Needed', assignedMachinist: '' })
 
-/** `machinists` is the roster; when given, a newly assigned Mechanist must be an active member. */
+/**
+ * `machinists` is the roster; when given, a newly assigned Mechanist must be an active member.
+ * Archived orders (`ppc.vendorHistory`) always come from `before`, never from the client.
+ */
 export function validatePlanning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[]): PartRecord {
+  const result = planning(before, proposed, vendors, machinists)
+  const history = vendorHistoryOf(before)
+  return history.length ? { ...result, ppc: { ...result.ppc, vendorHistory: history } } : result
+}
+
+function planning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[]): PartRecord {
   const route = proposed.ppc?.route
   if (!['Unassigned', 'In-house', 'Vendor'].includes(String(route))) throw new DomainError('invalid', 'Choose Unassigned, In-house, or Vendor.')
   if (before.ppc.route !== route) {
+    if (hasLiveLots(before) || vendorHistoryOf(before).length) throw new DomainError('conflict', `Quality has inspection records for ${before.partNo}, so the route can no longer change.`)
     if ((before.ppc.vendor as VendorFlow | undefined)?.orderSentAt) throw new DomainError('conflict', 'The purchase order was sent, so the route can no longer change.')
     const ppc = route === 'Vendor' ? { route, vendor: defaultVendor() } : route === 'In-house' ? { route, material: defaultMaterial() } : { route: 'Unassigned' }
     const candidate = route === 'Vendor' ? { route, vendor: proposed.ppc.vendor ?? defaultVendor() } : route === 'In-house' ? { route, material: proposed.ppc.material ?? defaultMaterial() } : ppc
     // Validate against a clean route so old actions are cleared but newly entered fields survive.
-    return validatePlanning({ ...before, ppc }, { ...proposed, ppc: candidate }, vendors, machinists)
+    return planning({ ...before, ppc }, { ...proposed, ppc: candidate }, vendors, machinists)
   }
   if (route === 'Vendor') {
     const old = before.ppc.vendor as VendorFlow | undefined
@@ -188,7 +215,8 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
     const added = codes.filter((code) => !old?.selectedVendorCodes?.includes(code))
     if (added.some((code) => !vendorActive(vendors.find((vendor) => vendor.code === code)))) throw new DomainError('invalid', 'This vendor was deleted. Choose an active vendor.')
     if (!direct && asked.some((code) => !codes.includes(code))) throw new DomainError('invalid', 'A vendor who received the RFQ cannot be removed from this route.')
-    for (const key of ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber'] as const) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
+    for (const key of SERVER_FLOW_KEYS) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
+    for (const key of QUALITY_FLOW_KEYS) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by Quality returns.`)
     if (old?.orderSentAt && (!same(flow.quotes, old.quotes) || flow.winningVendorCode !== old.winningVendorCode)) throw new DomainError('forbidden', 'The sent purchase order is final.')
     for (const quote of flow.quotes) {
       if (!codes.includes(quote.vendorCode)) throw new DomainError('invalid', direct ? 'A direct-order price belongs to the chosen vendor.' : 'A quotation needs a vendor who received the RFQ.')
@@ -229,6 +257,8 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
     const events: Record<string, unknown>[] = []
     // One Save all is one entry in the sheet history, however many parts it touched.
     const batchId = randomUUID()
+    // Machines where a save handed pieces to Quality or withdrew them.
+    const deliveries = new Set<string>()
     for (const proposed of input.parts) {
       const index = parts.findIndex((part) => part.id === proposed.id)
       if (index < 0) throw new DomainError('not_found', `Part ${proposed.id} no longer exists.`)
@@ -255,11 +285,25 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       if (!changes.length) continue
       const corrections = partCorrections(before, candidate)
       if (corrections.length && !reason) throw new DomainError('invalid', `Enter a reason before correcting ${corrections[0]} on ${before.partNo}.`)
-      const after = { ...candidate, revision: (before.revision ?? 0) + 1 }
+      const at = new Date().toISOString()
+      // Delivered hands the pieces to Quality as a lot; undoing it withdraws an uninspected lot.
+      const delivery: ReturnType<typeof applyDelivery> = designer ? { part: candidate } : applyDelivery(before, candidate, { id: auth.userId, name: auth.displayName }, at, reason)
+      if (delivery.created || delivery.voided) deliveries.add(before.machineCode)
+      const after = { ...delivery.part, revision: (before.revision ?? 0) + 1 }
       parts[index] = after
-      const event = { id: randomUUID(), batchId, partId: before.id, actor: auth.displayName, actorId: auth.userId, role: designer ? 'Designer' : 'PPC', at: new Date().toISOString(), reason, changes }
+      const event = { id: randomUUID(), batchId, partId: before.id, actor: auth.displayName, actorId: auth.userId, role: designer ? 'Designer' : 'PPC', at, reason, changes }
       events.push(event)
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, event.partId, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
+    }
+    const today = istDay(new Date())
+    // The notice lists the parts delivered today that are still delivered; withdrawing the last one closes it.
+    for (const code of deliveries) {
+      const machine = state.machines.find((item) => item.code === code && item.status === 'Active')
+      if (!machine) continue
+      const partNos = parts.filter((part) => part.machineCode === code && part.quality?.lots.some((lot) => !lot.voidedAt && dayOf(lot.deliveredAt) === today)).map((part) => part.partNo)
+      const notice = handoffs.partsDelivered(machine, partNos, today)
+      if (partNos.length) await notify(client, notice, { refresh: true })
+      else await resolveNotices(client, notice.dedupeKey!)
     }
     return { state: { ...state, parts, audit: [...events, ...state.audit] }, result: { parts: input.parts.map((part) => parts.find((saved) => saved.id === part.id)), events } }
   })

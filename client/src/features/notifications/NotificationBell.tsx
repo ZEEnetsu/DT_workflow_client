@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
-import { listNotifications, markAllNotificationsRead, markNotificationsRead, type NotificationItem, type NotificationList } from '../../lib/notifications-api'
+import { isNotified, listNotifications, markAllNotificationsRead, markNotificationsRead, type NotificationItem, type NotificationList } from '../../lib/notifications-api'
 import { StatusBadge, shortDateTime } from '../../shared/components/ui'
 import { scrollbar, tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
 import { useDemo } from '../../state/store'
 
-const NOTIFIED_ROLES = ['director', 'designer', 'ppc']
 const POLL_MS = 30_000
 
 const tone = (item: NotificationItem) => item.severity === 'danger' ? 'red' : item.severity === 'warning' ? 'amber' : 'blue'
 const badge = (item: NotificationItem) => item.kind === 'reminder' ? (item.severity === 'danger' ? 'Overdue' : 'Reminder') : item.severity === 'danger' ? 'Failed' : 'Update'
 
-/** Top-bar bell for Director, Designer and PPC: hand-offs from other roles and reminders about stuck work. */
+/** Top-bar bell for Director, Designer, PPC, Quality and Assembly: hand-offs from other roles and reminders about stuck work. */
 export function NotificationBell() {
   const { profile } = useAuth()
   const { state, selectMachine } = useDemo()
@@ -24,7 +23,7 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false)
   const [data, setData] = useState<NotificationList>({ unread: 0, items: [] })
   const [error, setError] = useState('')
-  const eligible = !!profile?.user.roles.some((role) => NOTIFIED_ROLES.includes(role))
+  const eligible = isNotified(profile?.user.roles)
 
   const load = () => listNotifications().then((list) => { setData(list); setError('') }).catch(() => setError('Could not load notifications. Retrying shortly.'))
 

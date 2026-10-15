@@ -47,6 +47,36 @@ export const handoffs = {
     title: `Purchase order ${poNumber ? `${poNumber} ` : ''}sent to ${vendorName}`, body: `${label(machine)}: ${plural(parts, 'part')} ordered by ${actor}.`,
   }),
 
+  /** One notice per machine per day for Quality; each delivery refreshes the list and marks it unread again. */
+  partsDelivered: (machine: Machine, partNos: string[], day: string): Notice => ({
+    role: 'quality', kind: 'update', type: 'parts-delivered', severity: 'info', link: '/quality', machineCode: machine.code, dedupeKey: `parts-delivered:${machine.code}:${day}`,
+    title: `Parts delivered on ${label(machine)}`, body: `${partList(partNos)} delivered today and ready for inspection.`,
+  }),
+
+  /** Rework or reject pieces that PPC must confirm; refreshed per machine per day. */
+  qualityReturn: (machine: Machine, partNos: string[], day: string): Notice => ({
+    role: 'ppc', kind: 'update', type: 'quality-return', severity: 'warning', link: '/ppc/quality-returns', machineCode: machine.code, dedupeKey: `quality-return:${machine.code}:${day}`,
+    title: `Quality returns on ${label(machine)}`, body: `Quality marked rework or reject pieces on ${partList(partNos)}. Confirm the follow-up.`,
+  }),
+
+  /** Pieces Quality approved today; Assembly can collect them. */
+  partsApproved: (machine: Machine, partNos: string[], day: string): Notice => ({
+    role: 'assembly', kind: 'update', type: 'parts-approved', severity: 'info', link: '/assembly', machineCode: machine.code, dedupeKey: `parts-approved:${machine.code}:${day}`,
+    title: `Parts approved on ${label(machine)}`, body: `Quality approved pieces of ${partList(partNos)} today.`,
+  }),
+
+  /** Every piece of every MFG part of the assembly is approved. */
+  assemblyReady: (machine: Machine, assembly: { code: string; name: string }, day: string): Notice => ({
+    role: 'assembly', kind: 'update', type: 'assembly-ready', severity: 'info', link: '/assembly', machineCode: machine.code, dedupeKey: `assembly-ready:${machine.code}:${assembly.code}:${day}`,
+    title: `Assembly ${assembly.code} ready on ${label(machine)}`, body: `Every MFG part of ${assembly.code} · ${assembly.name} is approved by Quality.`,
+  }),
+
+  /** Assembly sent approved pieces back to Quality. */
+  assemblyIssue: (machine: Machine, partNos: string[], actor: string, day: string): Notice => ({
+    role: 'quality', kind: 'update', type: 'assembly-issue', severity: 'warning', link: '/quality', machineCode: machine.code, dedupeKey: `assembly-issue:${machine.code}:${day}`,
+    title: `Assembly raised an issue on ${label(machine)}`, body: `${actor} sent pieces of ${partList(partNos)} back for inspection.`,
+  }),
+
   /** A single-part send leaves no dispatch record to retry, so the failure is reported once. */
   sendFailed: (kind: 'RFQ' | 'ORDER', machineCode: string, partNo: string, vendors: string[], error: string): Notice => ({
     role: 'ppc', kind: 'update', type: 'mail-failed', severity: 'danger', link: kind === 'RFQ' ? '/ppc/quotations' : '/ppc/orders', machineCode,

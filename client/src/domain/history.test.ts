@@ -61,4 +61,11 @@ describe('readable history', () => {
     ]
     expect(sheetHistory({ ...state, audit }, '5069', 'PPC').map((batch) => batch.events.map((item) => item.id))).toEqual([['1', '2'], ['3']])
   })
+
+  it('shows each sheet only its own role, plus system entries and parts the Director added on the Designer sheet', () => {
+    const audit = (['Designer', 'PPC', 'System', 'Director', 'Quality', 'Assembly'] as const).map((role, index) => event([{ field: 'partName', before: '"A"', after: '"B"' }], { id: role, role, batchId: role, at: `2026-10-05T09:0${index}:00.000Z` }))
+    const ids = (sheet: 'Designer' | 'PPC') => sheetHistory({ ...state, audit }, '5069', sheet).map((batch) => batch.id)
+    expect(ids('Designer')).toEqual(['Designer', 'System', 'Director'])
+    expect(ids('PPC')).toEqual(['PPC'])
+  })
 })

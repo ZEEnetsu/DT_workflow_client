@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { ArrowRight, LockKeyhole, UserRound } from 'lucide-react'
 import { useAuth } from '../../state/auth'
+import { BrandLockup } from '../../shared/components/Brand'
 
 const legalLink = 'font-bold text-ink-soft underline decoration-line underline-offset-[3px] transition-colors hover:text-accent hover:decoration-current focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
 
@@ -37,10 +38,7 @@ export function LoginPage() {
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(#ffffff12_1px,transparent_1px),linear-gradient(90deg,#ffffff12_1px,transparent_1px)] bg-[size:42px_42px] opacity-35" />
         <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-12 size-80 rounded-full bg-[#9baeff]/25 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -left-16 size-80 rounded-full bg-[#48d5ed]/15 blur-3xl" />
-        <div className="relative z-10 flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-white/15 ring-1 ring-white/25"><img src="/densotech-logo.svg" alt="" className="size-7" /></span>
-          <span><strong className="block text-[13px] font-extrabold tracking-[.09em]">DENSO TECH</strong><small className="mt-0.5 block text-[9px] font-semibold tracking-[.2em] text-white/65">OPERATIONS</small></span>
-        </div>
+        <div className="relative z-10 flex items-center gap-3.5"><BrandLockup variant="hero" /></div>
         <div className="pointer-events-none absolute top-5 right-[-50px] h-[260px] w-[290px] opacity-85 sm:top-7 sm:right-4 lg:top-[118px] lg:right-[-8px] lg:h-[340px] lg:w-[400px]" aria-hidden="true">
           <div className="absolute top-[7%] left-[7%] size-[86%] rounded-full border border-white/20" />
           <div className="absolute top-[19%] left-[19%] size-[62%] rounded-full border border-white/20" />
@@ -63,7 +61,7 @@ export function LoginPage() {
       </div>
       <div className="flex min-w-0 flex-col justify-center px-5 py-10 sm:px-10 lg:px-[clamp(2.5rem,5vw,5.5rem)] lg:py-14">
         <div className="mx-auto w-full max-w-[390px]">
-          <div className="mb-9 flex items-center justify-between gap-3"><span className="text-[10px] font-extrabold tracking-[.18em] text-accent">DENSO TECH / ACCESS</span><span className="rounded-full bg-accent-soft px-3 py-1.5 text-[10px] font-bold text-accent">WORKSPACE</span></div>
+          <div className="mb-9 flex items-center justify-between gap-3"><span className="font-brand text-[11px] font-bold tracking-[.2em] text-accent">DENSO TECH / ACCESS</span><span className="rounded-full bg-accent-soft px-3 py-1.5 text-[10px] font-bold text-accent">WORKSPACE</span></div>
           <h1 className="text-[34px] leading-tight font-extrabold tracking-[-.055em] text-ink sm:text-[40px]">{switching ? 'Switch account.' : 'Welcome back.'}</h1>
           <p className="mt-3 text-[13px] leading-6 text-muted">{switching ? 'Sign in with the login ID and password for your next account.' : 'Sign in to continue where your team left off.'}</p>
           {signedOut && <p role="status" className="mt-5 rounded-xl bg-positive-soft px-4 py-3 text-xs font-semibold text-positive-ink">You have signed out successfully.</p>}

@@ -10,6 +10,7 @@ import {
   useLocation,
 } from "react-router";
 import {
+  BadgeCheck,
   Boxes,
   ChevronDown,
   ChevronRight,
@@ -41,15 +42,15 @@ import { LegalPage } from "../features/auth/Legal";
 import { AccountMenu } from "../features/auth/AccountMenu";
 import { NotificationBell } from "../features/notifications/NotificationBell";
 import { MigrationPage } from "../features/setup/Migration";
+import { QualityPage } from "../features/quality/QualityPage";
 import { useAuth, type Role } from "../state/auth";
 import { MachinePicker } from "../shared/components/MachinePicker";
+import { BrandLockup } from "../shared/components/Brand";
 import { useScrollEdges } from "../shared/components/useScrollEdges";
 import { useDemo } from "../state/store";
 
 const blankRoles: { role: Role; label: string }[] = [
- { role: 'admin', label: 'Admin' },
-  { role: 'mechanist', label: 'Mechanist' }, { role: 'quality', label: 'Quality' },
-  { role: 'assembly', label: 'Assembly' }, { role: 'electrical', label: 'Electrical' },
+  { role: 'admin', label: 'Admin' }, { role: 'mechanist', label: 'Mechanist' }, { role: 'electrical', label: 'Electrical' },
 ];
 const themeKey = "denso-tech-color-mode";
 type Theme = "light" | "dark";
@@ -135,7 +136,8 @@ function WorkspaceApp() {
   const inPpc = location.pathname.startsWith("/ppc");
   const [ppcOpen, setPpcOpen] = useState(inPpc);
   const blankSection = blankRoles.find(({ role }) => location.pathname === `/${role}`)?.label;
-  const section = location.pathname.startsWith("/director") ? "Director" : blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
+  const isAssembly = profile?.user.roles.includes('assembly') ?? false;
+  const section = location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
     ? "Designer"
     : location.pathname.includes("/vendors")
       ? "Vendor directory"
@@ -150,7 +152,7 @@ function WorkspaceApp() {
   // Breadcrumb: Workspace › role area › page, with the page's own sidebar icon.
   const area = inPpc ? "PPC" : isDesigner ? "Designer" : location.pathname.startsWith("/director") ? "Director" : undefined;
   const crumb = location.pathname.startsWith("/director/vendors") ? "Vendor directory" : section === "PPC" ? "Production planning" : section;
-  const SectionIcon = { "Get quotation": ReceiptText, Order: PackageCheck, "Vendor directory": Truck, Machinists: HardHat, "Production planning": ListChecks, Designer: LayoutGrid, Director: Factory }[crumb] ?? ShieldCheck;
+  const SectionIcon = { "Get quotation": ReceiptText, Order: PackageCheck, "Vendor directory": Truck, Machinists: HardHat, "Production planning": ListChecks, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Boxes }[crumb] ?? ShieldCheck;
   // The bar sits on the page colour; once the page scrolls it gains an edge so content slides under cleanly.
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => setScrolled(false), [location.pathname]);
@@ -235,12 +237,7 @@ function WorkspaceApp() {
             to={initialPath}
             aria-label="Denso Tech home"
           >
-              <img src="/densotech-logo.svg" alt="" className="size-11" />
-            <div className={tw("brand-wordmark")}>
-              <strong>
-                <span className="text-white">Dt. Workflow</span>
-              </strong>
-            </div>
+            <BrandLockup />
           </Link>
           <ThemeSwitch
             theme={theme}
@@ -373,6 +370,8 @@ function WorkspaceApp() {
           </div>}
           {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
           {has('vendors:create') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Truck size={17} /><span>Vendors</span></NavLink>}
+          {has('quality:read') && <NavLink to="/quality" title="Quality" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><BadgeCheck size={17} /><span>Quality</span></NavLink>}
+          {isAssembly && <NavLink to="/assembly" title="Assembly" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Assembly</span></NavLink>}
           {blankRoles.filter(({ role }) => profile?.user.roles.includes(role)).map(({ role, label }) => (
             <NavLink
               className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}
@@ -438,6 +437,9 @@ function WorkspaceApp() {
             <Route path="/ppc/vendors" element={canPpc ? <VendorListPage /> : <AccessDenied />} />
             <Route path="/ppc/vendors/:code" element={canPpc ? <VendorDetailPage /> : <AccessDenied />} />
             <Route path="/ppc/machinists" element={has('machinists:read') ? <MachinistsPage /> : <AccessDenied />} />
+            <Route path="/quality" element={has('quality:read') ? <QualityPage /> : <AccessDenied />} />
+            {/* The Assembly board arrives in a later phase; until then the role keeps an empty page. */}
+            <Route path="/assembly" element={isAssembly ? <BlankWorkspace /> : <AccessDenied />} />
             {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={profile?.user.roles.includes(role) ? <BlankWorkspace /> : <AccessDenied />} />)}
             <Route path="/setup/migrate" element={has('legacy:migrate') ? <MigrationPage /> : <AccessDenied />} />
             <Route

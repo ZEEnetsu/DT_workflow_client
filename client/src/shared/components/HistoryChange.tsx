@@ -62,8 +62,9 @@ export function dayLabel(iso: string, now = new Date()) {
 
 export const timeOf = (iso: string) => new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
 
-/** Role colours for avatars, so PPC, Designer and Director entries are told apart at a glance. */
-export const roleTone = (role?: string) => role === 'PPC' ? 'role-ppc' : role === 'Designer' ? 'role-designer' : role === 'Director' ? 'role-director' : 'role-system'
+const ROLE_TONES: Record<string, string> = { PPC: 'role-ppc', Designer: 'role-designer', Director: 'role-director', Quality: 'role-quality', Assembly: 'role-assembly' }
+/** Role colours for avatars, so each role's entries are told apart at a glance. */
+export const roleTone = (role?: string) => ROLE_TONES[role ?? ''] ?? 'role-system'
 
 /** System reasons written by the mail actions ("ORDER sent", "RFQ simulated sent") in plain words. */
 export const readableReason = (reason: string) => reason
