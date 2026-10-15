@@ -38,6 +38,13 @@ describe('conditional reason policy', () => {
       expect((await save([{ ...current, hardening: '' }])).statusCode).toBe(400)
       expect((await save([{ ...current, hardening: '' }], 'Correct treatment')).statusCode).toBe(200)
       expect((await save([{ ...current, hardening: 'Old copy' }], 'Stale')).statusCode).toBe(409)
+      // One Save all of several parts is one sheet-history entry.
+      const [first, second] = database.getState().parts
+      expect((await save([{ ...first, material: 'EN24' }, { ...second, material: 'EN31' }], 'Correct material')).statusCode).toBe(200)
+      const [a, b] = database.getState().audit
+      expect(a.batchId).toEqual(expect.any(String))
+      expect(b.batchId).toBe(a.batchId)
+      expect(database.getState().audit[2].batchId).not.toBe(a.batchId)
     } finally { await app.close() }
   })
 

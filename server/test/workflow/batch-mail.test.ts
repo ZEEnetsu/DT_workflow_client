@@ -192,6 +192,14 @@ describe('combined vendor mail', () => {
     expect((state.parts[0].ppc.vendor as { poNumber: string }).poNumber).toBe(numbers[0])
     expect((state.parts[1].ppc.vendor as { poNumber: string }).poNumber).toBe(numbers[0])
     expect(state.emails).toHaveLength(2)
+    // The record keeps what was ordered as data, so mail history can show it as a table.
+    const email = state.emails.find((item) => item.poNumber === numbers[0])!
+    expect(email).toMatchObject({ machineCode: '5069', vendorName: expect.any(String), orderTotal: 2500 })
+    expect((email.lines as { partNo: string; quantity: number; price: string }[]).map((line) => [line.partNo, line.quantity, line.price])).toEqual([[part(1).partNo, 1, '500'], [part(2).partNo, 2, '1000']])
+    // The sheet history says which PO went to whom, and the parts of one email are one entry.
+    const events = state.audit.filter((event) => event.batchId === email.id)
+    expect(events).toHaveLength(2)
+    expect(events[0].changes).toEqual([{ field: 'Order sent', before: null, after: `${numbers[0]} · ${email.vendorName}` }])
   })
 
   it('skips orders without priced RFQs or delivery dates and retains them as pending', async () => {

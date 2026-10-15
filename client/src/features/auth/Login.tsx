@@ -38,7 +38,7 @@ export function LoginPage() {
         <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-12 size-80 rounded-full bg-[#9baeff]/25 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -left-16 size-80 rounded-full bg-[#48d5ed]/15 blur-3xl" />
         <div className="relative z-10 flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-white/15 pr-0.5 text-2xl font-black tracking-[-.12em] ring-1 ring-white/25">D</span>
+          <span className="grid size-10 place-items-center rounded-xl bg-white/15 ring-1 ring-white/25"><img src="/densotech-logo.svg" alt="" className="size-7" /></span>
           <span><strong className="block text-[13px] font-extrabold tracking-[.09em]">DENSO TECH</strong><small className="mt-0.5 block text-[9px] font-semibold tracking-[.2em] text-white/65">OPERATIONS</small></span>
         </div>
         <div className="pointer-events-none absolute top-5 right-[-50px] h-[260px] w-[290px] opacity-85 sm:top-7 sm:right-4 lg:top-[118px] lg:right-[-8px] lg:h-[340px] lg:w-[400px]" aria-hidden="true">

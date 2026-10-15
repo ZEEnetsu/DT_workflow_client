@@ -28,6 +28,10 @@ const field = <T extends HTMLElement = HTMLInputElement>(label: string, scope: P
 const type = async (control: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(control), 'value')!.set!.call(control, value); control.dispatchEvent(new Event('input', { bubbles: true })) }) }
 const choose = async (control: HTMLSelectElement, value: string) => { await act(async () => { control.value = value; control.dispatchEvent(new Event('change', { bubbles: true })) }) }
 const submit = async (form: HTMLFormElement = host.querySelector('form')!) => { await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))) }
+/** Answers the profile page and the directory list from one current vendor record. */
+const routed = (state: { current: typeof vendor & Record<string, unknown> }) => vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/profile')
+  ? response({ vendor: state.current, parts: [], emails: [], history: [] })
+  : response({ vendors: [state.current], history: [] }))
 
 describe('Director vendors', () => {
   it('collects the register attributes, requires a vendor type, and reports failures without losing input', async () => {
@@ -74,9 +78,11 @@ describe('Director vendors', () => {
   })
 
   it('edits every detail without asking for a reason, asks an older vendor for a type, and sends the revision', async () => {
-    const fetcher = vi.fn().mockResolvedValue(response({ vendors: [vendor], history: [] }))
+    const state = { current: { ...vendor } as typeof vendor & Record<string, unknown> }
+    const fetcher = routed(state)
     vi.stubGlobal('fetch', fetcher)
-    await act(async () => root.render(<MemoryRouter initialEntries={['/director/vendors/VEN-008']}><TestDetail /></MemoryRouter>))
+    // The edit form lives in the vendor profile's Edit tab.
+    await act(async () => root.render(<MemoryRouter initialEntries={['/director/vendors/VEN-008?tab=edit']}><TestDetail /></MemoryRouter>))
     await flush()
     const form = host.querySelector<HTMLFormElement>('form[aria-label="Vendor details editor"]')!
     await type(field('Company name', form), 'Precision Works Pvt Ltd')
@@ -87,11 +93,15 @@ describe('Director vendors', () => {
     await act(async () => field('Other job work', form).click())
     await choose(field<HTMLSelectElement>('On-time delivery rating', form), '7')
     const updated = { ...vendor, revision: 2, name: 'Precision Works Pvt Ltd', email: 'corrected@vendor.example', categories: ['Other job work'], deliveryRating: 7 }
-    fetcher.mockResolvedValueOnce(response(updated)).mockResolvedValueOnce(response({ vendors: [updated], history: [] }))
+    fetcher.mockResolvedValueOnce(response(updated))
+    state.current = updated
     await submit(form)
     await flush()
+    // Saved: the profile reloads with the new details and says so.
+    expect(host.querySelector('[role=status]')?.textContent).toContain('Precision Works Pvt Ltd saved')
+    expect(host.querySelector('h1')?.textContent).toBe('Precision Works Pvt Ltd')
     const patch = fetcher.mock.calls.find((call) => call[1]?.method === 'PATCH')!
-    const body = JSON.parse(patch[1].body)
+    const body = JSON.parse(String(patch[1]!.body))
     expect(body).toMatchObject({ revision: 1, name: 'Precision Works Pvt Ltd', email: 'corrected@vendor.example', phone: '', city: '', address: '', gstNumber: '', categories: ['Other job work'], deliveryRating: 7, qualityRating: null, machines: {} })
     expect(body).not.toHaveProperty('reason')
   })
@@ -131,9 +141,9 @@ describe('Director vendors', () => {
   })
 
   it('confirms deletion and shows why a vendor in use cannot be deleted', async () => {
-    const fetcher = vi.fn().mockResolvedValue(response({ vendors: [vendor], history: [] }))
+    const fetcher = routed({ current: { ...vendor } })
     vi.stubGlobal('fetch', fetcher)
-    await act(async () => root.render(<MemoryRouter initialEntries={['/director/vendors/VEN-008']}><TestDetail /></MemoryRouter>))
+    await act(async () => root.render(<MemoryRouter initialEntries={['/director/vendors/VEN-008?tab=edit']}><TestDetail /></MemoryRouter>))
     await flush()
     const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.includes(label))!
     await act(async () => button('Delete vendor').click())
@@ -145,7 +155,7 @@ describe('Director vendors', () => {
     expect(dialog.querySelector('[role=alert]')?.textContent).toContain('Used on 1 open part: 5069-001-001')
     const request = fetcher.mock.calls.find((call) => call[1]?.method === 'DELETE')!
     expect(request[0]).toBe('/api/vendors/VEN-008')
-    expect(JSON.parse(request[1].body)).toEqual({ revision: 1 })
+    expect(JSON.parse(String(request[1]!.body))).toEqual({ revision: 1 })
   })
 })
 

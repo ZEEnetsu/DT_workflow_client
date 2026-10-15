@@ -34,6 +34,14 @@ export interface BatchResponse { requestId: string; mode: MailDeps['mode']; redi
 /** `onlyPartIds` limits a send to those parts (a direct bulk order); other parts are left out quietly. */
 export interface BatchInput { machineCode: string; requestId: string; excludedPartIds: string[]; onlyPartIds?: string[] }
 
+/** What the email said, kept as data so mail history can show it as a table rather than raw text. */
+export function emailFacts(kind: Kind, machineCode: string, vendorName: string, lines: { partId: string; part: PartDetails; price?: string; expectedDate?: string }[], redirectedTo?: string) {
+  const items = lines.map(({ partId, part, price, expectedDate }) => ({ partId, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: part.quantity,
+    ...(kind === 'ORDER' && price ? { price } : {}), ...(kind === 'ORDER' && expectedDate ? { expectedDate } : {}) }))
+  const total = kind === 'ORDER' ? items.reduce((sum, item) => sum + Number(item.price ?? 0) * item.quantity, 0) : undefined
+  return { machineCode, vendorName, lines: items, ...(total ? { orderTotal: total } : {}), ...(redirectedTo ? { redirectedTo } : {}) }
+}
+
 const details = (part: PartRecord): PartDetails => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: part.quantity, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
 // JSONB changes object-key order on reads; fingerprints must be independent of that order.
 const signature = (recipient: Snapshot['recipient'], lines: Line[], deps: MailDeps) => createHash('sha256').update(JSON.stringify({ recipient, mode: deps.mode, redirectTo: deps.redirectTo, lines: lines.map((line) => ({ partId: line.partId, part: line.part, drawing: { id: line.drawing.id, name: line.drawing.name }, step: line.step && { id: line.step.id, name: line.step.name }, price: line.price, expectedDate: line.expectedDate })) }, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value)).digest('hex')
@@ -151,12 +159,15 @@ async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dis
       const flow = current.ppc.vendor as Flow
       const nextFlow = dispatch.kind === 'RFQ' ? { ...flow, rfqSentAt: flow.rfqSentAt ?? outcome.sentAt, rfqSentTo: { ...flow.rfqSentTo, [dispatch.vendor_code]: outcome.sentAt } } : { ...flow, poNumber: dispatch.po_number, orderSentAt: outcome.sentAt, orderDate: outcome.sentAt.slice(0, 10), deliveryStatus: 'Ordered' }
       parts[index] = { ...current, drawing: current.drawing && { ...current.drawing, driveFileId: line.stored!.drawing.fileId }, step: current.step && line.stored?.step ? { ...current.step, driveFileId: line.stored.step.fileId } : current.step, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
-      const changes = [{ field: dispatch.kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: dispatch.vendor_code }]
-      const event = { id: randomUUID(), partId: line.partId, actor: reconciliation?.displayName ?? dispatch.data.actorName, role: 'PPC', at: outcome.sentAt, reason: reconciliation ? `${dispatch.kind} confirmed sent after mailbox review` : `${dispatch.kind} ${dispatch.data.mode === 'simulated' ? 'simulated sent' : 'sent'}`, changes, emailId: dispatch.id }
+      // Readable in the sheet history: the vendor's name, and the PO number for orders.
+      const vendor = dispatch.data.recipient.name || dispatch.vendor_code
+      const changes = [{ field: dispatch.kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: dispatch.kind === 'RFQ' ? vendor : `${dispatch.po_number} · ${vendor}` }]
+      // Every part of one combined email is one entry in the sheet history.
+      const event = { id: randomUUID(), batchId: dispatch.id, partId: line.partId, actor: reconciliation?.displayName ?? dispatch.data.actorName, role: 'PPC', at: outcome.sentAt, reason: reconciliation ? `${dispatch.kind} confirmed sent after mailbox review` : `${dispatch.kind} ${dispatch.data.mode === 'simulated' ? 'simulated sent' : 'sent'}`, changes, emailId: dispatch.id }
       events.push(event)
       await transaction.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, line.partId, reconciliation?.userId ?? dispatch.data.actorId, event.actor, 'PPC', event.reason, JSON.stringify(changes), outcome.sentAt])
     }
-    const email = { id: dispatch.id, partIds: dispatch.data.lines.map((line) => line.partId), vendorCode: dispatch.vendor_code, kind: dispatch.kind, poNumber: dispatch.po_number, subject: outcome.subject, body: outcome.text, html: dispatch.data.content!.html, attachmentNames: dispatch.data.lines.flatMap((line) => [line.drawing.name, ...(line.step && line.stored?.step ? [line.step.name] : [])]), actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId, mode: dispatch.data.mode, links: dispatch.data.lines.flatMap((line) => line.links!.map((link) => ({ label: `${line.part.partNo} · ${link.label}`, url: link.url }))) }
+    const email = { id: dispatch.id, partIds: dispatch.data.lines.map((line) => line.partId), vendorCode: dispatch.vendor_code, ...emailFacts(dispatch.kind, dispatch.machine_code, dispatch.data.recipient.name, dispatch.data.lines, dispatch.data.redirectTo), kind: dispatch.kind, poNumber: dispatch.po_number, subject: outcome.subject, body: outcome.text, html: dispatch.data.content!.html, attachmentNames: dispatch.data.lines.flatMap((line) => [line.drawing.name, ...(line.step && line.stored?.step ? [line.step.name] : [])]), actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId, mode: dispatch.data.mode, links: dispatch.data.lines.flatMap((line) => line.links!.map((link) => ({ label: `${line.part.partNo} · ${link.label}`, url: link.url }))) }
     await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [dispatch.id, 'sent', JSON.stringify(outcome)])
     await resolveNotices(transaction, `mail:${dispatch.id}`)
     const machine = state.machines.find((item) => item.code === dispatch.machine_code)

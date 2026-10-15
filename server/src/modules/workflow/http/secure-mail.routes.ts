@@ -7,7 +7,7 @@ import type { AuthContext } from '../../identity/application/identity-service.js
 import { sendOrderEmail, sendRfqEmails, type MailDeps, type SendResponse } from '../../procurement/application/send-mail.js'
 import { nextPoNumber, readState, withLockedState, withWorkflowLock, type PartRecord } from '../application/state.js'
 import { batchMailRoutes } from './batch-mail.routes.js'
-import { assertNoPendingDispatch } from '../application/batch-mail.js'
+import { assertNoPendingDispatch, emailFacts } from '../application/batch-mail.js'
 import { getPrivate } from '../infrastructure/private-files.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
@@ -83,8 +83,13 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
         : { ...currentFlow, poNumber, orderSentAt: successes[0].sentAt, orderDate: new Date().toISOString().slice(0, 10), deliveryStatus: 'Ordered' }
       const next = { ...current, drawing: current.drawing && { ...current.drawing, driveFileId: response.links.drawing.fileId }, step: current.step && response.links.step ? { ...current.step, driveFileId: response.links.step.fileId } : current.step, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
       const parts = [...latest.parts]; parts[index] = next
-      const emails = successes.map((result) => ({ id: result.messageId ?? randomUUID(), partId, vendorCode: result.vendorCode, kind, ...(poNumber ? { poNumber } : {}), subject: result.subject, body: result.text, attachmentNames: [part.drawing?.name, response.links.step ? part.step?.name : undefined].filter(Boolean), actor: auth.displayName, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode, links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : [])] }))
-      const changes = [{ field: kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: successes.map((result) => result.vendorCode) }]
+      const vendorName = (code: string) => String(latest.vendors.find((vendor) => vendor.code === code)?.name ?? code)
+      const orderQuote = kind === 'ORDER' ? flow.quotes.find((item) => item.vendorCode === flow.winningVendorCode) : undefined
+      const emails = successes.map((result) => ({ id: result.messageId ?? randomUUID(), partId, vendorCode: result.vendorCode,
+        ...emailFacts(kind, part.machineCode, vendorName(result.vendorCode), [{ partId, part: partOf(part), price: orderQuote?.price, expectedDate: orderQuote?.expectedDate }], response.redirectedTo), kind, ...(poNumber ? { poNumber } : {}), subject: result.subject, body: result.text, attachmentNames: [part.drawing?.name, response.links.step ? part.step?.name : undefined].filter(Boolean), actor: auth.displayName, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode, links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : [])] }))
+      // Readable in the sheet history: vendor names, and the PO number for orders.
+      const names = successes.map((result) => vendorName(result.vendorCode)).join(', ')
+      const changes = [{ field: kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: kind === 'RFQ' ? names : `${poNumber} · ${names}` }]
       const event = { id: randomUUID(), partId, actor: auth.displayName, role: 'PPC', at: new Date().toISOString(), reason: `${kind} ${deps.mode === 'simulated' ? 'simulated sent' : 'sent'}`, changes }
       await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, partId, auth.userId, auth.displayName, event.role, event.reason, JSON.stringify(changes), event.at])
       const machine = latest.machines.find((item) => item.code === current.machineCode)

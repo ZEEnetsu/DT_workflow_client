@@ -130,6 +130,47 @@ describe('Director vendor management', () => {
     } finally { await app.close() }
   })
 
+  it('shows one vendor profile to PPC and the Director: its parts across projects, its own quotes and its emails', async () => {
+    const asked = { 'VEN-001': '2026-10-01T09:00:00Z', 'VEN-002': '2026-10-01T09:00:00Z' }
+    const state = withParts(
+      // Won and ordered.
+      part('won', '5069-001-001', flow(['VEN-001', 'VEN-002'], { rfqSentTo: asked, quotes: [{ vendorCode: 'VEN-001', price: '900', expectedDate: '2026-11-01' }, { vendorCode: 'VEN-002', price: '950', expectedDate: '2026-11-03' }], winningVendorCode: 'VEN-001', winnerChosenAt: '2026-10-03T00:00:00Z', poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', orderDate: '2026-10-04', deliveryStatus: 'In transit' })),
+      // Lost to another vendor.
+      part('lost', '5069-001-002', flow(['VEN-001', 'VEN-002'], { rfqSentTo: asked, quotes: [{ vendorCode: 'VEN-001', price: '400', expectedDate: '' }, { vendorCode: 'VEN-002', price: '380', expectedDate: '' }], winningVendorCode: 'VEN-002' })),
+      // Not involved.
+      part('other', '5069-001-003', flow(['VEN-003'])),
+    )
+    state.parts.push({ ...part('draft', '5099-001-001', flow(['VEN-001'])), machineCode: '5099' })
+    state.machines.push({ code: '5099', name: 'Draft machine', status: 'Draft' })
+    state.emails = [
+      { id: 'm1', vendorCode: 'VEN-001', kind: 'ORDER', poNumber: 'PO-26-00004', subject: 'Purchase order', body: 'Drawing: https://drive.example/file', html: '<p>inbox only</p>', links: [{ label: 'Drawing (PDF)', url: 'https://drive.example/file' }] },
+      { id: 'm2', vendorCode: 'VEN-002', kind: 'RFQ', subject: 'Request', body: '' },
+    ]
+    state.audit = [{ id: 'e1', vendorCode: 'VEN-001', changes: [{ field: 'city', before: 'Pune', after: 'Mohali' }] }]
+    const database = workflowPool(state)
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const get = async (role: string, code = 'VEN-001') => app.inject({ method: 'GET', url: `/api/vendors/${code}/profile`, headers: await signIn(app, role) })
+      expect((await get('designer')).statusCode).toBe(403)
+      expect((await get('ppc', 'VEN-404')).statusCode).toBe(404)
+      const director = (await get('director')).json()
+      expect(director.vendor).toMatchObject({ code: 'VEN-001', revision: 0 })
+      // Draft projects stay private; competitors' prices never leak.
+      expect(director.parts.map((row: { partNo: string }) => row.partNo)).toEqual(['5069-001-001', '5069-001-002'])
+      expect(director.parts[0]).toMatchObject({ machineName: 'Machine', quote: { price: '900', expectedDate: '2026-11-01' }, winner: true, poNumber: 'PO-26-00004', deliveryStatus: 'In transit', rfqSentAt: '2026-10-01T09:00:00Z' })
+      expect(director.parts[1]).toMatchObject({ quote: { price: '400' }, winner: false, otherWinner: true })
+      expect(JSON.stringify(director.parts)).not.toContain('950')
+      expect(director.emails.map((email: { id: string }) => email.id)).toEqual(['m1'])
+      expect(director.emails[0].html).toBeUndefined()
+      // Neither role may download drawings, so file links are withheld.
+      expect(director.emails[0].body).toBe('Drawing: [File link withheld]')
+      expect(director.history).toHaveLength(1)
+      const ppc = (await get('ppc')).json()
+      expect(ppc.parts).toHaveLength(2)
+      expect(ppc.history).toEqual([])
+    } finally { await app.close() }
+  })
+
   it.each([
     { ...fields, name: '' }, { ...fields, email: 'bad' }, { ...fields, phone: 'abc' }, { ...fields, address: 'a'.repeat(501) },
     { ...fields, categories: undefined }, { ...fields, categories: [] }, { ...fields, categories: ['Plating'] },

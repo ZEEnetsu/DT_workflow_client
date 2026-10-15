@@ -169,6 +169,24 @@ export interface EmailLog {
   links?: { label: string; url: string }[]
   /** google: delivered by Gmail · preview: saved on the server · sample: seeded demo record */
   mode?: 'google' | 'preview' | 'simulated' | 'sample'
+  /** Newer records keep what the email said as data; older ones only have the text body. */
+  machineCode?: string
+  vendorName?: string
+  lines?: EmailLine[]
+  orderTotal?: number
+  /** Set when a test switch sent the message to another inbox instead of the vendor. */
+  redirectedTo?: string
+}
+
+/** One part in an RFQ or purchase order email. Prices and dates are only on purchase orders. */
+export interface EmailLine {
+  partId?: string
+  partNo: string
+  partName: string
+  assemblyName?: string
+  quantity: number
+  price?: string
+  expectedDate?: string
 }
 
 export interface AppState {

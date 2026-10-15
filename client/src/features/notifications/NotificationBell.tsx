@@ -97,7 +97,7 @@ export function NotificationBell() {
   return <div ref={root} className="relative">
     <button ref={trigger} type="button" aria-label={data.unread ? `Notifications, ${data.unread} unread` : 'Notifications'} aria-controls="notification-panel" aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) void load() }} className={`${tw('topbar-icon')} relative`}>
       <Bell size={18} />
-      {data.unread > 0 && <span aria-hidden="true" className="absolute -top-1 -right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#0a21c0] px-1 text-[10px] leading-none font-bold text-white">{data.unread > 99 ? '99+' : data.unread}</span>}
+      {data.unread > 0 && <span aria-hidden="true" key={data.unread} className="absolute -top-0.5 -right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[linear-gradient(135deg,#ff6b81,#e5394f)] px-1 text-[10px] leading-none font-bold text-white ring-2 ring-surface motion-safe:animate-success-pop">{data.unread > 99 ? '99+' : data.unread}</span>}
     </button>
     {open && <div id="notification-panel" role="region" aria-label="Notifications" className="absolute right-0 z-50 mt-2 w-80 rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft max-[640px]:-right-11 max-[640px]:w-[calc(100vw-24px)]">
       <div className="flex items-center justify-between gap-3 px-2.5 pt-1.5 pb-2">

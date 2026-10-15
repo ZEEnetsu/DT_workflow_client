@@ -1,3 +1,5 @@
+import { PartHistory } from '../../shared/components/HistoryChange';
+import { EmailHistory } from '../../shared/components/EmailRecordCard';
 import { tw } from "../../shared/styles/classes";
 import { emailPartIds } from '../../domain/mail';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -38,10 +40,8 @@ import { ppcColumns } from "./columns";
 import type { Part, VendorFlow } from "../../domain/types";
 import {
   AttachmentButton,
-  EmailRecordDetail,
   money,
   PageHeading,
-  PartHistory,
   PartPreview,
   PriorityBadge,
   SearchBox,
@@ -587,24 +587,7 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
             <Mail size={15} /> Email history{" "}
             <span className={tw("count-chip")}>{emailLog.length}</span>
           </div>
-          <div className={tw("sent-list")}>
-            {emailLog.map((email) => (
-              <details key={email.id}>
-                <summary>
-                  <span
-                    className={tw(
-                      `email-kind kind-${email.kind.toLowerCase()}`,
-                    )}
-                  >
-                    {email.kind}
-                  </span>
-                  <strong>{vendorName(email.vendorCode)}</strong>
-                  <span>{shortDate(email.at)}</span>
-                </summary>
-                <EmailRecordDetail email={email} />
-              </details>
-            ))}
-          </div>
+          <EmailHistory emails={emailLog} vendorName={vendorName} />
         </div>
       )}
       <PartHistory state={state} part={part} />

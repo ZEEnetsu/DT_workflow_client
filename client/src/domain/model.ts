@@ -385,9 +385,15 @@ export interface SheetBatch {
 export function sheetHistory(state: AppState, machineCode: string, sheet: Role): SheetBatch[] {
   const machineParts = new Set(state.parts.filter((part) => part.machineCode === machineCode).map((part) => part.id))
   const batches = new Map<string, SheetBatch>()
+  let previous: { key: string; event: AuditEvent } | undefined
   for (const event of state.audit) {
     if (!machineParts.has(event.partId) || (event.role === 'PPC' ? 'PPC' : 'Designer') !== sheet) continue
-    const key = event.batchId ?? event.id
+    // Older saves have no batch id: entries written by the same person, with the same reason, within a
+    // few seconds of each other came from one Save all.
+    const sameSave = !event.batchId && previous && !previous.event.batchId && previous.event.actor === event.actor && previous.event.reason === event.reason
+      && Math.abs(Date.parse(previous.event.at) - Date.parse(event.at)) < 5000
+    const key = event.batchId ?? (sameSave ? previous!.key : event.id)
+    previous = { key, event }
     const batch = batches.get(key) ?? { id: key, actor: event.actor, role: event.role, at: event.at, reason: event.reason, events: [] }
     batch.events.push(event)
     batches.set(key, batch)

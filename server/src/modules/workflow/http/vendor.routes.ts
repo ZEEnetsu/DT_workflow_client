@@ -6,6 +6,7 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { readState, vendorActive, withLockedState, type WorkflowState } from '../application/state.js'
+import { withoutPdfDownloads } from '../application/pdf-access.js'
 import { historyValue, phone, vendorAttributes } from '../application/vendor-fields.js'
 
 const details = {
@@ -51,7 +52,52 @@ function vendorAt(state: WorkflowState, code: string, revision: number) {
   return { index, vendor }
 }
 
+interface QuoteFlow {
+  sourcing?: 'RFQ' | 'Direct'; selectedVendorCodes?: string[]; rfqSentTo?: Record<string, string>
+  quotes?: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; winnerChosenAt?: string
+  poNumber?: string; orderSentAt?: string; deliveryStatus?: string
+}
+
+/**
+ * Everything one vendor did across the published projects, as one row per part: asked, quoted,
+ * chosen, ordered and delivered. Only this vendor's quote is shown, never its competitors'.
+ */
+export function vendorProfile(state: WorkflowState, code: string) {
+  const vendor = state.vendors.find((item) => item.code === code)
+  if (!vendor) throw new DomainError('not_found', 'Vendor not found.')
+  const machines = new Map(state.machines.filter((machine) => machine.status !== 'Draft').map((machine) => [machine.code, machine]))
+  const parts = state.parts.flatMap((part) => {
+    const machine = machines.get(part.machineCode)
+    const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as QuoteFlow | undefined : undefined
+    if (!machine || !flow) return []
+    const quote = flow.quotes?.find((item) => item.vendorCode === code)
+    const won = flow.winningVendorCode === code
+    if (!flow.selectedVendorCodes?.includes(code) && !flow.rfqSentTo?.[code] && !quote && !won) return []
+    return [{
+      partId: part.id, machineCode: part.machineCode, machineName: machine.name, partNo: part.partNo, partName: part.partName,
+      assemblyName: part.assemblyName, quantity: part.quantity, priority: part.priority, sourcing: flow.sourcing ?? 'RFQ',
+      ...(flow.rfqSentTo?.[code] ? { rfqSentAt: flow.rfqSentTo[code] } : {}),
+      ...(quote && (quote.price || quote.expectedDate) ? { quote: { price: quote.price, expectedDate: quote.expectedDate } } : {}),
+      winner: won, otherWinner: !!flow.winningVendorCode && !won,
+      ...(won ? { winnerChosenAt: flow.winnerChosenAt, poNumber: flow.poNumber, orderSentAt: flow.orderSentAt, deliveryStatus: flow.orderSentAt ? flow.deliveryStatus : undefined } : {}),
+    }]
+  }).sort((a, b) => String(b.orderSentAt ?? b.rfqSentAt ?? '').localeCompare(String(a.orderSentAt ?? a.rfqSentAt ?? '')))
+  // The rendered HTML is for the vendor's inbox; the page shows the structured record.
+  const emails = state.emails.filter((email) => email.vendorCode === code).map(({ html: _html, ...email }) => email)
+  return { vendor: { ...vendor, revision: vendor.revision ?? 0 }, parts, emails }
+}
+
 export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
+  // One profile page for PPC and the Director; the Director has no workspace access, so it comes from here.
+  app.get('/vendors/:code/profile', { preHandler: requirePermission('vendors:read') }, async (request) => {
+    const auth = requireAuth(request)
+    const { code } = request.params as { code: string }
+    const { state } = await readState(pool)
+    const profile = vendorProfile(state, code)
+    const history = auth.permissions.includes('vendors:create') ? state.audit.filter((event) => event.vendorCode === code) : []
+    return withoutPdfDownloads({ ...profile, history }, auth)
+  })
+
   app.get('/vendors', { preHandler: requirePermission('vendors:read') }, async (request) => {
     const { state } = await readState(pool)
     const director = requireAuth(request).permissions.includes('vendors:create')

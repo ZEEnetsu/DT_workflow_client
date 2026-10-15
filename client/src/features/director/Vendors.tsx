@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, ArrowUpRight, Check, Plus, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, Check, Plus, Trash2, X } from 'lucide-react'
 import type { Vendor } from '../../domain/types'
-import { byPreference, machineSummary, ratingLabel, VENDOR_CATEGORIES, VENDOR_MACHINES, vendorFilterFields, type VendorCategory } from '../../domain/vendor-fields'
-import { BusyIcon, Field, PageHeading, RecordHistory, SearchBox, shortDate, StatusBadge, VendorTypes } from '../../shared/components/ui'
+import { byPreference, VENDOR_CATEGORIES, VENDOR_MACHINES, vendorFilterFields, type VendorCategory } from '../../domain/vendor-fields'
+import { BusyIcon, Field, PageHeading, SearchBox, shortDate, StatusBadge, VendorTypes } from '../../shared/components/ui'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters } from '../../shared/components/Filters'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
 import { createVendor, deleteVendor, listVendors, saveVendor, trimmed, type NewVendor, type VendorDirectory } from './vendors-api'
+import { VendorProfile } from '../vendors/VendorProfile'
 
 const emptyForm: NewVendor = { name: '', email: '', phone: '', gstNumber: '', city: '', address: '', categories: [], contactPerson: '', alternatePhone: '', preferenceRank: null, machines: {}, qualityRating: null, deliveryRating: null, areaOfWork: '', remarks: '' }
-const fieldLabels: Record<string, string> = {
+export const fieldLabels: Record<string, string> = {
   name: 'Company name', email: 'Email', phone: 'Phone', gstNumber: 'GST number', city: 'City', address: 'Address', status: 'Status',
   categories: 'Vendor type', contactPerson: 'Contact person', alternatePhone: 'Alternate phone', preferenceRank: 'Preference rank', machines: 'Machines',
   qualityRating: 'Quality rating', deliveryRating: 'On-time delivery rating', areaOfWork: 'Area of work', remarks: 'Remarks',
@@ -28,13 +29,6 @@ const formKey = (fields: NewVendor) => {
   return JSON.stringify({ ...clean, categories: VENDOR_CATEGORIES.filter((category) => clean.categories.includes(category)), machines: VENDOR_MACHINES.map((machine) => clean.machines[machine] ?? 0) })
 }
 const missingType = (fields: NewVendor) => fields.categories.length ? '' : 'Choose at least one vendor type.'
-/** Read-only text for a detail, as shown for deleted vendors. */
-const shownValue = (vendor: Vendor, key: string) => {
-  if (key === 'categories') return vendor.categories?.join(', ')
-  if (key === 'machines') return machineSummary(vendor)
-  if (key === 'qualityRating' || key === 'deliveryRating') return vendor[key] ? ratingLabel(vendor[key]) : ''
-  return String(vendor[key as keyof Vendor] ?? '')
-}
 const limits: Record<string, number> = { name: 160, email: 254, phone: 80, alternatePhone: 80, city: 120, contactPerson: 120, gstNumber: 40 }
 
 /** Every editable detail, in the register's groups; shared by the add dialog and the edit form. */
@@ -85,7 +79,7 @@ export function VendorCreateDialog({ onClose, onCreated }: { onClose: () => void
 }
 
 /** Every detail is editable without a reason; the server logs each change with the Director's name and time. */
-function VendorEditor({ vendor, onSaved, onDelete }: { vendor: Vendor; onSaved: (vendor: Vendor) => void; onDelete: () => void }) {
+export function VendorEditor({ vendor, onSaved, onDelete }: { vendor: Vendor; onSaved: (vendor: Vendor) => void; onDelete: () => void }) {
   const original = detailsOf(vendor)
   const [fields, setFields] = useState(original)
   const [busy, setBusy] = useState(false)
@@ -103,7 +97,7 @@ function VendorEditor({ vendor, onSaved, onDelete }: { vendor: Vendor; onSaved: 
   </form>
 }
 
-function DeleteVendorDialog({ vendor, onClose, onDeleted }: { vendor: Vendor; onClose: () => void; onDeleted: (vendor: Vendor) => void }) {
+export function DeleteVendorDialog({ vendor, onClose, onDeleted }: { vendor: Vendor; onClose: () => void; onDeleted: (vendor: Vendor) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const modal = useModal(onClose, busy)
@@ -122,35 +116,24 @@ export function DirectorVendorsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [creating, setCreating] = useState(false)
-  const [deleting, setDeleting] = useState(false)
   const [search, setSearch] = useState('')
   const [view, setView] = useState<'active' | 'deleted'>('active')
   const reload = async () => { setData(await listVendors()) }
   useEffect(() => { let live = true; listVendors().then((value) => { if (live) setData(value) }).catch((failure) => { if (live) setError(failure.message) }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
-  const saved = (vendor: Vendor, message = `${vendor.name} saved. Available to PPC when its workspace refreshes.`) => { setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) })); setCreating(false); setDeleting(false); setNotice(message); void reload().catch((failure) => setError(failure.message)) }
-  const selected = data.vendors.find((vendor) => vendor.code === code)
+  const saved = (vendor: Vendor, message = `${vendor.name} saved. Available to PPC when its workspace refreshes.`) => { setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) })); setCreating(false); setNotice(message); void reload().catch((failure) => setError(failure.message)) }
   const counts = { active: data.vendors.filter((vendor) => !vendor.deletedAt).length, deleted: data.vendors.filter((vendor) => vendor.deletedAt).length }
   const searched = data.vendors.filter((vendor) => (view === 'deleted') === !!vendor.deletedAt
     && [vendor.code, vendor.name, vendor.city, vendor.email, vendor.contactPerson, vendor.areaOfWork, ...(vendor.categories ?? [])].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const filterFields = useMemo(() => vendorFilterFields(true), [])
   const filters = useListFilters(filterFields, searched)
   const visible = filters.apply(searched).sort(byPreference)
-  const history = selected ? data.history.filter((event) => event.vendorCode === selected.code) : []
+  // One vendor opens the shared profile page; saving or deleting there keeps this list current.
+  if (code) return <VendorProfile code={code} mode="director" backTo="/director/vendors" onChanged={(vendor) => setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) }))} />
   return <>
-    <PageHeading eyebrow="DIRECTOR / VENDORS" title={selected?.name ?? 'Vendor directory'} aside={<button type="button" className={tw('button button-primary')} onClick={() => setCreating(true)}><Plus size={16} />Add vendor</button>} />
+    <PageHeading eyebrow="DIRECTOR / VENDORS" title="Vendor directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => setCreating(true)}><Plus size={16} />Add vendor</button>} />
     {error && <div role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error}<button type="button" className={`${tw('button button-ghost')} ml-3`} onClick={() => { setError(''); void reload().catch((failure) => setError(failure.message)) }}>Refresh directory</button></div>}
     {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
-    {loading ? <p role="status" className="p-6 text-muted">Loading vendors…</p> : selected ? <>
-      <Link to="/director/vendors" className={`${tw('button button-secondary')} mb-5`}><ArrowLeft size={16} />All vendors</Link>
-      <section className={`${tw('surface')} mb-5 flex flex-wrap items-start justify-between gap-4 p-5 md:p-6`}>
-        <div><span className="text-xs font-bold text-accent">{selected.code}</span><h2 className="mt-2 text-lg font-bold">{selected.name}</h2></div>
-        {selected.deletedAt && <StatusBadge tone="red">Deleted {shortDate(selected.deletedAt)}{selected.deletedBy ? ` · ${selected.deletedBy}` : ''}</StatusBadge>}
-        {selected.deletedAt && <dl className="grid w-full gap-3 text-sm sm:grid-cols-2">{['categories', 'contactPerson', 'email', 'phone', 'alternatePhone', 'gstNumber', 'city', 'address', 'areaOfWork', 'machines', 'preferenceRank', 'qualityRating', 'deliveryRating', 'remarks'].map((key) => <div key={key}><dt className="text-muted">{fieldLabels[key]}</dt><dd className="break-words">{shownValue(selected, key) || '—'}</dd></div>)}</dl>}
-      </section>
-      {!selected.deletedAt && <VendorEditor key={`${selected.code}:${selected.revision ?? 0}`} vendor={selected} onSaved={(vendor) => saved(vendor)} onDelete={() => { setNotice(''); setDeleting(true) }} />}
-      <section className={`${tw('surface')} mt-5 p-5 md:p-6`}><h2 className="mb-4 font-bold">Vendor history</h2><RecordHistory events={history} labels={fieldLabels} empty="Changes to this vendor will appear here." /></section>
-      {deleting && <DeleteVendorDialog vendor={selected} onClose={() => setDeleting(false)} onDeleted={(vendor) => { setView('deleted'); saved(vendor, `${vendor.name} deleted. Its history is kept under Deleted.`) }} />}
-    </> : code ? <p className={`${tw('surface')} p-6`}>Vendor not found. <Link className="text-accent" to="/director/vendors">All vendors</Link></p> : <section className={tw('surface table-surface')}>
+    {loading ? <p role="status" className="p-6 text-muted">Loading vendors…</p> : <section className={tw('surface table-surface')}>
       <ListHeader
         title="Suppliers"
         count={counts.active}

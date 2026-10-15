@@ -61,8 +61,8 @@ export function AccountMenu() {
   }
 
   return <div ref={root} className="relative min-w-0">
-    <button ref={trigger} type="button" aria-label="Account options" aria-controls="account-actions" aria-expanded={open} onClick={() => { setOpen((value) => !value); setError('') }} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-surface-soft px-2 py-1.5 text-left transition-colors hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] max-[640px]:p-1">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-[11px] font-extrabold text-accent">{initials}</span>
+    <button ref={trigger} type="button" aria-label="Account options" aria-controls="account-actions" aria-expanded={open} onClick={() => { setOpen((value) => !value); setError('') }} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border-0 bg-transparent px-1.5 py-1 text-left transition-colors hover:bg-accent-soft aria-expanded:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] max-[640px]:p-1">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,#4969ec_0%,#0a21c0_60%,#081b61_100%)] text-[11px] font-extrabold text-white ring-2 ring-accent-soft">{initials}</span>
       <span className="min-w-0 max-w-36 max-[640px]:hidden"><strong className="block truncate text-[11px] font-bold leading-tight text-ink">{name}</strong><small className="mt-0.5 block truncate text-[10px] text-muted">{roles}</small></span>
       <ChevronDown size={14} className={`shrink-0 text-muted transition-transform motion-reduce:transition-none max-[640px]:hidden ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
     </button>

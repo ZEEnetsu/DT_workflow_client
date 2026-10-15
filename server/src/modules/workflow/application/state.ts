@@ -227,6 +227,8 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
   return withLockedState(pool, async (state, _, client) => {
     const parts = [...state.parts]
     const events: Record<string, unknown>[] = []
+    // One Save all is one entry in the sheet history, however many parts it touched.
+    const batchId = randomUUID()
     for (const proposed of input.parts) {
       const index = parts.findIndex((part) => part.id === proposed.id)
       if (index < 0) throw new DomainError('not_found', `Part ${proposed.id} no longer exists.`)
@@ -255,7 +257,7 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       if (corrections.length && !reason) throw new DomainError('invalid', `Enter a reason before correcting ${corrections[0]} on ${before.partNo}.`)
       const after = { ...candidate, revision: (before.revision ?? 0) + 1 }
       parts[index] = after
-      const event = { id: randomUUID(), partId: before.id, actor: auth.displayName, actorId: auth.userId, role: designer ? 'Designer' : 'PPC', at: new Date().toISOString(), reason, changes }
+      const event = { id: randomUUID(), batchId, partId: before.id, actor: auth.displayName, actorId: auth.userId, role: designer ? 'Designer' : 'PPC', at: new Date().toISOString(), reason, changes }
       events.push(event)
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, event.partId, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
     }

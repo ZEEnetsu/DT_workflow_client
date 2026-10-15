@@ -2,20 +2,13 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Info, Mail, MapPin, Phone, UserRound, X } from 'lucide-react'
 import type { Vendor } from '../../domain/types'
-import { ratingLabel, VENDOR_MACHINES } from '../../domain/vendor-fields'
+import { MachineTiles, RatingGauge } from '../vendors/VendorVisuals'
 import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { shortDate, StatusBadge, VendorTypes } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 
 const Detail = ({ label, children }: { label: string; children: React.ReactNode }) =>
   <div><dt className={tw('field-label')}>{label}</dt><dd className="mt-1 break-words text-ink">{children}</dd></div>
-
-/** Every machine of the register, so PPC sees what a vendor lacks as well as what it has. */
-export function VendorMachines({ vendor }: { vendor: Pick<Vendor, 'machines'> }) {
-  return <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-xs sm:grid-cols-3">
-    {VENDOR_MACHINES.map((machine) => <Detail key={machine} label={machine}>{vendor.machines?.[machine] || <span className={tw('muted-cell')}>—</span>}</Detail>)}
-  </dl>
-}
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) =>
   <section className="border-t border-line pt-4"><h3 className={`${tw('section-kicker')} mb-3`}>{title}</h3>{children}</section>
@@ -42,14 +35,15 @@ export function VendorDetailsDialog({ vendor, onClose }: { vendor: Vendor; onClo
         <Detail label="Address"><span className="inline-flex items-center gap-1.5"><MapPin size={14} className="shrink-0 text-muted" />{[vendor.address, vendor.city].filter(Boolean).join(', ') || missing}</span></Detail>
         <Detail label="GST number">{vendor.gstNumber || missing}</Detail>
       </dl></Section>
-      <Section title="MACHINES"><VendorMachines vendor={vendor} /></Section>
-      <Section title="WORK & RATING"><dl className="grid gap-x-6 gap-y-4 text-xs sm:grid-cols-2">
-        <Detail label="Area of work">{vendor.areaOfWork || '—'}</Detail>
-        <Detail label="Preference rank">{vendor.preferenceRank ? `${vendor.preferenceRank} (1 = most preferred)` : 'Not ranked'}</Detail>
-        <Detail label="Quality rating">{vendor.qualityRating ? ratingLabel(vendor.qualityRating) : 'Not rated'}</Detail>
-        <Detail label="On-time delivery">{vendor.deliveryRating ? ratingLabel(vendor.deliveryRating) : 'Not rated'}</Detail>
-        <div className="sm:col-span-2"><Detail label="Remarks">{vendor.remarks || '—'}</Detail></div>
-      </dl></Section>
+      <Section title="MACHINES"><MachineTiles vendor={vendor} compact /></Section>
+      <Section title="WORK & RATING"><div className="grid items-center gap-5 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="flex gap-4"><RatingGauge label="Quality" value={vendor.qualityRating} size={80} /><RatingGauge label="On-time delivery" value={vendor.deliveryRating} size={80} /></div>
+        <dl className="grid gap-x-6 gap-y-3 text-xs">
+          <Detail label="Preference rank">{vendor.preferenceRank ? `#${vendor.preferenceRank} (1 = most preferred)` : 'Not ranked'}</Detail>
+          <Detail label="Area of work">{vendor.areaOfWork || '—'}</Detail>
+          <Detail label="Remarks">{vendor.remarks || '—'}</Detail>
+        </dl>
+      </div></Section>
     </div>
     <div className="mt-6 flex justify-end gap-3"><Link className={tw('button button-secondary')} to={`/ppc/vendors/${vendor.code}`}>Open vendor page</Link><button type="button" className={tw('button button-primary')} onClick={onClose}>Close</button></div>
   </dialog>

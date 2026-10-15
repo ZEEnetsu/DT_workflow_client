@@ -109,16 +109,8 @@ describe('role routes and visible controls', () => {
 
   it('routes to the vendor directory and detail screens', () => {
     expect(renderRoute('/ppc/vendors')).toContain('VEN-007')
-    const detail = renderRoute('/ppc/vendors/VEN-001')
-    expect(detail).toContain('VEN-001')
-    // The supplier register attributes the Director recorded.
-    expect(detail).toContain('Capabilities')
-    // Every machine of the register is listed, with a dash where none is recorded.
-    expect(detail).toContain('<h2>Machines</h2>')
-    expect(detail).toMatch(/>Lathe<\/dt><dd[^>]*>3<\/dd>/)
-    expect(detail).toMatch(/>Sheet metal<\/dt><dd[^>]*><span[^>]*>—<\/span><\/dd>/)
-    expect(detail).toContain('Balwinder')
-    expect(detail).toContain('7/10')
+    // The profile loads its own data (VendorProfile.test.tsx covers its content).
+    expect(renderRoute('/ppc/vendors/VEN-001')).toContain('aria-label="Loading vendor"')
   })
 
   it('keeps icon-only row actions accessible on each table', () => {
@@ -186,14 +178,4 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('aria-label="Send order for 5069-003-002"')
   })
 
-  it('counts grouped parts without counting the combined email multiple times in vendor history', () => {
-    const state = createSeedState()
-    const parts = state.parts.filter((part) => part.machineCode === state.selectedMachineCode).slice(0, 2)
-    state.emails = [{ id: 'combined-email', partIds: parts.map((part) => part.id), vendorCode: 'VEN-001', kind: 'RFQ', subject: 'Combined RFQ two parts', body: 'Two requested parts', attachmentNames: [], actor: 'PPC', at: '2026-10-05', mode: 'preview' }]
-    const vendor = renderRoute('/ppc/vendors/VEN-001', profile, state)
-    expect(vendor).toContain('2 parts')
-    expect(vendor.match(/Combined RFQ two parts/g)).toHaveLength(2) // Summary and expanded body of one history entry.
-    expect(vendor).toContain(parts[0].partNo)
-    expect(vendor).toContain(parts[1].partNo)
-  })
 })

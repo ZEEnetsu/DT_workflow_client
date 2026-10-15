@@ -1,10 +1,9 @@
 import { tw } from '../styles/classes'
 import { cloneElement, isValidElement, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Clock3, Download, FileText, History, LoaderCircle, Paperclip, Search, X, type LucideIcon } from 'lucide-react'
-import { activityForPart } from '../../domain/model'
+import { Download, FileText, LoaderCircle, Paperclip, Search, X, type LucideIcon } from 'lucide-react'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
-import type { AppState, Attachment, Change, EmailLog, Part, Priority, Vendor } from '../../domain/types'
+import type { Attachment, Change, Part, Priority, Vendor } from '../../domain/types'
 import type { VendorCategory } from '../../domain/vendor-fields'
 import { useAuth } from '../../state/auth'
 import { PdfViewer } from './PdfViewer'
@@ -51,17 +50,6 @@ export function VendorTypes({ vendor }: { vendor: Pick<Vendor, 'categories'> }) 
 }
 
 export interface RecordEvent { id: string; actor: string; role?: string; at: string; reason: string; changes: { field: string; before: unknown; after: unknown }[] }
-
-/** Change log for a directory record (vendor, machinist): what changed, who changed it, in which role, and when. */
-export function RecordHistory({ events, labels, empty }: { events: RecordEvent[]; labels: Record<string, string>; empty: string }) {
-  const shown = (value: unknown) => value === null || value === undefined || value === '' ? '—' : String(value)
-  if (!events.length) return <p className="text-sm text-muted">{empty}</p>
-  return <ol className="space-y-4">{events.map((event) => <li className="border-b border-line-soft pb-4 last:border-0 last:pb-0" key={event.id}>
-    <p className="text-sm font-semibold text-ink">{event.reason}</p>
-    <p className="mt-1 text-xs text-muted">{event.actor}{event.role ? ` · ${event.role}` : ''} · {shortDateTime(event.at)}</p>
-    <dl className="mt-3 space-y-1.5 text-sm">{event.changes.map((change) => <div key={change.field} className="flex flex-wrap gap-x-2"><dt className="font-semibold text-ink-soft">{labels[change.field] ?? change.field}</dt><dd className="wrap-break-word text-muted">{change.before === null || change.before === undefined ? shown(change.after) : `${shown(change.before)} → ${shown(change.after)}`}</dd></div>)}</dl>
-  </li>)}</ol>
-}
 
 /** Indeterminate progress: the length of the work is unknown, so the bar sweeps instead of filling. */
 export function ProgressRail({ label }: { label: string }) {
@@ -201,36 +189,5 @@ export function PartPreview({ part, pending }: { part: Part; pending?: File }) {
     </button>
     {open && <FilePreviewDialog attachment={attachment} url={src} onClose={() => setOpen(false)} />}
   </>
-}
-
-export function PartHistory({ state, part }: { state: AppState; part: Part }) {
-  const events = activityForPart(state, part.id)
-  return <div className={tw("history-block")}>
-    <div className={tw("section-label")}><History size={15} /> Change history <span className={tw("count-chip")}>{events.length}</span></div>
-    {events.length ? <div className={tw("history-list")}>{events.map((event) => <div className={tw("history-item")} key={event.id}>
-      <div className={tw("history-avatar")}>{initials(event.actor)}</div>
-      <div className={tw("history-content")}>
-        <div className={tw("history-top")}><strong>{event.actor}</strong><span>{event.role}</span><time>{shortDateTime(event.at)}</time></div>
-        <p>{historyReason(event.reason, event.changes)}</p>
-        <div className={tw("history-changes")}>{event.changes.map((change) => <div key={change.field}><b>{change.field}</b><span>{change.before}</span><span className={tw("history-arrow")}>→</span><strong>{change.after}</strong>{change.note && <span>· “{change.note}”</span>}</div>)}</div>
-      </div>
-    </div>)}</div> : <div className={tw("empty-history")}><Clock3 size={18} /> No changes recorded yet. The first saved edit will appear here.</div>}
-  </div>
-}
-
-const deliveryNote = {
-  simulated: 'Simulated sent · no external delivery.', google: 'Delivered through Gmail', preview: 'Preview only: saved in server/outbox, not delivered', sample: 'Sample record: no email was sent' }
-
-/** Body of one email record: recipient, drawing links, and whether it was really delivered. */
-export function EmailRecordDetail({ email }: { email: EmailLog }) {
-  return <div className={tw("email-detail")}>
-    <b>{email.subject}</b>
-    {email.poNumber && <small>Purchase order: {email.poNumber}</small>}
-    <pre>{email.body}</pre>
-    {email.to && <small>To: {email.to}{email.messageId ? ` · message ${email.messageId}` : ''}</small>}
-    {!!email.links?.length && <small>Drawings: {email.links.map((link, index) => <span key={link.url}>{index ? ' · ' : ''}<a className={tw("attachment-link")} href={link.url} target="_blank" rel="noreferrer">{link.label}</a></span>)}</small>}
-    {!email.links?.length && <small>Attachments: {email.attachmentNames.join(', ')}</small>}
-    <small>{deliveryNote[email.mode ?? 'sample']}</small>
-  </div>
 }
 

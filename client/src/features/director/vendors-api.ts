@@ -1,4 +1,4 @@
-import type { Vendor } from '../../domain/types'
+import type { DeliveryStatus, EmailLog, Priority, Vendor } from '../../domain/types'
 import type { VendorCategory, VendorMachine } from '../../domain/vendor-fields'
 export interface VendorEvent {
   id: string; vendorCode: string; actor: string; role?: string; at: string; reason: string
@@ -27,3 +27,16 @@ export const listVendors = (): Promise<VendorDirectory> => request()
 export const createVendor = (fields: NewVendor): Promise<Vendor> => request('', 'POST', trimmed(fields))
 export const saveVendor = (vendor: Vendor, fields: NewVendor): Promise<Vendor> => request(`/${encodeURIComponent(vendor.code)}`, 'PATCH', { ...trimmed(fields), revision: vendor.revision ?? 0 })
 export const deleteVendor = (vendor: Vendor): Promise<Vendor> => request(`/${encodeURIComponent(vendor.code)}`, 'DELETE', { revision: vendor.revision ?? 0 })
+
+/** One part this vendor was asked about, quoted, chosen for or ordered, across all published projects. */
+export interface VendorPartActivity {
+  partId: string; machineCode: string; machineName: string; partNo: string; partName: string; assemblyName: string
+  quantity: number; priority: Priority; sourcing: 'RFQ' | 'Direct'; rfqSentAt?: string
+  quote?: { price: string; expectedDate: string }
+  /** This vendor won; `otherWinner` means another vendor was chosen. */
+  winner: boolean; otherWinner: boolean; winnerChosenAt?: string
+  poNumber?: string; orderSentAt?: string; deliveryStatus?: DeliveryStatus
+}
+export interface VendorProfileData { vendor: Vendor; parts: VendorPartActivity[]; emails: EmailLog[]; history: VendorEvent[] }
+/** The same profile for PPC and the Director; history is filled only for the Director. */
+export const getVendorProfile = (code: string): Promise<VendorProfileData> => request(`/${encodeURIComponent(code)}/profile`)

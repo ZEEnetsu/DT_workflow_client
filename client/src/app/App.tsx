@@ -12,6 +12,7 @@ import {
 import {
   Boxes,
   ChevronDown,
+  ChevronRight,
   ClipboardList,
   Factory,
   HardHat,
@@ -146,6 +147,14 @@ function WorkspaceApp() {
           ? "Order"
           : "PPC");
 
+  // Breadcrumb: Workspace › role area › page, with the page's own sidebar icon.
+  const area = inPpc ? "PPC" : isDesigner ? "Designer" : location.pathname.startsWith("/director") ? "Director" : undefined;
+  const crumb = location.pathname.startsWith("/director/vendors") ? "Vendor directory" : section === "PPC" ? "Production planning" : section;
+  const SectionIcon = { "Get quotation": ReceiptText, Order: PackageCheck, "Vendor directory": Truck, Machinists: HardHat, "Production planning": ListChecks, Designer: LayoutGrid, Director: Factory }[crumb] ?? ShieldCheck;
+  // The bar sits on the page colour; once the page scrolls it gains an edge so content slides under cleanly.
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => setScrolled(false), [location.pathname]);
+
   const machineParts = state.parts.filter(
     (part) => part.machineCode === state.selectedMachineCode,
   );
@@ -226,14 +235,11 @@ function WorkspaceApp() {
             to={initialPath}
             aria-label="Denso Tech home"
           >
-            <div className={tw("brand-mark")}>
-              <span>D</span>
-            </div>
+              <img src="/densotech-logo.svg" alt="" className="size-11" />
             <div className={tw("brand-wordmark")}>
               <strong>
-                DENSO<span>TECH</span>
+                <span className="text-white">Dt. Workflow</span>
               </strong>
-              <small>OPERATIONS</small>
             </div>
           </Link>
           <ThemeSwitch
@@ -399,21 +405,24 @@ function WorkspaceApp() {
         />
       </aside>
       <div className={tw("main-frame")}>
-        <header className={tw("topbar")}>
+        <header className={tw("topbar")} data-scrolled={scrolled}>
           <div className={tw("topbar-leading")}>
             {(canDesigner || canPpc) && <MachinePicker />}
-            <div className={tw("topbar-breadcrumb")}>
+            <nav className={tw("topbar-breadcrumb")} aria-label="Breadcrumb">
+              <span className={tw("crumb-icon")} aria-hidden="true"><SectionIcon size={15} /></span>
               <span>Workspace</span>
-              <span className={tw("breadcrumb-slash")}>/</span>
-              <strong>{section}</strong>
-            </div>
+              {area && area !== crumb && <><ChevronRight size={14} className={tw("breadcrumb-slash")} aria-hidden="true" /><span>{area}</span></>}
+              <ChevronRight size={14} className={tw("breadcrumb-slash")} aria-hidden="true" />
+              <strong aria-current="page">{crumb}</strong>
+            </nav>
           </div>
           <div className={tw("topbar-actions")}>
             <NotificationBell />
+            <span data-divider className={tw("user-divider")} aria-hidden="true" />
             <AccountMenu />
           </div>
         </header>
-        <main ref={contentRef} className={tw("page-content")}>
+        <main ref={contentRef} className={tw("page-content")} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 4)}>
           <Routes>
             <Route path="/" element={<Navigate to={initialPath} replace />} />
             <Route path="/login" element={<Navigate to={initialPath} replace />} />
