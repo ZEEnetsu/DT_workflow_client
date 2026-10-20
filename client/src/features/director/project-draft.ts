@@ -1,6 +1,6 @@
 import type { Project, ProjectFields } from './api'
 
-const prefix = 'denso-director-progress:v1:'
+const prefix = 'denso-director-progress:v2:'
 const lifetime = 24 * 60 * 60 * 1000
 type Draft = { fields: ProjectFields; step: number; savedAt: number }
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
@@ -27,10 +27,15 @@ export function readProjectDraft(key: string, storage = browserStorage(), now = 
       return undefined
     }
     // Reconstruct allowed fields instead of trusting browser-held metadata.
+    const count = Number(fields.machineCount)
     return { step: draft.step, savedAt: draft.savedAt, fields: {
       code: fields.code, name: fields.name, expectedDeliveryDate: fields.expectedDeliveryDate, estimatedBudget: fields.estimatedBudget,
       client: { name: fields.client.name, company: fields.client.company, email: fields.client.email,
         phone: fields.client.phone, gst: fields.client.gst, address: fields.client.address },
+      modelMode: ['new', 'existing', 'copy'].includes(fields.modelMode) ? fields.modelMode : 'new',
+      serialPrefix: typeof fields.serialPrefix === 'string' ? fields.serialPrefix.slice(0, 6) : '',
+      machineCount: Number.isInteger(count) && count >= 1 && count <= 99 ? count : 1,
+      copyFrom: typeof fields.copyFrom === 'string' ? fields.copyFrom.slice(0, 4) : '',
     } }
   } catch { return undefined }
 }

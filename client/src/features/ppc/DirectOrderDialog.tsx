@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { Send, X } from 'lucide-react'
 import type { Part, Vendor } from '../../domain/types'
+import { orderQuantity } from '../../domain/model'
 import { vendorPickerOrder } from '../../domain/vendor-fields'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { BusyIcon, Field, money } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import type { DirectOrder } from '../../state/store'
 import { vendorDetailLine } from './quoteColumns'
+import { ReorderBadge } from './ReorderBadge'
 import { VendorInfoButton } from './VendorDetails'
 
 /**
@@ -26,7 +28,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
   const modal = useModal(onClose, busy)
   const choices = vendors.filter((vendor) => !vendor.deletedAt).sort(vendorPickerOrder)
   const vendor = vendors.find((item) => item.code === vendorCode)
-  const amount = (part: Part) => Number(prices[part.id]) * part.quantity
+  const amount = (part: Part) => Number(prices[part.id]) * orderQuantity(part)
   const total = parts.reduce((sum, part) => sum + (Number.isFinite(amount(part)) ? amount(part) : 0), 0)
 
   const submit = async (event: React.FormEvent) => {
@@ -52,8 +54,8 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
             <thead><tr className="border-b border-line text-xs text-muted"><th className="py-2 pr-3 font-bold">Part no.</th><th className="py-2 pr-3 font-bold">Part name</th><th className="py-2 pr-3 text-right font-bold">Qty</th><th className="py-2 pr-3 font-bold">Unit price ₹</th><th className="py-2 text-right font-bold">Amount</th></tr></thead>
             <tbody>{parts.map((part) => <tr key={part.id} className="border-b border-line-soft last:border-0">
               <td className="py-2 pr-3 font-semibold text-accent">{part.partNo}</td>
-              <td className="py-2 pr-3">{part.partName}</td>
-              <td className="py-2 pr-3 text-right">{part.quantity}</td>
+              <td className="py-2 pr-3"><span className="inline-flex flex-wrap items-center gap-1.5">{part.partName}<ReorderBadge part={part} /></span></td>
+              <td className="py-2 pr-3 text-right">{orderQuantity(part)}</td>
               <td className="py-2 pr-3"><input className={`${fieldClass} !py-1.5`} type="number" inputMode="decimal" min={0} step="0.01" required aria-label={`Unit price for ${part.partNo}`} value={prices[part.id] ?? ''} onChange={(event) => setPrices((current) => ({ ...current, [part.id]: event.target.value }))} /></td>
               <td className="py-2 text-right">{prices[part.id] ? money(amount(part)) : '—'}</td>
             </tr>)}</tbody>

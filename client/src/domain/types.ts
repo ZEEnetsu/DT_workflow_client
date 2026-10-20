@@ -8,10 +8,12 @@ export type MaterialStatus = 'Needed' | 'Ordered' | 'Received'
 export type DeliveryStatus = 'Not ordered' | 'Ordered' | 'In transit' | 'Delayed' | 'Delivered'
 export type MachineStatus = 'Active' | 'Completed'
 
+/** An order of a model (`code` 5069, 5069-2…); `company` is the client's company, the only client detail other teams see. */
 export interface Machine {
   code: string
   name: string
   status: MachineStatus
+  company?: string
 }
 
 export interface Attachment {
@@ -190,6 +192,21 @@ export interface Part {
   ppc: PpcFlow
   /** Inspection lots and verdicts; server-owned. */
   quality?: PartQuality
+  /** An order's copy follows this part of its model's parts list (server-owned). */
+  designId?: string
+  /** Server-owned: how many machines the part's order builds; `quantity` is per machine. */
+  units?: number
+}
+
+/** A model the Designer works on: its one parts list reaches every open order (GET /api/workspace). */
+export interface ModelSummary {
+  code: string
+  name: string
+  serialPrefix: string
+  /** Active while an order of the model is active. */
+  status: MachineStatus
+  /** Active orders the parts list reaches now. */
+  openOrders: string[]
 }
 
 export interface Vendor {
@@ -310,6 +327,11 @@ export interface AppState {
   machinists?: Machinist[]
   /** PPC accounts receive only drawing-ready parts; this counts the MFG parts per machine still waiting for a drawing. */
   awaitingDrawings?: Record<string, number>
+  /** Designer accounts: published models and their parts lists (parts with machineCode = model code). */
+  models?: ModelSummary[]
+  designParts?: Part[]
+  /** The model the Designer has open; kept by the client. */
+  selectedModelCode?: string
 }
 
 export interface DemoUser {
@@ -372,6 +394,14 @@ export interface QualityLock {
   label: string
 }
 
+/** Where the part's next pieces are before they reach Quality. */
+export type IncomingStage = 'Not planned' | 'Needs vendor' | 'RFQ sent' | 'PO to send' | 'Ordered' | 'In transit' | 'Delayed' | 'In-house'
+export interface QualityIncoming {
+  stage: IncomingStage
+  /** The agreed delivery day (YYYY-MM-DD), once the purchase order went out. */
+  due?: string
+}
+
 export interface QualityFindingView {
   defects: DefectCategory[]
   remark: string
@@ -400,6 +430,8 @@ export interface QualityBoardLot {
 }
 
 export interface QualityBoardPart {
+  /** What Quality inspects towards: every machine of the order (`units` machines). */
+  units: number
   id: string
   machineCode: string
   partNo: string
@@ -417,13 +449,15 @@ export interface QualityBoardPart {
   qualityRevision: number
   status: QualityPartStatus
   lock?: QualityLock
+  /** Absent once nothing more is on its way. */
+  incoming?: QualityIncoming
   ledger: PieceLedger
   lots: QualityBoardLot[]
 }
 
 export interface QualityBoard {
-  /** Active machines only. */
-  machines: { code: string; name: string }[]
+  /** Active orders only, with the client's company. */
+  machines: { code: string; name: string; company?: string }[]
   /** MFG parts with a drawing, sorted by machine, assembly and part number. */
   parts: QualityBoardPart[]
   defects: DefectCategory[]
@@ -443,4 +477,121 @@ export interface VerdictPayload {
   findings: { rework?: VerdictFindingInput; reject?: VerdictFindingInput }
   /** Required when changing an existing verdict. */
   reason?: string
+}
+
+// Assembly board (GET /api/assembly/board): what Assembly may see of a kit. No vendor, PO, price, quotes, emails or machinist.
+
+/** Collecting parts and Ready to build are derived from the kit; In build and Completed are stored builds. */
+export type AssemblyStatus = 'Collecting parts' | 'Ready to build' | 'In build' | 'Completed'
+export type AssemblyPendingLabel = 'Not delivered yet' | 'In-house' | 'Awaiting inspection' | 'In rework' | 'Rejected · awaiting PPC' | 'Re-ordered' | 'Issue raised' | 'Quantity changed'
+
+/** Pieces of a part that are not OK yet, and why. */
+export interface AssemblyPending {
+  label: AssemblyPendingLabel
+  pieces: number
+}
+
+export interface AssemblyOpenIssue {
+  id: string
+  pieces: number
+  remark: string
+  raisedAt: string
+  raisedBy: string
+  /** The machine the pieces came out of; absent when raised on the kit pool. */
+  serial?: number
+}
+
+/** Every MFG part of the assembly, with or without a drawing; STD parts are left out. */
+export interface AssemblyBoardPart {
+  id: string
+  partNo: string
+  partName: string
+  /** Per machine. */
+  quantity: number
+  /** For every machine of the order. */
+  required: number
+  okCount: number
+  priority: Priority
+  material: string
+  hardening: string
+  surfaceTreatment: string
+  /** Only when the part has a drawing. */
+  preview?: AttachmentRef
+  drawing?: AttachmentRef
+  qualityRevision: number
+  /** Quality's approvals: who passed how many pieces, and when. */
+  stamps: { by: string; at: string; ok: number }[]
+  pending: AssemblyPending[]
+  openIssues: AssemblyOpenIssue[]
+}
+
+export interface AssemblyBuildView {
+  status: 'In build' | 'Completed'
+  startedAt: string
+  startedBy: string
+  completedAt?: string
+  completedBy?: string
+}
+
+/** One machine's build of an assembly. */
+export interface AssemblyCell {
+  /** Model-level serial number; `name` is its label (BPM001). */
+  serial: number
+  name: string
+  status: AssemblyStatus
+  /** In build with pieces back with Quality, or with no complete kit left for it. */
+  issue: boolean
+  canComplete: boolean
+  /** The build's revision, 0 before it starts; sent back with Start build and Complete. */
+  revision: number
+  build?: AssemblyBuildView
+}
+
+export interface AssemblyBoardAssembly {
+  /** `${machineCode}:${code}` */
+  key: string
+  machineCode: string
+  code: string
+  name: string
+  /** Completed once every machine built it; else In build, Ready to build (a kit is free) or Collecting parts. */
+  status: AssemblyStatus
+  /** Red flag: an open issue, or machines building without enough kits. */
+  issue: boolean
+  /** Machines of the order, complete kits of OK pieces, kits no build holds, and builds beyond the kits. */
+  units: number
+  kits: number
+  free: number
+  short: number
+  kit: { parts: number; pieces: number; ok: number }
+  serials: AssemblyCell[]
+  /** Sorted by part number. */
+  parts: AssemblyBoardPart[]
+}
+
+export interface AssemblyBoard {
+  /** Active orders only, each with its machines. */
+  machines: { code: string; name: string; company?: string; serials: { serial: number; name: string }[] }[]
+  /** Sorted by order, then assembly code. */
+  assemblies: AssemblyBoardAssembly[]
+}
+
+/** One row of the Director's readiness strip (GET /api/projects/:code/assemblies): piece counts only. */
+export interface ProjectAssembly {
+  code: string
+  name: string
+  parts: number
+  pieces: number
+  ok: number
+  awaiting: number
+  rework: number
+  rejected: number
+  reordered: number
+  notDelivered: number
+  status: AssemblyStatus
+  issue: boolean
+  /** Machines of the order, complete kits, and machines that started and completed the assembly. */
+  units: number
+  kits: number
+  started: number
+  completed: number
 }

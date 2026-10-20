@@ -1,4 +1,5 @@
 import { defaultMaterialFlow, defaultVendorFlow } from '../data/demo'
+import { modelCodeOf, partNumberPattern } from './orders'
 import type { AppState, AuditEvent, Change, DemoUser, EmailLog, MailResponse, MailSendResult, Part, Quote, Role, VendorFlow } from './types'
 
 const id = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
@@ -129,10 +130,10 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
   const before = state.parts.find((part) => part.id === candidate.id)
   const required: [string, string][] = [['Part number', candidate.partNo], ['Part name', candidate.partName], ['Assembly', candidate.assemblyName], ['Material', candidate.material]]
   for (const [field, value] of required) if (!value.trim()) issues.push({ field, message: `${field} is required.` })
-  if (candidate.partNo.trim() && !new RegExp(`^${candidate.machineCode}-\\d{3}-\\d{3}$`).test(candidate.partNo)) {
-    issues.push({ field: 'Part number', message: `Use part number format ${candidate.machineCode}-001-001 (machine–assembly–part).` })
+  if (candidate.partNo.trim() && !partNumberPattern(candidate.machineCode).test(candidate.partNo)) {
+    issues.push({ field: 'Part number', message: `Use part number format ${modelCodeOf(candidate.machineCode)}-001-001 (model–assembly–part).` })
   } else if (state.parts.some((part) => part.id !== candidate.id && part.machineCode === candidate.machineCode && part.partNo === candidate.partNo)) {
-    issues.push({ field: 'Part number', message: 'This part number is already used on the machine.' })
+    issues.push({ field: 'Part number', message: 'This part number is already used on the model.' })
   }
   if (!Number.isInteger(candidate.quantity) || candidate.quantity < 1) issues.push({ field: 'Required quantity', message: 'Required quantity must be a whole number above zero.' })
 
@@ -213,6 +214,22 @@ function tidyVendor(part: Part): Part {
 }
 
 export const isDirect = (flow?: VendorFlow) => flow?.sourcing === 'Direct'
+
+/** Pieces every machine of the part's order needs: the parts list's quantity is per machine. */
+export const requiredPieces = (part: Pick<Part, 'quantity' | 'units'>) => part.quantity * (part.units ?? 1)
+
+/** Pieces the current vendor order asks for: a re-order covers only the replaced pieces, as on the server. */
+export const orderQuantity = (part: Part) => (part.ppc.route === 'Vendor' ? part.ppc.vendor?.orderQty : undefined) ?? requiredPieces(part)
+
+/**
+ * Pieces the original purchase order did not ask for while it is still on its way (the order now builds
+ * more machines, or the parts list grew). They are re-ordered once it is delivered.
+ */
+export function orderShort(part: Part) {
+  const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor : undefined
+  if (!flow?.orderSentAt || flow.reorder || flow.deliveryStatus === 'Delivered') return 0
+  return Math.max(0, requiredPieces(part) - orderQuantity(part))
+}
 
 /** The flow for ordering `vendor` directly at `price`, deliverable by `date`; RFQ history is kept. */
 export function directOrderFlow(flow: VendorFlow, vendor: string, price: string, date: string): VendorFlow {
@@ -368,8 +385,10 @@ export function partStatus(part: Part): string {
   return 'Choose vendors'
 }
 
+/** A part's history; an order's copy also shows what the Designer and Director did to its model part. */
 export function activityForPart(state: AppState, partId: string) {
-  return state.audit.filter((event) => event.partId === partId)
+  const designId = state.parts.find((part) => part.id === partId)?.designId
+  return state.audit.filter((event) => event.partId === partId || (!!designId && event.partId === designId && (event.role === 'Designer' || event.role === 'Director')))
 }
 
 export interface SheetBatch {

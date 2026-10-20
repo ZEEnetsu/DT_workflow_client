@@ -1,6 +1,7 @@
 import type pg from 'pg'
 import { describe, expect, it, vi } from 'vitest'
 import { demoMachines, emptyState, type WorkflowState } from '../../src/modules/workflow/application/state.js'
+import type { PartQuality } from '../../src/modules/workflow/application/quality.js'
 import { sampleWorkbook } from '../../src/modules/workflow/application/sample-workbooks.js'
 import { multipart, signIn, testApp } from '../support/harness.js'
 import * as XLSX from 'xlsx'
@@ -120,6 +121,42 @@ describe('HTTP workbook preview and commit', () => {
     } finally { await app.close() }
   })
 
+  it('settles an Assembly issue Quality already inspected when a re-import lowers the quantity', async () => {
+    const database = importPool()
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const headers = await signIn(app, 'designer')
+      const reimport = async (quantity: number, reason = '') => {
+        const book = XLSX.utils.book_new()
+        XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+          ['Part no.', 'Part name', 'Assembly name', 'Priority', 'Quantity', 'Material', 'Hardening', 'Surface treatment', 'Drawn by'],
+          ['5069-001-001', 'Base plate', 'Frame', 'Normal', quantity, 'EN8', '', '', ''],
+        ]), 'MFG')
+        const form = await multipart({}, [{ field: 'file', name: 'parts.xlsx', content: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer }])
+        const preview = await app.inject({ method: 'POST', url: '/api/machines/5069/imports/preview?kind=MFG', headers: { ...headers, ...form.headers }, payload: form.payload })
+        expect(preview.statusCode).toBe(200)
+        expect((await app.inject({ method: 'POST', url: `/api/imports/${preview.json().id}/commit`, headers, payload: { reason } })).statusCode).toBe(200)
+      }
+      await reimport(3)
+      // Assembly sent one of the three approved pieces back; Quality rejected it, so the issue waits for a replacement.
+      const verdict = (ok: number, reject: number) => ({ counts: { ok, rework: 0, reject }, findings: reject ? { reject: { defects: ['Damage' as const], remark: 'Cracked', photos: [] } } : {}, at: '2026-10-05T07:00:00Z', by: 'quality user', byId: 'q' })
+      const quality: PartQuality = {
+        revision: 4, reworks: [],
+        lots: [
+          { id: 'lot-1', round: 1, source: 'Delivery', qty: 3, deliveredAt: '2026-10-05T05:00:00Z', deliveredBy: 'ppc user', verdict: verdict(3, 0), finalizedAt: '2026-10-05T07:00:00Z', finalizedBy: 'quality user' },
+          { id: 'lot-2', round: 2, source: 'Assembly issue', qty: 1, issueId: 'issue-1', deliveredAt: '2026-10-06T05:00:00Z', deliveredBy: 'assembly user', verdict: verdict(0, 1) },
+        ],
+        issues: [{ id: 'issue-1', pieces: 1, remark: 'Thread damaged', raisedAt: '2026-10-06T05:00:00Z', raisedBy: 'assembly user', lotId: 'lot-2' }],
+      }
+      database.getState().parts[0].quality = quality
+      await reimport(2, 'Only two needed')
+      const part = database.getState().parts[0]
+      expect(part.quantity).toBe(2)
+      expect(part.quality!.issues[0].resolvedAt).toEqual(expect.any(String))
+      expect(JSON.parse(String(database.eventChanges.at(-1)))).toEqual([{ field: 'quantity', before: 3, after: 2 }])
+    } finally { await app.close() }
+  })
+
   it('links previews on commit, keeps them through re-imports and PPC saves, and serves them as images', async () => {
     const database = importPool()
     const { app } = await testApp({ pool: database.pool })
@@ -133,7 +170,8 @@ describe('HTTP workbook preview and commit', () => {
     const first = await importSample()
     expect(first.summary.previews).toBe(5)
     expect(first.preview.every((row: { picture: boolean }) => row.picture)).toBe(true)
-    expect((await app.inject({ method: 'POST', url: `/api/imports/${first.id}/commit`, headers: designer, payload: { reason: 'Load sample' } })).statusCode).toBe(200)
+    const committed = await app.inject({ method: 'POST', url: `/api/imports/${first.id}/commit`, headers: designer, payload: { reason: 'Load sample' } })
+    expect(committed.statusCode, committed.body).toBe(200)
     const previews = database.getState().parts.map((part) => part.preview!.id)
     expect(new Set(previews).size).toBe(5)
 
@@ -151,11 +189,12 @@ describe('HTTP workbook preview and commit', () => {
     // PPC saves send the part back; its preview must survive the planning update.
     const target = database.getState().parts[0]
     target.drawing = { id: 'drawing-1', name: 'plate.pdf', type: 'PDF', attachedAt: '2026-10-01T00:00:00Z' }
+    database.getState().designParts!.find((part) => part.id === target.designId)!.drawing = target.drawing
     const ppc = await signIn(app, 'ppc')
     const workspace = (await app.inject({ method: 'GET', url: '/api/workspace', headers: ppc })).json()
     const sent = workspace.parts.find((part: { id: string }) => part.id === target.id)
     const save = await app.inject({ method: 'POST', url: '/api/parts/batch', headers: ppc, payload: { sheet: 'PPC', reason: 'Plan in house', parts: [{ ...sent, ppc: { route: 'In-house' } }] } })
-    expect(save.statusCode).toBe(200)
+    expect(save.statusCode, save.body).toBe(200)
     expect(database.getState().parts[0].preview?.id).toBe(previews[0])
     expect(database.getState().parts[0].ppc.route).toBe('In-house')
   })

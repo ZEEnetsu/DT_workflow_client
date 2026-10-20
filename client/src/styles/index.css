@@ -51,6 +51,8 @@
   --animate-success-pop: success-pop 520ms cubic-bezier(.34, 1.56, .64, 1) both;
   --animate-drawer-in: drawer-in 340ms cubic-bezier(.22, 1, .36, 1) both;
   --animate-fade-in: fade-in 220ms ease-out both;
+  --animate-bar-in: bar-in 900ms cubic-bezier(.22, 1, .36, 1) both;
+  --animate-shimmer: shimmer 2.6s linear infinite;
 }
 
 :root {
@@ -249,4 +251,16 @@
 @keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* Quality piece bar: fills from the left when it appears. */
+@keyframes bar-in {
+  from { clip-path: inset(0 100% 0 0 round 999px); }
+  to { clip-path: inset(0 0 0 0 round 999px); }
+}
+
+/* Quality piece bar: a light sweep over the pieces waiting for inspection. */
+@keyframes shimmer {
+  from { background-position: 125% 0; }
+  to { background-position: -125% 0; }
 }

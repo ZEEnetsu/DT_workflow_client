@@ -39,7 +39,7 @@ describe('email templates', () => {
     const mail = rfqEmail({ part, vendorName: 'Apex', links: [pdf], sender, date: new Date('2026-10-09T08:00:00Z') })
     expect(mail.html).toContain('src="cid:logo@densotech"')
     expect(mail.html).toContain('REQUEST FOR QUOTATION')
-    expect(mail.html).toContain('Machine 5069')
+    expect(mail.html).toContain('Model 5069 #1')
     expect(mail.html).toContain('09 October 2026')
     for (const detail of ['Plot No: 272, JLPL Industrial Area, Sector 82, Mohali-140308, Punjab, India.', '+91 94630-00105', '+91 94630-00106', 'info@densotech.in', 'densotech.in']) {
       expect(mail.html).toContain(detail)
@@ -65,7 +65,7 @@ describe('email templates', () => {
   it('groups a combined email by assembly in part-number order', () => {
     const line = (partNo: string, assemblyName: string) => ({ part: { ...part, partNo, assemblyName }, links: [pdf] })
     const mail = combinedEmail('RFQ', '5069', 'Apex', [line('5069-002-001', 'Drive'), line('5069-001-002', 'Frame'), line('5069-001-001', 'Frame')], sender)
-    expect(mail.subject).toBe('Request for quotation · Machine 5069 · 3 parts')
+    expect(mail.subject).toBe('Request for quotation · Model 5069 #1 · 3 parts')
     expect(mail.html.indexOf('ASSEMBLY 001 · FRAME')).toBeLessThan(mail.html.indexOf('ASSEMBLY 002 · DRIVE'))
     expect(mail.html.split('ASSEMBLY 001 · FRAME')).toHaveLength(2)
     expect(mail.html.indexOf('5069-001-001')).toBeLessThan(mail.html.indexOf('5069-001-002'))

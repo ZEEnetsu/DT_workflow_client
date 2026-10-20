@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { partNumberPattern } from '../../../shared/domain/orders.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from './pdf-access.js'
+import { assertDesignInSync, normalizeState } from './models.js'
 import { applyDelivery, hasLiveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
 import { partCorrections } from './reason-policy.js'
 
@@ -19,6 +21,37 @@ export interface PartRecord {
   ppc: Record<string, unknown>; revision?: number
   /** Inspection lots, rework and assembly issues; server-owned, so sheet saves carry it unchanged. */
   quality?: PartQuality
+  /**
+   * The model part this order's copy follows (state.designParts). Its design fields always equal the model
+   * part's while the order is open; a completed order keeps the copy it was built with.
+   */
+  designId?: string
+  /** Server-owned: machines its order builds (normalizeState stamps it); absent means one. */
+  units?: number
+}
+/**
+ * A model: the design that orders are built from. It owns the one live parts list (state.designParts),
+ * the serial prefix and the running serial and order numbers.
+ */
+export interface ModelRecord {
+  code: string; name: string
+  /** Serials are the prefix plus a 3-digit number: BPM001. Unique across models. */
+  serialPrefix: string
+  /** Highest serial and order number handed out; numbers are never reused. */
+  lastSerial: number; lastOrderNo: number
+  revision: number; createdAt?: string; createdBy?: string
+  /** The model whose parts list this one was copied from. */
+  copiedFrom?: string
+  codeLocked?: boolean
+}
+/** A part of a model's parts list: design fields only; `quantity` is per machine. */
+export interface DesignPart {
+  id: string; modelCode: string; kind: 'MFG' | 'STD'; partNo: string; partName: string
+  assemblyName: string; priority: 'Urgent' | 'High' | 'Normal'; quantity: number; material: string
+  hardening: string; surfaceTreatment: string; drawnBy: string
+  drawing?: AttachmentRecord; step?: AttachmentRecord; preview?: AttachmentRecord
+  /** The Designer's concurrency token. */
+  revision: number
 }
 export interface AttachmentRecord {
   id: string; name: string; type: 'PDF' | 'STEP' | 'IMAGE'; attachedAt: string; driveFileId?: string
@@ -27,8 +60,15 @@ export interface AttachmentRecord {
 }
 /** Fields that hold uploaded files; sheet saves never change them. */
 export const FILE_FIELDS = ['drawing', 'step', 'preview'] as const
+/**
+ * A customer order of a model (historically "machine" or "project"). `code` is the order key: the model code
+ * for order #1, `${model}-${n}` after that. `name` mirrors the model's name.
+ */
 export interface MachineRecord {
   projectId?: string; code: string; name: string; status: 'Draft' | 'Active' | 'Completed'; revision?: number
+  modelCode?: string; orderNo?: number
+  /** Model-level serial numbers of the machines this order builds (1 → BPM001). */
+  serials?: number[]
   expectedDeliveryDate?: string; estimatedBudget?: string; codeLocked?: boolean
   client?: { name: string; company: string; email: string; phone: string; gst: string; address: string }
   createdAt?: string; updatedAt?: string; publishedAt?: string; completedAt?: string
@@ -47,6 +87,9 @@ export interface WorkflowState {
   poReservations?: Record<string, string>
   /** Builds Assembly started or completed, keyed `${machineCode}:${assemblyCode}`. Collecting and Ready are derived. */
   assemblyBuilds?: Record<string, AssemblyBuild>
+  /** Filled by normalizeState for workspaces saved before models existed. */
+  models?: ModelRecord[]
+  designParts?: DesignPart[]
 }
 /** Deleted vendors stay in the directory so names and history still resolve. */
 export const vendorActive = (vendor: Record<string, unknown> | undefined) => !!vendor && !vendor.deletedAt
@@ -79,7 +122,7 @@ export const emptyState = (): WorkflowState => ({ version: 3, selectedMachineCod
 
 export async function readState(pool: pg.Pool | pg.PoolClient): Promise<{ state: WorkflowState; version: number }> {
   const result = await pool.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1')
-  return result.rows[0] ? { state: result.rows[0].data, version: result.rows[0].version } : { state: emptyState(), version: 0 }
+  return result.rows[0] ? { state: normalizeState(result.rows[0].data), version: result.rows[0].version } : { state: emptyState(), version: 0 }
 }
 
 export const WORKFLOW_LOCK = 'denso-workflow-write'
@@ -121,8 +164,11 @@ export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowStat
     await client.query('select pg_advisory_xact_lock(hashtext($1))', [WORKFLOW_LOCK])
     await client.query('insert into workflow_state(id, data, version, updated_at) values(1, $1, 0, now()) on conflict (id) do nothing', [emptyState()])
     const row = await client.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1 for update')
-    const { state, result } = await fn(row.rows[0].data, row.rows[0].version, client)
-    await client.query('update workflow_state set data=$1, version=$2, updated_at=now() where id=1', [state, row.rows[0].version + 1])
+    const current = normalizeState(row.rows[0].data)
+    const { state, result } = await fn(current, row.rows[0].version, client)
+    const next = normalizeState(state)
+    assertDesignInSync(current, next)
+    await client.query('update workflow_state set data=$1, version=$2, updated_at=now() where id=1', [next, row.rows[0].version + 1])
     await client.query('commit')
     return result
   } catch (error) {
@@ -137,7 +183,7 @@ export function validatePart(part: PartRecord, all: PartRecord[], previousId?: s
   }
   if (!['Urgent', 'High', 'Normal'].includes(part.priority)) throw new DomainError('invalid', `Invalid priority on ${part.partNo}.`)
   if (!Number.isInteger(part.quantity) || part.quantity < 1) throw new DomainError('invalid', `Quantity must be a positive whole number on ${part.partNo}.`)
-  if (!new RegExp(`^${part.machineCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{3}-\\d{3}$`).test(part.partNo)) throw new DomainError('invalid', `Invalid part number ${part.partNo}.`)
+  if (!partNumberPattern(part.machineCode).test(part.partNo)) throw new DomainError('invalid', `Invalid part number ${part.partNo}.`)
   if (all.some((other) => other.id !== previousId && other.machineCode === part.machineCode && other.partNo === part.partNo)) throw new DomainError('conflict', `Part number ${part.partNo} already exists.`)
 }
 
@@ -246,10 +292,24 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
   return { ...proposed, ppc: { route: 'Unassigned' } }
 }
 
-export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet: 'Designer' | 'PPC' | 'Quotation'; parts: PartRecord[]; reason: string }) {
-  const designer = input.sheet === 'Designer'
-  const permission = designer ? 'parts.design:write' : 'parts.planning:write'
-  if (!auth.permissions.includes(permission as never)) throw new DomainError('forbidden', `Missing permission: ${permission}.`)
+/**
+ * Quality's "parts delivered" notice for one machine and IST day lists the parts with pieces delivered
+ * today that are still delivered; each change refreshes it, and withdrawing the last one closes it.
+ * Pieces Assembly sent back are not deliveries: they have their own "assembly issue" notice.
+ */
+export async function syncDeliveredNotice(client: pg.PoolClient, state: WorkflowState, machineCode: string, now = new Date()) {
+  const machine = state.machines.find((item) => item.code === machineCode && item.status === 'Active')
+  if (!machine) return
+  const today = istDay(now)
+  const partNos = state.parts.filter((part) => part.machineCode === machineCode && part.quality?.lots.some((lot) => !lot.voidedAt && lot.source !== 'Assembly issue' && dayOf(lot.deliveredAt) === today)).map((part) => part.partNo)
+  const notice = handoffs.partsDelivered(machine, partNos, today)
+  if (partNos.length) await notify(client, notice, { refresh: true })
+  else await resolveNotices(client, notice.dedupeKey!)
+}
+
+/** PPC and quotation sheet saves on an order's parts; the Designer saves model parts (design.ts saveDesignParts). */
+export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet: 'PPC' | 'Quotation'; parts: PartRecord[]; reason: string }) {
+  if (!auth.permissions.includes('parts.planning:write')) throw new DomainError('forbidden', 'Missing permission: parts.planning:write.')
   const reason = input.reason.trim()
   if (!input.parts.length || input.parts.length > 500) throw new DomainError('invalid', 'Save between 1 and 500 parts.')
   return withLockedState(pool, async (state, _, client) => {
@@ -265,21 +325,17 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       const before = parts[index]
       if ((proposed.revision ?? 0) !== (before.revision ?? 0)) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
       if (proposed.id !== before.id || proposed.machineCode !== before.machineCode || proposed.kind !== before.kind) throw new DomainError('invalid', 'A part cannot move between machines or lists.')
-      if (designer) {
-        if (FILE_FIELDS.some((field) => !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'Upload files through the attachment endpoint.')
-      } else {
-        // A view-only user round-trips public metadata; hidden Drive IDs remain server-owned.
-        const visible = withoutPdfDownloads(before, auth)
-        if (DESIGN_FIELDS.some((field) => !same(proposed[field], visible[field]) && !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'PPC cannot edit Designer fields.')
-        if (before.kind !== 'MFG' || !before.drawing) throw new DomainError('forbidden', 'PPC can update only MFG parts with drawings.')
-      }
+      // A view-only user round-trips public metadata; hidden Drive IDs remain server-owned.
+      const visible = withoutPdfDownloads(before, auth)
+      if (DESIGN_FIELDS.some((field) => !same(proposed[field], visible[field]) && !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'PPC cannot edit Designer fields.')
+      if (before.kind !== 'MFG' || !before.drawing) throw new DomainError('forbidden', 'PPC can update only MFG parts with drawings.')
       const planning = { ...before, ppc: structuredClone(proposed.ppc) }
-      if (!designer && !auth.permissions.includes('drawings:download') && before.ppc.route === 'Vendor' && planning.ppc.route === 'Vendor') {
+      if (!auth.permissions.includes('drawings:download') && before.ppc.route === 'Vendor' && planning.ppc.route === 'Vendor') {
         const stored = before.ppc.vendor as VendorFlow | undefined, submitted = planning.ppc.vendor as VendorFlow | undefined
         // Saving an unrelated cell must not replace hidden links in custom RFQ wording.
         for (const field of ['rfqBody', 'rfqSubject'] as const) if (stored && submitted && same(submitted[field], withoutPdfDownloads(stored[field], auth))) submitted[field] = stored[field]
       }
-      const candidate = designer ? { ...before, ...Object.fromEntries(DESIGN_FIELDS.filter((field) => !(FILE_FIELDS as readonly string[]).includes(field)).map((field) => [field, proposed[field]])) } as PartRecord : validatePlanning(before, planning, state.vendors, state.machinists ?? [])
+      const candidate = validatePlanning(before, planning, state.vendors, state.machinists ?? [])
       validatePart(candidate, parts, proposed.id)
       const changes = fieldChanges(before, candidate)
       if (!changes.length) continue
@@ -287,24 +343,15 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       if (corrections.length && !reason) throw new DomainError('invalid', `Enter a reason before correcting ${corrections[0]} on ${before.partNo}.`)
       const at = new Date().toISOString()
       // Delivered hands the pieces to Quality as a lot; undoing it withdraws an uninspected lot.
-      const delivery: ReturnType<typeof applyDelivery> = designer ? { part: candidate } : applyDelivery(before, candidate, { id: auth.userId, name: auth.displayName }, at, reason)
+      const delivery = applyDelivery(before, candidate, { id: auth.userId, name: auth.displayName }, at, reason)
       if (delivery.created || delivery.voided) deliveries.add(before.machineCode)
       const after = { ...delivery.part, revision: (before.revision ?? 0) + 1 }
       parts[index] = after
-      const event = { id: randomUUID(), batchId, partId: before.id, actor: auth.displayName, actorId: auth.userId, role: designer ? 'Designer' : 'PPC', at, reason, changes }
+      const event = { id: randomUUID(), batchId, partId: before.id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at, reason, changes }
       events.push(event)
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, event.partId, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
     }
-    const today = istDay(new Date())
-    // The notice lists the parts delivered today that are still delivered; withdrawing the last one closes it.
-    for (const code of deliveries) {
-      const machine = state.machines.find((item) => item.code === code && item.status === 'Active')
-      if (!machine) continue
-      const partNos = parts.filter((part) => part.machineCode === code && part.quality?.lots.some((lot) => !lot.voidedAt && dayOf(lot.deliveredAt) === today)).map((part) => part.partNo)
-      const notice = handoffs.partsDelivered(machine, partNos, today)
-      if (partNos.length) await notify(client, notice, { refresh: true })
-      else await resolveNotices(client, notice.dedupeKey!)
-    }
+    for (const code of deliveries) await syncDeliveredNotice(client, { ...state, parts }, code)
     return { state: { ...state, parts, audit: [...events, ...state.audit] }, result: { parts: input.parts.map((part) => parts.find((saved) => saved.id === part.id)), events } }
   })
 }

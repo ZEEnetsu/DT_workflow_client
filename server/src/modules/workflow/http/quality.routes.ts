@@ -6,18 +6,26 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { readAttachment } from '../../../shared/http/attachment-upload.js'
 import type { Permission } from '../../identity/domain/access.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
-import { notify } from '../../notifications/application/notify.js'
+import type { AuthContext } from '../../identity/application/identity-service.js'
+import { notify, resolveNotices } from '../../notifications/application/notify.js'
+import { hasUncertainDispatch } from '../application/batch-mail.js'
 import { MAX_PICTURE_BYTES } from '../application/import-workbook.js'
 import { withoutPdfDownloads } from '../application/pdf-access.js'
-import { backfillDelivery, checkVerdict, DEFECTS, FINDING_KINDS, MAX_PHOTOS, needsDeliveryBackfill, recordVerdict, verdictNotices, type FindingKind, type NewPhotos } from '../application/quality.js'
-import { onQualityBoard, qualityBoard, qualityBoardPart } from '../application/quality-views.js'
-import { readState, withLockedState, type WorkflowState } from '../application/state.js'
+import {
+  assemblyCodeOf, backfillDelivery, checkVerdict, confirmReturn, DEFECTS, FINDING_KINDS, MAX_PHOTOS, needsDeliveryBackfill, recordVerdict, RETURN_STATUSES, setReworkStatus,
+  settledReturnKeys, startedSerials, startReorder, verdictNotices, type ChangeRow, type FindingKind, type NewPhotos,
+} from '../application/quality.js'
+import { onQualityBoard, ppcPartView, qualityBoard, qualityBoardPart } from '../application/quality-views.js'
+import { readState, syncDeliveredNotice, withLockedState, type PartRecord, type WorkflowState } from '../application/state.js'
 import { imageType } from '../application/workbook-pictures.js'
 import { deletePrivate, getPrivate, putPrivate } from '../infrastructure/private-files.js'
 
+/** Machines of the part's order building its assembly. */
+const startedOn = (state: WorkflowState, part: PartRecord) => startedSerials(state, part.machineCode, assemblyCodeOf(part.partNo))
+
 /** Same cap as workbook pictures; the browser resizes photos well below it. */
 export const MAX_PHOTO_BYTES = MAX_PICTURE_BYTES
-const INSERT_EVENT = 'insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)'
+export const INSERT_EVENT = 'insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)'
 
 const findingPayload = z.object({
   defects: z.array(z.enum(DEFECTS)).max(DEFECTS.length),
@@ -31,6 +39,18 @@ const verdictPayload = z.object({
   findings: z.object({ rework: findingPayload.optional(), reject: findingPayload.optional() }).strict(),
   reason: z.string().max(1000).optional(),
 }).strict()
+
+const revision = z.number().int().nonnegative()
+const confirmPayload = z.object({ qualityRevision: revision }).strict()
+const reworkStatusPayload = z.object({ qualityRevision: revision, status: z.enum(RETURN_STATUSES), reason: z.string().max(1000).optional() }).strict()
+const reorderPayload = z.object({ qualityRevision: revision, revision }).strict()
+
+export function parseBody<T>(schema: z.ZodType<T>, body: unknown, label: string): T {
+  const parsed = schema.safeParse(body)
+  if (parsed.success) return parsed.data
+  const issue = parsed.error.issues[0]
+  throw new DomainError('invalid', `Invalid ${label}: ${issue?.path.join('.') || 'payload'}: ${issue?.message ?? 'unknown issue'}`)
+}
 
 const requireAny = (...permissions: Permission[]) => async (request: FastifyRequest) => {
   const auth = requireAuth(request)
@@ -50,6 +70,30 @@ function inspectable(state: WorkflowState, partId: string) {
   if (!part || part.kind !== 'MFG' || !part.drawing) throw new DomainError('not_found', 'Part not found.')
   if (!state.machines.some((machine) => machine.code === part.machineCode && machine.status === 'Active')) throw new DomainError('conflict', 'This project is not active, so its parts can no longer be inspected.')
   return { index, part }
+}
+
+/** A part PPC follows up after Quality: an MFG part with a drawing (the parts on the PPC sheet) on an active machine. */
+function followUp(state: WorkflowState, partId: string) {
+  const index = state.parts.findIndex((part) => part.id === partId)
+  const part = state.parts[index]
+  if (!part || part.kind !== 'MFG' || !part.drawing) throw new DomainError('not_found', 'Part not found.')
+  if (!state.machines.some((machine) => machine.code === part.machineCode && machine.status === 'Active')) throw new DomainError('conflict', 'This project is not active, so its quality returns can no longer change.')
+  return { index, part }
+}
+
+/** Saves a PPC follow-up on one part with its audit event (role PPC), in the caller's workflow transaction. */
+async function recordPpc(client: pg.PoolClient, state: WorkflowState, index: number, part: PartRecord, changes: ChangeRow[], reason: string, auth: AuthContext, at: string): Promise<WorkflowState> {
+  const parts = [...state.parts]; parts[index] = part
+  const event = { id: randomUUID(), partId: part.id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at, reason, changes }
+  await client.query(INSERT_EVENT, [event.id, part.id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), at])
+  return { ...state, parts, audit: [event, ...state.audit] }
+}
+
+/** The archived order was sent, so a number still held for a retry of it must not go to the re-order: that gets a new PO. */
+function withoutReservation(state: WorkflowState, partId: string): WorkflowState {
+  if (!state.poReservations?.[partId]) return state
+  const { [partId]: _released, ...poReservations } = state.poReservations
+  return { ...state, poReservations }
 }
 
 function findPhoto(state: WorkflowState, id: string) {
@@ -134,7 +178,8 @@ export const qualityRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
         const now = new Date(), at = now.toISOString()
         const actor = { id: auth.userId, name: auth.displayName }
         // The inspector saw remarks with links withheld; sending one back unchanged keeps the stored text.
-        const outcome = recordVerdict(part, lotId, input, photos, actor, at, { shown: (remark) => withoutPdfDownloads(remark, auth) })
+        // An issue settles once the OK pieces cover the machines building its assembly.
+        const outcome = recordVerdict(part, lotId, input, photos, actor, at, { shown: (remark) => withoutPdfDownloads(remark, auth), started: startedOn(state, part) })
         if (!outcome.changed) return { state, result: { part: qualityBoardPart(state, part) } }
         const parts = [...state.parts]; parts[index] = outcome.part
         const reason = input.reason?.trim() ?? ''
@@ -143,6 +188,8 @@ export const qualityRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
         const next: WorkflowState = { ...state, parts, audit: [event, ...state.audit] }
         const notices = verdictNotices(state, next, part.id, outcome, now)
         if (notices.length) await notify(client, notices, { refresh: true })
+        // A verdict edited down to no returns may leave PPC nothing to confirm on the machine.
+        if (!outcome.returned) for (const key of settledReturnKeys(next, part.machineCode, now)) await resolveNotices(client, key, now)
         return { state: next, result: { part: qualityBoardPart(next, outcome.part) } }
       })
     } catch (error) {
@@ -150,6 +197,54 @@ export const qualityRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
       await Promise.allSettled(stored.map((key) => deletePrivate(key)))
       throw error
     }
+  })
+
+  // ---- PPC follow-up: confirm returns, track rework at the vendor, re-order. No vendor email is sent. ----
+
+  app.post('/quality/parts/:partId/lots/:lotId/confirm', { preHandler: requirePermission('quality.returns:write') }, async (request) => {
+    const auth = requireAuth(request)
+    const { partId, lotId } = request.params as { partId: string; lotId: string }
+    const input = parseBody(confirmPayload, request.body, 'confirmation')
+    return withLockedState(pool, async (state, _, client) => {
+      const { index, part } = followUp(state, partId)
+      const now = new Date(), at = now.toISOString()
+      // Rejects never grow a re-order whose email may already be with the vendor.
+      const outcome = confirmReturn(part, lotId, input, { id: auth.userId, name: auth.displayName }, at, { mailPending: await hasUncertainDispatch(client, part.id), started: startedOn(state, part) })
+      let next = await recordPpc(client, state, index, outcome.part, outcome.changes, '', auth, at)
+      if (outcome.archived) next = withoutReservation(next, part.id)
+      // Nothing left to confirm on the machine closes its "Quality returns" notices.
+      for (const key of settledReturnKeys(next, part.machineCode, now)) await resolveNotices(client, key, now)
+      return { state: next, result: { part: ppcPartView(outcome.part) } }
+    })
+  })
+
+  app.post('/quality/parts/:partId/reworks/:reworkId/status', { preHandler: requirePermission('quality.returns:write') }, async (request) => {
+    const auth = requireAuth(request)
+    const { partId, reworkId } = request.params as { partId: string; reworkId: string }
+    const input = parseBody(reworkStatusPayload, request.body, 'rework status')
+    return withLockedState(pool, async (state, _, client) => {
+      const { index, part } = followUp(state, partId)
+      const now = new Date(), at = now.toISOString()
+      const outcome = setReworkStatus(part, reworkId, input, { id: auth.userId, name: auth.displayName }, at, { started: startedOn(state, part) })
+      const next = await recordPpc(client, state, index, outcome.part, outcome.changes, input.reason?.trim() ?? '', auth, at)
+      // Returned pieces are a delivery for Quality; taking them back withdraws it.
+      if (outcome.created || outcome.voided) await syncDeliveredNotice(client, next, part.machineCode, now)
+      return { state: next, result: { part: ppcPartView(outcome.part) } }
+    })
+  })
+
+  app.post('/quality/parts/:partId/reorder', { preHandler: requirePermission('quality.returns:write') }, async (request) => {
+    const auth = requireAuth(request)
+    const { partId } = request.params as { partId: string }
+    const input = parseBody(reorderPayload, request.body, 're-order')
+    return withLockedState(pool, async (state, _, client) => {
+      const { index, part } = followUp(state, partId)
+      const at = new Date().toISOString()
+      const outcome = startReorder(part, input, { id: auth.userId, name: auth.displayName }, at, { mailPending: await hasUncertainDispatch(client, part.id) })
+      let next = await recordPpc(client, state, index, outcome.part, outcome.changes, '', auth, at)
+      if (outcome.archived) next = withoutReservation(next, part.id)
+      return { state: next, result: { part: ppcPartView(outcome.part) } }
+    })
   })
 
   app.get('/quality/photos/:id', { preHandler: requireAny('quality:read', 'quality.returns:write') }, async (request, reply) => {

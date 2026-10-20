@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { assemblyLabel } from '../../../shared/domain/orders.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import type { Notice } from '../../notifications/domain/notice.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
+import { modelOf, serialLabel } from './models.js'
 import { defaultVendor, type AttachmentRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
 
 /**
@@ -50,13 +52,19 @@ export interface ReworkBatch {
   id: string; lotId: string; qty: number; vendorCode?: string; poNumber?: string
   status: ReturnStatus; statusAt: string; returnLotId?: string; confirmedAt: string; confirmedBy: string
 }
-export interface AssemblyIssue { id: string; pieces: number; remark: string; raisedAt: string; raisedBy: string; lotId: string; resolvedAt?: string }
+export interface AssemblyIssue {
+  id: string; pieces: number; remark: string; raisedAt: string; raisedBy: string; lotId: string; resolvedAt?: string
+  /** The machine (model-level serial number) the pieces came out of; absent when raised on the kit pool. */
+  serial?: number
+}
 export interface PartQuality {
   /** Concurrency token for quality actions; part.revision stays the PPC sheet's token. */
   revision: number
   lots: InspectionLot[]; reworks: ReworkBatch[]; issues: AssemblyIssue[]
   /** Rejected pieces waiting for the current replacement order to finish. */
   reorderBacklog?: { qty: number; lotIds: string[] }
+  /** Projection only (PPC workspace): computed on read, never stored. */
+  ledger?: PieceLedger
 }
 export interface PieceLedger {
   required: number; ok: number; awaiting: number; reworkToConfirm: number; rejectToConfirm: number
@@ -64,12 +72,17 @@ export interface PieceLedger {
 }
 /** An order replaced by a re-order; kept on the part for history and the vendor profile. */
 export interface ArchivedOrder { flow: VendorFlow; archivedAt: string; archivedBy: string; reason: 'Quality reject' | 'Shortfall' }
+/** One machine's build of an assembly, keyed `${machineCode}:${assemblyCode}:${serial}`. */
 export interface AssemblyBuild {
-  machineCode: string; assemblyCode: string; status: 'In build' | 'Completed'
+  machineCode: string; assemblyCode: string; serial: number; status: 'In build' | 'Completed'
   startedAt: string; startedBy: string; completedAt?: string; completedBy?: string; revision: number
 }
 export type QualityPartStatus = 'Locked' | 'To inspect' | 'Awaiting PPC' | 'In rework' | 'Re-ordered' | 'Approved' | 'Partial'
 export interface QualityLock { kind: 'not-ordered' | 'awaiting-delivery' | 'in-house'; label: string }
+/** Where the part's next pieces are before they reach Quality. */
+export type IncomingStage = 'Not planned' | 'Needs vendor' | 'RFQ sent' | 'PO to send' | 'Ordered' | 'In transit' | 'Delayed' | 'In-house'
+/** `due` is the agreed delivery day (YYYY-MM-DD), known once the purchase order went out. */
+export interface QualityIncoming { stage: IncomingStage; due?: string }
 export type AssemblyStatus = 'Collecting parts' | 'Ready to build' | 'In build' | 'Completed'
 
 export interface Actor { id: string; name: string }
@@ -92,8 +105,23 @@ export const vendorHistoryOf = (part: PartRecord) => Array.isArray(part.ppc.vend
 export const liveLots = (part: PartRecord) => qualityOf(part).lots.filter((lot) => !lot.voidedAt)
 export const hasLiveLots = (part: PartRecord) => liveLots(part).length > 0
 export const orderRefOf = (flow: VendorFlow) => flow.poNumber ?? flow.orderSentAt
-/** Pieces the current order asks the vendor for: a re-order covers only the replaced pieces. */
-export const orderQuantity = (part: PartRecord) => vendorFlowOf(part)?.orderQty ?? part.quantity
+/** Pieces every machine of the part's order needs: the parts list's quantity is per machine. */
+export const requiredPieces = (part: PartRecord) => part.quantity * (part.units ?? 1)
+/**
+ * Pieces the current order asks the vendor for: a re-order covers only the replaced pieces, and a sent
+ * purchase order keeps the quantity it was sent with.
+ */
+export const orderQuantity = (part: PartRecord) => vendorFlowOf(part)?.orderQty ?? requiredPieces(part)
+/**
+ * Pieces a delivered order asked the vendor for. An order sent before purchase orders kept their
+ * quantity falls back to the lot its delivery handed to Quality.
+ */
+function orderedQuantity(part: PartRecord, flow: VendorFlow) {
+  if (flow.orderQty !== undefined) return flow.orderQty
+  const orderRef = orderRefOf(flow)
+  const lot = orderRef ? [...liveLots(part)].reverse().find((item) => (item.source === 'Delivery' || item.source === 'Replacement') && item.orderRef === orderRef) : undefined
+  return lot?.qty ?? requiredPieces(part)
+}
 /** Nothing went to a vendor yet on this order: no RFQ and no purchase order. */
 const nothingSent = (flow: VendorFlow) => !flow.orderSentAt && !flow.rfqSentAt && !Object.keys(flow.rfqSentTo ?? {}).length
 const nextRound = (quality: PartQuality) => Math.max(0, ...quality.lots.filter((lot) => !lot.voidedAt).map((lot) => lot.round)) + 1
@@ -117,12 +145,13 @@ const replaceLot = (quality: PartQuality, lot: InspectionLot) => quality.lots.ma
 
 /**
  * Where every required piece is right now. The buckets add up to `required`; `shortfall` is what
- * is left over (positive when the Designer raised the quantity, negative when it was lowered).
+ * is left over: positive when the parts list or the order's machines grew after the purchase order went
+ * out (shown at once, re-ordered after delivery), negative when they shrank.
  */
 export function pieceLedger(part: PartRecord): PieceLedger {
   const quality = qualityOf(part)
   const live = quality.lots.filter((lot) => !lot.voidedAt)
-  const required = part.quantity
+  const required = requiredPieces(part)
   const ok = sum(live.map((lot) => lot.verdict?.counts.ok ?? 0)) - sum(quality.issues.map((issue) => issue.pieces))
   const awaiting = sum(live.filter((lot) => !lot.verdict).map((lot) => lot.qty))
   const open = live.filter((lot) => lot.verdict && !lot.finalizedAt)
@@ -132,8 +161,9 @@ export function pieceLedger(part: PartRecord): PieceLedger {
   const flow = vendorFlowOf(part)
   const replacing = flow?.reorder && flow.deliveryStatus !== 'Delivered' ? flow.orderQty ?? 0 : 0
   const reordered = (quality.reorderBacklog?.qty ?? 0) + replacing
+  // The original order brings what it asked for: pieces beyond a sent purchase order are short, not pending.
   const originalPending = flow
-    ? (!flow.reorder && flow.deliveryStatus !== 'Delivered' ? required : 0)
+    ? (!flow.reorder && flow.deliveryStatus !== 'Delivered' ? Math.min(orderQuantity(part), required) : 0)
     : (live.length ? 0 : required)
   const shortfall = required - (ok + awaiting + reworkToConfirm + rejectToConfirm + atVendor + reordered + originalPending)
   return { required, ok, awaiting, reworkToConfirm, rejectToConfirm, atVendor, reordered, originalPending, shortfall }
@@ -159,13 +189,53 @@ export function qualityLock(part: PartRecord): QualityLock {
   return { kind: 'not-ordered', label: 'Not ordered yet' }
 }
 
-/** Stamps open assembly issues resolved once every required piece is OK again. */
-export function settleIssues(part: PartRecord, at: string): PartRecord {
-  const quality = part.quality
-  if (!quality?.issues.some((issue) => !issue.resolvedAt)) return part
-  if (pieceLedger(part).ok < part.quantity) return part
-  return withQuality(part, { ...quality, issues: quality.issues.map((issue) => issue.resolvedAt ? issue : { ...issue, resolvedAt: at }) })
+const SHIPPING = ['Ordered', 'In transit', 'Delayed'] as const
+/**
+ * How far the current order is from delivering, for Quality's arrival column: the same steps PPC takes,
+ * plus the winner's agreed date once the order is out. Nothing once the order is delivered, and nothing
+ * for an in-house part that already reached Quality.
+ */
+export function qualityIncoming(part: PartRecord): QualityIncoming | undefined {
+  if (part.ppc.route === 'In-house') return hasLiveLots(part) ? undefined : { stage: 'In-house' }
+  const flow = vendorFlowOf(part)
+  if (!flow) return hasLiveLots(part) ? undefined : { stage: 'Not planned' }
+  if (flow.deliveryStatus === 'Delivered') return undefined
+  const shipping = SHIPPING.find((status) => status === flow.deliveryStatus)
+  if (shipping) {
+    const due = dayOf(flow.quotes?.find((quote) => quote.vendorCode === flow.winningVendorCode)?.expectedDate)
+    return { stage: shipping, ...(due ? { due } : {}) }
+  }
+  if (flow.winningVendorCode) return { stage: 'PO to send' }
+  if (flow.rfqSentAt || Object.keys(flow.rfqSentTo ?? {}).length) return { stage: 'RFQ sent' }
+  return { stage: 'Needs vendor' }
 }
+
+/**
+ * Stamps open assembly issues resolved, oldest first, once Quality inspected their pieces and the OK pieces
+ * (with those still owed to other machines' issues) again cover a kit for every machine that `started`
+ * building the assembly. An issue whose pieces Quality has not inspected yet stays open. Without
+ * `started`, every machine of the order counts as building: with one machine, every required piece.
+ */
+export function settleIssues(part: PartRecord, at: string, started = part.units ?? 1): PartRecord {
+  const quality = part.quality
+  const inspected = (issue: AssemblyIssue) => quality!.lots.some((lot) => lot.id === issue.lotId && !!lot.verdict)
+  if (!quality?.issues.some((issue) => !issue.resolvedAt && inspected(issue))) return part
+  const { ok } = pieceLedger(part)
+  const need = part.quantity * started
+  let owed = sum(openIssues(part).filter((issue) => issue.serial !== undefined).map((issue) => issue.pieces))
+  let changed = false
+  const issues = quality.issues.map((issue) => {
+    if (issue.resolvedAt || !inspected(issue)) return issue
+    const rest = owed - (issue.serial !== undefined ? issue.pieces : 0)
+    if (ok + rest < need) return issue
+    owed = rest; changed = true
+    return { ...issue, resolvedAt: at }
+  })
+  return changed ? withQuality(part, { ...quality, issues }) : part
+}
+
+/** A Designer change to the quantity can leave the OK pieces covering it, which settles inspected issues. */
+export const settleQuantityChange = (before: PartRecord, after: PartRecord, at: string, started?: number) => after.quantity === before.quantity ? after : settleIssues(after, at, started)
 
 // ---- deliveries from the PPC sheet ----
 
@@ -182,7 +252,7 @@ export function applyDelivery(before: PartRecord, after: PartRecord, actor: Acto
   if (isDelivered) {
     const orderRef = orderRefOf(next)
     const lot: InspectionLot = {
-      id: randomUUID(), round: nextRound(quality), source: next.reorder ? 'Replacement' : 'Delivery', qty: next.orderQty ?? after.quantity,
+      id: randomUUID(), round: nextRound(quality), source: next.reorder ? 'Replacement' : 'Delivery', qty: orderQuantity(after),
       ...(next.winningVendorCode ? { vendorCode: next.winningVendorCode } : {}), ...(next.poNumber ? { poNumber: next.poNumber } : {}), ...(orderRef ? { orderRef } : {}),
       deliveredAt: at, deliveredBy: actor.name,
     }
@@ -253,7 +323,7 @@ export interface VerdictOutcome { part: PartRecord; changes: ChangeRow[]; change
  * Records or edits Quality's verdict on one lot. Nothing returned (rework + reject = 0) finalizes it at once.
  * `shown` is how the inspector saw a stored remark (links withheld): a remark sent back exactly as shown keeps the stored text.
  */
-export function recordVerdict(part: PartRecord, lotId: string, input: VerdictInput, photos: NewPhotos, actor: Actor, at: string, options: { shown?: (remark: string) => string } = {}): VerdictOutcome {
+export function recordVerdict(part: PartRecord, lotId: string, input: VerdictInput, photos: NewPhotos, actor: Actor, at: string, options: { shown?: (remark: string) => string; started?: number } = {}): VerdictOutcome {
   const { lot, previous } = checkVerdict(part, lotId, input, { rework: photos.rework?.length ?? 0, reject: photos.reject?.length ?? 0 })
   const { shown = (remark: string) => remark } = options
   const quality = qualityOf(part)
@@ -277,7 +347,7 @@ export function recordVerdict(part: PartRecord, lotId: string, input: VerdictInp
     const before = findingText(previous?.findings[kind]), after = findingText(findings[kind])
     changes.push({ field: `${lotLabel(lot)} · ${kind === 'rework' ? 'Rework' : 'Reject'} finding`, before, after: before === after ? `${after} · photos changed` : after })
   }
-  const updated = settleIssues(withQuality(part, { ...quality, revision: quality.revision + 1, lots: replaceLot(quality, next) }), at)
+  const updated = settleIssues(withQuality(part, { ...quality, revision: quality.revision + 1, lots: replaceLot(quality, next) }), at, options.started)
   return { part: updated, changes, changed: true, okDelta: counts.ok - (previous?.counts.ok ?? 0), returned, lot: next }
 }
 
@@ -290,8 +360,10 @@ export type ReorderOutcome = 'archived' | 'merged' | 'backlog'
  * for the pieces (plus any backlog); an unsent replacement grows; otherwise the pieces wait in the
  * backlog. The first two reset the vendor flow, so they bump part.revision (the PPC sheet token).
  * quality.revision is left to the calling action.
+ * `mailPending`: a combined email for the part may already have reached the vendor (its delivery is
+ * uncertain until a mailbox review), so a replacement that looks unsent must not grow.
  */
-export function applyReorder(part: PartRecord, qty: number, lotIds: string[], actor: Actor, at: string, reason: ArchivedOrder['reason'] = 'Quality reject'): { part: PartRecord; outcome: ReorderOutcome; changes: ChangeRow[] } {
+export function applyReorder(part: PartRecord, qty: number, lotIds: string[], actor: Actor, at: string, reason: ArchivedOrder['reason'] = 'Quality reject', options: { mailPending?: boolean } = {}): { part: PartRecord; outcome: ReorderOutcome; changes: ChangeRow[]; archived?: ArchivedOrder } {
   const quality = qualityOf(part)
   const backlog = quality.reorderBacklog ?? { qty: 0, lotIds: [] }
   const total = qty + backlog.qty
@@ -299,20 +371,25 @@ export function applyReorder(part: PartRecord, qty: number, lotIds: string[], ac
   const flow = vendorFlowOf(part)
   const { reorderBacklog: _cleared, ...withoutBacklog } = quality
   if (flow && flow.deliveryStatus === 'Delivered') {
-    const archived: ArchivedOrder = { flow, archivedAt: at, archivedBy: actor.name, reason }
+    // The archived order keeps the quantity the vendor was asked for, even after the Designer changed the part's quantity.
+    const ordered = orderedQuantity(part, flow)
+    const archived: ArchivedOrder = { flow: { ...flow, orderQty: ordered }, archivedAt: at, archivedBy: actor.name, reason }
     const fresh: VendorFlow = { ...defaultVendor(), orderQty: total, reorder: { lotIds: sources, startedAt: at, startedBy: actor.name } }
     return {
       part: { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor: fresh, vendorHistory: [...vendorHistoryOf(part), archived] }, quality: withoutBacklog },
-      outcome: 'archived',
-      changes: [{ field: 'Re-order', before: `${flow.poNumber ?? 'Order'} · Delivered`, after: `New order cycle · ${pcs(total)}` }],
+      outcome: 'archived', archived,
+      changes: [
+        { field: 'Purchase order', before: `${flow.poNumber ?? 'Order'} · Delivered`, after: `Archived (${reason}) · new order cycle` },
+        ...(ordered !== total ? [{ field: 'Order quantity', before: String(ordered), after: String(total) }] : []),
+      ],
     }
   }
-  if (flow?.reorder && nothingSent(flow)) {
+  if (flow?.reorder && nothingSent(flow) && !options.mailPending) {
     const grown: VendorFlow = { ...flow, orderQty: (flow.orderQty ?? 0) + total, reorder: { ...flow.reorder, lotIds: [...new Set([...flow.reorder.lotIds, ...sources])] } }
     return {
       part: { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor: grown }, quality: withoutBacklog },
       outcome: 'merged',
-      changes: [{ field: 'Re-order', before: pcs(flow.orderQty ?? 0), after: pcs(grown.orderQty!) }],
+      changes: [{ field: 'Order quantity', before: String(flow.orderQty ?? 0), after: String(grown.orderQty) }],
     }
   }
   return {
@@ -322,27 +399,34 @@ export function applyReorder(part: PartRecord, qty: number, lotIds: string[], ac
   }
 }
 
-/** PPC confirms Quality's returns on a lot: rework goes back to the same vendor and PO, rejects are re-ordered. */
-export function confirmReturn(part: PartRecord, lotId: string, input: { qualityRevision: number }, actor: Actor, at: string): { part: PartRecord; changes: ChangeRow[]; rework?: ReworkBatch; reorder?: ReorderOutcome } {
+/** Rework and reject pieces Quality returned that PPC has not confirmed yet. */
+export const toConfirm = (part: PartRecord) => { const ledger = pieceLedger(part); return ledger.reworkToConfirm + ledger.rejectToConfirm }
+
+/**
+ * PPC confirms Quality's returns on a lot (it cannot overturn them): rework goes back to the same
+ * vendor and PO, rejects are re-ordered. No email goes to the vendor. `mailPending` as in applyReorder.
+ */
+export function confirmReturn(part: PartRecord, lotId: string, input: { qualityRevision: number }, actor: Actor, at: string, options: { mailPending?: boolean; started?: number } = {}): { part: PartRecord; changes: ChangeRow[]; rework?: ReworkBatch; reorder?: ReorderOutcome; archived?: ArchivedOrder } {
   const quality = qualityOf(part)
   const lot = lotOf(quality, lotId)
   checkRevision(part, input.qualityRevision)
   if (!lot.verdict) throw new DomainError('conflict', 'Quality has not inspected this lot yet.')
-  if (lot.finalizedAt) throw new DomainError('conflict', 'This inspection was already confirmed.')
   const { rework, reject } = lot.verdict.counts
+  if (rework + reject === 0) throw new DomainError('conflict', 'Quality approved every piece of this lot, so there is nothing to confirm.')
+  if (lot.finalizedAt) throw new DomainError('conflict', 'This inspection was already confirmed.')
+  if (!vendorFlowOf(part)) throw new DomainError('conflict', `${part.partNo} is not a vendor part, so its returns cannot go back to a vendor.`)
   const finalized: InspectionLot = { ...lot, finalizedAt: at, finalizedBy: actor.name }
   const batch: ReworkBatch | undefined = rework > 0 ? {
     id: randomUUID(), lotId: lot.id, qty: rework, ...(lot.vendorCode ? { vendorCode: lot.vendorCode } : {}), ...(lot.poNumber ? { poNumber: lot.poNumber } : {}),
     status: 'At vendor', statusAt: at, confirmedAt: at, confirmedBy: actor.name,
   } : undefined
   let next = withQuality(part, { ...quality, revision: quality.revision + 1, lots: replaceLot(quality, finalized), reworks: batch ? [...quality.reworks, batch] : quality.reworks })
-  const changes: ChangeRow[] = [{ field: `Quality return · ${lotLabel(lot)}`, before: countsText(lot.verdict.counts), after: [rework && `Rework ${pcs(rework)} at vendor`, reject && `Reject ${pcs(reject)} re-ordered`].filter(Boolean).join(' · ') || 'Confirmed' }]
-  let reorder: ReorderOutcome | undefined
-  if (reject > 0) {
-    const result = applyReorder(next, reject, [lot.id], actor, at, 'Quality reject')
-    next = result.part; reorder = result.outcome; changes.push(...result.changes)
-  }
-  return { part: settleIssues(next, at), changes, ...(batch ? { rework: batch } : {}), ...(reorder ? { reorder } : {}) }
+  let reorder: ReturnType<typeof applyReorder> | undefined
+  if (reject > 0) { reorder = applyReorder(next, reject, [lot.id], actor, at, 'Quality reject', options); next = reorder.part }
+  const returned = [rework && `Rework ${rework}`, reject && `Reject ${reject}`].filter(Boolean).join(' · ')
+  const outcome = [rework && `${rework} at vendor for rework`, reject && (reorder?.outcome === 'backlog' ? `${reject} waiting to re-order` : `${reject} re-ordered`)].filter(Boolean).join(' · ')
+  const changes: ChangeRow[] = [{ field: 'Quality return', before: `${returned} (Round ${lot.round})`, after: outcome }, ...reorder?.changes ?? []]
+  return { part: settleIssues(next, at, options.started), changes, ...(batch ? { rework: batch } : {}), ...(reorder ? { reorder: reorder.outcome } : {}), ...(reorder?.archived ? { archived: reorder.archived } : {}) }
 }
 
 const FORWARD: Record<ReturnStatus, ReturnStatus[]> = {
@@ -353,7 +437,7 @@ const FORWARD: Record<ReturnStatus, ReturnStatus[]> = {
 }
 
 /** PPC tracks reworked pieces at the vendor; Delivered hands them back to Quality as a new lot. */
-export function setReworkStatus(part: PartRecord, reworkId: string, input: { qualityRevision: number; status: string; reason?: string }, actor: Actor, at: string): { part: PartRecord; changes: ChangeRow[]; created?: InspectionLot; voided?: InspectionLot } {
+export function setReworkStatus(part: PartRecord, reworkId: string, input: { qualityRevision: number; status: string; reason?: string }, actor: Actor, at: string, options: { started?: number } = {}): { part: PartRecord; changes: ChangeRow[]; created?: InspectionLot; voided?: InspectionLot } {
   const quality = qualityOf(part)
   const batch = quality.reworks.find((item) => item.id === reworkId)
   if (!batch) throw new DomainError('not_found', 'Rework not found.')
@@ -385,44 +469,103 @@ export function setReworkStatus(part: PartRecord, reworkId: string, input: { qua
     next = { ...next, returnLotId: created.id }
   }
   const updated = withQuality(part, { ...quality, revision: quality.revision + 1, lots, reworks: quality.reworks.map((item) => item.id === batch.id ? next : item) })
-  return { part: settleIssues(updated, at), changes: [{ field: `Rework · ${pcs(batch.qty)}`, before: batch.status, after: status }], ...(created ? { created } : {}), ...(voided ? { voided } : {}) }
+  return { part: settleIssues(updated, at, options.started), changes: [{ field: `Rework · ${pcs(batch.qty)}`, before: batch.status, after: status }], ...(created ? { created } : {}), ...(voided ? { voided } : {}) }
 }
 
-/** PPC starts the waiting re-order: the backlog plus any pieces the quantity is now short. */
-export function startReorder(part: PartRecord, input: { qualityRevision: number; revision: number }, actor: Actor, at: string): { part: PartRecord; changes: ChangeRow[]; outcome: ReorderOutcome } {
+/**
+ * PPC starts the waiting re-order: the backlog plus any pieces the quantity is now short.
+ * `mailPending`: a combined email for the part may already be with the vendor, so an order that looks
+ * unsent waits for the mailbox review.
+ */
+export function startReorder(part: PartRecord, input: { qualityRevision: number; revision: number }, actor: Actor, at: string, options: { mailPending?: boolean } = {}): { part: PartRecord; changes: ChangeRow[]; outcome: ReorderOutcome; archived?: ArchivedOrder } {
   const quality = qualityOf(part)
   checkRevision(part, input.qualityRevision)
   if (input.revision !== (part.revision ?? 0)) throw new DomainError('conflict', `${part.partNo} changed after you opened it. Refresh the list.`)
   const flow = vendorFlowOf(part)
   if (!flow) throw new DomainError('conflict', 'Only vendor parts can be re-ordered.')
   const backlog = quality.reorderBacklog?.qty ?? 0
-  const short = Math.max(0, pieceLedger(part).shortfall)
+  // Without quality records nothing reached Quality yet (a legacy delivery gets its lot when the board
+  // loads), so the ledger's shortfall there is not missing pieces.
+  const short = part.quality ? Math.max(0, pieceLedger(part).shortfall) : 0
   if (backlog + short <= 0) throw new DomainError('conflict', 'Nothing is waiting to be re-ordered.')
   if (flow.deliveryStatus !== 'Delivered' && !nothingSent(flow)) throw new DomainError('conflict', 'Wait until the current order is delivered before starting the re-order.')
+  if (flow.deliveryStatus !== 'Delivered' && options.mailPending) throw new DomainError('conflict', 'An email for the current order may already have reached the vendor. Check the sending mailbox and record that delivery before starting the re-order.')
   const result = applyReorder(part, short, [], actor, at, backlog > 0 ? 'Quality reject' : 'Shortfall')
+  // Only an original order that was never placed lands here; it already covers the part.
+  if (result.outcome === 'backlog') throw new DomainError('conflict', 'Place or finish the current order before starting the re-order.')
   const after = qualityOf(result.part)
-  return { part: withQuality(result.part, { ...after, revision: quality.revision + 1 }), changes: result.changes, outcome: result.outcome }
+  return { part: withQuality(result.part, { ...after, revision: quality.revision + 1 }), changes: result.changes, outcome: result.outcome, ...(result.archived ? { archived: result.archived } : {}) }
+}
+
+/**
+ * Keys of the machine's "Quality returns" notices (one per IST day) to close once PPC has nothing
+ * left to confirm there: the days Quality returned pieces, and today.
+ */
+export function settledReturnKeys(state: WorkflowState, machineCode: string, now: Date): string[] {
+  const parts = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG')
+  if (parts.some((part) => toConfirm(part) > 0)) return []
+  const days = new Set([istDay(now)])
+  for (const part of parts) for (const lot of liveLots(part)) {
+    const day = lot.verdict && lot.verdict.counts.rework + lot.verdict.counts.reject > 0 ? dayOf(lot.verdict.at) : undefined
+    if (day) days.add(day)
+  }
+  return [...days].sort().map((day) => handoffs.qualityReturn({ code: machineCode, name: '' }, [], day).dedupeKey!)
 }
 
 // ---- Assembly ----
 
 export const assemblyCodeOf = (partNo: string) => partNo.split('-')[1] ?? ''
-export const buildKey = (machineCode: string, assemblyCode: string) => `${machineCode}:${assemblyCode}`
+/** One machine's build: the order, the assembly and the machine's model-level serial number. */
+export const buildKey = (machineCode: string, assemblyCode: string, serial: number) => `${machineCode}:${assemblyCode}:${serial}`
 export const openIssues = (part: PartRecord) => (part.quality?.issues ?? []).filter((issue) => !issue.resolvedAt)
+/** The machines an order builds, as model-level serial numbers. */
+export const serialsOf = (state: WorkflowState, machineCode: string) => state.machines.find((order) => order.code === machineCode)?.serials ?? [1]
+/** BPM001: the machine's name from its model's serial prefix. */
+export function serialName(state: WorkflowState, machineCode: string, serial: number) {
+  const order = state.machines.find((item) => item.code === machineCode)
+  const prefix = order?.modelCode ? modelOf(state, order.modelCode)?.serialPrefix : undefined
+  return prefix ? serialLabel(prefix, serial) : `Machine ${serial}`
+}
+export const buildsOf = (state: WorkflowState, machineCode: string, assemblyCode: string) =>
+  Object.values(state.assemblyBuilds ?? {}).filter((build) => build.machineCode === machineCode && build.assemblyCode === assemblyCode)
+/** Machines of the order that started (or completed) building the assembly. */
+export function startedSerials(state: WorkflowState, machineCode: string, assemblyCode: string) {
+  const serials = new Set(serialsOf(state, machineCode))
+  return buildsOf(state, machineCode, assemblyCode).filter((build) => serials.has(build.serial)).length
+}
+/** Pieces of open issues raised from that machine's build. */
+const owedTo = (part: PartRecord, serial: number) => sum(openIssues(part).filter((issue) => issue.serial === serial).map((issue) => issue.pieces))
 
-/** Assembly sends approved pieces back: they leave OK and return to Quality as a new lot. */
-export function raiseIssue(part: PartRecord, input: { qualityRevision: number; pieces: number; remark: string }, actor: Actor, at: string, options: { assemblyCompleted?: boolean } = {}): { part: PartRecord; changes: ChangeRow[]; issue: AssemblyIssue; lot: InspectionLot } {
+export interface AssemblyIssueOptions {
+  /** Raised from this machine's build; its pieces stay owed to that machine. */
+  serial?: number
+  serialStatus?: 'Not started' | 'In build' | 'Completed'
+  /** Every machine of the order completed this assembly. */
+  allCompleted?: boolean
+}
+
+/**
+ * Assembly sends approved pieces back: they leave OK and return to Quality as a new lot. Raised from a
+ * machine in build, the issue is that machine's (up to the pieces it holds); raised on the kit pool it
+ * takes pieces no build holds yet.
+ */
+export function raiseIssue(part: PartRecord, input: { qualityRevision: number; pieces: number; remark: string }, actor: Actor, at: string, options: AssemblyIssueOptions = {}): { part: PartRecord; changes: ChangeRow[]; issue: AssemblyIssue; lot: InspectionLot } {
   const quality = qualityOf(part)
   checkRevision(part, input.qualityRevision)
-  if (options.assemblyCompleted) throw new DomainError('conflict', 'This assembly is completed, so issues can no longer be raised.')
+  const { serial } = options
+  if (serial !== undefined && options.serialStatus === 'Completed') throw new DomainError('conflict', 'This machine has completed the assembly, so issues can no longer be raised on it.')
+  if (serial !== undefined && options.serialStatus !== 'In build') throw new DomainError('conflict', 'Raise an issue on a machine only while it is building the assembly.')
+  if (serial === undefined && options.allCompleted) throw new DomainError('conflict', 'This assembly is completed, so issues can no longer be raised.')
   const { ok } = pieceLedger(part)
   if (ok < 1) throw new DomainError('conflict', `${part.partNo} has no approved pieces.`)
-  if (!Number.isInteger(input.pieces) || input.pieces < 1 || input.pieces > ok) throw new DomainError('invalid', `Choose between 1 and ${ok} approved pieces.`)
+  const max = serial === undefined ? ok : Math.min(ok, part.quantity - owedTo(part, serial))
+  if (max < 1) throw new DomainError('conflict', `Every piece of ${part.partNo} this machine holds is already back with Quality.`)
+  if (!Number.isInteger(input.pieces) || input.pieces < 1 || input.pieces > max) throw new DomainError('invalid', `Choose between 1 and ${max} approved pieces.`)
   const remark = input.remark.trim()
   if (!remark || remark.length > 1000) throw new DomainError('invalid', 'Enter a remark of 1 to 1000 characters.')
   const source = quality.lots.filter((lot) => !lot.voidedAt && (lot.verdict?.counts.ok ?? 0) > 0).sort((a, b) => a.round - b.round).pop()
   const lotId = randomUUID()
-  const issue: AssemblyIssue = { id: randomUUID(), pieces: input.pieces, remark, raisedAt: at, raisedBy: actor.name, lotId }
+  const issue: AssemblyIssue = { id: randomUUID(), pieces: input.pieces, remark, raisedAt: at, raisedBy: actor.name, lotId, ...(serial !== undefined ? { serial } : {}) }
   const lot: InspectionLot = {
     id: lotId, round: nextRound(quality), source: 'Assembly issue', qty: input.pieces,
     ...(source?.vendorCode ? { vendorCode: source.vendorCode } : {}), ...(source?.poNumber ? { poNumber: source.poNumber } : {}), ...(source?.orderRef ? { orderRef: source.orderRef } : {}),
@@ -435,61 +578,129 @@ export function raiseIssue(part: PartRecord, input: { qualityRevision: number; p
   }
 }
 
+/** One machine's cell of an assembly: its build status, red flag and whether it can complete now. */
+export interface SerialCell {
+  serial: number; status: AssemblyStatus
+  /** In build with an open issue of its own, or with no complete kit left for it. */
+  issue: boolean
+  canComplete: boolean
+  /** Concurrency token for Start build / Complete; 0 before the build starts. */
+  revision: number
+  build?: AssemblyBuild
+}
 export interface AssemblySummary {
-  machineCode: string; assemblyCode: string; assemblyName: string; status: AssemblyStatus
-  /** Every piece of every MFG part is OK and no issue is open. */
-  ready: boolean
-  /** Red flag: an open issue, or an assembly in build that lost its readiness. */
+  machineCode: string; assemblyCode: string; assemblyName: string
+  /** The row: Completed once every machine completed it, else In build, Ready to build (a kit is free) or Collecting parts. */
+  status: AssemblyStatus
+  /** Red flag: an open issue, or machines building without enough kits. */
   issue: boolean
   parts: number; partsOk: number; pieces: number; piecesOk: number
-  /** Concurrency token for Start build / Complete. */
-  revision: number
+  /** Machines of the order, complete kits in OK pieces, kits no build holds, builds started and completed. */
+  units: number; kits: number; free: number; started: number; completed: number
+  /** Builds started beyond the complete kits. */
+  short: number
+  serials: SerialCell[]
 }
 
-/** Every MFG part of the machine with that assembly code, with or without a drawing; STD parts are ignored. */
+/** Every MFG part of the order with that assembly code, with or without a drawing; STD parts are ignored. */
 export const assemblyPartsOf = (state: WorkflowState, machineCode: string, assemblyCode: string) =>
   state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && assemblyCodeOf(part.partNo) === assemblyCode)
 
-/** Collecting parts and Ready to build are derived, never stored. */
+/**
+ * The machines of an order build an assembly in parallel from one pool of OK pieces, never tied to a
+ * machine before its build starts. A kit is one machine's worth of every MFG part; pieces an open issue
+ * owes to a building machine still count towards that machine's kit. Any machine not started may start
+ * while a kit is free; a machine completes while a kit is left for it and none of its pieces are back with Quality.
+ */
 export function assemblySummary(state: WorkflowState, machineCode: string, assemblyCode: string): AssemblySummary {
   const parts = assemblyPartsOf(state, machineCode, assemblyCode)
-  const build = state.assemblyBuilds?.[buildKey(machineCode, assemblyCode)]
   const ledgers = parts.map((part) => pieceLedger(part))
+  const serials = serialsOf(state, machineCode)
+  const builds = new Map(buildsOf(state, machineCode, assemblyCode).map((build) => [build.serial, build]))
+  const owed = parts.map((part) => sum(openIssues(part).filter((issue) => issue.serial !== undefined).map((issue) => issue.pieces)))
+  const kits = parts.length ? Math.min(...parts.map((part, index) => Math.floor((Math.max(0, ledgers[index].ok) + owed[index]) / Math.max(1, part.quantity)))) : 0
+  const holding = new Set(parts.flatMap((part) => openIssues(part).filter((issue) => issue.serial !== undefined).map((issue) => issue.serial!)))
+  const status = (serial: number) => builds.get(serial)?.status
+  const started = serials.filter((serial) => builds.has(serial)).length
+  const completed = serials.filter((serial) => status(serial) === 'Completed').length
+  const held = serials.filter((serial) => status(serial) === 'In build' && holding.has(serial)).length
+  const free = Math.max(0, Math.min(kits, serials.length) - started)
+  const short = Math.max(0, started - kits)
+  const available = kits - completed - held
+  const cells: SerialCell[] = serials.map((serial) => {
+    const build = builds.get(serial)
+    const building = build?.status === 'In build'
+    const own = holding.has(serial)
+    return {
+      serial, status: build?.status ?? (free > 0 ? 'Ready to build' : 'Collecting parts'),
+      issue: building && (own || available < 1), canComplete: building && !own && available >= 1, revision: build?.revision ?? 0,
+      ...(build ? { build } : {}),
+    }
+  })
+  const row: AssemblyStatus = serials.length && completed === serials.length ? 'Completed' : cells.some((cell) => cell.status === 'In build') ? 'In build' : free > 0 ? 'Ready to build' : 'Collecting parts'
   const openIssue = parts.some((part) => openIssues(part).length > 0)
-  const partsOk = ledgers.filter((ledger) => ledger.ok >= ledger.required).length
-  const ready = parts.length > 0 && partsOk === parts.length && !openIssue
-  const status: AssemblyStatus = build?.status === 'Completed' ? 'Completed' : build?.status === 'In build' ? 'In build' : ready ? 'Ready to build' : 'Collecting parts'
   return {
-    machineCode, assemblyCode, assemblyName: parts[0]?.assemblyName ?? '', status, ready,
-    issue: status === 'Completed' ? false : status === 'In build' ? openIssue || !ready : openIssue,
-    parts: parts.length, partsOk,
+    machineCode, assemblyCode, assemblyName: parts[0]?.assemblyName ?? '', status: row,
+    issue: row !== 'Completed' && (openIssue || cells.some((cell) => cell.issue)),
+    parts: parts.length, partsOk: ledgers.filter((ledger) => ledger.ok >= ledger.required).length,
     pieces: sum(ledgers.map((ledger) => ledger.required)), piecesOk: sum(ledgers.map((ledger) => Math.min(Math.max(ledger.ok, 0), ledger.required))),
-    revision: build?.revision ?? 0,
+    units: serials.length, kits, free, started, completed, short, serials: cells,
   }
 }
 
-export function assemblySummaries(state: WorkflowState, machineCode: string): AssemblySummary[] {
-  const codes = [...new Set(state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG').map((part) => assemblyCodeOf(part.partNo)))].sort()
-  return codes.map((code) => assemblySummary(state, machineCode, code))
+/**
+ * Builds are stored by assembly code, so an MFG part keeps its assembly number once any machine of the
+ * order started that assembly: renumbered, it would leave its builds behind or join builds it was never in.
+ */
+export function checkAssemblyMove(state: WorkflowState, before: PartRecord, after: PartRecord) {
+  if (before.kind !== 'MFG') return
+  const from = assemblyCodeOf(before.partNo), to = assemblyCodeOf(after.partNo)
+  if (from === to) return
+  for (const code of [from, to]) {
+    const builds = buildsOf(state, before.machineCode, code)
+    if (!builds.length) continue
+    const stage = builds.some((build) => build.status === 'In build') ? 'is in build' : 'is completed'
+    throw new DomainError('conflict', code === from
+      ? `Assembly ${code} ${stage}, so ${before.partNo} cannot move to another assembly.`
+      : `Assembly ${code} ${stage}, so ${before.partNo} cannot move into it.`)
+  }
 }
 
-/** Start build: only a Ready assembly. Complete: In build, ready, no open issue. */
-export function changeBuild(state: WorkflowState, machineCode: string, assemblyCode: string, input: { action: 'start' | 'complete'; revision: number }, actor: Actor, at: string): { assemblyBuilds: Record<string, AssemblyBuild>; build: AssemblyBuild; changes: ChangeRow[] } {
+/** Codes of the order's assemblies that have MFG parts, in order. */
+export const assemblyCodesOf = (state: WorkflowState, machineCode: string) =>
+  [...new Set(state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG').map((part) => assemblyCodeOf(part.partNo)))].sort()
+
+/** Start build: any machine not started, while a kit is free. Complete: that machine is building, holds no issue, and a kit is left for it. */
+export function changeBuild(state: WorkflowState, machineCode: string, assemblyCode: string, serial: number, input: { action: 'start' | 'complete'; revision: number }, actor: Actor, at: string): { assemblyBuilds: Record<string, AssemblyBuild>; build: AssemblyBuild; changes: ChangeRow[] } {
   const summary = assemblySummary(state, machineCode, assemblyCode)
   if (!summary.parts) throw new DomainError('not_found', 'Assembly not found.')
-  if (input.revision !== summary.revision) throw new DomainError('conflict', `Assembly ${assemblyCode} changed after you opened it. Refresh the board.`)
-  const key = buildKey(machineCode, assemblyCode)
-  const stored = state.assemblyBuilds?.[key]
+  const cell = summary.serials.find((item) => item.serial === serial)
+  if (!cell) throw new DomainError('not_found', 'This machine is not part of the order.')
+  if (input.revision !== cell.revision) throw new DomainError('conflict', `Assembly ${assemblyCode} changed after you opened it. Refresh the board.`)
   let build: AssemblyBuild
   if (input.action === 'start') {
-    if (summary.status !== 'Ready to build') throw new DomainError('conflict', 'Only an assembly with every part approved can start building.')
-    build = { machineCode, assemblyCode, status: 'In build', startedAt: at, startedBy: actor.name, revision: summary.revision + 1 }
+    if (cell.build || summary.free < 1) throw new DomainError('conflict', 'Only an assembly with every part approved can start building.')
+    build = { machineCode, assemblyCode, serial, status: 'In build', startedAt: at, startedBy: actor.name, revision: cell.revision + 1 }
   } else {
-    if (summary.status !== 'In build' || !stored) throw new DomainError('conflict', 'Only an assembly in build can be completed.')
-    if (!summary.ready || summary.issue) throw new DomainError('conflict', 'Resolve the open part issues before completing the assembly.')
-    build = { ...stored, status: 'Completed', completedAt: at, completedBy: actor.name, revision: summary.revision + 1 }
+    if (cell.build?.status !== 'In build') throw new DomainError('conflict', 'Only an assembly in build can be completed.')
+    if (!cell.canComplete) throw new DomainError('conflict', 'Resolve the open part issues before completing the assembly.')
+    build = { ...cell.build, status: 'Completed', completedAt: at, completedBy: actor.name, revision: cell.revision + 1 }
   }
-  return { assemblyBuilds: { ...state.assemblyBuilds, [key]: build }, build, changes: [{ field: `Assembly ${assemblyCode} · ${summary.assemblyName}`, before: summary.status, after: build.status }] }
+  return {
+    assemblyBuilds: { ...state.assemblyBuilds, [buildKey(machineCode, assemblyCode, serial)]: build }, build,
+    changes: [{ field: `Build · ${serialName(state, machineCode, serial)} · ${assemblyLabel(machineCode, assemblyCode)} ${summary.assemblyName}`, before: cell.status, after: build.status }],
+  }
+}
+
+/** Each machine of the order: Assembled once every assembly with MFG parts is completed on it. */
+export function serialProgress(state: WorkflowState, machineCode: string) {
+  const codes = assemblyCodesOf(state, machineCode)
+  return serialsOf(state, machineCode).map((serial) => {
+    const builds = codes.map((code) => state.assemblyBuilds?.[buildKey(machineCode, code, serial)])
+    const assembled = builds.filter((build) => build?.status === 'Completed').length
+    const status = codes.length && assembled === codes.length ? 'Assembled' as const : builds.some(Boolean) ? 'In build' as const : 'Not started' as const
+    return { serial, name: serialName(state, machineCode, serial), status, assembled, assemblies: codes.length }
+  })
 }
 
 // ---- notices ----
@@ -512,6 +723,7 @@ export function verdictNotices(before: WorkflowState, after: WorkflowState, part
   }
   const code = assemblyCodeOf(part.partNo)
   const earlier = assemblySummary(before, machine.code, code), current = assemblySummary(after, machine.code, code)
-  if (!earlier.ready && current.ready && current.status !== 'Completed') notices.push(handoffs.assemblyReady(machine, { code, name: current.assemblyName }, day))
+  // Only a kit no build holds is news; a machine whose issue just cleared is already building.
+  if (earlier.free === 0 && current.free > 0) notices.push(handoffs.assemblyReady(machine, { code, name: current.assemblyName }, current.free, current.units, day))
   return notices
 }

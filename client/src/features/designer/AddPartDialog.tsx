@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { modelCodeOf } from '../../domain/orders'
 import { Plus, X } from 'lucide-react'
 import type { Part, PartKind, Priority } from '../../domain/types'
 import { createPart, listAssemblies, type AssemblyChoice, type NewPart } from '../../lib/workflow-api'
@@ -28,7 +29,7 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
     const existing = list?.assemblies.find((item) => item.code === code)
     setFields((current) => existing
       ? { ...current, assemblyName: existing.name, partNo: existing.nextPartNo ?? '' }
-      : { ...current, assemblyName: '', partNo: list?.nextAssemblyCode ? `${machineCode}-${list.nextAssemblyCode}-001` : '' })
+      : { ...current, assemblyName: '', partNo: list?.nextAssemblyCode ? `${modelCodeOf(machineCode)}-${list.nextAssemblyCode}-001` : '' })
   }
   const load = async (keep?: string) => {
     const list = await listAssemblies(machineCode)
@@ -54,7 +55,7 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
   const mfg = fields.kind === 'MFG'
   const text = (key: 'partNo' | 'partName' | 'material' | 'hardening' | 'surfaceTreatment' | 'drawnBy', label: string, required = true, hint?: string) => <Field label={label} hint={hint}><input className={fieldClass} required={required} maxLength={key === 'partNo' ? 40 : 250} value={fields[key]} onChange={(event) => set(key, event.target.value)} /></Field>
   return <dialog {...modal} aria-labelledby="add-part-title" className={`${dialogClass} max-w-[640px]`}>
-    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-xs font-bold uppercase tracking-widest text-accent">Machine {machineCode}</span><h2 id="add-part-title" className="mt-2 text-xl font-bold">Add part</h2></div><button type="button" className={tw('icon-button')} aria-label="Close add part" disabled={busy} onClick={onClose}><X size={18} /></button></div>
+    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-xs font-bold uppercase tracking-widest text-accent">Model {modelCodeOf(machineCode)}</span><h2 id="add-part-title" className="mt-2 text-xl font-bold">Add part</h2></div><button type="button" className={tw('icon-button')} aria-label="Close add part" disabled={busy} onClick={onClose}><X size={18} /></button></div>
     <form onSubmit={(event) => void submit(event)}>
       <fieldset disabled={busy || !choices} className="grid gap-4 sm:grid-cols-2">
         {!fixedKind && <Field label="List"><select className={fieldClass} value={fields.kind} onChange={(event) => set('kind', event.target.value as PartKind)}><option value="MFG">MFG · manufactured</option><option value="STD">STD · standard</option></select></Field>}

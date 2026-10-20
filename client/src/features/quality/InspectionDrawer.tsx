@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react'
-import { Boxes, FileText, History, ImageOff, Lock, Maximize2, PencilLine, ScanSearch, Stamp, TriangleAlert, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Boxes, FileText, History, ImageOff, Lock, Maximize2, PencilLine, ScanSearch, SkipForward, Stamp, TriangleAlert, X } from 'lucide-react'
 import { DEFECTS, isEditable, isLocked, lockLabel, openLots, pieces, stampDay, STATUS_TONE, sumSegments, VERDICT_KEYS, VERDICT_LABEL } from '../../domain/quality'
 import type { DefectCategory, LotSource, QualityBoardLot, QualityBoardPart, QualityFindingView, QualityVerdictView, VerdictPayload } from '../../domain/types'
+import { assemblyLabel } from '../../domain/orders'
 import { QualityRequestError, qualityPhotoUrl, saveVerdict } from '../../lib/quality-api'
 import { attachmentUrl } from '../../lib/storage'
 import { Drawer } from '../../shared/components/Drawer'
 import { PdfViewer } from '../../shared/components/PdfViewer'
 import { FilePreviewDialog, PriorityBadge, shortDate, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
-import { PieceStack } from './QualityAssemblyCard'
+import { PieceStack } from './PieceBar'
 import { VerdictForm } from './VerdictForm'
 
 const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'Rework return': 'amber', 'Assembly issue': 'red' }
@@ -23,7 +24,7 @@ function VerdictStamp({ verdict }: { verdict: QualityVerdictView }) {
   </p>
 }
 
-function FindingView({ kind, finding, onPhoto }: { kind: 'rework' | 'reject'; finding: QualityFindingView; onPhoto: (photo: Photo) => void }) {
+export function FindingView({ kind, finding, onPhoto }: { kind: 'rework' | 'reject'; finding: QualityFindingView; onPhoto: (photo: Photo) => void }) {
   return <div className={tw(`q-finding-view q-finding-${kind}`)}>
     <div className="flex flex-wrap items-center gap-1.5"><strong className={tw(`q-count-${kind}`)}>{VERDICT_LABEL[kind]}</strong>{finding.defects.map((defect) => <span key={defect} className={tw('q-defect-tag')}>{defect}</span>)}</div>
     <p className={tw('q-remark')}>{finding.remark}</p>
@@ -41,18 +42,38 @@ function LotState({ lot }: { lot: QualityBoardLot }) {
   return <StatusBadge tone="purple">Awaiting PPC</StatusBadge>
 }
 
-/**
- * Everything Quality needs on one part: picture, view-only drawing, specs, each lot with its verdict,
- * findings and photos, and the verdict form for the lot being inspected. Locked parts open read-only.
- */
-export function InspectionDrawer({ part, defects = DEFECTS, canInspect, onClose, onSaved, onBusy, onStale }: {
+interface InspectionProps {
   part: QualityBoardPart
   defects?: readonly DefectCategory[]
   canInspect: boolean
+  /** The part "Next to inspect" moves to, if any. */
+  next?: QualityBoardPart
+  onNext: () => void
   onClose: () => void
   onSaved: (part: QualityBoardPart) => void
   onBusy: (busy: boolean) => void
   onStale: () => void
+}
+
+/**
+ * The drawer stays open while Quality moves from part to part; each part gets a fresh panel, so a
+ * draft never carries over. Escape and the backdrop ask before discarding an unsaved inspection.
+ */
+export function InspectionDrawer({ part, arrivedByNext = false, ...props }: InspectionProps & { arrivedByNext?: boolean }) {
+  const canClose = useRef<() => boolean>(() => true)
+  return <Drawer label={`Inspect ${part.partNo}`} onClose={() => { if (canClose.current()) props.onClose() }}>
+    <InspectionPanel key={part.id} part={part} canClose={canClose} focusTitle={arrivedByNext} {...props} />
+  </Drawer>
+}
+
+/**
+ * Everything Quality needs on one part: picture, view-only drawing, specs, each lot with its verdict,
+ * findings and photos, and the verdict form for the lot being inspected. Locked parts open read-only.
+ */
+function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, onClose, onSaved, onBusy, onStale, canClose, focusTitle }: InspectionProps & {
+  canClose: { current: () => boolean }
+  /** Moved here with "Next to inspect": the title takes focus, as the button that moved it is gone. */
+  focusTitle: boolean
 }) {
   const locked = isLocked(part)
   const [viewing, setViewing] = useState<'drawing' | 'preview' | null>(null)
@@ -70,7 +91,6 @@ export function InspectionDrawer({ part, defects = DEFECTS, canInspect, onClose,
   const chosen = picked && part.lots.find((lot) => lot.id === picked.lotId && (picked.edit ? isEditable(lot) : !lot.verdict))
   const fallback = choice === 'none' ? undefined : [...openLots(part)].sort((a, b) => a.round - b.round)[0]
   const active = !canInspect || locked ? null : chosen ? { lot: chosen, edit: picked!.edit } : fallback ? { lot: fallback, edit: false } : null
-  const progress = part.ledger
 
   useEffect(() => { onBusy(dirty || saving) }, [dirty, saving])
   useEffect(() => () => onBusy(false), [])
@@ -82,8 +102,16 @@ export function InspectionDrawer({ part, defects = DEFECTS, canInspect, onClose,
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  const title = useRef<HTMLHeadingElement>(null)
+  const nextButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (focusTitle) title.current?.focus() }, [])
+  // After a save the form (and its Save button) is gone: hand focus to Next in the header.
+  useEffect(() => { if (saved) nextButton.current?.focus() }, [saved])
+
   const discardOk = () => !dirty || window.confirm('Discard the unsaved inspection?')
+  canClose.current = () => !saving && discardOk()
   const requestClose = () => { if (!saving && discardOk()) onClose() }
+  const goNext = () => { if (!saving && discardOk()) onNext() }
   const choose = (lotId: string, edit: boolean) => { if (discardOk()) { setChoice({ lotId, edit }); setError(null); setSaved('') } }
 
   const submit = async (lot: QualityBoardLot, payload: VerdictPayload, photos: { rework: File[]; reject: File[] }) => {
@@ -100,20 +128,19 @@ export function InspectionDrawer({ part, defects = DEFECTS, canInspect, onClose,
     } finally { setSaving(false) }
   }
 
-  return <Drawer label={`Inspect ${part.partNo}`} onClose={requestClose}>
+  return <>
     <header className={tw('q-dhead')}>
-      <span className={tw('machine-code-mark')}>{part.machineCode}</span>
       <div className={tw('q-dhead-title')}>
-        <small>{part.machineCode}-{part.assemblyCode} · {part.assemblyName}</small>
-        <h2>{part.partNo}</h2>
+        <small>{assemblyLabel(part.machineCode, part.assemblyCode)} · {part.assemblyName}</small>
+        <h2 ref={title} tabIndex={-1} className="outline-none">{part.partNo}</h2>
         <p>{part.partName}</p>
       </div>
       {locked ? <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{lockLabel(part)}</span> : <StatusBadge tone={STATUS_TONE[part.status]}>{part.status}</StatusBadge>}
+      {next && canInspect && <button ref={nextButton} type="button" className={tw('q-dnext')} title={`Next to inspect: ${next.partNo} · ${next.partName}`} onClick={goNext}>Next<SkipForward size={16} aria-hidden="true" /></button>}
       <button type="button" className={tw('q-close')} aria-label="Close inspection" onClick={requestClose}><X size={20} /></button>
     </header>
 
     <div className={tw('q-dbody')}>
-      {locked && <div className={tw('q-locked-banner')} role="status"><span><Lock size={18} aria-hidden="true" /></span><strong>{lockLabel(part)}</strong></div>}
       {saved && <p role="status" className={tw('q-saved')}><Stamp size={15} aria-hidden="true" />{saved}</p>}
 
       <div className={tw('q-dhero')}>
@@ -126,7 +153,7 @@ export function InspectionDrawer({ part, defects = DEFECTS, canInspect, onClose,
           <button type="button" className={tw('button button-primary q-touch')} disabled={!part.drawing} onClick={() => setViewing('drawing')}><FileText size={16} aria-hidden="true" />View drawing</button>
         </div>
         <dl className={tw('q-specs')}>
-          <div className={tw('q-spec-hero')}><dt>Quantity</dt><dd>{part.quantity}<small>pcs</small></dd></div>
+          <div className={tw('q-spec-hero')}><dt>Quantity</dt><dd>{part.quantity}<small>{part.units > 1 ? `pcs · ${part.quantity / part.units} × ${part.units} machines` : 'pcs'}</small></dd></div>
           <div><dt>Priority</dt><dd><PriorityBadge priority={part.priority} /></dd></div>
           <div><dt>Material</dt><dd>{part.material || '—'}</dd></div>
           <div><dt>Hardening</dt><dd>{part.hardening || '—'}</dd></div>
@@ -136,7 +163,7 @@ export function InspectionDrawer({ part, defects = DEFECTS, canInspect, onClose,
       </div>
 
       <section className={tw('q-dsection')} aria-label="Pieces">
-        <h3 className={tw('q-dsection-title')}><Boxes size={16} aria-hidden="true" />Pieces<span className={tw('count-chip')}>{Math.min(progress.ok, progress.required)} of {progress.required} OK</span></h3>
+        <h3 className={tw('q-dsection-title')}><Boxes size={16} aria-hidden="true" />Pieces</h3>
         <PieceStack totals={sumSegments([part])} size="lg" />
       </section>
 
@@ -181,5 +208,5 @@ export function InspectionDrawer({ part, defects = DEFECTS, canInspect, onClose,
     {viewing === 'drawing' && part.drawing && <PdfViewer attachment={part.drawing} onClose={() => setViewing(null)} />}
     {viewing === 'preview' && part.preview && <FilePreviewDialog attachment={part.preview} url={attachmentUrl(part.preview)} downloadable={false} onClose={() => setViewing(null)} />}
     {photo && <FilePreviewDialog attachment={{ name: photo.name, type: 'IMAGE' }} url={photo.url} downloadable={false} kind={{ kicker: 'INSPECTION PHOTO', label: 'Inspection photo' }} onClose={() => setPhoto(null)} />}
-  </Drawer>
+  </>
 }

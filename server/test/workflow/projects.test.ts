@@ -33,10 +33,12 @@ describe('Director projects', () => {
     expect(response.statusCode).toBe(200)
     expect((await test.app.inject({ method: 'POST', url: '/api/projects/6100/publish', headers: test.headers, payload: { revision: 2 } })).json().status).toBe('Active')
     const workspace = (await test.app.inject({ url: '/api/workspace', headers: designer })).json()
-    expect(workspace.machines).toEqual([{ code: '6100', name: ready.name, status: 'Active' }])
+    // Other teams see which client an order is for by its company, and nothing more of the client.
+    expect(workspace.machines).toEqual([{ code: '6100', name: ready.name, status: 'Active', company: 'Acme' }])
     expect(JSON.stringify(workspace)).not.toContain('alex@acme.test')
+    expect(JSON.stringify(workspace)).not.toContain('Alex')
     expect(test.db.getEvents()).toHaveLength(3)
-    expect(test.db.getNotifications()).toMatchObject([{ role: 'designer', kind: 'update', type: 'project-published', link: '/designer', machine_code: '6100', title: 'New project 6100 · Inspection Station' }])
+    expect(test.db.getNotifications()).toMatchObject([{ role: 'designer', kind: 'update', type: 'project-published', link: '/designer', machine_code: '6100', title: 'New project 6100 · #1 · Inspection Station' }])
     expect((await test.app.inject({ method: 'POST', url: '/api/projects/6100/complete', headers: test.headers, payload: { revision: 3 } })).json().status).toBe('Completed')
     expect(test.db.getNotifications().slice(1).map((notice) => [notice.role, notice.type])).toEqual([['designer', 'project-completed'], ['ppc', 'project-completed']])
   })
@@ -57,6 +59,9 @@ describe('Director projects', () => {
     const state = test.db.getState(); state.importedFiles['6101'] = { MFG: 'list.xlsx' }; test.db.setState(state)
     expect((await test.app.inject({ method: 'PATCH', url: '/api/projects/6101', headers: test.headers, payload: { ...ready, code: '6102', revision: 2, confirmCodeChange: true } })).statusCode).toBe(409)
     expect((await test.app.inject({ method: 'PATCH', url: '/api/projects/6101', headers: test.headers, payload: { ...ready, code: '6101', name: 'Updated machine', revision: 2 } })).statusCode).toBe(200)
+    // The project is order #1 of its model: the code change moved the model, the rename renamed it.
+    expect(test.db.getState().models).toEqual([expect.objectContaining({ code: '6101', name: 'Updated machine', serialPrefix: 'IS' })])
+    expect(test.db.getState().machines).toEqual([expect.objectContaining({ code: '6101', modelCode: '6101', orderNo: 1, serials: [1], name: 'Updated machine' })])
   })
   it('starts without automatic sample machines', () => { expect(emptyState().machines).toEqual([]); expect(emptyState().parts).toEqual([]) })
   it('creates and publishes atomically and compares client values independently of JSONB key order', async () => {

@@ -54,7 +54,7 @@ describe('adding a single part', () => {
       expect(saved.importedFiles['5069']).toBeUndefined()
       expect(saved.audit[0]).toMatchObject({ partId: part.id, role: 'Director', changes: [{ field: 'Part added', after: '5069-001-005' }] })
       expect(database.getEvents()).toHaveLength(1)
-      expect(database.getNotifications()).toMatchObject([{ role: 'designer', type: 'parts-added', link: '/designer', title: 'Parts added to 5069 · Bolt Press' }])
+      expect(database.getNotifications()).toMatchObject([{ role: 'designer', type: 'parts-added', link: '/designer', title: 'Parts added to Model 5069 · Bolt Press' }])
       expect(database.getNotifications()[0].body).toBe('director user added 1 part (5069-001-005). Attach PDF drawings to the MFG parts.')
 
       // A second part the same day refreshes the same notice.
@@ -71,7 +71,9 @@ describe('adding a single part', () => {
       const edit = (reason: string) => app.inject({ method: 'POST', url: '/api/parts/batch', headers: designer, payload: { sheet: 'Designer', parts: [{ ...part, partName: 'Guide pin, long' }], reason } })
       expect((await edit('')).json().error).toBe('Enter a reason before correcting partName on 5069-001-005.')
       expect((await edit('Name clarified')).statusCode).toBe(200)
-      expect(database.getState().parts.find((item) => item.id === part.id)).toMatchObject({ partName: 'Guide pin, long', revision: 2 })
+      // The model's part changes, and with it the order's copy.
+      expect(database.getState().designParts!.find((item) => item.id === part.id)).toMatchObject({ partName: 'Guide pin, long', revision: 2 })
+      expect(database.getState().parts.find((item) => item.designId === part.id)).toMatchObject({ partName: 'Guide pin, long', revision: 2 })
     } finally { await app.close() }
   })
 

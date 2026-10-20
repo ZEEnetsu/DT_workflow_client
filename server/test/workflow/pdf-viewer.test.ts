@@ -121,8 +121,10 @@ describe('server-only PDF views', () => {
     const part = state.json().parts[0]; part.ppc.route = 'Unassigned'
     const saved = await app.inject({ method: 'POST', url: '/api/parts/batch', headers: ppc, payload: { sheet: 'PPC', parts: [part], reason: 'Change route for test' } })
     expect(saved.statusCode).toBe(200); expect(saved.body).not.toContain('driveFileId')
+    // Drive copies belong to the order's part; the Designer's model part never carries them.
     const designer = await app.inject({ method: 'GET', url: '/api/workspace', headers: await signIn(app, 'designer') })
-    expect(designer.body).toContain(previewId)
+    expect(designer.body).not.toContain(previewId)
+    expect(database.getState().parts[0].drawing?.driveFileId).toBe(previewId)
   })
 
   it('retains original metadata and custom wording on public round-trips but rejects altered protected fields', async () => {

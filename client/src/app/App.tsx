@@ -1,4 +1,5 @@
 import { tw } from "../shared/styles/classes";
+import { orderLabel } from '../domain/orders'
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -12,21 +13,16 @@ import {
 import {
   BadgeCheck,
   Boxes,
-  ChevronDown,
+  Building2,
   ChevronRight,
-  ClipboardList,
   Factory,
-  HardHat,
   LayoutGrid,
-  ListChecks,
   Moon,
-  PackageCheck,
   PanelLeftClose,
   PanelLeftOpen,
-  ReceiptText,
   ShieldCheck,
   Sun,
-  Truck,
+  Wrench,
   X,
 } from "lucide-react";
 import { DirectorPage } from "../features/director/Director";
@@ -34,8 +30,11 @@ import { DirectorVendorsPage } from '../features/director/Vendors';
 import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
 import { PpcPage } from "../features/ppc/Ppc";
+import { DeliveriesPage } from "../features/ppc/Deliveries";
+import { MachiningPage } from "../features/ppc/Machining";
 import { QuotationPage } from "../features/ppc/Quotations";
 import { OrderPage } from "../features/ppc/Orders";
+import { QualityReturnsPage } from "../features/ppc/QualityReturns";
 import { VendorDetailPage, VendorListPage } from "../features/ppc/Vendors";
 import { LoginPage } from "../features/auth/Login";
 import { LegalPage } from "../features/auth/Legal";
@@ -43,11 +42,15 @@ import { AccountMenu } from "../features/auth/AccountMenu";
 import { NotificationBell } from "../features/notifications/NotificationBell";
 import { MigrationPage } from "../features/setup/Migration";
 import { QualityPage } from "../features/quality/QualityPage";
+import { AssemblyPage } from "../features/assembly/AssemblyPage";
+import { istToday } from "../domain/days";
+import { ppcNavCounts } from "../domain/ppc-stages";
 import { useAuth, type Role } from "../state/auth";
 import { MachinePicker } from "../shared/components/MachinePicker";
 import { BrandLockup } from "../shared/components/Brand";
 import { useScrollEdges } from "../shared/components/useScrollEdges";
 import { useDemo } from "../state/store";
+import { PpcNav, ppcPageOf } from "./ppc-nav";
 
 const blankRoles: { role: Role; label: string }[] = [
   { role: 'admin', label: 'Admin' }, { role: 'mechanist', label: 'Mechanist' }, { role: 'electrical', label: 'Electrical' },
@@ -131,28 +134,22 @@ function WorkspaceApp() {
   // The nav scrolls sideways below 850 px (see the sidebar-nav recipe).
   const navEdges = useScrollEdges(navRef, "(max-width: 850px)");
   const location = useLocation();
-  const { state, ready, loadError, refresh, notice, dismissNotice } = useDemo();
+  const { state, ready, loadError, refresh, notice, dismissNotice, scope } = useDemo();
   const isDesigner = location.pathname.startsWith("/designer");
   const inPpc = location.pathname.startsWith("/ppc");
   const [ppcOpen, setPpcOpen] = useState(inPpc);
   const blankSection = blankRoles.find(({ role }) => location.pathname === `/${role}`)?.label;
-  const isAssembly = profile?.user.roles.includes('assembly') ?? false;
+  const ppcPage = inPpc ? ppcPageOf(location.pathname) : undefined;
   const section = location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
     ? "Designer"
-    : location.pathname.includes("/vendors")
-      ? "Vendor directory"
-      : location.pathname.includes("/machinists")
-      ? "Machinists"
-      : location.pathname.includes("/quotations")
-        ? "Get quotation"
-        : location.pathname.includes("/orders")
-          ? "Order"
-          : "PPC");
+    : ppcPage?.item.label ?? "Production planning");
 
-  // Breadcrumb: Workspace › role area › page, with the page's own sidebar icon.
+  // Breadcrumb: Workspace › role area › (PPC stage ›) page, with the page's own sidebar icon.
   const area = inPpc ? "PPC" : isDesigner ? "Designer" : location.pathname.startsWith("/director") ? "Director" : undefined;
-  const crumb = location.pathname.startsWith("/director/vendors") ? "Vendor directory" : section === "PPC" ? "Production planning" : section;
-  const SectionIcon = { "Get quotation": ReceiptText, Order: PackageCheck, "Vendor directory": Truck, Machinists: HardHat, "Production planning": ListChecks, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Boxes }[crumb] ?? ShieldCheck;
+  const crumb = location.pathname.startsWith("/director/vendors") ? "Vendor directory" : section;
+  const SectionIcon = ppcPage?.item.icon ?? { "Vendor directory": Building2, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench }[crumb] ?? ShieldCheck;
+  // Quality returns covers every active machine, so the machine picker steps aside there.
+  const allMachines = location.pathname === "/ppc/quality-returns";
   // The bar sits on the page colour; once the page scrolls it gains an edge so content slides under cleanly.
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => setScrolled(false), [location.pathname]);
@@ -197,32 +194,12 @@ function WorkspaceApp() {
     root.setProperty("--theme-y", `${rect.top + rect.height / 2}px`);
     transitions.startViewTransition(apply);
   };
-  const unrouted = machineParts.filter(
-    (part) =>
-      part.kind === "MFG" && part.drawing && part.ppc.route === "Unassigned",
-  ).length;
-  // Vendor parts still needing an RFQ: no vendors chosen yet, or a chosen vendor not yet emailed.
-  const awaitingRfq = machineParts.filter((part) => {
-    const flow = part.ppc.vendor;
-    return (
-      part.kind === "MFG" &&
-      !!part.drawing &&
-      part.ppc.route === "Vendor" &&
-      !!flow &&
-      !flow.winningVendorCode &&
-      flow.sourcing !== "Direct" &&
-      (!flow.selectedVendorCodes.length ||
-        flow.selectedVendorCodes.some((code) => !flow.rfqSentTo?.[code]))
-    );
-  }).length;
-  const ordersToSend = machineParts.filter(
-    (part) =>
-      part.kind === "MFG" &&
-      part.drawing &&
-      part.ppc.route === "Vendor" &&
-      part.ppc.vendor?.winningVendorCode &&
-      !part.ppc.vendor.orderSentAt,
-  ).length;
+  // What waits at each PPC stage (Quality returns counts every active machine).
+  const ppcCounts = ppcNavCounts(state, istToday());
+  // An account whose only workspace is PPC gets the stages straight in the sidebar, without a PPC group to open.
+  const otherWorkspaces = canDesigner || has('projects:read') || has('vendors:create') || has('quality:read') || has('assembly:read') || has('legacy:migrate')
+    || blankRoles.some(({ role }) => profile?.user.roles.includes(role));
+  const ppcFlat = canPpc && !otherWorkspaces;
 
   if ((canDesigner || canPpc) && !ready) return <main className="grid min-h-dvh place-items-center bg-page p-5 text-ink" role="status">{loadError ? <div className="max-w-lg rounded-2xl bg-surface p-6 shadow-sm"><h1 className="text-xl font-semibold">Workspace unavailable</h1><p className="mt-2 text-sm text-danger-ink">{loadError}</p><button className="mt-4 rounded-xl bg-accent px-4 py-2 text-white" onClick={() => void refresh().catch(() => undefined)}>Retry</button></div> : 'Loading workspace…'}</main>;
   return (
@@ -265,8 +242,8 @@ function WorkspaceApp() {
             <Factory size={18} />
           </div>
           <div>
-            <span>MACHINE</span>
-            <strong>{state.selectedMachineCode}</strong>
+            <span>{scope === 'model' ? 'MODEL' : 'ORDER'}</span>
+            <strong>{!state.selectedMachineCode ? '—' : scope === 'model' ? state.selectedMachineCode : orderLabel(state.selectedMachineCode)}</strong>
           </div>
         </div>}
         <div
@@ -280,7 +257,7 @@ function WorkspaceApp() {
           className={tw("sidebar-nav")}
           aria-label="Primary navigation"
         >
-          <div className={tw("nav-label")}>WORKSPACES</div>
+          {!ppcFlat && <div className={tw("nav-label")}>WORKSPACES</div>}
           {canDesigner && <NavLink
             to="/designer"
             title="Designer"
@@ -298,80 +275,11 @@ function WorkspaceApp() {
               }
             </span>
           </NavLink>}
-          {canPpc && <button
-            type="button"
-            className={tw(`nav-link nav-group ${inPpc ? "nav-group-active" : ""}`)}
-            aria-expanded={ppcOpen}
-            aria-controls="ppc-nav"
-            title="PPC"
-            onClick={() => setPpcOpen((value) => !value)}
-          >
-            <ClipboardList size={18} />
-            <span>PPC</span>
-            <ChevronDown size={15} className={tw("nav-chevron")} />
-          </button>}
-          {canPpc && <div id="ppc-nav" className={tw("nav-sub")} data-open={ppcOpen}>
-            <div>
-              <NavLink
-                to="/ppc"
-                end
-                title="Production planning"
-                className={({ isActive }) =>
-                  tw(`nav-link nav-sublink ${isActive ? "active" : ""}`)
-                }
-              >
-                <ListChecks size={16} />
-                <span>Production planning</span>
-                <span className={tw("nav-count")}>{unrouted}</span>
-              </NavLink>
-              <NavLink
-                to="/ppc/quotations"
-                title="Get quotation"
-                className={({ isActive }) =>
-                  tw(`nav-link nav-sublink ${isActive ? "active" : ""}`)
-                }
-              >
-                <ReceiptText size={16} />
-                <span>Get quotation</span>
-                <span className={tw("nav-count")}>{awaitingRfq}</span>
-              </NavLink>
-              <NavLink
-                to="/ppc/orders"
-                title="Order"
-                className={({ isActive }) =>
-                  tw(`nav-link nav-sublink ${isActive ? "active" : ""}`)
-                }
-              >
-                <PackageCheck size={16} />
-                <span>Order</span>
-                <span className={tw("nav-count")}>{ordersToSend}</span>
-              </NavLink>
-              <NavLink
-                to="/ppc/vendors"
-                title="Vendors"
-                className={({ isActive }) =>
-                  tw(`nav-link nav-sublink ${isActive ? "active" : ""}`)
-                }
-              >
-                <Truck size={16} />
-                <span>Vendors</span>
-              </NavLink>
-              {has('machinists:read') && <NavLink
-                to="/ppc/machinists"
-                title="Machinists"
-                className={({ isActive }) =>
-                  tw(`nav-link nav-sublink ${isActive ? "active" : ""}`)
-                }
-              >
-                <HardHat size={16} />
-                <span>Machinists</span>
-              </NavLink>}
-            </div>
-          </div>}
+          {canPpc && <PpcNav flat={ppcFlat} open={ppcOpen} active={inPpc} counts={ppcCounts} has={has} onToggle={() => setPpcOpen((value) => !value)} pathname={location.pathname} userId={profile?.user.id} collapsed={sidebarCollapsed} />}
           {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
-          {has('vendors:create') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Truck size={17} /><span>Vendors</span></NavLink>}
+          {has('vendors:create') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Building2 size={17} /><span>Vendors</span></NavLink>}
           {has('quality:read') && <NavLink to="/quality" title="Quality" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><BadgeCheck size={17} /><span>Quality</span></NavLink>}
-          {isAssembly && <NavLink to="/assembly" title="Assembly" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Assembly</span></NavLink>}
+          {has('assembly:read') && <NavLink to="/assembly" title="Assembly" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Wrench size={17} /><span>Assembly</span></NavLink>}
           {blankRoles.filter(({ role }) => profile?.user.roles.includes(role)).map(({ role, label }) => (
             <NavLink
               className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}
@@ -406,11 +314,12 @@ function WorkspaceApp() {
       <div className={tw("main-frame")}>
         <header className={tw("topbar")} data-scrolled={scrolled}>
           <div className={tw("topbar-leading")}>
-            {(canDesigner || canPpc) && <MachinePicker />}
+            {(canDesigner || canPpc) && !allMachines && <MachinePicker />}
             <nav className={tw("topbar-breadcrumb")} aria-label="Breadcrumb">
               <span className={tw("crumb-icon")} aria-hidden="true"><SectionIcon size={15} /></span>
               <span>Workspace</span>
               {area && area !== crumb && <><ChevronRight size={14} className={tw("breadcrumb-slash")} aria-hidden="true" /><span>{area}</span></>}
+              {ppcPage && <><ChevronRight size={14} className={tw("breadcrumb-slash")} aria-hidden="true" /><span>{ppcPage.stage.label}</span></>}
               <ChevronRight size={14} className={tw("breadcrumb-slash")} aria-hidden="true" />
               <strong aria-current="page">{crumb}</strong>
             </nav>
@@ -434,12 +343,14 @@ function WorkspaceApp() {
             <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/deliveries" element={canPpc ? (state.machines.length ? <DeliveriesPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/machining" element={canPpc ? (state.machines.length ? <MachiningPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/quality-returns" element={has('quality.returns:write') ? (state.machines.length ? <QualityReturnsPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/vendors" element={canPpc ? <VendorListPage /> : <AccessDenied />} />
             <Route path="/ppc/vendors/:code" element={canPpc ? <VendorDetailPage /> : <AccessDenied />} />
             <Route path="/ppc/machinists" element={has('machinists:read') ? <MachinistsPage /> : <AccessDenied />} />
             <Route path="/quality" element={has('quality:read') ? <QualityPage /> : <AccessDenied />} />
-            {/* The Assembly board arrives in a later phase; until then the role keeps an empty page. */}
-            <Route path="/assembly" element={isAssembly ? <BlankWorkspace /> : <AccessDenied />} />
+            <Route path="/assembly" element={has('assembly:read') ? <AssemblyPage /> : <AccessDenied />} />
             {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={profile?.user.roles.includes(role) ? <BlankWorkspace /> : <AccessDenied />} />)}
             <Route path="/setup/migrate" element={has('legacy:migrate') ? <MigrationPage /> : <AccessDenied />} />
             <Route

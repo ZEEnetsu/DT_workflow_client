@@ -1,4 +1,5 @@
 import type { AppState, Attachment, Part, PartKind } from '../domain/types'
+import { modelCodeOf } from '../domain/orders'
 import { attachmentSizeError } from './attachment-upload'
 
 async function checked(response: Response) {
@@ -29,7 +30,7 @@ export interface ImportPreview {
 }
 export async function previewImport(machineCode: string, kind: PartKind, file: File): Promise<ImportPreview> {
   const form = new FormData(); form.append('file', file)
-  return checked(await fetch(`/api/machines/${encodeURIComponent(machineCode)}/imports/preview?kind=${kind}`, { method: 'POST', credentials: 'same-origin', body: form })).then((response) => response.json())
+  return checked(await fetch(`/api/models/${encodeURIComponent(modelCodeOf(machineCode))}/imports/preview?kind=${kind}`, { method: 'POST', credentials: 'same-origin', body: form })).then((response) => response.json())
 }
 export async function commitImport(id: string, reason: string) {
   return checked(await fetch(`/api/imports/${encodeURIComponent(id)}/commit`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })).then((response) => response.json())
@@ -49,8 +50,8 @@ export interface NewPart {
 }
 /** The machine's assemblies with their next free part numbers, for the Add part form. */
 export async function listAssemblies(machineCode: string): Promise<{ assemblies: AssemblyChoice[]; nextAssemblyCode: string | null }> {
-  return checked(await fetch(`/api/machines/${encodeURIComponent(machineCode)}/assemblies`, { credentials: 'same-origin' })).then((response) => response.json())
+  return checked(await fetch(`/api/models/${encodeURIComponent(modelCodeOf(machineCode))}/assemblies`, { credentials: 'same-origin' })).then((response) => response.json())
 }
 export async function createPart(machineCode: string, part: NewPart): Promise<{ part: Part }> {
-  return checked(await fetch(`/api/machines/${encodeURIComponent(machineCode)}/parts`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(part) })).then((response) => response.json())
+  return checked(await fetch(`/api/models/${encodeURIComponent(modelCodeOf(machineCode))}/parts`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(part) })).then((response) => response.json())
 }

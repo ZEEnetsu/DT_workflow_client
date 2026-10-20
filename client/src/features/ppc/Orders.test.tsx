@@ -7,6 +7,7 @@ import { OrderPage } from './Orders'
 import { DemoProvider } from '../../state/store'
 import { AuthProvider } from '../../state/auth'
 import { createSeedState } from '../../data/demo'
+import type { AppState } from '../../domain/types'
 
 // Seed: mfg-03 has vendors but no RFQ, mfg-04 has RFQs out without a winner, mfg-05 has a winning quotation.
 const profile = { user: { id: 'u', loginId: 'ppc', displayName: 'ppc user', roles: ['ppc' as const] }, permissions: ['parts:read', 'parts.planning:write', 'quotations:write', 'orders:send'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }], comingSoon: [] }
@@ -30,8 +31,8 @@ const setValue = async (control: HTMLInputElement | HTMLSelectElement, value: st
   })
 }
 
-async function render() {
-  const seed = createSeedState()
+async function render(change: (state: AppState) => AppState = (state) => state) {
+  const seed = change(createSeedState())
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/mail/status') return response({ mode: 'preview', redirectTo: null })
     if (url === '/api/parts/batch') return response({ parts: JSON.parse(String(init!.body)).parts, events: [] })
@@ -96,5 +97,24 @@ describe('Order page', () => {
     const batch = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/mail/order/batch')![1]!.body))
     expect(batch).toMatchObject({ machineCode: '5069', onlyPartIds: ['mfg-03', 'mfg-04'] })
     expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).toBeNull()
+  })
+
+  it('orders only the replaced pieces on a re-order, marked with its quantity', async () => {
+    // 5069-003-001 needs 2; Quality rejected 1, so its new order cycle covers 1 piece.
+    await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor!, orderQty: 1, reorder: { lotIds: ['l1'], startedAt: '2026-10-14T06:30:00.000Z', startedBy: 'Rahul Mehta' } } } } : part) }))
+    const reorder = row('5069-003-001')
+    expect(reorder.querySelectorAll('td')[4].textContent).toBe('1')
+    expect(reorder.querySelector('[title="Replaces 1 of 2 required"]')?.textContent).toBe('Re-order · 1 pc')
+    // Other parts order their full quantity, without the badge.
+    expect(row('5069-003-002').querySelectorAll('td')[4].textContent).toBe('8')
+    expect(row('5069-003-002').textContent).not.toContain('Re-order')
+
+    // The direct order prices the replaced piece only.
+    await act(async () => button('Direct order for 5069-003-001', reorder)!.click())
+    const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
+    expect(dialog.textContent).toContain('Re-order · 1 pc')
+    await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
+    expect(dialog.querySelector('tbody tr')!.querySelectorAll('td')[2].textContent).toBe('1')
+    expect(dialog.querySelector('tfoot')!.textContent).toContain('₹450')
   })
 })

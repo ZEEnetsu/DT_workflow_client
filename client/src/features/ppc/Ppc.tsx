@@ -1,4 +1,6 @@
 import { PartHistory } from '../../shared/components/HistoryChange';
+import { MachineQty } from "../../shared/components/ui";
+import { requiredPieces } from "../../domain/model";
 import { EmailHistory } from '../../shared/components/EmailRecordCard';
 import { tw } from "../../shared/styles/classes";
 import { emailPartIds } from '../../domain/mail';
@@ -6,21 +8,26 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   ArrowUpRight,
+  BadgeCheck,
   ClipboardList,
+  Cog,
   Factory,
   FileText,
   History,
   Mail,
   Pencil,
+  RotateCcw,
   Truck,
   Users,
   X,
 } from "lucide-react";
 import { demoUsers } from "../../data/demo";
+import { istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
+import { assemblyLabel, orderLabel } from "../../domain/orders";
+import { machiningState, ppcStatus } from "../../domain/ppc-stages";
 import {
   isDirect,
-  partStatus,
   unsentVendors,
   winningQuote,
 } from "../../domain/model";
@@ -35,9 +42,15 @@ import {
 } from "../../shared/sheet/SheetParts";
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
 import { useSheet } from "../../shared/sheet/useSheet";
+import { useAuth } from "../../state/auth";
 import { useDemo } from "../../state/store";
 import { ppcColumns } from "./columns";
-import type { Part, VendorFlow } from "../../domain/types";
+import { pcs, qualityStates, QUALITY_STATES, RETURN_TABS, returnBoard, returnProgress, sumSegments } from "../../domain/quality";
+import { QualityCell } from "./QualityCell";
+import { PieceStack } from "../quality/PieceBar";
+import { InspectorStamp } from "./ReturnCard";
+import { ReorderBadge } from "./ReorderBadge";
+import type { Part, PieceLedger, VendorFlow } from "../../domain/types";
 import {
   AttachmentButton,
   money,
@@ -52,22 +65,6 @@ import {
 
 type Panel = { kind: "part"; id: string } | { kind: "history" } | null;
 
-function statusTone(
-  part: Part,
-): "neutral" | "blue" | "green" | "amber" | "red" | "purple" {
-  const status = partStatus(part);
-  if (
-    status.includes("pending") ||
-    status === "Needs route" ||
-    status === "Material needed"
-  )
-    return "amber";
-  if (status === "Delayed") return "red";
-  if (status === "Delivered" || status === "Mechanist assigned") return "green";
-  if (part.ppc.route === "Vendor") return "purple";
-  return "blue";
-}
-
 function vendorSummary(flow: VendorFlow): string {
   if (flow.orderSentAt) return "Order sent";
   if (isDirect(flow))
@@ -79,15 +76,34 @@ function vendorSummary(flow: VendorFlow): string {
   return "Choose vendors";
 }
 
+/** An open Quality return: where it stands, linked to the Quality returns tab that lists the part. */
+function ReturnStep({ part }: { part: Part }) {
+  const { has } = useAuth();
+  const progress = returnProgress(part)!;
+  const text = <><RotateCcw size={14} /><span>{progress.status}</span></>;
+  return has("quality.returns:write")
+    ? <Link className={tw("next-step-link")} to={`/ppc/quality-returns?tab=${progress.tab}&q=${encodeURIComponent(part.partNo)}`} title={`${progress.status} · open in Quality returns`}>{text}</Link>
+    : <span className={tw("next-step-link next-step-text")} title={progress.status}>{text}</span>;
+}
+
+/** What In-house machining asks next for this part. */
+function machiningStep(part: Part): string {
+  const state = machiningState(part, istToday());
+  if (state.late) return "Chase late material";
+  if (state.toOrder) return "Order material";
+  if (state.awaiting) return "Awaiting material";
+  if (state.readyToAssign) return "Assign a machinist";
+  return `With ${part.ppc.material?.assignedMachinist}`;
+}
+
 /** Production planning filters: OR within a field, AND across fields. */
 const ppcFilterFields: FilterField<Part>[] = [
   { key: "assembly", label: "Assembly", values: (part) => part.assemblyName },
   { key: "priority", label: "Priority", values: (part) => part.priority, order: ["Urgent", "High", "Normal"] },
   { key: "route", label: "Route", values: (part) => part.ppc.route, order: ["Unassigned", "In-house", "Vendor"] },
-  { key: "status", label: "Status", values: (part) => partStatus(part), order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Direct order", "Ready to order", "Ordered", "In transit", "Delayed", "Delivered"] },
-  { key: "materialStatus", label: "Material status", values: (part) => part.ppc.route === "In-house" ? part.ppc.material?.status : "", order: ["Needed", "Ordered", "Received"] },
-  { key: "mechanist", label: "Mechanist", values: (part) => part.ppc.route === "In-house" ? part.ppc.material?.assignedMachinist : "" },
-  { key: "delivery", label: "Delivery status", values: (part) => part.ppc.route === "Vendor" ? part.ppc.vendor?.deliveryStatus : "", order: ["Not ordered", "Ordered", "In transit", "Delayed", "Delivered"] },
+  // Quality included: an open return, pieces with Quality, all OK, then the route and order status.
+  { key: "status", label: "Status", values: (part) => ppcStatus(part).label, order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Direct order", "Ready to order", "Ordered", "In transit", "Delayed", "Delivered", "With Quality · to inspect", "Return to confirm", "Rework · At vendor", "Rework · In transit", "Rework · Delayed", "Rework back · to inspect", "All OK"] },
+  { key: "quality", label: "Quality", values: qualityStates, order: QUALITY_STATES },
 ];
 
 export function PpcPage() {
@@ -121,14 +137,15 @@ export function PpcPage() {
   const selected = ready.find((part) => part.id === selectedId);
   const groups = groupPartsByAssembly(visible);
   const columns = useMemo(() => ppcColumns(state.machinists ?? []), [state.machinists]);
+  // Planning edits the route only; Deliveries and In-house machining edit the rest of the same PPC sheet.
+  const routeColumn = columns[0];
   const sheet = useSheet({
     sheet: "PPC",
     user: demoUsers.ppc,
     rows: groups.flatMap((group) => group.parts),
-    columns,
+    columns: [routeColumn],
+    allColumns: columns,
   });
-  const [routeColumn, ...materialColumns] = columns.slice(0, 7);
-  const orderColumns = columns.slice(7);
   const toggleRow = (id: string) =>
     setPanel(selectedId === id ? null : { kind: "part", id });
   // Close the panel on a machine switch, but keep one opened by a ?part= link on first load.
@@ -158,7 +175,7 @@ export function PpcPage() {
   return (
     <>
       <PageHeading
-        eyebrow={`OPERATIONS / ${machineCode}`}
+        eyebrow={`PPC / PLAN / ${orderLabel(machineCode)}`}
         title="Production planning"
         aside={
           <Link className={tw("button button-secondary")} to="/ppc/vendors">
@@ -242,15 +259,9 @@ export function PpcPage() {
                 <th>Material</th>
                 <th>Drawing</th>
                 <SheetHeader sheet={sheet} column={routeColumn} />
-                {materialColumns.map((column) => (
-                  <SheetHeader key={column.key} sheet={sheet} column={column} />
-                ))}
-                <th>Vendors</th>
-                <th className={tw("number-col")}>Vendor unit price</th>
-                {orderColumns.map((column) => (
-                  <SheetHeader key={column.key} sheet={sheet} column={column} />
-                ))}
+                <th>Next step</th>
                 <th>Current status</th>
+                <th>Quality</th>
                 <th className={tw("action-col")}>Action</th>
               </tr>
             </thead>
@@ -260,9 +271,9 @@ export function PpcPage() {
                   className={tw("assembly-group-row")}
                   key={`assembly-${group.key}`}
                 >
-                  <td colSpan={21}>
+                  <td colSpan={13}>
                     <span className={tw("assembly-group-code")}>
-                      {machineCode}-{group.code}
+                      {assemblyLabel(machineCode, group.code)}
                     </span>
                     <strong>{group.name}</strong>
                     <span>
@@ -301,7 +312,7 @@ export function PpcPage() {
                         <PriorityBadge priority={part.priority} />
                       </td>
                       <td className={tw("number-col quantity-cell")}>
-                        {part.quantity}
+                        <MachineQty total={requiredPieces(part)} perMachine={part.quantity} units={part.units ?? 1} />
                       </td>
                       <td>{part.material}</td>
                       <td>
@@ -315,54 +326,51 @@ export function PpcPage() {
                         part={part}
                         column={routeColumn}
                       />
-                      {materialColumns.map((column) => (
-                        <SheetCell
-                          key={column.key}
-                          sheet={sheet}
-                          part={part}
-                          column={column}
-                        />
-                      ))}
                       <td>
-                        {part.ppc.route === "Vendor" && part.ppc.vendor ? (
+                        {part.ppc.route === "In-house" ? (
+                          <Link
+                            className={tw("next-step-link")}
+                            to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}
+                            title={`${machiningStep(part)} · open in In-house machining`}
+                          >
+                            <Cog size={14} /><span>{machiningStep(part)}</span>
+                          </Link>
+                        ) : returnProgress(part) ? (
+                          <ReturnStep part={part} />
+                        ) : part.ppc.route === "Vendor" && part.ppc.vendor?.orderSentAt ? (
+                          <Link
+                            className={tw("next-step-link")}
+                            to={`/ppc/deliveries?part=${encodeURIComponent(part.id)}`}
+                            title="Open in Deliveries"
+                          >
+                            <Truck size={14} /><span>{part.ppc.vendor.deliveryStatus === "Delivered" ? "Delivered" : "Track delivery"}</span>
+                          </Link>
+                        ) : part.ppc.route === "Vendor" && part.ppc.vendor ? (
                           <button
-                            className={tw("attachment-link")}
+                            className={tw("next-step-link")}
                             type="button"
                             onClick={() =>
                               setPanel({ kind: "part", id: part.id })
                             }
                             title="Open vendor sourcing"
                           >
-                            <Truck size={14} /> {vendorSummary(part.ppc.vendor)}
+                            <Truck size={14} /><span>{vendorSummary(part.ppc.vendor)}</span>
                           </button>
                         ) : (
                           <span className={tw("muted-cell")}>
-                            {sheet.candidateOf(part).ppc.route === "Vendor"
+                            {sheet.candidateOf(part).ppc.route !== part.ppc.route
                               ? "Save route first"
-                              : "—"}
+                              : "Choose a route"}
                           </span>
                         )}
                       </td>
-                      <td className={tw("number-col")}>
-                        {part.ppc.route === "Vendor" &&
-                        part.ppc.vendor?.orderSentAt ? (
-                          money(winningQuote(part.ppc.vendor)?.price)
-                        ) : (
-                          <span className={tw("muted-cell")}>—</span>
-                        )}
-                      </td>
-                      {orderColumns.map((column) => (
-                        <SheetCell
-                          key={column.key}
-                          sheet={sheet}
-                          part={part}
-                          column={column}
-                        />
-                      ))}
                       <td>
-                        <StatusBadge tone={statusTone(part)}>
-                          {partStatus(part)}
+                        <StatusBadge tone={ppcStatus(part).tone}>
+                          {ppcStatus(part).label}
                         </StatusBadge>
+                      </td>
+                      <td>
+                        <QualityCell part={part} />
                       </td>
                       <td className={tw("action-col")}>
                         <RowButton
@@ -450,7 +458,7 @@ function RowButton({
   );
 }
 
-/** Row workspace: vendor sourcing summary with links to Get quotation and Order, emails and part history. */
+/** Row workspace: vendor sourcing summary with links to Get quotation, Purchase orders and Deliveries, emails and part history. */
 function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
   const { state } = useDemo();
   const flow = part.ppc.vendor;
@@ -471,7 +479,7 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
             {part.partNo} <span>· {part.partName}</span>
           </h2>
           <p>
-            {part.assemblyName} · {part.quantity} required · {part.material}
+            {part.assemblyName} · {requiredPieces(part)} required{(part.units ?? 1) > 1 ? ` (${part.quantity} × ${part.units} machines)` : ''} · {part.material}
           </p>
         </div>
         <button
@@ -493,6 +501,7 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
             <div>
               <h3>Vendor sourcing</h3>
             </div>
+            <ReorderBadge part={part} />
             <StatusBadge tone={flow.orderSentAt ? "green" : "purple"}>
               {vendorSummary(flow)}
             </StatusBadge>
@@ -574,11 +583,30 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
             >
               Get quotation <ArrowUpRight size={15} />
             </Link>
-            <Link className={tw("button button-primary")} to="/ppc/orders">
-              Order <ArrowUpRight size={15} />
+            <Link className={tw(`button ${flow.orderSentAt ? "button-secondary" : "button-primary"}`)} to="/ppc/orders">
+              Purchase orders <ArrowUpRight size={15} />
             </Link>
+            {flow.orderSentAt && (
+              <Link className={tw("button button-primary")} to={`/ppc/deliveries?part=${encodeURIComponent(part.id)}`}>
+                Deliveries <ArrowUpRight size={15} />
+              </Link>
+            )}
           </div>
         </div>
+      )}
+
+      {/* The server sends a ledger only once pieces reached Quality: a withdrawn delivery is no inspection. */}
+      {part.quality?.ledger && (
+        <InspectionSummary
+          part={part}
+          ledger={part.quality.ledger}
+          onReturnsPage={state.machines.some(
+            (machine) => machine.code === part.machineCode && machine.status === "Active",
+          )}
+        />
+      )}
+      {!!part.ppc.vendorHistory?.length && (
+        <EarlierOrders part={part} vendorName={vendorName} />
       )}
 
       {!!emailLog.length && (
@@ -592,5 +620,120 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
       )}
       <PartHistory state={state} part={part} />
     </section>
+  );
+}
+
+/** Where the part's pieces stand with Quality, the latest verdict, and the way to Quality returns. */
+function InspectionSummary({
+  part,
+  ledger,
+  onReturnsPage,
+}: {
+  part: Part;
+  ledger: PieceLedger;
+  onReturnsPage: boolean;
+}) {
+  const latest = (part.quality?.lots ?? [])
+    .filter((lot) => !lot.voidedAt && lot.verdict)
+    .sort((a, b) => b.round - a.round)[0];
+  const reorder = ledger.reordered + Math.max(0, ledger.shortfall);
+  // Every open item, PPC's own step first.
+  const open = [
+    { count: ledger.reworkToConfirm + ledger.rejectToConfirm, text: "returned by Quality to confirm" },
+    { count: ledger.atVendor, text: "at the vendor for rework" },
+    { count: reorder, text: "to re-order" },
+    { count: ledger.awaiting, text: "waiting for inspection" },
+  ].filter((item) => item.count > 0);
+  // The link opens the first Quality returns tab that lists the part; pieces awaiting a first inspection are on none.
+  const board = returnBoard([part]);
+  const tab = onReturnsPage ? RETURN_TABS.find((key) => board[key].length > 0) : undefined;
+
+  return (
+    <div className={tw("flow-section")}>
+      <div className={tw("flow-heading")}>
+        <div className={tw("flow-icon green")}>
+          <BadgeCheck size={19} />
+        </div>
+        <div>
+          <h3>Inspection</h3>
+        </div>
+        <StatusBadge tone={ledger.ok >= ledger.required ? "green" : "neutral"}>
+          OK {Math.max(0, Math.min(ledger.ok, ledger.required))}/{ledger.required}
+        </StatusBadge>
+      </div>
+      <div className={tw("qr-panel-body")}>
+        <PieceStack totals={sumSegments([{ ledger }])} size="lg" />
+        {latest?.verdict && <InspectorStamp verdict={latest.verdict} />}
+        <div className={tw("order-strip")}>
+          <div>
+            <strong>
+              {open.length
+                ? open.map((item) => `${pcs(item.count)} ${item.text}`).join(" · ")
+                : "No returns open"}
+            </strong>
+          </div>
+          {tab && (
+            <Link
+              className={tw("button button-secondary")}
+              to={`/ppc/quality-returns?tab=${tab}&q=${encodeURIComponent(part.partNo)}`}
+            >
+              Quality returns <ArrowUpRight size={15} />
+            </Link>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Orders a re-order replaced, kept for history: vendor and PO, pieces, when and why. */
+function EarlierOrders({
+  part,
+  vendorName,
+}: {
+  part: Part;
+  vendorName: (code: string) => string;
+}) {
+  const history = [...(part.ppc.vendorHistory ?? [])].reverse();
+  return (
+    <div className={tw("flow-section")}>
+      <div className={tw("flow-heading")}>
+        <div className={tw("flow-icon purple")}>
+          <History size={19} />
+        </div>
+        <div>
+          <h3>Earlier orders</h3>
+        </div>
+        <span className={tw("count-chip")}>{history.length}</span>
+      </div>
+      <ol className={tw("qr-history")}>
+        {history.map((order, index) => (
+          <li
+            key={`${order.flow.poNumber ?? order.archivedAt}-${index}`}
+            className={tw("qr-history-row")}
+          >
+            <div>
+              <strong>
+                {order.flow.winningVendorCode
+                  ? vendorName(order.flow.winningVendorCode)
+                  : "No vendor"}
+              </strong>
+              <small>{order.flow.poNumber ?? "No PO number"}</small>
+            </div>
+            <div>
+              <strong>{pcs(order.flow.orderQty ?? requiredPieces(part))}</strong>
+              <small>{order.flow.reorder ? "Re-order" : "First order"}</small>
+            </div>
+            <div>
+              <strong>{shortDate(order.archivedAt)}</strong>
+              <small>by {order.archivedBy}</small>
+            </div>
+            <StatusBadge tone={order.reason === "Quality reject" ? "red" : "amber"}>
+              {order.reason}
+            </StatusBadge>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

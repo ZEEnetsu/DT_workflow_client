@@ -23,6 +23,8 @@ const flush = async () => { await act(async () => { await new Promise((resolve) 
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  // A machine picked in an earlier test would win over the workspace's selection.
+  window.localStorage.clear()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -59,6 +61,16 @@ describe('notification bell', () => {
     expect(host.querySelector('[data-testid="where"]')!.textContent).toBe(`/ppc/quotations|${second.code}`)
     expect(host.querySelector('#notification-panel')).toBeNull()
     expect(button('Notifications').getAttribute('aria-label')).toBe('Notifications, 1 unread')
+  })
+
+  it('keeps the selected machine for notices about pages that cover every machine', async () => {
+    const returns = item('n4', { type: 'quality-return', severity: 'warning', title: `Quality returns on ${second.code}`, link: '/ppc/quality-returns', machineCode: second.code })
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => String(url).startsWith('/api/notifications') ? (init?.method === 'POST' ? response({ ok: true }) : response({ unread: 1, items: [returns] })) : response(seed))
+    await render(profile(['ppc']), fetcher)
+    await act(async () => button('Notifications').click())
+    await act(async () => button(`Quality returns on ${second.code}`).click())
+    await flush()
+    expect(host.querySelector('[data-testid="where"]')!.textContent).toBe(`/ppc/quality-returns|${first.code}`)
   })
 
   it('marks everything read at once', async () => {

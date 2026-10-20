@@ -1,130 +1,176 @@
-import { useMemo, useState } from 'react'
-import { BadgeCheck, Lock, RefreshCw, ScanSearch, ShieldX, Wrench } from 'lucide-react'
-import { boardSections, isLocked, okProgress, QUALITY_STATUSES, qualityKpis, SEGMENT_LABEL, type MachineSection, type SegmentKey } from '../../domain/quality'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronsDownUp, ChevronsUpDown, LayoutList, List, RefreshCw } from 'lucide-react'
+import {
+  boardSections, inspectQueue, inTab, istToday, machineSummaries, okProgress, QUALITY_TABS, sumSegments, TAB_LABEL,
+  type MachineSummary, type QualityTab,
+} from '../../domain/quality'
 import type { QualityBoard, QualityBoardPart } from '../../domain/types'
 import { getQualityBoard } from '../../lib/quality-api'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { ListHeader } from '../../shared/components/ListHeader'
-import { PageHeading, SearchBox, StatCard } from '../../shared/components/ui'
+import { PageHeading, SearchBox } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
 import { InspectionDrawer } from './InspectionDrawer'
-import { OkRing, QualityAssemblyCard } from './QualityAssemblyCard'
+import { MachineSwitcher } from './MachineSwitcher'
+import { assemblyKey, machineKey, QualitySheet } from './QualitySheet'
+import { assemblyLabel } from '../../domain/orders'
+import { useQualityView, type Density } from './useQualityView'
 
-const LEGEND: SegmentKey[] = ['ok', 'awaiting', 'rework', 'reject', 'pending']
-
-const qualityFilterFields = (board: QualityBoard | null): FilterField<QualityBoardPart>[] => {
-  const machineNames = new Map(board?.machines.map((machine) => [machine.code, machine.name]))
-  const assemblyNames = new Map(board?.parts.map((part) => [`${part.machineCode}-${part.assemblyCode}`, part.assemblyName]))
+const qualityFilterFields = (parts: readonly QualityBoardPart[]): FilterField<QualityBoardPart>[] => {
+  const assemblies = new Map(parts.map((part) => [`${part.machineCode}:${part.assemblyCode}`, `${assemblyLabel(part.machineCode, part.assemblyCode)} · ${part.assemblyName}`]))
   return [
-    { key: 'machine', label: 'Machine', values: (part) => part.machineCode, format: (code) => machineNames.has(code) ? `${code} · ${machineNames.get(code)}` : code },
-    { key: 'assembly', label: 'Assembly', values: (part) => `${part.machineCode}-${part.assemblyCode}`, format: (key) => assemblyNames.has(key) ? `${key} · ${assemblyNames.get(key)}` : key },
-    { key: 'status', label: 'Status', values: (part) => part.status, order: QUALITY_STATUSES },
+    { key: 'assembly', label: 'Assembly', values: (part) => `${part.machineCode}:${part.assemblyCode}`, format: (key) => assemblies.get(key) ?? key },
     { key: 'priority', label: 'Priority', values: (part) => part.priority, order: ['Urgent', 'High', 'Normal'] },
+    { key: 'vendor', label: 'Vendor', values: (part) => part.vendorName ?? '' },
   ]
 }
 const matches = (part: QualityBoardPart, query: string) => !query
-  || `${part.partNo} ${part.partName} ${part.machineCode}-${part.assemblyCode} ${part.assemblyName} ${part.vendorName ?? ''} ${part.material}`.toLowerCase().includes(query)
+  || `${part.partNo} ${part.partName} ${assemblyLabel(part.machineCode, part.assemblyCode)} ${part.assemblyName} ${part.vendorName ?? ''} ${part.material}`.toLowerCase().includes(query)
+const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 
-/** One active machine: a bold band with its OK ring and counts, then its assembly cards. */
-function MachineBoard({ section, isOpen, onToggle, onOpenPart }: { section: MachineSection; isOpen: (key: string, hot: boolean) => boolean; onToggle: (key: string, open: boolean) => void; onOpenPart: (partId: string) => void }) {
-  const progress = okProgress(section.parts)
-  const toInspect = section.parts.filter((part) => part.status === 'To inspect').length
-  const locked = section.parts.filter(isLocked).length
-  return <section className={tw('q-machine')} aria-labelledby={`q-machine-${section.code}`}>
-    <header className={tw('q-machine-band')}>
-      <span className={tw('q-band-mark')}>{section.code}</span>
-      <div className={tw('q-band-title')}><small>MACHINE</small><h2 id={`q-machine-${section.code}`}>{section.name}</h2></div>
-      <div className={tw('q-band-chips')}>
-        <span className={tw('q-band-chip')}><b>{section.parts.length}</b>{section.parts.length === 1 ? 'part' : 'parts'}</span>
-        <span className={tw('q-band-chip')}><b>{section.assemblies.length}</b>{section.assemblies.length === 1 ? 'assembly' : 'assemblies'}</span>
-        {toInspect > 0 && <span className={tw('q-band-hot')}><ScanSearch size={13} aria-hidden="true" /><b>{toInspect}</b>to inspect</span>}
-        {locked > 0 && <span className={tw('q-band-chip')}><Lock size={12} aria-hidden="true" /><b>{locked}</b>locked</span>}
-      </div>
-      <OkRing ok={progress.ok} total={progress.required} tone="band" />
-    </header>
-    {section.assemblies.length
-      ? <div className={tw('q-assemblies')}>{section.assemblies.map((assembly) => {
-        const open = isOpen(assembly.key, assembly.parts.some((part) => part.status === 'To inspect'))
-        return <QualityAssemblyCard key={assembly.key} assembly={assembly} open={open} onToggle={() => onToggle(assembly.key, !open)} onOpenPart={onOpenPart} />
-      })}</div>
-      : <p className={tw('q-empty')}>No drawing-ready MFG parts on this machine yet.</p>}
-  </section>
+/** Queue tabs, one per piece-bar colour: the only way to narrow the sheet by status. Counts are parts in scope after search and filters. */
+function QueueTabs({ tab, counts, onChange }: { tab: QualityTab; counts: Record<QualityTab, number>; onChange: (tab: QualityTab) => void }) {
+  return <div className={tw('q-tabs')} role="tablist" aria-label="Inspection queues">{QUALITY_TABS.map((key) =>
+    <button key={key} type="button" role="tab" aria-selected={tab === key} aria-controls="q-sheet" className={tw('qr-tab')} onClick={() => onChange(key)}>
+      {key !== 'all' && <i className={tw(`q-dot q-seg-${key}`)} aria-hidden="true" />}{TAB_LABEL[key]}<span className={tw(`qr-tab-count ${counts[key] && key !== 'all' ? `q-tone-${key}` : 'qr-tone-none'}`)}>{counts[key]}</span>
+    </button>)}
+  </div>
+}
+
+function DensityToggle({ density, onChange }: { density: Density; onChange: (density: Density) => void }) {
+  return <div className={tw('q-density')} role="group" aria-label="Row density">
+    <button type="button" aria-pressed={density === 'comfortable'} onClick={() => onChange('comfortable')} title="Rows with part pictures"><LayoutList size={15} aria-hidden="true" />Comfortable</button>
+    <button type="button" aria-pressed={density === 'compact'} onClick={() => onChange('compact')} title="Short rows without pictures"><List size={15} aria-hidden="true" />Compact</button>
+  </div>
 }
 
 /**
- * Quality's inspection board across every active machine: KPIs, then machines, assemblies and part
- * tiles. A tile opens the inspection drawer; delivered lots get their OK / Rework / Reject verdict there.
+ * Quality's inspection sheet across every active machine: a pipeline band, a machine rail and one sheet
+ * grouped by machine and assembly. A row opens the inspection drawer, which walks the inspect queue.
  */
 export function QualityPage() {
-  const { has } = useAuth()
+  const { has, profile } = useAuth()
   const [busy, setBusy] = useState(false)
   const board = useLiveQuery(getQualityBoard, { busy })
+  const [view, setView] = useQualityView(profile?.user.id)
   const [search, setSearch] = useState('')
-  const [openId, setOpenId] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [open, setOpen] = useState<{ id: string; byNext: boolean } | null>(null)
+  // Folds made while searching or filtering last until the search or filters change.
+  const [narrowFolds, setNarrowFolds] = useState<Record<string, boolean>>({})
+  const sheet = useRef<HTMLElement>(null)
   const data = board.data
   const parts = useMemo(() => data?.parts ?? [], [data])
-  const fields = useMemo(() => qualityFilterFields(data), [data])
+  const machines = useMemo(() => data?.machines ?? [], [data])
+  const machine = view.machine !== 'all' && data && !machines.some((item) => item.code === view.machine) ? 'all' : view.machine
+  const scoped = useMemo(() => machine === 'all' ? parts : parts.filter((part) => part.machineCode === machine), [parts, machine])
   const query = search.trim().toLowerCase()
-  const searched = useMemo(() => parts.filter((part) => matches(part, query)), [parts, query])
+  const searched = useMemo(() => scoped.filter((part) => matches(part, query)), [scoped, query])
+  const fields = useMemo(() => qualityFilterFields(scoped), [scoped])
   const filters = useListFilters(fields, searched)
-  const visible = filters.apply(searched)
-  const narrowed = !!query || filters.active > 0
-  const sections = boardSections(data?.machines ?? [], visible).filter((section) => !narrowed || section.parts.length)
-  const kpis = qualityKpis(parts)
-  const required = okProgress(parts).required
-  const selected = parts.find((part) => part.id === openId)
-  // Assemblies with work waiting open by default, and every match opens while searching or filtering.
-  const isOpen = (key: string, hot: boolean) => expanded[key] ?? (narrowed || hot)
-  const closeDrawer = () => { setOpenId(null); setBusy(false) }
+  const tabBase = filters.apply(searched)
+  const visible = tabBase.filter((part) => inTab(part, view.tab))
+  const narrowed = !!query || filters.active > 0 || view.tab !== 'all'
+  const signature = `${query}|${JSON.stringify(filters.selected)}|${view.tab}|${machine}`
+  useEffect(() => { setNarrowFolds({}) }, [signature])
 
-  const heading = <PageHeading eyebrow="QUALITY / INSPECTION" title="Quality inspection" aside={data && <button type="button" className={tw('button button-secondary q-touch')} disabled={board.loading} onClick={() => void board.refresh()} title={board.updatedAt ? `Updated ${board.updatedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : undefined}>
-    <RefreshCw size={15} aria-hidden="true" className={board.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
-  </button>} />
+  const summaries = useMemo(() => machineSummaries(machines, parts), [machines, parts])
+  const allSummary: MachineSummary = { code: 'all', name: 'All orders', parts: parts.length, toInspect: parts.filter((part) => part.status === 'To inspect').length, totals: sumSegments(parts), ...okProgress(parts) }
+  // Matches per machine across every machine, so the machine list shows where the search hits.
+  let machineMatches: Map<string, number> | undefined
+  if (narrowed) {
+    machineMatches = new Map()
+    for (const part of filters.apply(parts.filter((item) => matches(item, query)))) if (inTab(part, view.tab)) machineMatches.set(part.machineCode, (machineMatches.get(part.machineCode) ?? 0) + 1)
+  }
+
+  const scopeMachines = machine === 'all' ? machines : machines.filter((item) => item.code === machine)
+  const sections = boardSections(scopeMachines, visible).filter((section) => !narrowed || section.parts.length)
+  const counts = Object.fromEntries(QUALITY_TABS.map((key) => [key, tabBase.filter((part) => inTab(part, key)).length])) as Record<QualityTab, number>
+  const queue = inspectQueue(scoped, { machineCode: machine === 'all' ? undefined : machine })
+  const selected = open ? parts.find((part) => part.id === open.id) : undefined
+  const next = selected ? inspectQueue(parts, { machineCode: selected.machineCode, exclude: selected.id })[0] : undefined
+  const today = istToday()
+
+  const isOpen = (key: string, hot: boolean) => narrowed ? narrowFolds[key] ?? true : view.expanded[key] ?? hot
+  const toggle = (key: string, value: boolean) => narrowed
+    ? setNarrowFolds((current) => ({ ...current, [key]: value }))
+    : setView((current) => ({ expanded: { ...current.expanded, [key]: value } }))
+  const groupKeys = sections.flatMap((section) => [...(machine === 'all' ? [machineKey(section.code)] : []), ...section.assemblies.map((assembly) => assemblyKey(assembly.key))])
+  const foldAll = (value: boolean) => {
+    const all = Object.fromEntries(groupKeys.map((key) => [key, value]))
+    if (narrowed) setNarrowFolds((current) => ({ ...current, ...all }))
+    else setView((current) => ({ expanded: { ...current.expanded, ...all } }))
+  }
+  const pickTab = (tab: QualityTab) => setView({ tab })
+
+  const openPart = (id: string, byNext = false) => setOpen({ id, byNext })
+  const closeDrawer = () => {
+    const last = selected
+    setOpen(null); setBusy(false)
+    if (!last) return
+    // Unfold the groups of the last part, then put focus back on its row.
+    if (!narrowed) setView((current) => ({ expanded: { ...current.expanded, [machineKey(last.machineCode)]: true, [assemblyKey(`${last.machineCode}-${last.assemblyCode}`)]: true } }))
+    requestAnimationFrame(() => sheet.current?.querySelector<HTMLElement>(`[data-open-part="${last.id}"]`)?.focus())
+  }
+
+  // "/" jumps to the sheet search from anywhere on the page.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || document.querySelector('[aria-modal="true"]')) return
+      const input = sheet.current?.querySelector<HTMLInputElement>('input')
+      if (input) { event.preventDefault(); input.focus() }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  const heading = <PageHeading eyebrow="QUALITY / INSPECTION" title="Quality inspection" aside={data && <div className="flex flex-wrap items-center gap-2">
+    <DensityToggle density={view.density} onChange={(density) => setView({ density })} />
+    <button type="button" className={tw('button button-secondary q-touch')} disabled={board.loading} onClick={() => void board.refresh()} title={board.updatedAt ? `Updated ${board.updatedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : undefined}>
+      <RefreshCw size={15} aria-hidden="true" className={board.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
+    </button>
+  </div>} />
 
   if (!data) return <>
     {heading}
     {board.error
       ? <section className={`${tw('surface')} p-8 text-center`}><p role="alert" className="text-sm text-danger-ink">{board.error}</p><button type="button" className={`${tw('button button-secondary q-touch')} mt-4`} onClick={() => void board.refresh()}><RefreshCw size={15} aria-hidden="true" />Try again</button></section>
       : <div className="grid gap-4" role="status" aria-label="Loading quality board">
-        <div className={tw('q-kpis')}>{Array.from({ length: 5 }, (_, index) => <div key={index} className="h-[143px] animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />)}</div>
-        <div className="h-48 animate-pulse rounded-3xl bg-surface-soft motion-reduce:animate-none" />
+        <div className="h-18 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />
+        <div className="h-96 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />
       </div>}
   </>
 
   return <>
     {heading}
-    <div className={tw('q-kpis')}>
-      <StatCard icon={<ScanSearch size={19} />} label="To inspect" value={kpis.toInspect} detail="Parts with a lot waiting" tone="blue" animatedPending />
-      <StatCard icon={<BadgeCheck size={19} />} label="Approved pieces" value={kpis.approved} detail={`Of ${required} required`} tone="green" />
-      <StatCard icon={<Wrench size={19} />} label="Rework pieces" value={kpis.rework} detail="With PPC or at the vendor" tone="amber" />
-      <StatCard icon={<ShieldX size={19} />} label="Reject pieces" value={kpis.reject} detail="With PPC or re-ordered" tone="red" />
-      <StatCard icon={<Lock size={19} />} label="Locked parts" value={kpis.locked} detail="Not delivered yet" tone="purple" />
-    </div>
-
-    <section className={tw('surface q-list')}>
-      <ListHeader
-        title="Inspection board"
-        count={parts.length}
-        search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no., name, assembly or vendor" />}
-        filters={filters}
-        meta={<>
-          <span><b>{visible.length}</b> of {parts.length} parts · {sections.length} {sections.length === 1 ? 'machine' : 'machines'}</span>
-          <ul className={tw('q-legend')} aria-label="Piece colours">{LEGEND.map((key) => <li key={key}><i className={tw(`q-dot q-seg-${key}`)} aria-hidden="true" />{SEGMENT_LABEL[key]}</li>)}</ul>
-        </>}
-      />
-    </section>
     {board.error && <p role="alert" className={tw('inline-error')}>{board.error}</p>}
 
-    {sections.map((section) => <MachineBoard key={section.code} section={section} isOpen={isOpen} onOpenPart={setOpenId}
-      onToggle={(key, open) => setExpanded((current) => ({ ...current, [key]: open }))} />)}
-    {!sections.length && <div className={`${tw('surface')} ${tw('empty-table')}`}>{narrowed
-      ? <>No parts match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></>
-      : 'No active machines.'}</div>}
+    <MachineSwitcher all={allSummary} machines={summaries} selected={machine} matches={machineMatches} next={queue[0]} waiting={queue.length}
+      onSelect={(code) => setView({ machine: code })} onStart={() => queue[0] && openPart(queue[0].id)} />
+    <section ref={sheet} id="q-sheet" className={tw('surface table-surface q-sheet-card')} aria-label="Inspection sheet">
+      <ListHeader
+        title="Inspection sheet"
+        count={scoped.length}
+        tabs={<QueueTabs tab={view.tab} counts={counts} onChange={pickTab} />}
+        search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no., name, assembly or vendor  ( / )" />}
+        filters={filters}
+        meta={<>
+          {narrowed ? <span><b>{visible.length}</b> of {scoped.length} parts</span> : <span />}
+          {groupKeys.length > 0 && <span className="inline-flex items-center gap-3">
+            <button type="button" className={tw('text-link')} onClick={() => foldAll(true)}><ChevronsUpDown size={14} aria-hidden="true" className="mr-1 inline align-[-2px]" />Expand all</button>
+            <button type="button" className={tw('text-link')} onClick={() => foldAll(false)}><ChevronsDownUp size={14} aria-hidden="true" className="mr-1 inline align-[-2px]" />Collapse all</button>
+          </span>}
+        </>}
+      />
+      {sections.length > 0 && <QualitySheet sections={sections} showMachines={machine === 'all'} density={view.density} openId={open?.id ?? null} today={today} isOpen={isOpen} onToggle={toggle} onOpen={(id) => openPart(id)} />}
+      {!sections.length && <div className={tw('empty-table')}>{narrowed
+        ? <>No parts match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear(); pickTab('all') }}>Clear search, filters and queue</button></>
+        : machines.length ? 'No drawing-ready MFG parts on this machine yet.' : 'No active machines.'}</div>}
+    </section>
 
-    {selected && <InspectionDrawer key={selected.id} part={selected} defects={data.defects?.length ? data.defects : undefined} canInspect={has('quality:inspect')} onClose={closeDrawer} onBusy={setBusy} onStale={() => void board.refresh()}
-      onSaved={(part) => board.replace((current) => ({ ...current, parts: current.parts.map((item) => item.id === part.id ? part : item) }))} />}
+    {selected && <InspectionDrawer part={selected} arrivedByNext={open!.byNext} next={next} onNext={() => next && openPart(next.id, true)}
+      defects={data.defects?.length ? data.defects : undefined} canInspect={has('quality:inspect')} onClose={closeDrawer} onBusy={setBusy} onStale={() => void board.refresh()}
+      onSaved={(part) => board.replace((current: QualityBoard) => ({ ...current, parts: current.parts.map((item) => item.id === part.id ? part : item) }))} />}
   </>
 }

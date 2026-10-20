@@ -3,7 +3,9 @@ import type pg from 'pg'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { readState } from '../application/state.js'
-import { changeProject, viewProject } from '../application/projects.js'
+import { changeProject, modelsView, viewProject } from '../application/projects.js'
+import { changeMachineCount, machineCountImpact, machinesView } from '../application/machine-count.js'
+import { projectAssemblies } from '../application/quality-views.js'
 
 export const projectRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
   app.get('/projects', { preHandler: requirePermission('projects:read') }, async () => {
@@ -11,6 +13,27 @@ export const projectRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
     return { projects: state.machines.map((project) => viewProject(state, project)), history: state.audit.filter((event) => event.role === 'Director') }
   })
   app.get('/projects/:code', { preHandler: requirePermission('projects:read') }, async (request) => { const { state } = await readState(pool); const project = state.machines.find((item) => item.code === (request.params as { code: string }).code); if (!project) throw new DomainError('not_found', 'Project not found.'); return viewProject(state, project) })
+  // Per-assembly readiness for the Director (who has no parts:read): piece counts by stage and the build status only.
+  app.get('/projects/:code/assemblies', { preHandler: requirePermission('projects:read') }, async (request) => {
+    const { state } = await readState(pool)
+    const project = state.machines.find((item) => item.code === (request.params as { code: string }).code)
+    if (!project) throw new DomainError('not_found', 'Project not found.')
+    return projectAssemblies(state, project)
+  })
+  // Models with their orders, for the wizard's "existing model" choice and the grouped project list.
+  app.get('/models', { preHandler: requirePermission('projects:read') }, async () => { const { state } = await readState(pool); return { models: modelsView(state) } })
+  // The machines an order builds: their progress, what a new count would do, and the change itself.
+  app.get('/projects/:code/machines', { preHandler: requirePermission('projects:read') }, async (request) => { const { state } = await readState(pool); return machinesView(state, (request.params as { code: string }).code) })
+  app.get('/projects/:code/machines/impact', { preHandler: requirePermission('projects:read') }, async (request) => {
+    const { state } = await readState(pool)
+    return machineCountImpact(state, (request.params as { code: string }).code, Number((request.query as { count?: string }).count))
+  })
+  app.post('/projects/:code/machines', { preHandler: requirePermission('projects:write') }, async (request) => {
+    const code = (request.params as { code: string }).code
+    const { order, impact } = await changeMachineCount(pool, requireAuth(request), code, request.body)
+    const { state } = await readState(pool)
+    return { project: viewProject(state, state.machines.find((item) => item.code === order.code)!), impact }
+  })
   app.post('/projects', { preHandler: requirePermission('projects:write') }, async (request) => changeProject(pool, requireAuth(request), 'create', '', request.body))
   app.patch('/projects/:code', { preHandler: requirePermission('projects:write') }, async (request) => changeProject(pool, requireAuth(request), 'edit', (request.params as { code: string }).code, request.body))
   for (const action of ['publish', 'complete'] as const) app.post(`/projects/:code/${action}`, { preHandler: requirePermission('projects:publish') }, async (request) => changeProject(pool, requireAuth(request), action, (request.params as { code: string }).code, request.body))

@@ -6,28 +6,35 @@ import type pg from 'pg'
 import * as XLSX from 'xlsx'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { compareOrderKeys, isOrderKey, modelCodeOf, ORDER_KEY } from '../../../shared/domain/orders.js'
 import { MAX_DRAWING_BYTES, readAttachment } from '../../../shared/http/attachment-upload.js'
 import { storageExtension } from '../../../shared/storage/ports.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { HEADERS, MAX_PICTURE_BYTES, MAX_WORKBOOK_BYTES, PREVIEW_HEADER, parseWorkbook, type Kind } from '../application/import-workbook.js'
 import { sampleWorkbook } from '../application/sample-workbooks.js'
-import { readState, saveParts, validatePart, withLockedState, type AttachmentRecord, type PartRecord } from '../application/state.js'
+import { readState, saveParts, validatePart, withLockedState, type AttachmentRecord, type DesignPart, type PartRecord, type WorkflowState } from '../application/state.js'
 import { imageType } from '../application/workbook-pictures.js'
 import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
 import { addPart, assembliesOf } from '../application/add-part.js'
-import { pieceLedger } from '../application/quality.js'
+import { applyDesignChanges, asPart, designChangeNotices, designerParts, saveDesignParts, type DesignWrite } from '../application/design.js'
+import { DESIGN_TEXT_FIELDS, designFrom, designPartsOf, modelOf, openOrdersOf, ordersOf } from '../application/models.js'
+import { ppcPartView } from '../application/quality-views.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
 
 const kindOf = (value: unknown): Kind => value === 'MFG' || value === 'STD' ? value : (() => { throw new DomainError('invalid', 'Choose MFG or STD.') })()
-const machineOf = (value: unknown) => typeof value === 'string' && /^\d{4}$/.test(value) ? value : (() => { throw new DomainError('invalid', 'Machine code must contain four digits.') })()
+const machineOf = (value: unknown) => isOrderKey(value) ? value : (() => { throw new DomainError('invalid', 'Unknown model or order.') })()
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+/** A model code, or an order key standing for its model (the older /machines/:code routes and clients). */
+const modelCodeOfParam = (value: unknown) => isOrderKey(value) ? modelCodeOf(value) : (() => { throw new DomainError('invalid', 'Model code must contain four digits.') })()
+/** A model the Designer works on: it has an order that is published (Active or Completed). */
+const publishedModel = (state: WorkflowState, code: string) => !!modelOf(state, code) && ordersOf(state, code).some((order) => order.status !== 'Draft')
 const legacyAttachment = z.object({ id: z.string().max(120), name: z.string().max(255), type: z.enum(['PDF', 'STEP', 'IMAGE']), attachedAt: z.string().max(40), driveFileId: z.string().max(255).optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() })
 const legacyPart = z.object({
-  id: z.string().min(1).max(120), machineCode: z.string().regex(/^\d{4}$/), kind: z.enum(['MFG', 'STD']),
+  id: z.string().min(1).max(120), machineCode: z.string().regex(ORDER_KEY), kind: z.enum(['MFG', 'STD']),
   partNo: z.string().max(40), partName: z.string().max(250), assemblyName: z.string().max(250),
   priority: z.enum(['Urgent', 'High', 'Normal']), quantity: z.number().int().positive().max(1_000_000),
   material: z.string().max(250), hardening: z.string().max(250), surfaceTreatment: z.string().max(250), drawnBy: z.string().max(250),
@@ -51,48 +58,60 @@ const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 const historyValue = (field: string, value: unknown) => ['drawing', 'step', 'preview'].includes(field) ? (value as AttachmentRecord | undefined)?.name ?? null : value
 const batchSavePayload = z.object({ sheet: z.enum(['Designer', 'PPC', 'Quotation']), parts: z.array(legacyPart).min(1).max(500), reason: z.string().trim().max(1000).default('') })
 /** PPC sees inspection progress with its server-computed piece ledger; the Designer never sees quality data. */
-const withLedger = (part: PartRecord) => part.quality ? { ...part, quality: { ...part.quality, ledger: pieceLedger(part) } } : part
-const withoutQuality = ({ quality: _quality, ...part }: PartRecord) => part
+const withLedger = ppcPartView
 
 export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPages }> = async (app, { pool, pdfPages }) => {
   app.get('/workspace', { preHandler: requirePermission('parts:read') }, async (request) => {
-    const { state: stored } = await readState(pool)
-    const machines = stored.machines.filter((machine) => machine.status !== 'Draft').map(({ code, name, status }) => ({ code, name, status }))
+    const { state: { models: storedModels, designParts: _designParts, ...stored } } = await readState(pool)
+    const full = { ...stored, models: storedModels, designParts: _designParts }
+    // Other teams tell the orders of a model apart by the client's company; no other client details leave the Director.
+    const machines = stored.machines.filter((machine) => machine.status !== 'Draft').sort((a, b) => compareOrderKeys(a.code, b.code)).map(({ code, name, status, client }) => ({ code, name, status, ...(client?.company ? { company: client.company } : {}) }))
     const published = new Set(machines.map((machine) => machine.code))
     const state = { ...stored, machinists: stored.machinists ?? [], machines, selectedMachineCode: published.has(stored.selectedMachineCode) ? stored.selectedMachineCode : machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)) }
     const auth = requireAuth(request)
     if (auth.permissions.includes('parts.design:write')) {
-      if (auth.permissions.includes('parts.planning:write')) return state
-      return { ...state, parts: state.parts.map((part) => ({ ...withoutQuality(part), ppc: { route: 'Unassigned' } })), vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer' || (event.role === 'Director' && !!event.partId)) }
+      // The Designer works on each model's one parts list; the models listed have a published order.
+      const models = (storedModels ?? []).filter((model) => publishedModel(full, model.code)).map((model) => {
+        const orders = ordersOf(full, model.code).filter((order) => order.status !== 'Draft')
+        return { code: model.code, name: model.name, serialPrefix: model.serialPrefix, status: orders.some((order) => order.status === 'Active') ? 'Active' as const : 'Completed' as const, openOrders: orders.filter((order) => order.status === 'Active').map((order) => order.code) }
+      })
+      const design = { models, designParts: designerParts(full, new Set(models.map((model) => model.code))) }
+      if (auth.permissions.includes('parts.planning:write')) return { ...state, ...design, parts: state.parts.map(withLedger) }
+      return { ...state, ...design, parts: [], vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer' || (event.role === 'Director' && !!event.partId)) }
     }
     const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing).map(withLedger)
     const ids = new Set(parts.map((part) => part.id))
+    // A copy's history includes what the Designer and Director did to its model part.
+    const designIds = new Set(parts.map((part) => part.designId).filter(Boolean))
     // PPC works only on drawing-ready parts but still sees how many per machine wait for a Designer PDF.
     const awaitingDrawings: Record<string, number> = {}
     for (const part of state.parts) if (part.kind === 'MFG' && !part.drawing) awaitingDrawings[part.machineCode] = (awaitingDrawings[part.machineCode] ?? 0) + 1
-    return { ...state, parts, awaitingDrawings, audit: state.audit.filter((event) => ids.has(String(event.partId))), emails: state.emails.filter((event) => {
+    return { ...state, parts, awaitingDrawings, audit: state.audit.filter((event) => ids.has(String(event.partId)) || (designIds.has(String(event.partId)) && (event.role === 'Designer' || event.role === 'Director'))), emails: state.emails.filter((event) => {
       const partIds = Array.isArray(event.partIds) ? event.partIds.map(String) : [String(event.partId)]
       return partIds.every((id) => ids.has(id))
     }) }
   })
 
-  app.get('/machines/:code/assemblies', { preHandler: requirePermission('parts:create') }, async (request) => {
-    const machineCode = machineOf((request.params as { code: string }).code)
+  for (const scope of ['models', 'machines']) app.get(`/${scope}/:code/assemblies`, { preHandler: requirePermission('parts:create') }, async (request) => {
+    const modelCode = modelCodeOfParam((request.params as { code: string }).code)
     const { state } = await readState(pool)
-    if (!state.machines.some((machine) => machine.code === machineCode && machine.status !== 'Draft')) throw new DomainError('not_found', 'Publish the project before adding parts.')
-    return assembliesOf(state, machineCode)
+    if (!publishedModel(state, modelCode)) throw new DomainError('not_found', 'Publish the project before adding parts.')
+    return assembliesOf(state, modelCode)
   })
 
-  app.post('/machines/:code/parts', { preHandler: requirePermission('parts:create') }, async (request) =>
-    addPart(pool, requireAuth(request), machineOf((request.params as { code: string }).code), request.body))
+  for (const scope of ['models', 'machines']) app.post(`/${scope}/:code/parts`, { preHandler: requirePermission('parts:create') }, async (request) =>
+    addPart(pool, requireAuth(request), modelCodeOfParam((request.params as { code: string }).code), request.body))
 
   app.post('/parts/batch', async (request) => {
     const auth = requireAuth(request)
     const parsed = batchSavePayload.safeParse(request.body)
     if (!parsed.success) throw new DomainError('invalid', `Invalid sheet save: ${parsed.error.issues[0]?.message ?? 'unknown issue'}`)
-    const saved = await saveParts(pool, auth, { sheet: parsed.data.sheet, parts: parsed.data.parts as PartRecord[], reason: parsed.data.reason })
-    const view = parsed.data.sheet === 'Designer' ? withoutQuality : withLedger
-    return { ...saved, parts: saved.parts.map((part) => part && view(part)) }
+    const { sheet, reason } = parsed.data
+    const parts = parsed.data.parts as PartRecord[]
+    // The Designer edits the model's parts list; PPC edits one order's copies.
+    if (sheet === 'Designer') return saveDesignParts(pool, auth, { parts, reason })
+    const saved = await saveParts(pool, auth, { sheet, parts, reason })
+    return { ...saved, parts: saved.parts.map((part) => part && withLedger(part)) }
   })
 
   app.post('/parts/:id/attachments', { preHandler: requirePermission('drawings:upload') }, async (request) => {
@@ -114,37 +133,44 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     if (type === 'STEP' && !buffer.subarray(0, 2048).toString('utf8').includes('ISO-10303-21')) throw new DomainError('invalid', 'The file is not a STEP model.')
     if (type === 'IMAGE' && !imageType(buffer)) throw new DomainError('invalid', 'The file is not a PNG or JPEG picture.')
     return withLockedState(pool, async (state, _, client) => {
-      const index = state.parts.findIndex((part) => part.id === id)
-      if (index < 0) throw new DomainError('not_found', 'Part not found.')
-      const before = state.parts[index]
+      // Files belong to the model's part and reach every open order of the model.
+      const before = (state.designParts ?? []).find((part) => part.id === id)
+      if (!before) throw new DomainError('not_found', 'Part not found.')
       if (type !== 'IMAGE' && before.kind !== 'MFG') throw new DomainError('invalid', 'Only MFG parts accept drawings.')
-      if ((before.revision ?? 0) !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
+      if (before.revision !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
       if (before[rule.field] && !reason) throw new DomainError('invalid', 'Enter a reason before replacing this file.')
       const key = await putPrivate(buffer, 'attachments', storageExtension(filename))
-      const attachment: AttachmentRecord = { id: key.split('/')[1], name: filename, type, attachedAt: new Date().toISOString(), ...(type === 'IMAGE' ? { sha256: sha256(buffer) } : {}) }
+      const at = new Date().toISOString()
+      const attachment: AttachmentRecord = { id: key.split('/')[1], name: filename, type, attachedAt: at, ...(type === 'IMAGE' ? { sha256: sha256(buffer) } : {}) }
       const field = rule.field
-      const after = { ...before, [field]: attachment, revision: (before.revision ?? 0) + 1 }
-      const parts = [...state.parts]; parts[index] = after
+      const after = { ...before, [field]: attachment, revision: before.revision + 1 }
+      const applied = applyDesignChanges(state, [{ before, after }], at)
       const changes = [{ field, before: before[field]?.name ?? '', after: filename }]
-      const event = { id: randomUUID(), partId: id, actor: auth.displayName, role: 'Designer', at: new Date().toISOString(), reason, changes }
+      const event = { id: randomUUID(), partId: id, modelCode: before.modelCode, actor: auth.displayName, role: 'Designer', at, reason, changes }
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
-      const machine = state.machines.find((item) => item.code === after.machineCode)
-      if (type === 'PDF' && machine) {
+      const next = { ...applied.state, audit: [event, ...state.audit] }
+      if (type === 'PDF') {
         const today = istDay(new Date())
-        const ready = parts.filter((part) => part.machineCode === machine.code && part.kind === 'MFG' && dayOf(part.drawing?.attachedAt) === today).length
-        await notify(client, handoffs.drawingsReady(machine, ready, today), { refresh: true })
+        for (const order of openOrdersOf(next, before.modelCode).filter((item) => item.status === 'Active')) {
+          const ready = next.parts.filter((part) => part.machineCode === order.code && part.kind === 'MFG' && dayOf(part.drawing?.attachedAt) === today).length
+          await notify(client, handoffs.drawingsReady(order, ready, today), { refresh: true })
+        }
       }
-      return { state: { ...state, parts, audit: [event, ...state.audit] }, result: { attachment, revision: after.revision } }
+      await notify(client, designChangeNotices(next, applied.copies, auth.displayName, new Date(at)), { refresh: true })
+      return { state: next, result: { attachment, revision: after.revision } }
     })
   })
 
   app.get('/attachments/:id', { preHandler: requirePermission('drawings:read') }, async (request, reply) => {
     const { id } = request.params as { id: string }
     const { state } = await readState(pool)
-    const part = state.parts.find((item) => fileOf(item, id))
-    if (!part) throw new DomainError('not_found', 'Attachment not found.')
+    // The same file sits on the model's part and on every order's copy; any holder the user may see grants it.
     const auth = requireAuth(request)
-    if (!auth.permissions.includes('parts.design:write') && (part.kind !== 'MFG' || !part.drawing)) throw new DomainError('forbidden', 'Attachment is not available.')
+    const designer = auth.permissions.includes('parts.design:write')
+    const holders = [...state.parts, ...(designer ? (state.designParts ?? []).map(asPart) : [])].filter((item) => fileOf(item, id))
+    if (!holders.length) throw new DomainError('not_found', 'Attachment not found.')
+    const part = designer ? holders[0] : holders.find((item) => item.kind === 'MFG' && item.drawing)
+    if (!part) throw new DomainError('forbidden', 'Attachment is not available.')
     const file = fileOf(part, id)!
     if ((file === part.drawing || file.type === 'PDF') && !auth.permissions.includes('drawings:download')) throw new DomainError('forbidden', 'Original PDF downloads are restricted to Designer. Use the drawing viewer.')
     const buffer = await getPrivate(`attachments/${id}`)
@@ -166,10 +192,13 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
   const drawingForView = async (id: string, request: Parameters<typeof requireAuth>[0]) => {
     const auth = requireAuth(request)
     const { state } = await readState(pool)
-    const part = state.parts.find((item) => item.drawing?.id === id)
-    if (!part || !part.drawing || part.drawing.type !== 'PDF') throw new DomainError('not_found', 'Drawing not found.')
-    if (!auth.permissions.includes('parts.design:write') && (part.kind !== 'MFG' || !state.machines.some((machine) => machine.code === part.machineCode && machine.status !== 'Draft'))) throw new DomainError('forbidden', 'Drawing is not available.')
-    return part.drawing
+    const designer = auth.permissions.includes('parts.design:write')
+    const holders = [...state.parts, ...(designer ? (state.designParts ?? []).map(asPart) : [])].filter((item) => item.drawing?.id === id && item.drawing.type === 'PDF')
+    if (!holders.length) throw new DomainError('not_found', 'Drawing not found.')
+    // Outside the Designer, a drawing is visible through an MFG part of a published order.
+    const part = designer ? holders[0] : holders.find((item) => item.kind === 'MFG' && state.machines.some((machine) => machine.code === item.machineCode && machine.status !== 'Draft'))
+    if (!part) throw new DomainError('forbidden', 'Drawing is not available.')
+    return part.drawing!
   }
   const privateViewHeaders = (reply: FastifyReply) => {
     reply.header('Cache-Control', 'private, no-store')
@@ -236,20 +265,22 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     return reply.send(buffer)
   })
 
-  app.post('/machines/:code/imports/preview', { preHandler: requirePermission('parts:import') }, async (request) => {
+  // A workbook is the parts list of a MODEL; committing it reaches every open order of the model.
+  for (const scope of ['models', 'machines']) app.post(`/${scope}/:code/imports/preview`, { preHandler: requirePermission('parts:import') }, async (request) => {
     const auth = requireAuth(request)
-    const machineCode = machineOf((request.params as { code: string }).code)
+    const modelCode = modelCodeOfParam((request.params as { code: string }).code)
     const kind = kindOf((request.query as { kind?: string }).kind)
     const upload = await request.file({ limits: { fileSize: MAX_WORKBOOK_BYTES, files: 1 } })
     if (!upload) throw new DomainError('invalid', 'Choose a workbook.')
     const buffer = await upload.toBuffer()
-    const parsed = await parseWorkbook(buffer, upload.filename, kind, machineCode)
+    const parsed = await parseWorkbook(buffer, upload.filename, kind, modelCode)
     const { state, version } = await readState(pool)
-    if (!state.machines?.some((machine) => machine.code === machineCode && machine.status !== 'Draft')) throw new DomainError('not_found', 'Machine does not exist.')
+    if (!publishedModel(state, modelCode)) throw new DomainError('not_found', 'Model does not exist.')
+    const existing = designPartsOf(state, modelCode)
     const issues = [...parsed.issues]
     const assemblies = new Map<string, string>()
     const names = new Map<string, string>()
-    for (const part of [...state.parts.filter((item) => item.machineCode === machineCode), ...parsed.rows.map((item) => item.part)]) {
+    for (const part of [...existing.map(asPart), ...parsed.rows.map((item) => item.part)]) {
       const code = part.partNo.split('-')[1]
       const name = part.assemblyName.trim().toLowerCase()
       if (!code || !name) continue
@@ -257,7 +288,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       if (names.has(name) && names.get(name) !== code) issues.push({ row: parsed.rows.find((item) => item.part === part)?.row ?? 1, column: 'Part no.', message: `${part.assemblyName} has conflicting assembly numbers.` })
       assemblies.set(code, name); names.set(name, code)
     }
-    const matches = parsed.rows.map(({ part }) => state.parts.find((existing) => existing.machineCode === machineCode && existing.partNo === part.partNo))
+    const matches = parsed.rows.map(({ part }) => existing.find((item) => item.partNo === part.partNo))
     const preview = parsed.rows.map(({ row, part, picture }, index) => {
       const match = matches[index]
       if (match && match.kind !== kind) issues.push({ row, column: 'Part no.', message: 'This number belongs to the other list.' })
@@ -279,8 +310,11 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const id = randomUUID()
     const now = new Date()
     // node-postgres encodes JavaScript arrays as SQL arrays; JSONB needs JSON text here.
-    await pool.query('insert into workflow_imports(id,machine_code,kind,actor_id,filename,sha256,source_key,rows,preview,state_version,status,created_at,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)', [id, machineCode, kind, auth.userId, upload.filename, parsed.sha256, sourceKey, JSON.stringify(parsed.rows.map(({ row, part }) => ({ row, part }))), JSON.stringify(preview), version, 'preview', now, new Date(now.getTime() + 30 * 60_000)])
-    const requiresReason = parsed.rows.some(({ part }, index) => matches[index] && partCorrections(matches[index]!, { ...matches[index]!, ...part, ppc: matches[index]!.ppc, drawing: matches[index]!.drawing, step: matches[index]!.step, preview: part.preview ?? matches[index]!.preview }).length > 0)
+    await pool.query('insert into workflow_imports(id,machine_code,kind,actor_id,filename,sha256,source_key,rows,preview,state_version,status,created_at,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)', [id, modelCode, kind, auth.userId, upload.filename, parsed.sha256, sourceKey, JSON.stringify(parsed.rows.map(({ row, part }) => ({ row, part }))), JSON.stringify(preview), version, 'preview', now, new Date(now.getTime() + 30 * 60_000)])
+    const requiresReason = parsed.rows.some(({ part }, index) => {
+      const match = matches[index]
+      return match && partCorrections(asPart(match), { ...asPart(match), ...part, ppc: { route: 'Unassigned' }, drawing: match.drawing, step: match.step, preview: part.preview ?? match.preview }).length > 0
+    })
     return { id, issues: [], preview, requiresReason, summary: { add: preview.filter((item) => item.action === 'add').length, update: preview.filter((item) => item.changes.length).length, unchanged: preview.filter((item) => item.action === 'update' && !item.changes.length).length, previews: preview.filter((item) => item.picture).length } }
   })
 
@@ -296,31 +330,41 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       if (batch.actor_id !== auth.userId) throw new DomainError('forbidden', 'Only the previewing Designer may commit this import.')
       if (batch.status !== 'preview' || batch.expires_at < new Date()) throw new DomainError('conflict', 'Import preview expired or was already committed.')
       if (batch.state_version !== version) throw new DomainError('conflict', 'Parts changed after the preview. Upload the workbook again.')
-      const parts = [...state.parts]; const events: Record<string, unknown>[] = []
+      const modelCode = batch.machine_code
+      const designs = designPartsOf(state, modelCode)
+      const writes: DesignWrite[] = []; const events: Record<string, unknown>[] = []
+      const at = new Date().toISOString()
       for (const { part } of batch.rows) {
-        const index = parts.findIndex((old) => old.machineCode === batch.machine_code && old.partNo === part.partNo)
-        const before = index >= 0 ? parts[index] : undefined
+        const index = designs.findIndex((old) => old.partNo === part.partNo)
+        const before = index >= 0 ? designs[index] : undefined
         if (before && before.kind !== batch.kind) throw new DomainError('conflict', `${part.partNo} belongs to the other list.`)
         // A row without a picture keeps the part's current preview.
-        const after = before ? { ...before, ...Object.fromEntries(['partName','assemblyName','priority','quantity','material','hardening','surfaceTreatment','drawnBy'].map((key) => [key, part[key as keyof PartRecord]])), ...(part.preview ? { preview: part.preview } : {}), revision: (before.revision ?? 0) + 1 } as PartRecord : { ...part, id: randomUUID(), revision: 1 }
-        validatePart(after, parts, before?.id)
-        const changes = before ? Object.keys(after).filter((key) => !['revision','id'].includes(key) && JSON.stringify(before[key as keyof PartRecord]) !== JSON.stringify(after[key as keyof PartRecord])).map((field) => ({ field, before: historyValue(field, before[field as keyof PartRecord]), after: historyValue(field, after[field as keyof PartRecord]) })) : [{ field: 'Imported row', before: null, after: after.partNo }]
+        const after: DesignPart = before
+          ? { ...before, ...Object.fromEntries(DESIGN_TEXT_FIELDS.filter((key) => key !== 'partNo').map((key) => [key, part[key]])), ...(part.preview ? { preview: part.preview } : {}), revision: before.revision + 1 }
+          : { ...designFrom({ ...part, revision: 1 }, modelCode, randomUUID()), revision: 1 }
+        validatePart(asPart(after), designs.map(asPart), before?.id)
+        const changes = before ? Object.keys(after).filter((key) => !['revision', 'id'].includes(key) && JSON.stringify(before[key as keyof DesignPart]) !== JSON.stringify(after[key as keyof DesignPart])).map((field) => ({ field, before: historyValue(field, before[field as keyof DesignPart]), after: historyValue(field, after[field as keyof DesignPart]) })) : [{ field: 'Imported row', before: null, after: after.partNo }]
         if (!changes.length) continue
-        if (before && partCorrections(before, after).length && !reason) throw new DomainError('invalid', `Enter a reason before overwriting saved values on ${after.partNo}.`)
-        if (index >= 0) parts[index] = after; else parts.push(after)
-        const event = { id: randomUUID(), partId: after.id, actor: auth.displayName, role: 'Designer', at: new Date().toISOString(), reason, changes, batchId: id }
+        if (before && partCorrections(asPart(before), asPart(after)).length && !reason) throw new DomainError('invalid', `Enter a reason before overwriting saved values on ${after.partNo}.`)
+        if (before) designs[index] = after; else designs.push(after)
+        writes.push({ before, after })
+        const event = { id: randomUUID(), partId: after.id, modelCode, actor: auth.displayName, role: 'Designer', at, reason, changes, batchId: id }
         events.push(event)
         await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, after.id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
       }
+      // A lower quantity can complete a part again, which settles the issues Quality already inspected.
+      const applied = applyDesignChanges(state, writes, at)
       await client.query('update workflow_imports set status=$2 where id=$1', [id, 'committed'])
-      const machine = state.machines.find((item) => item.code === batch.machine_code)
-      if (machine && events.length) {
+      const next = { ...applied.state, audit: [...events, ...state.audit] }
+      if (events.length) {
         const added = events.filter((event) => (event.changes as { field: string }[])[0]?.field === 'Imported row').length
-        await notify(client, handoffs.partsImported(machine, batch.kind, auth.displayName, added, events.length - added))
+        for (const order of openOrdersOf(next, modelCode).filter((item) => item.status === 'Active')) await notify(client, handoffs.partsImported(order, batch.kind, auth.displayName, added, events.length - added))
+        await notify(client, designChangeNotices(next, applied.copies, auth.displayName, new Date(at)), { refresh: true })
       }
-      const machines = state.machines.map((machine) => machine.code === batch.machine_code ? { ...machine, codeLocked: true } : machine)
-      const importedFiles = { ...state.importedFiles, [batch.machine_code]: { ...state.importedFiles[batch.machine_code], [batch.kind]: batch.filename } }
-      return { state: { ...state, machines, parts, importedFiles, audit: [...events, ...state.audit] }, result: { addedOrUpdated: events.length, batchId: id } }
+      const models = (next.models ?? []).map((model) => model.code === modelCode ? { ...model, codeLocked: true } : model)
+      const machines = next.machines.map((machine) => machine.modelCode === modelCode ? { ...machine, codeLocked: true } : machine)
+      const importedFiles = { ...state.importedFiles, [modelCode]: { ...state.importedFiles[modelCode], [batch.kind]: batch.filename } }
+      return { state: { ...next, models, machines, importedFiles }, result: { addedOrUpdated: events.length, batchId: id } }
     })
   })
 

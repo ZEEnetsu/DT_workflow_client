@@ -8,6 +8,7 @@ import { sendOrderEmail, sendRfqEmails, type MailDeps, type SendResponse } from 
 import { nextPoNumber, readState, withLockedState, withWorkflowLock, type PartRecord } from '../application/state.js'
 import { batchMailRoutes } from './batch-mail.routes.js'
 import { assertNoPendingDispatch, emailFacts } from '../application/batch-mail.js'
+import { orderQuantity } from '../application/quality.js'
 import { getPrivate } from '../infrastructure/private-files.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
@@ -25,7 +26,8 @@ const vendorOf = (vendors: Record<string, unknown>[], code: string) => {
   return { vendorCode: code, name: String(vendor.name), email: vendor.email }
 }
 const senderOf = (name: string) => ({ name, role: 'PPC' })
-const partOf = (part: PartRecord) => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: part.quantity, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
+/** A re-order asks the vendor only for the replaced pieces (orderQuantity), not the part's full quantity. */
+const partOf = (part: PartRecord) => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: orderQuantity(part), material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
 const filesOf = (part: PartRecord) => ({ drawing: { name: part.drawing!.name, fileId: part.drawing!.driveFileId }, step: part.step ? { name: part.step.name, fileId: part.step.driveFileId } : undefined })
 // A missing preview picture never blocks a send; the email then shows a neutral tile.
 // Only a purchase order carries the STEP model.
@@ -67,7 +69,7 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
         const issued = nextPoNumber(latest)
         return { state: { ...issued.state, poReservations: { ...latest.poReservations, [partId]: issued.poNumber } }, result: issued.poNumber }
       }, connection)
-      response = await sendOrderEmail(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipient, order: { poNumber, price: quote.price, expectedDate: quote.expectedDate, quantity: part.quantity } }, uploads)
+      response = await sendOrderEmail(deps, { part: partOf(part), files: filesOf(part), sender: senderOf(auth.displayName), recipient, order: { poNumber, price: quote.price, expectedDate: quote.expectedDate, quantity: orderQuantity(part) } }, uploads)
     }
     const successes = response.results.filter((result) => result.ok)
     const failures = response.results.filter((result) => !result.ok)
@@ -78,9 +80,10 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
       if (index < 0) throw new DomainError('not_found', 'Part was removed during sending.')
       const current = latest.parts[index]
       const currentFlow = flowOf(current)
+      // A purchase order keeps the quantity it asked for, so a later change to the part's quantity does not rewrite the order.
       const nextFlow = kind === 'RFQ'
         ? { ...currentFlow, rfqSentAt: currentFlow.rfqSentAt ?? successes[0].sentAt, rfqSentTo: { ...currentFlow.rfqSentTo, ...Object.fromEntries(successes.map((result) => [result.vendorCode, result.sentAt])) } }
-        : { ...currentFlow, poNumber, orderSentAt: successes[0].sentAt, orderDate: new Date().toISOString().slice(0, 10), deliveryStatus: 'Ordered' }
+        : { ...currentFlow, poNumber, orderSentAt: successes[0].sentAt, orderDate: new Date().toISOString().slice(0, 10), deliveryStatus: 'Ordered', orderQty: orderQuantity(part) }
       const next = { ...current, drawing: current.drawing && { ...current.drawing, driveFileId: response.links.drawing.fileId }, step: current.step && response.links.step ? { ...current.step, driveFileId: response.links.step.fileId } : current.step, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
       const parts = [...latest.parts]; parts[index] = next
       const vendorName = (code: string) => String(latest.vendors.find((vendor) => vendor.code === code)?.name ?? code)

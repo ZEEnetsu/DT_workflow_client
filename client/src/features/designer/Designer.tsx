@@ -1,9 +1,10 @@
 import { tw } from '../../shared/styles/classes'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, FileCheck2, FilePlus2, History, Layers3, Pencil, Plus, UploadCloud, X } from 'lucide-react'
+import { CheckCircle2, FileCheck2, FilePlus2, History, Info, Layers3, Pencil, Plus, UploadCloud, X } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { designerFilterFields, selectDesignerParts, type ListView } from './designer-list'
 import { groupPartsByAssembly } from '../../domain/grouping'
+import { assemblyLabel, modelCodeOf } from '../../domain/orders'
 import { InlineFileCell } from './InlineFileCell'
 import { designerColumns, stdColumns } from './columns'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
@@ -34,6 +35,7 @@ export function DesignerPage() {
   const [importReason, setImportReason] = useState('')
   const [importPhase, setImportPhase] = useState<ImportPhase>('idle')
   const machineCode = state.selectedMachineCode
+  const model = state.models?.find((item) => item.code === machineCode)
   // Commit, hold the success state briefly, then collapse the review (instantly with reduced motion).
   const commitReviewed = async () => {
     if (!importPreview?.id) return
@@ -83,7 +85,8 @@ export function DesignerPage() {
   }
 
   return <>
-    <PageHeading eyebrow={`ENGINEERING / ${machineCode}`} title="Design control" />
+    <PageHeading eyebrow={`ENGINEERING / MODEL ${modelCodeOf(machineCode)}`} title="Design control" />
+    {model && !model.openOrders.length && <p className={`${tw('mail-banner')} mb-4`} role="status"><Info size={14} aria-hidden="true" /> No open orders on this model: changes apply to future orders only.</p>}
     <div className={tw("stat-grid")}>
       <StatCard icon={<Layers3 size={19} />} label="MFG parts" value={mfg.length} detail="Manufacturing list" />
       <StatCard icon={<FileCheck2 size={19} />} label="Drawings attached" value={mfg.filter((part) => !!part.drawing).length} detail="Available to PPC" tone="green" />
@@ -126,7 +129,7 @@ export function DesignerPage() {
       <ScrollableTable>
         <table className={tw(`data-table designer-table ${kind === 'MERGED' ? 'designer-table-merged' : kind === 'STD' ? 'designer-table-std' : ''}`)} {...sheet.tableProps}>
           <thead><tr><SheetHeader sheet={sheet} column={partNoColumn} className="sticky-col sticky-head" /><SheetHeader sheet={sheet} column={previewColumn} />{kind === 'MERGED' && <th>Type</th>}{dataColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} />)}<th className={tw("action-col")}>Action</th></tr></thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={columnCount}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => <tr className={tw(`part-row ${selectedId === part.id ? 'selected-row' : ''}`)} data-selected={selectedId === part.id ? 'true' : 'false'} key={part.id}>
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={columnCount}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => <tr className={tw(`part-row ${selectedId === part.id ? 'selected-row' : ''}`)} data-selected={selectedId === part.id ? 'true' : 'false'} key={part.id}>
             <SheetCell sheet={sheet} part={part} column={partNoColumn} className="sticky-col sticky-body" suffix={<RowButton part={part} open={selectedId === part.id} onToggle={toggleRow} mobile />} />
             {[previewColumn, ...dataColumns].map((column, index) => <Fragment key={column.key}>
               {index === 1 && kind === 'MERGED' && <td><span className={tw(`type-badge type-${part.kind.toLowerCase()}`)}>{part.kind}</span></td>}

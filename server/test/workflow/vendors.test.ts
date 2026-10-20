@@ -171,6 +171,38 @@ describe('Director vendor management', () => {
     } finally { await app.close() }
   })
 
+  it('keeps orders a Quality re-order replaced in the vendor history, with the quantity each order covered', async () => {
+    const asked = { 'VEN-001': '2026-10-01T09:00:00Z', 'VEN-002': '2026-10-01T09:00:00Z' }
+    const delivered = flow(['VEN-001', 'VEN-002'], { rfqSentAt: asked['VEN-001'], rfqSentTo: asked, quotes: [{ vendorCode: 'VEN-001', price: '900', expectedDate: '2026-11-01' }, { vendorCode: 'VEN-002', price: '950', expectedDate: '2026-11-03' }], winningVendorCode: 'VEN-001', poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', orderDate: '2026-10-04', deliveryStatus: 'Delivered', orderQty: 4 })
+    // The re-order of one rejected piece went to VEN-002 and is still out.
+    const replacement = flow(['VEN-002'], { sourcing: 'Direct', quotes: [{ vendorCode: 'VEN-002', price: '980', expectedDate: '2026-11-10' }], winningVendorCode: 'VEN-002', poNumber: 'PO-26-00009', orderSentAt: '2026-10-12T00:00:00Z', orderDate: '2026-10-12', deliveryStatus: 'Ordered', orderQty: 1, reorder: { lotIds: ['lot-1'], startedAt: '2026-10-11T00:00:00Z', startedBy: 'ppc user' } })
+    const reordered = { ...part('p', '5069-001-001', replacement), quantity: 4 }
+    reordered.ppc.vendorHistory = [{ flow: delivered, archivedAt: '2026-10-11T00:00:00Z', archivedBy: 'ppc user', reason: 'Quality reject' }]
+    const database = workflowPool(withParts(reordered))
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const get = async (code: string) => (await app.inject({ method: 'GET', url: `/api/vendors/${code}/profile`, headers: await signIn(app, 'director') })).json()
+      // The winner of the archived order keeps it: its own PO, the full quantity, Delivered.
+      const winner = await get('VEN-001')
+      expect(winner.parts).toEqual([{
+        key: 'p:PO-26-00004', partId: 'p', machineCode: '5069', machineName: 'Machine', partNo: '5069-001-001', partName: 'Plate', assemblyName: 'Frame', quantity: 4, priority: 'Normal', sourcing: 'RFQ',
+        rfqSentAt: '2026-10-01T09:00:00Z', quote: { price: '900', expectedDate: '2026-11-01' }, winner: true, otherWinner: false, poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', deliveryStatus: 'Delivered',
+        archived: true, archivedAt: '2026-10-11T00:00:00Z', archiveReason: 'Quality reject',
+      }])
+      // VEN-002 lost the archived order and won the re-order: one row each, the re-order first, never the other PO.
+      const second = await get('VEN-002')
+      expect(second.parts.map((row: { key: string; quantity: number; winner: boolean; poNumber?: string; archived?: boolean }) => [row.key, row.quantity, row.winner, row.poNumber, row.archived])).toEqual([
+        ['p:PO-26-00009', 1, true, 'PO-26-00009', undefined],
+        ['p:2026-10-11T00:00:00Z', 4, false, undefined, true],
+      ])
+      expect(second.parts[1]).toMatchObject({ quote: { price: '950' }, otherWinner: true })
+      expect(JSON.stringify(second.parts)).not.toContain('PO-26-00004')
+      expect(JSON.stringify(second.parts)).not.toContain('"900"')
+      // A vendor on neither order sees nothing.
+      expect((await get('VEN-003')).parts).toEqual([])
+    } finally { await app.close() }
+  })
+
   it.each([
     { ...fields, name: '' }, { ...fields, email: 'bad' }, { ...fields, phone: 'abc' }, { ...fields, address: 'a'.repeat(501) },
     { ...fields, categories: undefined }, { ...fields, categories: [] }, { ...fields, categories: ['Plating'] },

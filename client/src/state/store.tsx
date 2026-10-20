@@ -1,4 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
+import { modelCodeOf } from '../domain/orders'
 import { requestId } from '../lib/request-id'
 import { directOrderFlow, orderBlocker, unsentVendors, winningQuote } from '../domain/model'
 import { reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail } from '../lib/api'
@@ -19,6 +21,15 @@ interface SheetDraft { patches: PatchMap; undo: PatchMap[] }
 const emptyDraft = (): SheetDraft => ({ patches: {}, undo: [] })
 const emptyDrafts = (): Record<SheetId, SheetDraft> => ({ Designer: emptyDraft(), PPC: emptyDraft(), Quotation: emptyDraft() })
 const emptyWorkspace = (): AppState => ({ version: 3, selectedMachineCode: '', machines: [], vendors: [], importedFiles: {}, parts: [], audit: [], emails: [] })
+const readStored = (key: string) => { try { return window.localStorage.getItem(key) } catch { return null } }
+const store = (key: string, value: string) => { try { window.localStorage.setItem(key, value) } catch { /* Browser storage is optional. */ } }
+/** The Designer's view: models as the machines to pick, and the selected model's parts list as the parts. */
+const designView = (state: AppState): AppState => ({
+  ...state,
+  machines: (state.models ?? []).map((model) => ({ code: model.code, name: model.name, status: model.status })),
+  parts: state.designParts ?? [],
+  selectedMachineCode: state.selectedModelCode ?? '',
+})
 export const countCells = (patches: PatchMap) => Object.values(patches).reduce((total, row) => total + Object.keys(row).length, 0)
 
 interface DemoContextValue {
@@ -48,7 +59,15 @@ interface DemoContextValue {
   /** Saves the parts as a direct order to one vendor, then emails one combined PO. Throws when nothing was saved. */
   directOrder: (partIds: string[], order: DirectOrder) => Promise<void>
   reconcileDelivery: (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => Promise<void>
-  selectMachine: (code: string) => void
+  /**
+   * Whose parts `state` holds: on the Designer's pages the selected model's one parts list (machines are
+   * models, parts are model parts), elsewhere the selected order's copies.
+   */
+  scope: 'model' | 'order'
+  /** Selects within the current scope: a model on the Designer's pages, an order elsewhere. False when the user kept unsaved sheet edits instead of switching. */
+  selectMachine: (code: string) => boolean
+  selectModel: (code: string) => boolean
+  selectOrder: (code: string) => boolean
   drafts: Record<SheetId, SheetDraft>
   setPatches: (sheet: SheetId, patches: PatchMap) => void
   undoPatches: (sheet: SheetId) => void
@@ -59,6 +78,7 @@ const DemoContext = createContext<DemoContextValue | null>(null)
 
 export function DemoProvider({ children, initialState, initialReady = false }: { children: ReactNode; initialState?: AppState; initialReady?: boolean }) {
   const auth = useAuth()
+  const location = useLocation()
   const [state, setState] = useState<AppState>(initialState ?? emptyWorkspace)
   const [ready, setReady] = useState(initialReady)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -77,9 +97,13 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const unsavedCells = Object.values(drafts).reduce((total, draft) => total + countCells(draft.patches), 0)
 
   const apply = (remote: AppState) => {
-    const preferred = window.localStorage.getItem('denso-selected-machine')
+    const preferred = readStored('denso-selected-machine')
     const selectedMachineCode = remote.machines.some((machine) => machine.code === preferred) ? preferred! : remote.selectedMachineCode
-    setState({ ...remote, selectedMachineCode })
+    // The Designer keeps its own model; it starts on the selected order's model.
+    const models = remote.models ?? []
+    const preferredModel = readStored('denso-selected-model')
+    const selectedModelCode = [preferredModel, selectedMachineCode && modelCodeOf(selectedMachineCode)].find((code) => code && models.some((model) => model.code === code)) ?? models[0]?.code ?? ''
+    setState({ ...remote, selectedMachineCode, selectedModelCode })
   }
 
   const refresh = async () => {
@@ -298,13 +322,29 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     finally { mailGate.current = false; setMailBusy(false) }
   }
 
-  const selectMachine = (code: string) => {
-    if (state.selectedMachineCode === code) return
-    if (unsavedCells && !window.confirm(`Discard ${unsavedCells} unsaved sheet ${unsavedCells === 1 ? 'change' : 'changes'} and switch machine?`)) return
-    setDrafts(emptyDrafts())
-    window.localStorage.setItem('denso-selected-machine', code)
-    setState({ ...state, selectedMachineCode: code })
+  // Switching discards only the edits of that scope: a model's Designer sheet, or an order's PPC sheets.
+  const confirmDiscard = (sheets: SheetId[], what: string) => {
+    const cells = sheets.reduce((total, sheet) => total + countCells(drafts[sheet].patches), 0)
+    if (cells && !window.confirm(`Discard ${cells} unsaved sheet ${cells === 1 ? 'change' : 'changes'} and switch ${what}?`)) return false
+    setDrafts((current) => ({ ...current, ...Object.fromEntries(sheets.map((sheet) => [sheet, emptyDraft()])) }))
+    return true
   }
+  const selectOrder = (code: string) => {
+    if (state.selectedMachineCode === code) return true
+    if (!confirmDiscard(['PPC', 'Quotation'], 'order')) return false
+    store('denso-selected-machine', code)
+    setState((current) => ({ ...current, selectedMachineCode: code }))
+    return true
+  }
+  const selectModel = (code: string) => {
+    if (state.selectedModelCode === code) return true
+    if (!confirmDiscard(['Designer'], 'model')) return false
+    store('denso-selected-model', code)
+    setState((current) => ({ ...current, selectedModelCode: code }))
+    return true
+  }
+  const scope = location.pathname.startsWith('/designer') && state.models ? 'model' : 'order'
+  const designState = useMemo(() => designView(state), [state])
 
   const setPatches = (sheet: SheetId, patches: PatchMap) => setDrafts((current) => ({
     ...current, [sheet]: { patches, undo: [...current[sheet].undo, current[sheet].patches].slice(-100) },
@@ -317,8 +357,9 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const clearPatches = (sheet: SheetId) => setDrafts((current) => ({ ...current, [sheet]: emptyDraft() }))
 
   return <DemoContext.Provider value={{
-    state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
-    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, directOrder, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending, selectMachine,
+    state: scope === 'model' ? designState : state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
+    savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, directOrder, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending,
+    scope, selectMachine: scope === 'model' ? selectModel : selectOrder, selectModel, selectOrder,
     drafts, setPatches, undoPatches, clearPatches,
   }}>
     {children}

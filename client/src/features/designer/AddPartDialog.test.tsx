@@ -50,7 +50,7 @@ describe('Add part', () => {
     await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
     await flush()
     const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!
-    expect(post[0]).toBe('/api/machines/5069/parts')
+    expect(post[0]).toBe('/api/models/5069/parts')
     expect(JSON.parse(String(post[1]!.body))).toEqual({ kind: 'STD', partNo: '5069-003-001', partName: 'Hex bolt M10', assemblyName: 'Guard', priority: 'High', quantity: 12, material: 'Steel 8.8', hardening: '', surfaceTreatment: '', drawnBy: '' })
     expect(onCreated).toHaveBeenCalledWith(created)
   })

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { orderQuantity } from '../../src/modules/workflow/application/quality.js'
 import { demoMachines, emptyState, type PartRecord } from '../../src/modules/workflow/application/state.js'
 import { signIn, testApp } from '../support/harness.js'
 import { workflowPool } from '../support/workflow-pool.js'
@@ -94,6 +95,94 @@ describe('combined vendor mail', () => {
     // The bulk send continues the count: one PO per winning vendor.
     const bulk = (await test.request('order')).json().results.map((result: { poNumber: string }) => result.poNumber).sort()
     expect(bulk).toEqual([`PO-${yy}-00002`, `PO-${yy}-00003`])
+  })
+
+  /** A Quality re-order: a fresh order cycle for `orderQty` replaced pieces of a part of 5, after an archived order for all 5. */
+  function reorderPart(n: number, orderQty: number, sourcing: 'RFQ' | 'Direct' = 'Direct') {
+    const value = sourcing === 'Direct' ? directPart(n) : part(n)
+    value.quantity = 5
+    value.ppc.vendor = { ...(value.ppc.vendor as object), orderQty, reorder: { lotIds: ['lot-1'], startedAt: '2026-10-10T00:00:00Z', startedBy: 'ppc user' } }
+    value.ppc.vendorHistory = [{ flow: { ...(orderPart(n).ppc.vendor as object), poNumber: `PO-${yy}-00001`, orderSentAt: '2026-10-02T00:00:00Z', orderDate: '2026-10-02', deliveryStatus: 'Delivered', orderQty: 5 }, archivedAt: '2026-10-10T00:00:00Z', archivedBy: 'ppc user', reason: 'Quality reject' }]
+    return value
+  }
+  const year = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format(new Date()))
+  /** The archived order used this year's first number. */
+  const afterArchivedOrder = (test: Awaited<ReturnType<typeof setup>>) => test.database.setState({ ...test.database.getState(), poCounter: { year, last: 1 } })
+
+  it("asks for a re-order's quantity, not the part's, in RFQ and purchase-order mail, under new PO numbers", async () => {
+    const test = await setup([reorderPart(1, 2, 'RFQ'), reorderPart(2, 3), reorderPart(3, 1)])
+    afterArchivedOrder(test)
+    // RFQ (combined): the vendor quotes for the two replaced pieces.
+    expect((await test.request('rfq')).statusCode).toBe(200)
+    expect(test.mailer.sent).toHaveLength(1)
+    expect(test.mailer.sent[0].text).toContain('Quantity: 2')
+    expect(test.mailer.sent[0].text).not.toContain('Quantity: 5')
+    expect(test.database.getState().emails[0]).toMatchObject({ kind: 'RFQ', lines: [{ partId: part(1).id, quantity: 2 }] })
+    // RFQ (single part).
+    const rfq = await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: part(1).id } })
+    expect(rfq.statusCode).toBe(400)
+    const state = test.database.getState(); (state.parts[0].ppc.vendor as { selectedVendorCodes: string[] }).selectedVendorCodes.push('VEN-002'); test.database.setState(state)
+    expect((await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: part(1).id } })).statusCode).toBe(200)
+    expect(test.mailer.sent[1].text).toContain('Quantity: 2')
+    expect(test.database.getState().emails[0]).toMatchObject({ kind: 'RFQ', vendorCode: 'VEN-002', lines: [{ quantity: 2 }] })
+
+    // Purchase order (single part): a new number, never the archived order's.
+    const single = await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: reorderPart(3, 1).id } })
+    expect(single.json().poNumber).toBe(`PO-${yy}-00002`)
+    expect(test.mailer.sent[2].subject).toContain(`PO-${yy}-00002`)
+    expect(test.mailer.sent[2].text).toContain('Quantity: 1')
+    expect(test.mailer.sent[2].text).toContain('Unit price: ₹900 · Amount: ₹900')
+    expect(test.database.getState().emails[0]).toMatchObject({ kind: 'ORDER', poNumber: `PO-${yy}-00002`, lines: [{ quantity: 1, price: '900' }], orderTotal: 900 })
+
+    // Purchase order (combined): line quantity, amount and totals use the order quantity.
+    const bulk = (await test.request('order')).json()
+    expect(bulk.results.map((result: { poNumber: string; partIds: string[] }) => [result.poNumber, result.partIds])).toEqual([[`PO-${yy}-00003`, [reorderPart(2, 3).id]]])
+    const order = test.mailer.sent[3]
+    expect(order.text).toContain('Quantity: 3')
+    expect(order.text).toContain('Unit price: ₹600 · Amount: ₹1,800')
+    expect(order.text).toContain('Total quantity: 3')
+    expect(order.text).not.toContain('Quantity: 5')
+    expect(test.database.getState().emails[0]).toMatchObject({ kind: 'ORDER', poNumber: `PO-${yy}-00003`, lines: [{ partId: reorderPart(2, 3).id, quantity: 3, price: '600' }], orderTotal: 1800 })
+    const parts = test.database.getState().parts
+    expect(parts.map((item) => (item.ppc.vendor as { poNumber?: string }).poNumber)).toEqual([undefined, `PO-${yy}-00003`, `PO-${yy}-00002`])
+    // The archived orders are untouched.
+    expect(parts.map((item) => (item.ppc.vendorHistory as { flow: { poNumber: string } }[])[0].flow.poNumber)).toEqual([`PO-${yy}-00001`, `PO-${yy}-00001`, `PO-${yy}-00001`])
+  })
+
+  it('keeps the quantity each purchase order asked for on its order, so a later quantity change does not rewrite it', async () => {
+    const test = await setup([directPart(2), directPart(3, 'VEN-002'), reorderPart(1, 1)])
+    afterArchivedOrder(test)
+    expect((await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: directPart(2).id } })).statusCode).toBe(200)
+    expect((await test.request('order')).json().results.every((result: { ok: boolean }) => result.ok)).toBe(true)
+    const quantities = () => test.database.getState().parts.map((item) => [item.quantity, (item.ppc.vendor as { orderQty?: number }).orderQty])
+    expect(quantities()).toEqual([[2, 2], [3, 3], [5, 1]])
+    // The Designer raises every part afterwards: the orders still ask for what the vendors were sent.
+    const state = test.database.getState()
+    test.database.setState({ ...state, parts: state.parts.map((item) => ({ ...item, quantity: item.quantity + 4 })) })
+    expect(test.database.getState().parts.map(orderQuantity)).toEqual([2, 3, 1])
+  })
+
+  it('treats a re-order whose quantity grew as a new order and never resends the old snapshot', async () => {
+    const test = await setup([reorderPart(1, 1)])
+    afterArchivedOrder(test)
+    const send = test.mailer.send.bind(test.mailer)
+    test.mailer.send = async () => { throw Object.assign(new Error('Rejected'), { code: 400 }) }
+    const requestId = randomUUID()
+    expect((await test.request('order', requestId)).json().results[0]).toMatchObject({ ok: false, status: 'failed', poNumber: `PO-${yy}-00002` })
+    // Quality rejected another piece and PPC confirmed it before anything was sent: the re-order grows.
+    const state = test.database.getState()
+    state.parts[0].ppc.vendor = { ...(state.parts[0].ppc.vendor as object), orderQty: 2 }
+    test.database.setState(state)
+    test.mailer.send = send
+    // Replaying the old request finds its snapshot stale and sends nothing.
+    expect((await test.request('order', requestId)).json().results[0]).toMatchObject({ ok: false, status: 'stale' })
+    expect(test.mailer.sent).toHaveLength(0)
+    // A new request snapshots the grown order under a new number and supersedes the old one.
+    const sent = (await test.request('order')).json().results[0]
+    expect(sent).toMatchObject({ ok: true, status: 'sent', poNumber: `PO-${yy}-00003` })
+    expect(test.mailer.sent).toHaveLength(1)
+    expect(test.mailer.sent[0].text).toContain('Quantity: 2')
+    expect(test.database.getDispatches().map((dispatch) => [dispatch.status, (dispatch.data as { lines: { part: { quantity: number } }[] }).lines[0].part.quantity])).toEqual([['superseded', 1], ['sent', 2]])
   })
 
   it('withholds drawing URLs in batch/replayed responses without changing vendor mail or stored evidence', async () => {
@@ -339,7 +428,7 @@ describe('combined vendor mail', () => {
     expect(test.database.getDispatches().find((dispatch) => dispatch.status === 'superseded')?.data).toMatchObject({ lines: [{ partId: part(1).id }] })
   })
 
-  it('waits for delivery before processing a concurrent edit and rejects that stale revision', async () => {
+  it('waits for delivery before applying a concurrent design edit, then tells PPC the sent part changed', async () => {
     const value = part(1)
     const test = await setup([value])
     let finish!: () => void
@@ -357,8 +446,10 @@ describe('combined vendor mail', () => {
     expect(completed).toBe(false)
     finish()
     expect((await sending).statusCode).toBe(200)
-    expect((await edit).statusCode).toBe(409)
-    expect(test.database.getState().parts[0].partName).toBe(value.partName)
+    // The Designer edits the model's part, which the send did not touch; the change reaches the order after it.
+    expect((await edit).statusCode).toBe(200)
+    expect(test.database.getState().parts[0].partName).toBe('Changed while sending')
+    expect(test.database.getNotifications().filter((notice) => notice.type === 'design-changed')).toMatchObject([{ role: 'ppc', body: expect.stringContaining('after the RFQ or purchase order went out') }])
   })
 
   it('continues other vendor groups after a file-sharing failure and retries only the failed group', async () => {

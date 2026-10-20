@@ -4,12 +4,14 @@ import { Link } from 'react-router'
 import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
-import { isDirect, orderBlocker, unsentVendors } from '../../domain/model'
+import { assemblyLabel, orderLabel } from '../../domain/orders'
+import { isDirect, orderBlocker, orderQuantity, unsentVendors } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
+import { ReorderBadge } from './ReorderBadge'
 import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
 import { useSheet } from '../../shared/sheet/useSheet'
@@ -91,7 +93,7 @@ export function QuotationPage() {
   }
 
   return <>
-    <PageHeading eyebrow={`PPC / SOURCING / ${machineCode}`} title="Get quotation" aside={<Link className={tw("button button-secondary")} to="/ppc/vendors"><Users size={16} /> Vendor directory <ArrowUpRight size={15} /></Link>} />
+    <PageHeading eyebrow={`PPC / SOURCE / ${orderLabel(machineCode)}`} title="Get quotation" aside={<Link className={tw("button button-secondary")} to="/ppc/vendors"><Users size={16} /> Vendor directory <ArrowUpRight size={15} /></Link>} />
     <div className={tw("stat-grid")}>
       <StatCard icon={<Truck size={19} />} label="Vendor-route parts" value={vendorParts.length} detail="Drawing-ready parts sent to vendors" />
       <StatCard icon={<Users size={19} />} label="RFQs to send" value={count('Needs vendors') + count('Ready for RFQ')} detail="Choose vendors and send the RFQ" tone="amber" animatedPending />
@@ -125,7 +127,7 @@ export function QuotationPage() {
             </tr>
             <tr>{columns.slice(1).map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.key.startsWith('vendor.') ? 'Vendor' : column.key.startsWith('price.') ? 'Unit price ₹' : column.label} className={`thead-sub ${column.className?.includes('quote-slot') ? 'quote-slot' : ''}`} />)}</tr>
           </thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={6 + columns.length + 3}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={6 + columns.length + 3}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const unsent = flow.orderSentAt ? 0 : unsentVendors(flow).length
             const current = stageOf(part)
@@ -137,8 +139,8 @@ export function QuotationPage() {
               <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
               <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
-              <td><strong className={tw("part-name")}>{part.partName}</strong></td>
-              <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+              <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
+              <td className={tw("number-col quantity-cell")}>{orderQuantity(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
               {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
               <td><StatusBadge tone={stageTone[current]}>{current === 'Awaiting prices' ? `${pricedCount(part)} of ${flow.selectedVendorCodes.length} priced` : current}</StatusBadge></td>

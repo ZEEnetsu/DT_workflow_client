@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { modelCodeOf, partNumberPattern } from '../../../shared/domain/orders.js'
 import type { PartRecord } from './state.js'
 import { imageType, locatePictures, type WorkbookPackage } from './workbook-pictures.js'
 
@@ -113,6 +114,7 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
   const columns = header.map((_, index) => index).filter((index) => index !== previewAt)
   if (columns.length !== expected.length || expected.some((name, index) => normalizeHeader(header[columns[index]]) !== normalizeHeader(name))) throw new DomainError('invalid', `Header row must be: ${expected.join(', ')}. A ${PREVIEW_HEADER} column for part pictures is optional.`)
   const issues: ImportIssue[] = []; const rows: ImportedRow[] = []; const seen = new Set<string>()
+  const model = modelCodeOf(machineCode)
   for (let index = 1; index < book.rows.length; index++) {
     const cells = columns.map((column) => book.rows[index][column] ?? null)
     if (cells.every((cell) => !clean(cell))) continue
@@ -121,7 +123,7 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
     const values = expected.map((_, at) => clean(cells[at]))
     values.slice(0, 6).forEach((value, at) => { if (!value) issues.push({ row, column: expected[at], message: 'Required value is blank.' }) })
     if (cells[0]?.t !== 's' && cells[0]?.t !== 'str') issues.push({ row, column: expected[0], message: 'Part number must be stored as text to preserve leading zeros.' })
-    if (!new RegExp(`^${machineCode}-\\d{3}-\\d{3}$`).test(values[0])) issues.push({ row, column: expected[0], message: /^\d{4}-\d{3}-\d{3}$/.test(values[0]) ? `Part number must start with ${machineCode}, the selected machine.` : `Use the ${machineCode}-001-001 format (machine–assembly–part).` })
+    if (!partNumberPattern(machineCode).test(values[0])) issues.push({ row, column: expected[0], message: /^\d{4}-\d{3}-\d{3}$/.test(values[0]) ? `Part number must start with ${model}, the selected model.` : `Use the ${model}-001-001 format (model–assembly–part).` })
     if (seen.has(values[0])) issues.push({ row, column: expected[0], message: 'Duplicate part number in workbook.' })
     seen.add(values[0])
     if (!['Urgent', 'High', 'Normal'].includes(values[3])) issues.push({ row, column: expected[3], message: 'Use Urgent, High, or Normal.' })
@@ -136,10 +138,10 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
     rows.push({ row, part })
   }
   if (!rows.length) issues.push({ row: 2, column: 'Part no.', message: 'Workbook contains no parts.' })
-  // A workbook made for another machine fails on every row; say so once instead.
-  const machines = new Set(rows.map(({ part }) => /^(\d{4})-\d{3}-\d{3}$/.exec(part.partNo)?.[1]))
-  const [listed] = machines
-  if (machines.size === 1 && listed && listed !== machineCode) throw new DomainError('invalid', `This workbook lists parts for machine ${listed}, but machine ${machineCode} is selected. Choose machine ${listed} in the machine picker, then upload it again.`)
+  // A workbook made for another model fails on every row; say so once instead.
+  const models = new Set(rows.map(({ part }) => /^(\d{4})-\d{3}-\d{3}$/.exec(part.partNo)?.[1]))
+  const [listed] = models
+  if (models.size === 1 && listed && listed !== model) throw new DomainError('invalid', `This workbook lists parts for model ${listed}, but model ${model} is selected. Choose model ${listed} in the picker, then upload it again.`)
   issues.push(...attachPictures(book, rows))
   return { rows, issues, sha256: sha256(buffer) }
 }

@@ -65,7 +65,7 @@ export function MachinistsPage() {
   const nameOf = (id: string) => data.machinists.find((person) => person.id === id)?.name ?? 'Machinist'
   const history = data.history.map((event) => ({ ...event, reason: `${event.reason} · ${nameOf(event.machinistId)}` }))
   return <>
-    <PageHeading eyebrow="PPC / MACHINISTS" title="Machinists" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setAdding(true) }}><Plus size={16} />Add machinist</button>} />
+    <PageHeading eyebrow="PPC / DIRECTORY" title="Machinists" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setAdding(true) }}><Plus size={16} />Add machinist</button>} />
     {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error}</p>}
     {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
     {loading ? <p role="status" className="p-6 text-muted">Loading machinists…</p> : <>

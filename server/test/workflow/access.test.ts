@@ -25,9 +25,12 @@ describe('workflow API access', () => {
   it('filters Designer and PPC reads to their own fields and rows', async () => {
     const { app } = await testApp({ pool })
     const designer = (await app.inject({ method: 'GET', url: '/api/workspace', headers: await signIn(app, 'designer') })).json()
-    expect(designer.parts).toHaveLength(3)
+    // The Designer reads the model's parts list, never an order's planning.
+    expect(designer.parts).toEqual([])
+    expect(designer.designParts).toHaveLength(3)
     expect(designer.vendors).toEqual([])
-    expect(designer.parts[0].ppc).toEqual({ route: 'Unassigned' })
+    expect(designer.designParts[0].ppc).toEqual({ route: 'Unassigned' })
+    expect(designer.models).toEqual([{ code: '5069', name: 'Test machine', serialPrefix: 'TM', status: 'Active', openOrders: ['5069'] }])
     const ppc = (await app.inject({ method: 'GET', url: '/api/workspace', headers: await signIn(app, 'ppc') })).json()
     expect(ppc.parts.map((item: PartRecord) => item.id)).toEqual(['MFG-true'])
     // The MFG part without a drawing is counted for PPC but not sent; STD parts are never counted.

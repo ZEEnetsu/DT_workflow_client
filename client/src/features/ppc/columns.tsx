@@ -108,6 +108,11 @@ export function ppcColumns(roster: Machinist[]): SheetColumn[] {
     field: "Route",
     label: "Route",
     kind: "select",
+    // Inspected pieces (or an archived re-ordered order) tie the part to its route; the server refuses a change.
+    lockReason: (part) =>
+      part.quality?.lots.some((lot) => !lot.voidedAt) || part.ppc.vendorHistory?.length
+        ? "Quality has inspection records for this part, so the route can no longer change."
+        : null,
     options: () => routeOptions,
     get: (part) => part.ppc.route,
     set: (part, value) =>

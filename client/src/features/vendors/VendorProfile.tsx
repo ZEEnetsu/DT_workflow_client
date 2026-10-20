@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { orderLabel } from '../../domain/orders'
 import { Link, useSearchParams } from 'react-router'
 import {
   ArrowLeft, ArrowUpRight, Award, Building2, Check, ClipboardList, Copy, Factory, FileSignature, History, IndianRupee, Mail, MapPin, MessageSquareQuote,
@@ -199,17 +200,17 @@ export function VendorProfile({ code, mode, backTo, onChanged }: { code: string;
         {tab === 'parts' && <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <span className={tw('mail-label')}>Project</span>
-            {[['All', 'All projects'] as const, ...machines].map(([value, name]) => <button key={value} type="button" aria-pressed={machine === value} className={tw('vp-filter')} onClick={() => setMachine(value)}>{value === 'All' ? name : `${value} · ${name}`}</button>)}
+            {[['All', 'All projects'] as const, ...machines].map(([value, name]) => <button key={value} type="button" aria-pressed={machine === value} className={tw('vp-filter')} onClick={() => setMachine(value)}>{value === 'All' ? name : `${orderLabel(value)} · ${name}`}</button>)}
             <span className={`${tw('mail-label')} ml-2`}>Stage</span>
             <select className={tw('toolbar-select')} aria-label="Filter by stage" value={stage} onChange={(event) => setStage(event.target.value as Stage | 'All')}><option value="All">All stages</option>{STAGES.map((item) => <option key={item}>{item}</option>)}</select>
           </div>
           {visible.length ? <ul className="m-0 grid list-none gap-2.5 p-0">{visible.map((part) => {
             const stageName = stageOf(part)
-            return <li key={part.partId} className={tw('vp-part')}>
+            return <li key={part.key} className={tw('vp-part')} data-archived={!!part.archived}>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2"><strong className="text-[13px] text-accent">{part.partNo}</strong><StatusBadge tone={STAGE_TONE[stageName]}>{stageName}</StatusBadge>{part.sourcing === 'Direct' && <StatusBadge tone="purple">Direct order</StatusBadge>}</div>
+                <div className="flex flex-wrap items-center gap-2"><strong className="text-[13px] text-accent">{part.partNo}</strong><StatusBadge tone={STAGE_TONE[stageName]}>{stageName}</StatusBadge>{part.sourcing === 'Direct' && <StatusBadge tone="purple">Direct order</StatusBadge>}{part.archived && <span className="inline-flex" title={part.archivedAt ? `Archived ${shortDate(part.archivedAt)}` : undefined}><StatusBadge>Archived · {part.archiveReason ?? 'Re-ordered'}</StatusBadge></span>}</div>
                 <p className="m-0 mt-1 truncate text-[13px] font-semibold text-ink">{part.partName}</p>
-                <p className="m-0 mt-0.5 text-[11.5px] text-muted">{part.machineCode} · {part.machineName} · {part.assemblyName} · Qty {part.quantity}</p>
+                <p className="m-0 mt-0.5 text-[11.5px] text-muted">{orderLabel(part.machineCode)} · {part.machineName} · {part.assemblyName} · Qty {part.quantity}</p>
               </div>
               <div className="text-right max-[760px]:text-left"><strong className="block text-[15px] text-ink tabular-nums">{part.quote?.price ? money(part.quote.price) : '—'}</strong><small className="text-[11px] text-muted">{part.quote?.expectedDate ? `by ${shortDate(part.quote.expectedDate)}` : part.quote?.price ? 'unit price' : 'no quote yet'}</small></div>
               <PartPipeline part={part} />

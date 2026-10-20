@@ -1,5 +1,10 @@
-import { assemblyCodeOf, DEFECTS, FINDING_KINDS, liveLots, pieceLedger, qualityLock, qualityStatus, vendorFlowOf, type DefectCategory, type Finding, type InspectionLot, type LotSource, type PieceLedger, type QualityLock, type QualityPartStatus, type Verdict } from './quality.js'
-import type { AttachmentRecord, PartRecord, WorkflowState } from './state.js'
+import {
+  assemblyCodeOf, assemblyCodesOf, assemblyPartsOf, assemblySummary, backfillDelivery, DEFECTS, FINDING_KINDS, hasLiveLots, liveLots, needsDeliveryBackfill, openIssues,
+  pieceLedger, qualityIncoming, qualityLock, qualityStatus, requiredPieces, serialName, serialsOf, vendorFlowOf, vendorHistoryOf, type AssemblyBuild, type AssemblyStatus, type DefectCategory, type Finding, type InspectionLot, type LotSource,
+  type PieceLedger, type QualityIncoming, type QualityLock, type QualityPartStatus, type Verdict,
+} from './quality.js'
+import { compareOrderKeys } from '../../../shared/domain/orders.js'
+import type { AttachmentRecord, MachineRecord, PartRecord, WorkflowState } from './state.js'
 
 /**
  * Role projections of quality data. Every view is an explicit whitelist: never spread a part, a
@@ -14,12 +19,13 @@ export interface QualityBoardLot {
   verdict?: QualityVerdictView; finalizedAt?: string; issueRemark?: string; drawingRevised?: boolean
 }
 export interface QualityBoardPart {
-  id: string; machineCode: string; partNo: string; assemblyCode: string; assemblyName: string; partName: string; quantity: number
+  /** `quantity` is what Quality inspects towards: every machine of the order; `units` is how many machines that is. */
+  id: string; machineCode: string; partNo: string; assemblyCode: string; assemblyName: string; partName: string; quantity: number; units: number
   priority: 'Urgent' | 'High' | 'Normal'; material: string; hardening: string; surfaceTreatment: string
   preview?: AttachmentRef; drawing?: AttachmentRef; vendorName?: string
-  qualityRevision: number; status: QualityPartStatus; lock?: QualityLock; ledger: PieceLedger; lots: QualityBoardLot[]
+  qualityRevision: number; status: QualityPartStatus; lock?: QualityLock; incoming?: QualityIncoming; ledger: PieceLedger; lots: QualityBoardLot[]
 }
-export interface QualityBoard { machines: { code: string; name: string }[]; parts: QualityBoardPart[]; defects: DefectCategory[] }
+export interface QualityBoard { machines: { code: string; name: string; company?: string }[]; parts: QualityBoardPart[]; defects: DefectCategory[] }
 
 export const attachmentRef = (file: AttachmentRecord): AttachmentRef => ({ id: file.id, name: file.name, type: file.type, attachedAt: file.attachedAt })
 
@@ -68,25 +74,38 @@ export function qualityBoardPart(state: WorkflowState, part: PartRecord): Qualit
   const ledger = pieceLedger(part)
   const status = qualityStatus(part, ledger)
   const vendorName = currentVendorName(state, part)
+  const incoming = qualityIncoming(part)
   return {
     id: part.id, machineCode: part.machineCode, partNo: part.partNo, assemblyCode: assemblyCodeOf(part.partNo), assemblyName: part.assemblyName,
-    partName: part.partName, quantity: part.quantity, priority: part.priority, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment,
+    partName: part.partName, quantity: requiredPieces(part), units: part.units ?? 1, priority: part.priority, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment,
     // The board lists MFG parts with drawings only, so their preview is viewable through /api/attachments.
     ...(part.preview && part.drawing ? { preview: attachmentRef(part.preview) } : {}),
     ...(part.drawing ? { drawing: attachmentRef(part.drawing) } : {}),
     ...(vendorName ? { vendorName } : {}),
     qualityRevision: part.quality?.revision ?? 0, status, ...(status === 'Locked' ? { lock: qualityLock(part) } : {}),
+    // Only the stage and the agreed day: never the quote, price or PO behind them.
+    ...(incoming ? { incoming: incoming.due ? { stage: incoming.stage, due: incoming.due } : { stage: incoming.stage } } : {}),
     ledger: ledgerView(ledger),
     lots: liveLots(part).sort((a, b) => a.round - b.round).map((lot) => lotView(state, part, lot)),
   }
 }
+
+/**
+ * PPC's view of a part, as one entry of the PPC /api/workspace: the whole record, with the
+ * server-computed piece ledger on parts with inspection records, i.e. delivered pieces or archived
+ * orders. A part whose only delivery was withdrawn has none, so it shows as not inspected yet.
+ * The HTTP layer still withholds file links for roles without drawing downloads.
+ */
+export const ppcPartView = (part: PartRecord): PartRecord => part.quality && (hasLiveLots(part) || vendorHistoryOf(part).length)
+  ? { ...part, quality: { ...part.quality, ledger: pieceLedger(part) } }
+  : part
 
 /** Parts Quality inspects: MFG parts with a drawing on active machines. STD parts are never shown. */
 export const onQualityBoard = (state: WorkflowState, part: PartRecord) =>
   part.kind === 'MFG' && !!part.drawing && state.machines.some((machine) => machine.code === part.machineCode && machine.status === 'Active')
 
 export function qualityBoard(state: WorkflowState): QualityBoard {
-  const machines = state.machines.filter((machine) => machine.status === 'Active').map((machine) => ({ code: machine.code, name: machine.name })).sort((a, b) => a.code.localeCompare(b.code))
+  const machines = activeMachines(state)
   const key = (part: QualityBoardPart) => [part.machineCode, part.assemblyCode, part.partNo]
   const parts = state.parts.filter((part) => onQualityBoard(state, part)).map((part) => qualityBoardPart(state, part)).sort((a, b) => {
     const [left, right] = [key(a), key(b)]
@@ -94,4 +113,144 @@ export function qualityBoard(state: WorkflowState): QualityBoard {
     return 0
   })
   return { machines, parts, defects: [...DEFECTS] }
+}
+
+// ---- Assembly and the Director's readiness strip ----
+
+export type AssemblyPendingLabel = 'Not delivered yet' | 'In-house' | 'Awaiting inspection' | 'In rework' | 'Rejected · awaiting PPC' | 'Re-ordered' | 'Issue raised' | 'Quantity changed'
+export interface AssemblyPending { label: AssemblyPendingLabel; pieces: number }
+export interface AssemblyBoardPart {
+  /** `quantity` is per machine; `required` for every machine of the order. */
+  id: string; partNo: string; partName: string; quantity: number; required: number; okCount: number
+  priority: 'Urgent' | 'High' | 'Normal'; material: string; hardening: string; surfaceTreatment: string
+  /** Only on parts with a drawing: other previews are not viewable outside the Designer sheet. */
+  preview?: AttachmentRef; drawing?: AttachmentRef
+  qualityRevision: number
+  /** Inspection stamps: who approved how many pieces, and when. */
+  stamps: { by: string; at: string; ok: number }[]
+  /** Where the pieces that are not OK are; each piece is counted once. */
+  pending: AssemblyPending[]
+  /** `serial` names the machine the pieces came out of; absent when raised on the kit pool. */
+  openIssues: { id: string; pieces: number; remark: string; raisedAt: string; raisedBy: string; serial?: number }[]
+}
+export interface AssemblyBuildView { status: 'In build' | 'Completed'; startedAt: string; startedBy: string; completedAt?: string; completedBy?: string }
+/** One machine's cell: its build status, red flag, whether it can complete now, and its build revision. */
+export interface AssemblyCellView { serial: number; name: string; status: AssemblyStatus; issue: boolean; canComplete: boolean; revision: number; build?: AssemblyBuildView }
+export interface AssemblyBoardAssembly {
+  /** `${machineCode}:${code}` */
+  key: string; machineCode: string; code: string; name: string; status: AssemblyStatus; issue: boolean
+  /** Machines of the order, complete kits, kits no build holds, and builds started beyond the kits. */
+  units: number; kits: number; free: number; short: number
+  kit: { parts: number; pieces: number; ok: number }
+  serials: AssemblyCellView[]
+  parts: AssemblyBoardPart[]
+}
+/** Active orders with their machines (BPM001…). */
+export interface AssemblyBoard { machines: { code: string; name: string; company?: string; serials: { serial: number; name: string }[] }[]; assemblies: AssemblyBoardAssembly[] }
+export interface ProjectAssembly {
+  code: string; name: string; parts: number; pieces: number
+  ok: number; awaiting: number; rework: number; rejected: number; reordered: number; notDelivered: number
+  status: AssemblyStatus; issue: boolean
+  /** Machines of the order, complete kits of OK pieces, and machines that started and completed the assembly. */
+  units: number; kits: number; started: number; completed: number
+}
+
+const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
+/** Active orders, with the client's company so teams can tell orders of one model apart. */
+const activeMachines = (state: WorkflowState) => state.machines.filter((machine) => machine.status === 'Active').map((machine) => ({ code: machine.code, name: machine.name, ...(machine.client?.company ? { company: machine.client.company } : {}) })).sort((a, b) => compareOrderKeys(a.code, b.code))
+
+/**
+ * The ledger read views show. A part marked Delivered before inspection tracking gets its lot when
+ * the Quality board first loads; until then its pieces count as awaiting inspection, not as missing.
+ */
+function viewLedger(part: PartRecord): PieceLedger {
+  if (!needsDeliveryBackfill(part)) return pieceLedger(part)
+  return pieceLedger(backfillDelivery(part, { id: '', name: 'System' }, new Date(0).toISOString()).part)
+}
+
+/** Pieces of open Assembly issues that Quality has not inspected yet. */
+const issueAwaiting = (part: PartRecord) => total(liveLots(part).filter((lot) => lot.source === 'Assembly issue' && !lot.verdict).map((lot) => lot.qty))
+
+function pendingOf(part: PartRecord, ledger: PieceLedger): AssemblyPending[] {
+  const inHouse = part.ppc.route === 'In-house'
+  const issue = issueAwaiting(part)
+  const buckets: [AssemblyPendingLabel, number][] = [
+    ['Not delivered yet', inHouse ? 0 : ledger.originalPending],
+    ['In-house', inHouse ? ledger.originalPending : 0],
+    ['Awaiting inspection', ledger.awaiting - issue],
+    // Returned rework pieces head back to the vendor once PPC confirms them; rejects wait for PPC to start the re-order.
+    ['In rework', ledger.reworkToConfirm + ledger.atVendor],
+    ['Rejected · awaiting PPC', ledger.rejectToConfirm],
+    ['Re-ordered', ledger.reordered],
+    ['Issue raised', issue],
+    ['Quantity changed', Math.max(0, ledger.shortfall)],
+  ]
+  return buckets.filter(([, pieces]) => pieces > 0).map(([label, pieces]) => ({ label, pieces }))
+}
+
+export function assemblyBoardPart(part: PartRecord): AssemblyBoardPart {
+  const ledger = viewLedger(part)
+  const stamps = liveLots(part).filter((lot) => (lot.verdict?.counts.ok ?? 0) > 0).sort((a, b) => a.round - b.round)
+    .map((lot) => ({ by: lot.verdict!.by, at: lot.verdict!.at, ok: lot.verdict!.counts.ok }))
+  return {
+    id: part.id, partNo: part.partNo, partName: part.partName, quantity: part.quantity, required: ledger.required, okCount: Math.max(0, ledger.ok),
+    priority: part.priority, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment,
+    ...(part.preview && part.drawing ? { preview: attachmentRef(part.preview) } : {}),
+    ...(part.drawing ? { drawing: attachmentRef(part.drawing) } : {}),
+    qualityRevision: part.quality?.revision ?? 0,
+    stamps,
+    pending: pendingOf(part, ledger),
+    openIssues: openIssues(part).map((issue) => ({ id: issue.id, pieces: issue.pieces, remark: issue.remark, raisedAt: issue.raisedAt, raisedBy: issue.raisedBy, ...(issue.serial !== undefined ? { serial: issue.serial } : {}) })),
+  }
+}
+
+const buildView = (build: AssemblyBuild): AssemblyBuildView => ({
+  status: build.status, startedAt: build.startedAt, startedBy: build.startedBy,
+  ...(build.completedAt ? { completedAt: build.completedAt } : {}), ...(build.completedBy ? { completedBy: build.completedBy } : {}),
+})
+
+/** One assembly of an order as the Assembly board shows it: every MFG part of that code, STD parts never, and one cell per machine. */
+export function assemblyView(state: WorkflowState, machineCode: string, code: string): AssemblyBoardAssembly {
+  const summary = assemblySummary(state, machineCode, code)
+  const parts = assemblyPartsOf(state, machineCode, code).sort((a, b) => a.partNo.localeCompare(b.partNo))
+  return {
+    key: `${machineCode}:${code}`, machineCode, code, name: summary.assemblyName, status: summary.status, issue: summary.issue,
+    units: summary.units, kits: summary.kits, free: summary.free, short: summary.short,
+    kit: { parts: summary.parts, pieces: summary.pieces, ok: summary.piecesOk },
+    serials: summary.serials.map((cell) => ({
+      serial: cell.serial, name: serialName(state, machineCode, cell.serial), status: cell.status, issue: cell.issue, canComplete: cell.canComplete, revision: cell.revision,
+      ...(cell.build ? { build: buildView(cell.build) } : {}),
+    })),
+    parts: parts.map(assemblyBoardPart),
+  }
+}
+
+/** Assemblies of all active orders, by order and assembly code. No vendor, order, price or machinist data. */
+export function assemblyBoard(state: WorkflowState): AssemblyBoard {
+  const machines = activeMachines(state).map((machine) => ({ ...machine, serials: serialsOf(state, machine.code).map((serial) => ({ serial, name: serialName(state, machine.code, serial) })) }))
+  return { machines, assemblies: machines.flatMap((machine) => assemblyCodesOf(state, machine.code).map((code) => assemblyView(state, machine.code, code))) }
+}
+
+/**
+ * The Director's per-assembly readiness: piece counts by stage and the build status, nothing else.
+ * Pieces short after a quantity change count as not delivered. Draft projects have no assemblies yet.
+ */
+export function projectAssemblies(state: WorkflowState, project: MachineRecord): { assemblies: ProjectAssembly[] } {
+  if (project.status === 'Draft') return { assemblies: [] }
+  return {
+    assemblies: assemblyCodesOf(state, project.code).map((code) => {
+      const summary = assemblySummary(state, project.code, code)
+      const ledgers = assemblyPartsOf(state, project.code, code).map(viewLedger)
+      return {
+        code, name: summary.assemblyName, parts: summary.parts, pieces: summary.pieces, ok: summary.piecesOk,
+        awaiting: total(ledgers.map((ledger) => ledger.awaiting)),
+        rework: total(ledgers.map((ledger) => ledger.reworkToConfirm + ledger.atVendor)),
+        rejected: total(ledgers.map((ledger) => ledger.rejectToConfirm)),
+        reordered: total(ledgers.map((ledger) => ledger.reordered)),
+        notDelivered: total(ledgers.map((ledger) => ledger.originalPending + Math.max(0, ledger.shortfall))),
+        status: summary.status, issue: summary.issue,
+        units: summary.units, kits: Math.min(summary.kits, summary.units), started: summary.started, completed: summary.completed,
+      }
+    }),
+  }
 }

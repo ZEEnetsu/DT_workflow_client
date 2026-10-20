@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { modelCodeOf } from '../../domain/orders'
 import { Bell } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
 import { isNotified, listNotifications, markAllNotificationsRead, markNotificationsRead, type NotificationItem, type NotificationList } from '../../lib/notifications-api'
@@ -11,11 +12,14 @@ const POLL_MS = 30_000
 
 const tone = (item: NotificationItem) => item.severity === 'danger' ? 'red' : item.severity === 'warning' ? 'amber' : 'blue'
 const badge = (item: NotificationItem) => item.kind === 'reminder' ? (item.severity === 'danger' ? 'Overdue' : 'Reminder') : item.severity === 'danger' ? 'Failed' : 'Update'
+/** Pages that cover every machine: opening a notice there keeps the machine picker (and unsaved sheet edits) as they are. */
+const ALL_MACHINE_PAGES = ['/director', '/ppc/quality-returns', '/quality', '/assembly']
+const coversAllMachines = (link: string) => ALL_MACHINE_PAGES.some((page) => link === page || link.startsWith(`${page}/`) || link.startsWith(`${page}?`))
 
 /** Top-bar bell for Director, Designer, PPC, Quality and Assembly: hand-offs from other roles and reminders about stuck work. */
 export function NotificationBell() {
   const { profile } = useAuth()
-  const { state, selectMachine } = useDemo()
+  const { state, selectModel, selectOrder } = useDemo()
   const navigate = useNavigate()
   const location = useLocation()
   const root = useRef<HTMLDivElement>(null)
@@ -69,7 +73,10 @@ export function NotificationBell() {
     if (!item.read) { markRead([item.id]); void markNotificationsRead([item.id]).catch(() => undefined) }
     setOpen(false)
     // Designer and PPC screens show one machine at a time, so switch to the one the notice is about.
-    if (item.machineCode && !item.link.startsWith('/director') && state.machines.some((machine) => machine.code === item.machineCode)) selectMachine(item.machineCode)
+    if (item.machineCode && !coversAllMachines(item.link)) {
+      if (item.link.startsWith('/designer')) { if (state.models?.some((model) => model.code === modelCodeOf(item.machineCode!))) selectModel(modelCodeOf(item.machineCode)) }
+      else if (state.machines.some((machine) => machine.code === item.machineCode)) selectOrder(item.machineCode)
+    }
     navigate(item.link)
   }
   const readAll = () => {

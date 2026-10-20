@@ -1,3 +1,4 @@
+import { vendorOrderLabel } from '../../../shared/domain/orders.js'
 import { COMPANY } from './company.js'
 
 export interface PartDetails {
@@ -107,11 +108,12 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const amounts = sorted.map(lineAmount)
   const orderTotal = amounts.every((amount) => amount !== undefined) ? amounts.reduce<number>((sum, amount) => sum + amount!, 0) : undefined
   const deliverBy = sorted.map((line) => line.expectedDate ?? '').filter(Boolean).sort().at(-1)
-  const documentNo = order ? poNumber ?? '' : `Machine ${machineCode}`
+  const model = vendorOrderLabel(machineCode)
+  const documentNo = order ? poNumber ?? '' : `Model ${model}`
   const issued = dateFormat.format(date)
   const details: [string, string][] = order
-    ? [['PO date', issued], ['Machine', machineCode], ['Deliver by', deliverBy ? longDate(deliverBy) : '—'], ['Order total', orderTotal === undefined ? '—' : money(orderTotal)]]
-    : [['Date', issued], ['Machine', machineCode], ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
+    ? [['PO date', issued], ['Model', model], ['Deliver by', deliverBy ? longDate(deliverBy) : '—'], ['Order total', orderTotal === undefined ? '—' : money(orderTotal)]]
+    : [['Date', issued], ['Model', model], ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
   const opening = order
     ? `Please supply the ${items} below in accordance with the linked drawings and the terms of this order.`
     : `We invite your quotation for the ${items} listed below.`
@@ -119,7 +121,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
     ? [`Please acknowledge this order by reply, confirming the delivery date.`, `Quote ${poNumber} on your invoice and delivery challan. Unit prices are per piece, as agreed.`]
     : [`Please quote the unit price (per piece), delivery lead time and quote validity${single ? '' : ' for each item'}.`]
   const role = sender.role === 'PPC' ? 'Production Planning & Control' : sender.role
-  const preheader = order ? `Purchase order ${poNumber} · ${plural(sorted.length, 'item')}${orderTotal === undefined ? '' : ` · ${money(orderTotal)}`}` : `Request for quotation · ${plural(sorted.length, 'item')} · Machine ${machineCode}`
+  const preheader = order ? `Purchase order ${poNumber} · ${plural(sorted.length, 'item')}${orderTotal === undefined ? '' : ` · ${money(orderTotal)}`}` : `Request for quotation · ${plural(sorted.length, 'item')} · Model ${model}`
 
   const caps = (text: string, color = MUTED) => `<span style="font-family:${FONT};font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${color};">${esc(text.toUpperCase())}</span>`
   const cell = 'font-family:' + FONT + ';font-size:13px;line-height:1.5;color:' + BODY + ';'
@@ -210,7 +212,7 @@ ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" wid
       const amount = amounts[index]
       return [
         `${index + 1}. ${line.part.partNo} · ${line.part.partName}`,
-        `   Assembly: ${line.part.assemblyName} · Machine: ${line.part.machineCode}`,
+        `   Assembly: ${line.part.assemblyName} · Model: ${vendorOrderLabel(line.part.machineCode)}`,
         `   Material: ${line.part.material} · Hardening: ${shown(line.part.hardening)} · Surface treatment: ${shown(line.part.surfaceTreatment)}`,
         `   Quantity: ${line.part.quantity}`,
         ...(order ? [`   Unit price: ${line.price ? rupees(line.price) : '—'} · Amount: ${amount === undefined ? '—' : money(amount)}`, ...(line.expectedDate ? [`   Required delivery: ${longDate(line.expectedDate)}`] : [])] : []),
@@ -249,7 +251,7 @@ export function orderEmail({ part, vendorName, links, sender, order, previewCid,
 
 /** One vendor's complete parts list, grouped by assembly. */
 export function combinedEmail(kind: Kind, machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string, date?: Date): EmailContent {
-  const title = kind === 'RFQ' ? `Request for quotation · Machine ${machineCode}` : `Purchase order ${poNumber} · Machine ${machineCode}`
+  const title = kind === 'RFQ' ? `Request for quotation · Model ${vendorOrderLabel(machineCode)}` : `Purchase order ${poNumber} · Model ${vendorOrderLabel(machineCode)}`
   const body = renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date })
   return { subject: `${title} · ${plural(lines.length, 'part')}`, ...body }
 }

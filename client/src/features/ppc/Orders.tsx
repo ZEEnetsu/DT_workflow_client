@@ -4,13 +4,15 @@ import { Link } from 'react-router'
 import { ArrowUpRight, Award, CheckCircle2, PackageCheck, Send, Truck, Zap } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
-import { isDirect, orderBlocker, winningQuote } from '../../domain/model'
+import { assemblyLabel, orderLabel } from '../../domain/orders'
+import { isDirect, orderBlocker, orderQuantity, winningQuote } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { DirectOrderDialog } from './DirectOrderDialog'
+import { ReorderBadge } from './ReorderBadge'
 import { VendorInfoButton } from './VendorDetails'
 import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
@@ -73,7 +75,7 @@ export function OrderPage() {
   })
 
   return <>
-    <PageHeading eyebrow={`PPC / SOURCING / ${machineCode}`} title="Order" aside={<Link className={tw("button button-secondary")} to="/ppc/quotations"><Award size={16} /> Get quotation <ArrowUpRight size={15} /></Link>} />
+    <PageHeading eyebrow={`PPC / SOURCE / ${orderLabel(machineCode)}`} title="Purchase orders" aside={<Link className={tw("button button-secondary")} to="/ppc/quotations"><Award size={16} /> Get quotation <ArrowUpRight size={15} /></Link>} />
     <div className={tw("stat-grid")}>
       <StatCard icon={<Award size={19} />} label="Vendor parts" value={vendorParts.length} detail="On the vendor route" />
       <StatCard icon={<Send size={19} />} label="Orders to send" value={count('Not ordered', 'Ready to order')} detail="Purchase order not sent" tone="amber" animatedPending />
@@ -98,7 +100,7 @@ export function OrderPage() {
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
           <thead><tr><th className={tw("sticky-col sticky-head")}><input type="checkbox" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")}>Open</th></tr></thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={12}><span className={tw("assembly-group-code")}>{machineCode}-{group.code}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={12}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const quote = winningQuote(flow)
             const vendor = vendorOf(flow.winningVendorCode)
@@ -113,8 +115,8 @@ export function OrderPage() {
                 : <span className="inline-block size-[13px]" aria-hidden="true" />}<span className={tw("part-code")}>{part.partNo}</span></span></td>
               <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
-              <td><strong className={tw("part-name")}>{part.partName}</strong></td>
-              <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+              <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
+              <td className={tw("number-col quantity-cell")}>{orderQuantity(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
               <td>{flow.winningVendorCode
                 ? <span className="flex items-start gap-2"><span className={tw("quote-vendor")}><strong>{vendor?.name ?? flow.winningVendorCode}</strong><small>{vendor?.email || 'No email — add it in Vendors'}</small></span>{vendor && <VendorInfoButton vendor={vendor} />}</span>

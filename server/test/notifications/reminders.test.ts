@@ -34,7 +34,7 @@ describe('reminder rules', () => {
     const parts = [part(1, sent('2026-10-09T17:30:00Z')), part(2, sent('2026-10-08T05:00:00Z')), part(3, sent('2026-10-10T05:00:00Z'))]
     const [reminder] = openReminders(state(parts), [], NOW)
     expect(reminder).toMatchObject({ role: 'ppc', kind: 'reminder', dedupeKey: 'rfq-no-quote:5069:VEN-001', link: '/ppc/quotations', title: 'No quote from Apex Precision yet' })
-    expect(reminder.body).toBe('5069 · Bolt Press: 2 parts (5069-001-001, 5069-001-002). RFQ sent 8 Oct.')
+    expect(reminder.body).toBe('5069 · #1 · Bolt Press: 2 parts (5069-001-001, 5069-001-002). RFQ sent 8 Oct.')
     // A priced quote clears it; a blank price does not.
     const priced = part(1, vendor({ rfqSentTo: { 'VEN-001': '2026-10-01T00:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '120', expectedDate: '' }] }))
     const blank = part(2, vendor({ rfqSentTo: { 'VEN-001': '2026-10-01T00:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '', expectedDate: '' }] }))
@@ -62,6 +62,9 @@ describe('reminder rules', () => {
     const material = (status: string, expectedDate: string) => ({ route: 'In-house', material: { supplier: '', price: '', orderDate: '', expectedDate, status, assignedMachinist: '' } })
     expect(keys(state([part(1, material('Ordered', '2026-10-11'))]))).toEqual(['material-late:5069'])
     expect(keys(state([part(1, material('Received', '2026-10-01'))]))).toEqual([])
+    // Each opens the PPC page where that work is done: Deliveries and In-house machining.
+    const links = openReminders(state([part(1, ordered('2026-10-11')), part(2, material('Ordered', '2026-10-11'))]), [], NOW).map((notice) => [notice.type, notice.link])
+    expect(links).toEqual(expect.arrayContaining([['delivery-late', '/ppc/deliveries'], ['material-late', '/ppc/machining']]))
   })
 
   it('reminds Designer about lists and drawings from the third day after publishing', () => {
@@ -69,7 +72,7 @@ describe('reminder rules', () => {
     expect(keys(state([], { importedFiles: {}, machines: [{ ...machine, publishedAt: '2026-10-10T05:00:00Z' }] }))).toEqual([])
     expect(keys(state([], { importedFiles: {}, machines: [published] }))).toEqual(['import-pending:5069'])
     const reminders = openReminders(state([part(1, { route: 'Unassigned' }, { drawing: undefined }), part(2, { route: 'Unassigned' }, { drawing: undefined })], { machines: [published] }), [], NOW)
-    expect(reminders).toMatchObject([{ role: 'designer', dedupeKey: 'drawing-pending:5069', link: '/designer', body: '5069 · Bolt Press: 2 MFG parts still need a PDF drawing (published 9 Oct).' }])
+    expect(reminders).toMatchObject([{ role: 'designer', dedupeKey: 'drawing-pending:5069', link: '/designer', body: 'Model 5069 · Bolt Press: 2 MFG parts still need a PDF drawing (published 9 Oct).' }])
   })
 
   it('warns the Director three days before delivery and escalates once the date passes', () => {
@@ -77,7 +80,7 @@ describe('reminder rules', () => {
     expect(due('2026-10-16')).toEqual([])
     expect(due('2026-10-15')).toMatchObject([{ role: 'director', type: 'project-due', title: 'Project due in 3 days', link: '/director/projects/5069' }])
     expect(due('2026-10-12')).toMatchObject([{ type: 'project-due', title: 'Project due today' }])
-    expect(due('2026-10-10')).toMatchObject([{ type: 'project-overdue', severity: 'danger', dedupeKey: 'project-overdue:5069', body: '5069 · Bolt Press was due 10 Oct (2 days ago) and is still active.' }])
+    expect(due('2026-10-10')).toMatchObject([{ type: 'project-overdue', severity: 'danger', dedupeKey: 'project-overdue:5069', body: '5069 · #1 · Bolt Press was due 10 Oct (2 days ago) and is still active.' }])
   })
 
   it('reminds Quality about delivered lots still uninspected from the next India day', () => {
@@ -88,7 +91,7 @@ describe('reminder rules', () => {
     const parts = [delivered(1, [lot('l1', '2026-10-11T17:30:00Z')]), delivered(2, [lot('l2', '2026-10-10T05:00:00Z'), lot('l3', '2026-10-11T05:00:00Z')])]
     expect(openReminders(state(parts), [], NOW)).toMatchObject([{
       role: 'quality', kind: 'reminder', type: 'inspect-overdue', severity: 'warning', link: '/quality', machineCode: '5069', dedupeKey: 'inspect-overdue:5069',
-      title: 'Inspection overdue', body: '5069 · Bolt Press: 2 parts (5069-001-001, 5069-001-002) delivered 10 Oct and not yet inspected.',
+      title: 'Inspection overdue', body: '5069 · #1 · Bolt Press: 2 parts (5069-001-001, 5069-001-002) delivered 10 Oct and not yet inspected.',
     }])
     // Delivered today, inspected or withdrawn lots do not count; neither do inactive projects.
     expect(keys(state([delivered(1, [lot('l1', '2026-10-12T01:00:00Z')])]))).toEqual([])
@@ -107,7 +110,7 @@ describe('reminder rules', () => {
     ]
     expect(openReminders(state([]), dispatches, NOW)).toMatchObject([
       { role: 'ppc', dedupeKey: 'mail:d1', link: '/ppc/orders', title: 'Check the mailbox: Purchase order PO-26-00004 to Apex Precision may not have gone out' },
-      { role: 'ppc', dedupeKey: 'mail:d2', link: '/ppc/quotations', title: 'RFQ email to Apex Precision failed', body: 'Machine 5069 · 1 part. Retry with Send all pending RFQs.' },
+      { role: 'ppc', dedupeKey: 'mail:d2', link: '/ppc/quotations', title: 'RFQ email to Apex Precision failed', body: '5069 · #1 · 1 part. Retry with Send all pending RFQs.' },
     ])
   })
 })

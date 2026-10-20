@@ -1,10 +1,33 @@
+import type { ProjectAssembly } from '../../domain/types'
+
 export interface Project {
   projectId?: string; code: string; name: string; status: 'Draft' | 'Active' | 'Completed'; revision: number; codeLocked: boolean
   expectedDeliveryDate?: string; estimatedBudget?: string; createdAt?: string; publishedAt?: string
   client?: { name: string; company: string; email: string; phone: string; gst: string; address: string }
+  /** An order of its model: how many machines it builds and their serial names (BPM001…). */
+  modelCode?: string; orderNo?: number; serials?: number[]; machineCount?: number; serialPrefix?: string; machineNames?: string[]
+  /** The model's serials are fixed once a machine started building; how many orders the model has. */
+  prefixLocked?: boolean; modelOrders?: number
+}
+/** A model with its orders (GET /api/models). */
+export interface ModelInfo {
+  code: string; name: string; serialPrefix: string; lastSerial: number; nextOrderNo: number; prefixLocked: boolean; parts: number; copiedFrom?: string
+  orders: { code: string; orderNo: number; status: Project['status']; company: string; machines: number }[]
+}
+export interface MachineProgress { serial: number; name: string; status: 'Not started' | 'In build' | 'Assembled'; assembled: number; assemblies: number }
+export interface MachineImpact {
+  from: number; to: number; added: string[]; removed: string[]; blocked?: string
+  parts: { partNo: string; partName: string; before: number; after: number; ordered: number; short: number; spare: number }[]
 }
 export interface ProjectEvent { id: string; projectId?: string; machineCode: string; actor: string; at: string; reason: string; changes: { field: string; before: unknown; after: unknown }[] }
-export type ProjectFields = Pick<Project, 'code' | 'name' | 'expectedDeliveryDate' | 'estimatedBudget' | 'client'>
+/**
+ * The wizard's fields. `code` and `name` are the model's. A new order is of a new model, an existing model,
+ * or a copy of another model's parts list (`copyFrom`); `serialPrefix` and `machineCount` set its machines.
+ */
+export type ModelMode = 'new' | 'existing' | 'copy'
+export type ProjectFields = Pick<Project, 'code' | 'name' | 'expectedDeliveryDate' | 'estimatedBudget' | 'client'> & {
+  modelMode: ModelMode; serialPrefix: string; machineCount: number; copyFrom: string
+}
 async function request(path: string, method = 'GET', body?: unknown) {
   const response = await fetch(`/api/projects${path}`, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })
   const value = await response.json().catch(() => null)
@@ -12,6 +35,24 @@ async function request(path: string, method = 'GET', body?: unknown) {
   return value
 }
 export const listProjects = (): Promise<{ projects: Project[]; history: ProjectEvent[] }> => request('')
-export const saveProject = (fields: ProjectFields, existing?: Project, confirmed = false, publish = false): Promise<Project> => existing
-  ? request(`/${existing.code}`, 'PATCH', { ...fields, revision: existing.revision, confirmCodeChange: confirmed }) : request('', 'POST', { ...fields, publish })
+export function saveProject(fields: ProjectFields, existing?: Project, confirmed = false, publish = false): Promise<Project> {
+  const { modelMode, serialPrefix, machineCount, copyFrom, ...base } = fields
+  if (existing) return request(`/${existing.code}`, 'PATCH', { ...base, ...(serialPrefix ? { serialPrefix } : {}), revision: existing.revision, confirmCodeChange: confirmed })
+  return request('', 'POST', {
+    ...base, name: base.name || base.code, publish, machineCount, modelMode: modelMode === 'existing' ? 'existing' : 'new',
+    ...(modelMode !== 'existing' && serialPrefix ? { serialPrefix } : {}), ...(modelMode === 'copy' ? { copyFrom } : {}),
+  })
+}
+export const listModels = (): Promise<{ models: ModelInfo[] }> => fetch('/api/models', { credentials: 'same-origin' }).then(async (response) => {
+  const value = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(value?.error ?? `Model request failed (${response.status}).`)
+  return value
+})
 export const projectAction = (project: Project, action: 'publish' | 'complete'): Promise<Project> => request(`/${project.code}/${action}`, 'POST', { revision: project.revision })
+/** The machines an order builds, each with its assembly progress. */
+export const projectMachines = (code: string): Promise<{ serialPrefix: string; machines: MachineProgress[] }> => request(`/${encodeURIComponent(code)}/machines`)
+/** What building `count` machines would change, before saving. */
+export const machineImpact = (code: string, count: number): Promise<MachineImpact> => request(`/${encodeURIComponent(code)}/machines/impact?count=${count}`)
+export const changeMachines = (project: Project, count: number): Promise<{ project: Project; impact: MachineImpact }> => request(`/${encodeURIComponent(project.code)}/machines`, 'POST', { count, revision: project.revision, confirm: true })
+/** Piece readiness per assembly of a published project; a Draft has none. */
+export const projectAssemblies = (code: string): Promise<{ assemblies: ProjectAssembly[] }> => request(`/${encodeURIComponent(code)}/assemblies`)

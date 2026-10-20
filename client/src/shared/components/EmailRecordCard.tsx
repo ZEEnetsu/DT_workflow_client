@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { orderLabel } from '../../domain/orders'
 import { AlertTriangle, Check, ChevronDown, Copy, FileText, Lock, MailCheck, MailQuestion, Package, Paperclip, ReceiptText, Send } from 'lucide-react'
 import { emailFacts } from '../../domain/mail'
 import type { EmailLog } from '../../domain/types'
@@ -35,7 +36,7 @@ export function EmailRecordCard({ email, vendor }: { email: EmailLog; vendor?: s
     <div className={tw('mail-facts')}>
       <div><span>Sent</span><strong>{dateTime(email.at)}</strong><small>by {email.actor}</small></div>
       <div><span>To</span><strong className="flex min-w-0 items-center gap-1"><span className="truncate">{vendor ?? facts.vendorName ?? email.vendorCode}</span></strong><small className="flex min-w-0 items-center gap-1"><span className="truncate">{email.to ?? 'Address not recorded'}</span>{email.to && <CopyButton value={email.to} label="recipient address" />}</small></div>
-      <div><span>{order ? 'Order total' : 'Parts'}</span><strong className="tabular-nums">{order ? facts.orderTotal !== undefined ? money(facts.orderTotal) : '—' : plural(facts.lines.length || (email.partIds?.length ?? 1), 'part')}</strong><small>{plural(totalQty || 0, 'piece')}{facts.machineCode ? ` · machine ${facts.machineCode}` : ''}</small></div>
+      <div><span>{order ? 'Order total' : 'Parts'}</span><strong className="tabular-nums">{order ? facts.orderTotal !== undefined ? money(facts.orderTotal) : '—' : plural(facts.lines.length || (email.partIds?.length ?? 1), 'part')}</strong><small>{plural(totalQty || 0, 'piece')}{facts.machineCode ? ` · ${orderLabel(facts.machineCode)}` : ''}</small></div>
       <div><span>Delivery</span><strong className={`${tw(delivery.tone)} !flex items-center gap-1.5`}><DeliveryIcon size={14} />{delivery.label}</strong><small>{delivery.detail}</small></div>
     </div>
     {email.redirectedTo && <p className={tw('mail-banner')}><AlertTriangle size={14} /> Test switch was on: this went to {email.redirectedTo}, not to the vendor.</p>}

@@ -34,6 +34,11 @@ export function initials(name: string) {
   return name.split(' ').slice(0, 2).map((word) => word[0]).join('').toUpperCase()
 }
 
+/** A required quantity: every machine's pieces, with "4 × 3" (per machine × machines) when an order builds several. */
+export function MachineQty({ total, perMachine, units }: { total: number; perMachine: number; units: number }) {
+  return units > 1 ? <span className="inline-grid justify-items-end leading-tight" title={`${perMachine} per machine × ${units} machines`}>{total}<small className="text-[10.5px] font-semibold text-muted">{perMachine} × {units}</small></span> : <>{total}</>
+}
+
 export function PriorityBadge({ priority }: { priority: Priority }) {
   return <span className={tw(`priority priority-${priority.toLowerCase()}`)}><span className={tw("priority-dot")} />{priority}</span>
 }
@@ -184,8 +189,11 @@ function useObjectUrl(file?: File) {
   return url
 }
 
-/** Part picture in a sheet row. A picked file shows before Save all; a click opens the picture full size. */
-export function PartPreview({ part, pending }: { part: Pick<Part, 'partNo' | 'preview'>; pending?: File }) {
+/**
+ * Part picture in a sheet row. A picked file shows before Save all; a click opens the picture full size.
+ * `downloadable={false}` leaves the Download link out of the full-size view (roles that only view files).
+ */
+export function PartPreview({ part, pending, downloadable = true }: { part: Pick<Part, 'partNo' | 'preview'>; pending?: File; downloadable?: boolean }) {
   const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const pendingUrl = useObjectUrl(pending)
@@ -196,7 +204,7 @@ export function PartPreview({ part, pending }: { part: Pick<Part, 'partNo' | 'pr
     <button className={tw("part-preview")} type="button" title={`${attachment.name} · click to enlarge`} aria-label={`Enlarge preview of ${part.partNo}`} onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClick={() => setOpen(true)}>
       <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} />
     </button>
-    {open && <FilePreviewDialog attachment={attachment} url={src} onClose={() => setOpen(false)} />}
+    {open && <FilePreviewDialog attachment={attachment} url={src} downloadable={downloadable} onClose={() => setOpen(false)} />}
   </>
 }
 

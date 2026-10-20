@@ -1,4 +1,4 @@
-import type { AttachmentRef, QualityBoard, QualityBoardPart, VerdictPayload } from '../domain/types'
+import type { AttachmentRef, Part, QualityBoard, QualityBoardPart, ReturnStatus, VerdictPayload } from '../domain/types'
 
 /** A failed quality request; `status` 409 means the part changed or is locked, so reload before retrying. */
 export class QualityRequestError extends Error {
@@ -25,6 +25,22 @@ export async function saveVerdict(partId: string, lotId: string, payload: Verdic
   return checked(await fetch(`/api/quality/parts/${encodeURIComponent(partId)}/lots/${encodeURIComponent(lotId)}/verdict`, { method: 'POST', credentials: 'same-origin', body: form }))
     .then((response) => response.json())
 }
+
+const post = async (path: string, body: unknown): Promise<{ part: Part }> =>
+  checked(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).then((response) => response.json())
+const partPath = (partId: string) => `/api/quality/parts/${encodeURIComponent(partId)}`
+
+/** PPC confirms Quality's returns on a lot: rework goes back to its vendor and PO, rejects are re-ordered. No email is sent. */
+export const confirmReturn = (partId: string, lotId: string, qualityRevision: number) =>
+  post(`${partPath(partId)}/lots/${encodeURIComponent(lotId)}/confirm`, { qualityRevision })
+
+/** Moves reworked pieces along At vendor, In transit / Delayed, Delivered; a move back needs a reason. */
+export const setReworkStatus = (partId: string, reworkId: string, body: { qualityRevision: number; status: ReturnStatus; reason?: string }) =>
+  post(`${partPath(partId)}/reworks/${encodeURIComponent(reworkId)}/status`, body)
+
+/** Starts the waiting re-order (backlog plus any shortfall). `revision` is the part's sheet revision. */
+export const startReorder = (partId: string, body: { qualityRevision: number; revision: number }) =>
+  post(`${partPath(partId)}/reorder`, body)
 
 /** Inspection photos load straight from the server so the browser can cache them. */
 export const qualityPhotoUrl = (photo: Pick<AttachmentRef, 'id'>) => `/api/quality/photos/${encodeURIComponent(photo.id)}`

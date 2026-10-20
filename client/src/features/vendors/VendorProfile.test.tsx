@@ -10,7 +10,7 @@ const vendor = {
   code: 'VEN-003', revision: 2, name: 'Northstar Machining', email: 'rfq@northstar.example', phone: '+91 98765 10003', gstNumber: '06AABCN1234F1Z9', city: 'Faridabad', address: 'Plot 7',
   categories: ['Job work' as const], contactPerson: 'Gurmeet Singh', alternatePhone: '+91 98111 22233', preferenceRank: 2, machines: { VMC: 5, CNC: 1 }, qualityRating: 9, deliveryRating: 8, remarks: 'Night shift available',
 }
-const part = (n: number, extra: Partial<VendorProfileData['parts'][number]>) => ({ partId: `p${n}`, machineCode: n > 2 ? '5070' : '5069', machineName: n > 2 ? 'Rotary Station' : 'Bolt Press', partNo: `5069-001-00${n}`, partName: `Plate ${n}`, assemblyName: 'Base', quantity: 2, priority: 'Normal' as const, sourcing: 'RFQ' as const, winner: false, otherWinner: false, ...extra })
+const part = (n: number, extra: Partial<VendorProfileData['parts'][number]>) => ({ key: `p${n}`, partId: `p${n}`, machineCode: n > 2 ? '5070' : '5069', machineName: n > 2 ? 'Rotary Station' : 'Bolt Press', partNo: `5069-001-00${n}`, partName: `Plate ${n}`, assemblyName: 'Base', quantity: 2, priority: 'Normal' as const, sourcing: 'RFQ' as const, winner: false, otherWinner: false, ...extra })
 const profile: VendorProfileData = {
   vendor,
   parts: [
@@ -58,7 +58,7 @@ describe('vendor profile', () => {
     expect(rows.map((row) => row.querySelector('strong')?.textContent)).toEqual(['5069-001-001', '5069-001-002', '5069-001-003'])
     expect(rows.map((row) => row.textContent?.match(/Delivered|Not selected|Asked/)?.[0])).toEqual(['Delivered', 'Not selected', 'Asked'])
     // Filter to one project.
-    await act(async () => [...host.querySelectorAll('button')].find((item) => item.textContent === '5070 · Rotary Station')!.click())
+    await act(async () => [...host.querySelectorAll('button')].find((item) => item.textContent === '5070 · #1 · Rotary Station')!.click())
     expect(host.querySelectorAll('ol[aria-label="Progress with this vendor"]')).toHaveLength(1)
     // PPC cannot edit, delete or see the record history.
     expect(host.textContent).not.toContain('Edit details')
@@ -82,5 +82,28 @@ describe('vendor profile', () => {
     expect(host.textContent).toContain('VMC × 5, CNC × 1')
     await act(async () => tab('Edit details')!.click())
     expect(host.querySelector('form[aria-label="Vendor details editor"]')).not.toBeNull()
+  })
+
+  it('keeps an order a Quality re-order replaced as its own archived row', async () => {
+    // Quality rejected 1 of p1's 2 pieces: PO-26-00004 was archived and PO-26-00009 re-orders the one piece.
+    const reordered: VendorProfileData = { ...profile, parts: [
+      part(1, { key: 'p1:PO-26-00009', quantity: 1, sourcing: 'Direct', quote: { price: '950', expectedDate: '2026-11-10' }, winner: true, poNumber: 'PO-26-00009', orderSentAt: '2026-10-12T00:00:00Z', deliveryStatus: 'In transit' }),
+      part(1, { ...profile.parts[0], key: 'p1:PO-26-00004', archived: true, archivedAt: '2026-10-11T00:00:00Z', archiveReason: 'Quality reject' }),
+    ] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(reordered), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    const errors = vi.spyOn(console, 'error')
+    await render('ppc')
+    const rows = [...host.querySelectorAll('li')].filter((item) => item.querySelector('ol[aria-label="Progress with this vendor"]'))
+    expect(rows.map((row) => [row.querySelector('strong')?.textContent, row.getAttribute('data-archived'), row.textContent?.match(/Qty \d+/)?.[0]])).toEqual([
+      ['5069-001-001', 'false', 'Qty 1'],
+      ['5069-001-001', 'true', 'Qty 2'],
+    ])
+    expect(rows[0].textContent).not.toContain('Archived')
+    expect(rows[1].querySelector('[title="Archived 11 Oct 2026"]')?.textContent).toBe('Archived · Quality reject')
+    // Both orders count: two purchase orders, ₹950 + 2 × ₹900.
+    expect([kpi('Purchase orders'), kpi('Order value')]).toEqual(['2', '₹2,750'])
+    // One row per order, so React never sees a repeated key.
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('same key')
+    errors.mockRestore()
   })
 })

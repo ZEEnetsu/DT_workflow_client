@@ -1,4 +1,4 @@
-import type { DeliveryStatus, EmailLog, Priority, Vendor } from '../../domain/types'
+import type { ArchivedOrder, DeliveryStatus, EmailLog, Priority, Vendor } from '../../domain/types'
 import type { VendorCategory, VendorMachine } from '../../domain/vendor-fields'
 export interface VendorEvent {
   id: string; vendorCode: string; actor: string; role?: string; at: string; reason: string
@@ -28,14 +28,21 @@ export const createVendor = (fields: NewVendor): Promise<Vendor> => request('', 
 export const saveVendor = (vendor: Vendor, fields: NewVendor): Promise<Vendor> => request(`/${encodeURIComponent(vendor.code)}`, 'PATCH', { ...trimmed(fields), revision: vendor.revision ?? 0 })
 export const deleteVendor = (vendor: Vendor): Promise<Vendor> => request(`/${encodeURIComponent(vendor.code)}`, 'DELETE', { revision: vendor.revision ?? 0 })
 
-/** One part this vendor was asked about, quoted, chosen for or ordered, across all published projects. */
+/**
+ * One order of a part this vendor was asked about, quoted, chosen for or ordered, across all published
+ * projects. A part a Quality re-order replaced has a row per order; `key` is unique per row.
+ */
 export interface VendorPartActivity {
+  key: string
   partId: string; machineCode: string; machineName: string; partNo: string; partName: string; assemblyName: string
+  /** Pieces that order covered: a re-order asks only for the replaced pieces. */
   quantity: number; priority: Priority; sourcing: 'RFQ' | 'Direct'; rfqSentAt?: string
   quote?: { price: string; expectedDate: string }
   /** This vendor won; `otherWinner` means another vendor was chosen. */
   winner: boolean; otherWinner: boolean; winnerChosenAt?: string
   poNumber?: string; orderSentAt?: string; deliveryStatus?: DeliveryStatus
+  /** An earlier order of the part, kept for history after a re-order replaced it. */
+  archived?: boolean; archivedAt?: string; archiveReason?: ArchivedOrder['reason']
 }
 export interface VendorProfileData { vendor: Vendor; parts: VendorPartActivity[]; emails: EmailLog[]; history: VendorEvent[] }
 /** The same profile for PPC and the Director; history is filled only for the Director. */

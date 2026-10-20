@@ -22,7 +22,7 @@ function content(type: string, size: number) {
 describe('server drawing upload limits', () => {
   it.each(['PDF', 'STEP'] as const)('enforces %s size before storage and accepts exactly 50 KB', async (type) => {
     stored.mockClear()
-    const db = workflowPool({ ...emptyState(), parts: [part] })
+    const db = workflowPool({ ...emptyState(), machines: [{ code: '5069', name: 'Bolt Press', status: 'Active' }], parts: [part] })
     const { app } = await testApp({ pool: db.pool })
     try {
       const auth = await signIn(app, 'designer')
@@ -39,7 +39,9 @@ describe('server drawing upload limits', () => {
       expect(accepted.statusCode).toBe(200)
       expect(stored).toHaveBeenCalledOnce()
       expect(stored.mock.calls[0]).toEqual([expect.any(Buffer), 'attachments', type === 'PDF' ? 'pdf' : 'stp'])
+      // The file lands on the model's part and on the open order's copy.
       expect(db.getState().parts[0].revision).toBe(1)
+      expect(db.getState().designParts![0]).toMatchObject({ id: 'test-part', revision: 1, [type === 'PDF' ? 'drawing' : 'step']: { name: type === 'PDF' ? 'plate.pdf' : 'plate.stp' } })
     } finally { await app.close() }
   })
 

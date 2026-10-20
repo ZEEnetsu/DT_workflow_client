@@ -37,7 +37,7 @@ const common: SheetColumn[] = [
     renderOption: (value) => <PriorityBadge priority={value as Priority} />,
   },
   {
-    key: 'quantity', field: 'Required quantity', label: 'Qty', kind: 'number', className: 'number-col quantity-cell',
+    key: 'quantity', field: 'Required quantity', label: 'Qty / machine', kind: 'number', className: 'number-col quantity-cell',
     get: (part) => String(part.quantity),
     set: (part, value) => ({ ...part, quantity: Number(value) }),
   },

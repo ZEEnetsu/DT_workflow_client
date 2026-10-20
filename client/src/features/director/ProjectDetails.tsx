@@ -1,4 +1,5 @@
 import { CalendarDays, Factory, IndianRupee, Info, LockKeyhole, Mail, MapPin, Phone, ShieldCheck, UserRound, Workflow } from 'lucide-react'
+import { modelCodeOf, orderNoLabel } from '../../domain/orders'
 import { StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import type { Project } from './api'
@@ -16,7 +17,7 @@ export function ProjectDetails({ project }: { project: Project }) {
         <header className="flex min-w-0 items-start gap-3.5">
           <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#0a21c0] text-white shadow-md shadow-accent/10"><Factory size={24} /></span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><p className="text-[10px] font-extrabold tracking-[.14em] text-accent">MACHINE {project.code}</p><StatusBadge tone={statusTone}>{project.status}</StatusBadge></div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><p className="text-[10px] font-extrabold tracking-[.14em] text-accent">MODEL {modelCodeOf(project.code)} · ORDER {orderNoLabel(project.code)}</p><StatusBadge tone={statusTone}>{project.status}</StatusBadge></div>
             <h2 className="mt-2 text-xl font-extrabold leading-snug tracking-tight text-ink [overflow-wrap:anywhere] sm:text-2xl">{project.name}</h2>
           </div>
         </header>

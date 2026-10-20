@@ -6,12 +6,28 @@ import { tw } from '../../shared/styles/classes'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { listProjects, projectAction, type Project, type ProjectEvent } from './api'
+import { compareOrderKeys, modelCodeOf, orderLabel, serialRange } from '../../domain/orders'
 import { ProjectEditor } from './ProjectEditor'
 import { ProjectDetails } from './ProjectDetails'
+import { AssemblyReadiness } from './AssemblyReadiness'
+import { MachinesPanel } from './MachinesPanel'
+import { useAuth } from '../../state/auth'
 import { AddPartDialog } from '../designer/AddPartDialog'
 
 const tone = (status: Project['status']) => status === 'Active' ? 'blue' : status === 'Completed' ? 'green' : 'neutral'
-const fieldNames: Record<string, string> = { code: 'Machine code', name: 'Machine name', client: 'Client details', expectedDeliveryDate: 'Delivery date', estimatedBudget: 'Estimated budget', status: 'Status' }
+const fieldNames: Record<string, string> = { code: 'Model code', name: 'Model name', client: 'Client details', expectedDeliveryDate: 'Delivery date', estimatedBudget: 'Estimated budget', status: 'Status', Machines: 'Machines', serialPrefix: 'Serial prefix', copiedFrom: 'Copied from model' }
+/** The project list by model: each model with its orders in order-number order, models by code. */
+function byModel(projects: Project[]) {
+  const groups = new Map<string, { code: string; name: string; prefix?: string; machines: number; projects: Project[] }>()
+  for (const project of [...projects].sort((a, b) => compareOrderKeys(a.code, b.code))) {
+    const code = project.modelCode ?? modelCodeOf(project.code)
+    const group = groups.get(code) ?? { code, name: project.name, prefix: project.serialPrefix, machines: 0, projects: [] }
+    group.machines += project.machineCount ?? 1
+    group.projects.push(project)
+    groups.set(code, group)
+  }
+  return [...groups.values()]
+}
 const localDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 /** Delivery date bucket relative to today; completed projects are never overdue. */
 const deliveryBucket = (project: Project, today: string, soon: string) => !project.expectedDeliveryDate ? '' : project.status !== 'Completed' && project.expectedDeliveryDate < today ? 'Overdue' : project.expectedDeliveryDate <= soon ? 'Due in 30 days' : 'Later'
@@ -24,6 +40,7 @@ const projectFilterFields = (today: string, soon: string): FilterField<Project>[
 const historyValue = (value: unknown) => value && typeof value === 'object' ? Object.entries(value).filter(([, item]) => item).map(([key, item]) => `${key === 'gst' ? 'GST' : key[0].toUpperCase() + key.slice(1)}: ${item}`).join(' · ') : String(value ?? 'Not set')
 
 export function DirectorPage() {
+  const { has } = useAuth()
   const { code } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -33,6 +50,7 @@ export function DirectorPage() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [addingPart, setAddingPart] = useState(false)
+  const [partsAdded, setPartsAdded] = useState(0)
   const [search, setSearch] = useState('')
   const creating = location.pathname === '/director/new'
   const editing = location.pathname.endsWith('/edit')
@@ -42,11 +60,11 @@ export function DirectorPage() {
   useEffect(() => { if (creating || editing) { setNotice(''); setError('') } }, [creating, editing])
   const action = async (project: Project, kind: 'publish' | 'complete') => {
     setBusy(true); setError(''); setNotice('')
-    try { await projectAction(project, kind); await reload(); setNotice(kind === 'publish' ? 'Published. Designer can now import the MFG and STD lists.' : 'Project completed. Its workflow records are retained.') }
+    try { await projectAction(project, kind); await reload(); setNotice(kind === 'complete' ? 'Project completed. Its workflow records are retained.' : (project.orderNo ?? 1) > 1 || (project.modelOrders ?? 1) > 1 ? 'Published. The parts list is in place, so PPC can plan the order now.' : 'Published. Designer can now import the MFG and STD lists.') }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Project action failed.') }
     finally { setBusy(false) }
   }
-  const searched = data.projects.filter((project) => `${project.code} ${project.name} ${project.client?.company ?? ''} ${project.client?.name ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const searched = data.projects.filter((project) => `${project.code} ${orderLabel(project.code)} ${project.name} ${project.serialPrefix ?? ''} ${project.machineNames?.join(' ') ?? ''} ${project.client?.company ?? ''} ${project.client?.name ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
   const filterFields = useMemo(() => {
     const now = new Date()
     return projectFilterFields(localDay(now), localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30)))
@@ -58,16 +76,30 @@ export function DirectorPage() {
     <PageHeading eyebrow="DIRECTOR / PROJECTS" title={creating ? 'Create a project' : editing ? 'Edit project' : selected ? selected.name : 'Project workspace'} aside={!creating && !editing ? <Link className={tw('button button-primary')} to="/director/new"><Plus size={16} /> New project</Link> : undefined} />
     {error && <div role="alert" className="mb-4 flex items-center gap-3 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink"><span className="flex-1">{error}</span><button aria-label="Dismiss error" onClick={() => setError('')}><X size={16} /></button></div>}
     {notice && <div role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</div>}
-    {(creating || editing && selected) ? <ProjectEditor key={creating ? 'new' : `${selected!.projectId ?? selected!.code}:${selected!.revision}`} existing={creating ? undefined : selected} onSaved={async (project) => { await reload(); navigate(`/director/projects/${project.code}`); setNotice(project.status === 'Active' ? 'Published. Designer can import the project lists.' : 'Project saved.') }} /> : selected ? <>
+    {(creating || editing && selected) ? <ProjectEditor key={creating ? 'new' : `${selected!.projectId ?? selected!.code}:${selected!.revision}`} existing={creating ? undefined : selected} onSaved={async (project) => { await reload(); navigate(`/director/projects/${project.code}`); setNotice(project.status !== 'Active' ? 'Project saved.' : (project.orderNo ?? 1) > 1 || (project.modelOrders ?? 1) > 1 ? 'Published. The parts list is in place, so PPC can plan the order now.' : 'Published. Designer can import the project lists.') }} /> : selected ? <>
       <div role="group" aria-label="Project actions" className="mb-5 flex flex-wrap items-center justify-between gap-3"><Link className={tw('button button-secondary')} to="/director"><ArrowLeft size={15} /> All projects</Link><div className="flex flex-wrap items-center gap-2">{selected.status !== 'Draft' && <button type="button" className={tw('button button-secondary')} onClick={() => { setNotice(''); setAddingPart(true) }}><Plus size={15} /> Add part</button>}<Link className={tw('button button-secondary')} to={`/director/projects/${selected.code}/edit`}><Pencil size={14} /> Edit project</Link>{selected.status === 'Draft' && <button className={tw('button button-primary')} disabled={busy} onClick={() => void action(selected, 'publish')}><Rocket size={15} /> Publish project</button>}{selected.status === 'Active' && <button className={tw('button button-secondary')} disabled={busy} onClick={() => void action(selected, 'complete')}><CheckCircle2 size={15} /> Mark completed</button>}</div></div>
       <ProjectDetails project={selected} />
-      {addingPart && <AddPartDialog machineCode={selected.code} onClose={() => setAddingPart(false)} onCreated={(part) => { setAddingPart(false); setNotice(`${part.partNo} added. The Designer has been notified.`); void reload().catch(() => undefined) }} />}
+      <MachinesPanel key={selected.code} project={selected} canEdit={has('projects:write')} onChanged={(project) => { setNotice(`${project.code} now builds ${project.machineCount} ${project.machineCount === 1 ? 'machine' : 'machines'}${project.status === 'Active' ? '. PPC and Assembly have been notified.' : '.'}`); void reload().catch(() => undefined) }} />
+      {selected.status !== 'Draft' && <AssemblyReadiness key={`${selected.code}:${selected.machineCount ?? 1}`} machineCode={selected.code} partsAdded={partsAdded} />}
+      {addingPart && <AddPartDialog machineCode={selected.code} onClose={() => setAddingPart(false)} onCreated={(part) => { setAddingPart(false); setPartsAdded((count) => count + 1); setNotice(`${part.partNo} added. The Designer has been notified.`); void reload().catch(() => undefined) }} />}
       <section className={`${tw('surface')} mt-6 p-5`}><h2 className="mb-4 font-bold">Project history</h2><div className="space-y-4">{data.history.filter((event) => event.machineCode === selected.code || !!selected.projectId && event.projectId === selected.projectId).map((event) => <div key={event.id} className="border-b border-line-soft pb-3 last:border-0"><p className="text-sm font-semibold">{event.reason} <span className="font-normal text-muted">· {event.actor}</span></p><p className="mt-1 text-xs text-muted">{new Date(event.at).toLocaleString()}</p><details className="mt-3 text-sm"><summary className="cursor-pointer text-accent">View changes</summary><dl className="mt-3 space-y-3">{event.changes.filter((change) => change.field in fieldNames).map((change) => <div key={change.field}><dt className="font-semibold text-ink-soft">{fieldNames[change.field]}</dt><dd className="mt-1 break-words text-xs text-muted">Before: {historyValue(change.before)}</dd><dd className="mt-1 break-words text-xs text-ink">After: {historyValue(change.after)}</dd></div>)}</dl></details></div>)}</div></section>
     </> : code ? <div className={`${tw('surface')} p-8`}>Project not found. <Link className="text-accent" to="/director">Return to projects</Link></div> : <>
-      <div className={tw('stat-grid')}><StatCard icon={<Factory size={19} />} label="All projects" value={data.projects.length} detail="Machines in your workspace" /><StatCard icon={<FileText size={19} />} label="Drafts" value={data.projects.filter((p) => p.status === 'Draft').length} detail="Prepare before publishing" /><StatCard icon={<Rocket size={19} />} label="Active" value={data.projects.filter((p) => p.status === 'Active').length} detail="Available to your team" /><StatCard icon={<CheckCircle2 size={19} />} label="Completed" value={data.projects.filter((p) => p.status === 'Completed').length} detail="Workflow records retained" /></div>
+      <div className={tw('stat-grid')}><StatCard icon={<Factory size={19} />} label="All projects" value={data.projects.length} detail={`Orders of ${new Set(data.projects.map((project) => project.modelCode ?? modelCodeOf(project.code))).size} models`} /><StatCard icon={<FileText size={19} />} label="Drafts" value={data.projects.filter((p) => p.status === 'Draft').length} detail="Prepare before publishing" /><StatCard icon={<Rocket size={19} />} label="Active" value={data.projects.filter((p) => p.status === 'Active').length} detail="Available to your team" /><StatCard icon={<CheckCircle2 size={19} />} label="Completed" value={data.projects.filter((p) => p.status === 'Completed').length} detail="Workflow records retained" /></div>
       <section className={tw('surface')}>
-        <ListHeader title="Projects" count={data.projects.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search machines or clients" />} filters={filters} meta={<span><b>{visible.length}</b> of {data.projects.length} projects</span>} />
-        <div className="p-5">{!visible.length ? <div className="grid place-items-center px-3 py-14 text-center"><div className="mb-4 grid size-16 place-items-center rounded-2xl bg-accent/10 text-accent"><Factory size={28} /></div><h2 className="text-xl font-bold">{data.projects.length ? 'No matching projects' : 'No projects yet'}</h2>{data.projects.length ? <button type="button" className={`${tw('text-link')} mt-3`} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button> : <Link className={`${tw('button button-primary')} mt-6`} to="/director/new"><Plus size={15} /> Create first project</Link>}</div> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map((project) => <Link key={project.code} to={`/director/projects/${project.code}`} className="group rounded-xl bg-surface-soft p-5 transition-colors hover:bg-surface-selected focus-visible:outline-2 focus-visible:outline-accent"><div className="flex items-center justify-between gap-3"><span className="font-mono text-sm font-bold text-accent">{project.code}</span><StatusBadge tone={tone(project.status)}>{project.status}</StatusBadge></div><h3 className="mt-4 text-lg font-bold text-ink">{project.name}</h3><p className="mt-1 truncate text-sm text-muted">{project.client?.company || 'Client details to add'}</p><div className="mt-5 flex items-center gap-2 border-t border-line pt-4 text-xs text-ink-soft"><CalendarDays size={14} /><span>{project.expectedDeliveryDate || 'Delivery date to add'}</span><ArrowRight size={15} className="ml-auto text-accent" /></div></Link>)}</div>}
+        <ListHeader title="Projects" count={data.projects.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search models, orders or clients" />} filters={filters} meta={<span><b>{visible.length}</b> of {data.projects.length} projects</span>} />
+        <div className="p-5">{!visible.length ? <div className="grid place-items-center px-3 py-14 text-center"><div className="mb-4 grid size-16 place-items-center rounded-2xl bg-accent/10 text-accent"><Factory size={28} /></div><h2 className="text-xl font-bold">{data.projects.length ? 'No matching projects' : 'No projects yet'}</h2>{data.projects.length ? <button type="button" className={`${tw('text-link')} mt-3`} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button> : <Link className={`${tw('button button-primary')} mt-6`} to="/director/new"><Plus size={15} /> Create first project</Link>}</div> : <div className="space-y-7">{byModel(visible).map((group) => <section key={group.code} aria-label={`Model ${group.code} ${group.name}`}>
+          <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="grid h-9 min-w-14 place-items-center rounded-lg bg-[linear-gradient(135deg,#4969ec_0%,#0a21c0_55%,#081b61_100%)] px-2 font-mono text-sm font-extrabold text-white">{group.code}</span>
+            <div className="min-w-0"><h3 className="truncate text-base font-extrabold text-ink">{group.name}</h3><p className="text-[11.5px] font-semibold text-muted">{group.prefix ? `${group.prefix}### · ` : ''}{group.machines} {group.machines === 1 ? 'machine' : 'machines'} · {group.projects.length} {group.projects.length === 1 ? 'order' : 'orders'}</p></div>
+            <Link className={`${tw('button button-secondary')} ml-auto`} to={`/director/new?model=${group.code}`}><Plus size={15} /> New order</Link>
+          </header>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{group.projects.map((project) => <Link key={project.code} to={`/director/projects/${project.code}`} className="group rounded-xl bg-surface-soft p-5 transition-colors hover:bg-surface-selected focus-visible:outline-2 focus-visible:outline-accent">
+            <div className="flex items-center justify-between gap-3"><span className="font-mono text-sm font-bold text-accent">{orderLabel(project.code)}</span><StatusBadge tone={tone(project.status)}>{project.status}</StatusBadge></div>
+            <h3 className="mt-4 truncate text-lg font-bold text-ink">{project.client?.company || 'Client details to add'}</h3>
+            <p className="mt-1 truncate text-sm text-muted">{project.machineCount ?? 1} {(project.machineCount ?? 1) === 1 ? 'machine' : 'machines'}{project.machineNames?.length ? ` · ${project.serialPrefix ? serialRange(project.serialPrefix, project.serials ?? []) || project.machineNames.join(', ') : project.machineNames.join(', ')}` : ''}</p>
+            <div className="mt-5 flex items-center gap-2 border-t border-line pt-4 text-xs text-ink-soft"><CalendarDays size={14} /><span>{project.expectedDeliveryDate || 'Delivery date to add'}</span><ArrowRight size={15} className="ml-auto text-accent" /></div>
+          </Link>)}</div>
+        </section>)}</div>}
         </div>
       </section>
     </>}

@@ -1,3 +1,4 @@
+import { keyFromVendorLabel } from './orders'
 import type { EmailLine, EmailLog } from './types'
 
 /** Combined and legacy single-part records share the same history/counting rules. */
@@ -33,7 +34,7 @@ export function emailFacts(email: Pick<EmailLog, 'body' | 'lines' | 'orderTotal'
   const part = (name: string) => new RegExp(`${name}: ([^·\\n]+)`).exec(header)?.[1]?.trim()
   const parsed: EmailFacts = {
     lines: [],
-    machineCode: part('Machine'),
+    machineCode: part('Machine') ?? keyFromVendorLabel(part('Model')),
     orderTotal: amount(part('Order total')),
     deliverBy: isoDay(part('Deliver by')),
     vendorName: /(?:^|\n)Vendor: ([^\n]+)/.exec(text)?.[1]?.trim(),

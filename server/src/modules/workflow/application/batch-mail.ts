@@ -11,6 +11,7 @@ import { notify, resolveNotices } from '../../notifications/application/notify.j
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dispatchReminder } from '../../notifications/domain/reminders.js'
 import { allocatePoNumber, readState, withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
+import { orderQuantity } from './quality.js'
 
 type Kind = 'RFQ' | 'ORDER'
 interface Flow {
@@ -42,15 +43,30 @@ export function emailFacts(kind: Kind, machineCode: string, vendorName: string, 
   return { machineCode, vendorName, lines: items, ...(total ? { orderTotal: total } : {}), ...(redirectedTo ? { redirectedTo } : {}) }
 }
 
-const details = (part: PartRecord): PartDetails => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: part.quantity, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
+/** A re-order asks the vendor only for the replaced pieces (orderQuantity), not the part's full quantity. */
+const details = (part: PartRecord): PartDetails => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: orderQuantity(part), material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
 // JSONB changes object-key order on reads; fingerprints must be independent of that order.
+// The fingerprint covers each line's part details, order quantity included, so a re-order that grows makes old snapshots stale.
 const signature = (recipient: Snapshot['recipient'], lines: Line[], deps: MailDeps) => createHash('sha256').update(JSON.stringify({ recipient, mode: deps.mode, redirectTo: deps.redirectTo, lines: lines.map((line) => ({ partId: line.partId, part: line.part, drawing: { id: line.drawing.id, name: line.drawing.name }, step: line.step && { id: line.step.id, name: line.step.name }, price: line.price, expectedDate: line.expectedDate })) }, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value)).digest('hex')
 const resultOf = (dispatch: Dispatch): BatchResult => dispatch.outcome ?? ({ dispatchId: dispatch.id, vendorCode: dispatch.vendor_code, partIds: dispatch.data.lines.map((line) => line.partId), poNumber: dispatch.po_number, to: dispatch.data.redirectTo ?? dispatch.data.recipient.email, ok: false, status: dispatch.status, sentAt: '', subject: dispatch.data.content?.subject ?? '', text: dispatch.data.content?.text ?? '', error: 'Delivery is uncertain. Check the sending mailbox before resending.' })
 
+/** Combined emails of one kind that include the part and are not settled yet. */
+async function pendingDispatches(client: pg.PoolClient, partId: string, kind: Kind) {
+  const { rows } = await client.query<Dispatch>("select * from workflow_mail_dispatches where kind=$1 and status in ('prepared','sending','uncertain','failed')", [kind])
+  return rows.filter((row) => row.data.lines.some((line) => line.partId === partId))
+}
+
 /** Individual sends cannot bypass a failed PO's number or an uncertain combined delivery. */
 export async function assertNoPendingDispatch(client: pg.PoolClient, partId: string, kind: Kind) {
-  const { rows } = await client.query<Dispatch>("select * from workflow_mail_dispatches where kind=$1 and status in ('prepared','sending','uncertain','failed')", [kind])
-  if (rows.some((row) => row.data.lines.some((line) => line.partId === partId))) throw new DomainError('conflict', 'This part has a pending combined email. Use Send all pending to retry; check the sending mailbox if delivery is uncertain.')
+  if ((await pendingDispatches(client, partId, kind)).length) throw new DomainError('conflict', 'This part has a pending combined email. Use Send all pending to retry; check the sending mailbox if delivery is uncertain.')
+}
+
+/** A combined RFQ or PO for the part whose provider response was lost may already be with the vendor, until a mailbox review settles it. */
+export async function hasUncertainDispatch(client: pg.PoolClient, partId: string) {
+  for (const kind of ['RFQ', 'ORDER'] as const) {
+    if ((await pendingDispatches(client, partId, kind)).some((row) => row.status === 'sending' || row.status === 'uncertain')) return true
+  }
+  return false
 }
 
 function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
@@ -157,7 +173,8 @@ async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dis
       if (index < 0) throw new DomainError('conflict', 'A dispatched part no longer exists.')
       const current = parts[index]
       const flow = current.ppc.vendor as Flow
-      const nextFlow = dispatch.kind === 'RFQ' ? { ...flow, rfqSentAt: flow.rfqSentAt ?? outcome.sentAt, rfqSentTo: { ...flow.rfqSentTo, [dispatch.vendor_code]: outcome.sentAt } } : { ...flow, poNumber: dispatch.po_number, orderSentAt: outcome.sentAt, orderDate: outcome.sentAt.slice(0, 10), deliveryStatus: 'Ordered' }
+      // A purchase order keeps the quantity it asked for, so a later change to the part's quantity does not rewrite the order.
+      const nextFlow = dispatch.kind === 'RFQ' ? { ...flow, rfqSentAt: flow.rfqSentAt ?? outcome.sentAt, rfqSentTo: { ...flow.rfqSentTo, [dispatch.vendor_code]: outcome.sentAt } } : { ...flow, poNumber: dispatch.po_number, orderSentAt: outcome.sentAt, orderDate: outcome.sentAt.slice(0, 10), deliveryStatus: 'Ordered', orderQty: line.part.quantity }
       parts[index] = { ...current, drawing: current.drawing && { ...current.drawing, driveFileId: line.stored!.drawing.fileId }, step: current.step && line.stored?.step ? { ...current.step, driveFileId: line.stored.step.fileId } : current.step, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
       // Readable in the sheet history: the vendor's name, and the PO number for orders.
       const vendor = dispatch.data.recipient.name || dispatch.vendor_code

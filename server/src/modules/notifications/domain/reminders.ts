@@ -1,3 +1,5 @@
+import { orderLabel } from '../../../shared/domain/orders.js'
+import { normalizeState } from '../../workflow/application/models.js'
 import type { MachineRecord, WorkflowState } from '../../workflow/application/state.js'
 import { partList, plural, type Notice, type NotifyRole, type Severity } from './notice.js'
 import { dayLabel, dayOf, daysBetween, istDay } from './time.js'
@@ -35,7 +37,7 @@ export function dispatchReminder(dispatch: DispatchInfo): Notice {
   return {
     role: 'ppc', kind: 'reminder', type: 'mail-failed', severity: 'danger', machineCode: dispatch.machineCode, dedupeKey: `mail:${dispatch.id}`,
     title: uncertain ? `Check the mailbox: ${document} to ${dispatch.vendorName} may not have gone out` : `${document} email to ${dispatch.vendorName} failed`,
-    body: `Machine ${dispatch.machineCode} · ${plural(dispatch.parts, 'part')}. ${uncertain ? 'Check the Sent folder before resending.' : `Retry with Send all pending ${dispatch.kind === 'RFQ' ? 'RFQs' : 'orders'}.`}`,
+    body: `${orderLabel(dispatch.machineCode)} · ${plural(dispatch.parts, 'part')}. ${uncertain ? 'Check the Sent folder before resending.' : `Retry with Send all pending ${dispatch.kind === 'RFQ' ? 'RFQs' : 'orders'}.`}`,
     link: dispatch.kind === 'RFQ' ? '/ppc/quotations' : '/ppc/orders',
   }
 }
@@ -43,14 +45,15 @@ export function dispatchReminder(dispatch: DispatchInfo): Notice {
 interface Group { role: NotifyRole; type: string; severity: Severity; link: string; machine: MachineRecord; partNos: string[]; day: string; render: (parts: string, day: string) => { title: string; body: string } }
 
 /** Every reminder whose condition holds right now. Each has a stable key, so the job can open and resolve them. */
-export function openReminders(state: WorkflowState, dispatches: readonly DispatchInfo[], now: Date): Notice[] {
+export function openReminders(saved: WorkflowState, dispatches: readonly DispatchInfo[], now: Date): Notice[] {
+  const state = normalizeState(saved)
   const today = istDay(now)
   const age = (value: unknown) => {
     const day = dayOf(value)
     return day === undefined ? undefined : daysBetween(day, today)
   }
   const active = new Map(state.machines.filter((machine) => machine.status === 'Active').map((machine) => [machine.code, machine]))
-  const label = (machine: MachineRecord) => `${machine.code} · ${machine.name}`
+  const label = (machine: MachineRecord) => `${orderLabel(machine.code)} · ${machine.name}`
   const vendorName = (code: string) => String(state.vendors.find((vendor) => vendor.code === code)?.name ?? code)
   // The audit trail is newest first; parts saved before winnerChosenAt existed fall back to their last change.
   const lastChange = new Map<string, string>()
@@ -103,7 +106,7 @@ export function openReminders(state: WorkflowState, dispatches: readonly Dispatc
         const late = age(expected)
         const vendor = vendorName(flow.winningVendorCode)
         if (late !== undefined && late >= THRESHOLDS.lateDelivery) add(`delivery-late:${machine.code}:${flow.winningVendorCode}`, part.partNo, dayOf(expected)!, {
-          role: 'ppc', type: 'delivery-late', severity: 'danger', link: '/ppc/orders', machine,
+          role: 'ppc', type: 'delivery-late', severity: 'danger', link: '/ppc/deliveries', machine,
           render: (parts, day) => ({ title: `Delivery overdue from ${vendor}`, body: `${label(machine)}: ${parts} due ${dayLabel(day)} and not yet delivered.` }),
         })
       }
@@ -111,7 +114,7 @@ export function openReminders(state: WorkflowState, dispatches: readonly Dispatc
       const material = part.ppc.material as MaterialFlow | undefined
       const late = material?.status === 'Ordered' ? age(material.expectedDate) : undefined
       if (late !== undefined && late >= THRESHOLDS.lateDelivery) add(`material-late:${machine.code}`, part.partNo, dayOf(material!.expectedDate)!, {
-        role: 'ppc', type: 'material-late', severity: 'danger', link: '/ppc', machine,
+        role: 'ppc', type: 'material-late', severity: 'danger', link: '/ppc/machining', machine,
         render: (parts, day) => ({ title: 'Raw material overdue', body: `${label(machine)}: material for ${parts} was expected ${dayLabel(day)} and is not yet received.` }),
       })
     }
@@ -122,21 +125,27 @@ export function openReminders(state: WorkflowState, dispatches: readonly Dispatc
     ...group.render(partList(group.partNos), group.day),
   }))
 
+  // The Designer works on each model's one parts list: one reminder per model, from its first active order.
+  for (const model of state.models ?? []) {
+    const orders = [...active.values()].filter((order) => order.modelCode === model.code && order.publishedAt).sort((a, b) => String(a.publishedAt).localeCompare(String(b.publishedAt)))
+    const first = orders[0]
+    const published = age(first?.publishedAt)
+    if (!first || published === undefined || published < THRESHOLDS.designAfterPublish) continue
+    const parts = (state.designParts ?? []).filter((part) => part.modelCode === model.code)
+    const since = dayLabel(dayOf(first.publishedAt)!)
+    const name = `Model ${model.code} · ${model.name}`
+    if (!parts.length && !Object.keys(state.importedFiles[model.code] ?? {}).length) reminders.push({
+      role: 'designer', kind: 'reminder', type: 'import-pending', severity: 'warning', link: '/designer', machineCode: model.code, dedupeKey: `import-pending:${model.code}`,
+      title: 'Part lists not imported', body: `${name} was published ${since}. Import the MFG and STD part lists.`,
+    })
+    const pending = parts.filter((part) => part.kind === 'MFG' && !part.drawing).length
+    if (pending) reminders.push({
+      role: 'designer', kind: 'reminder', type: 'drawing-pending', severity: 'warning', link: '/designer', machineCode: model.code, dedupeKey: `drawing-pending:${model.code}`,
+      title: 'Drawings pending', body: `${name}: ${plural(pending, 'MFG part')} still ${pending === 1 ? 'needs' : 'need'} a PDF drawing (published ${since}).`,
+    })
+  }
+
   for (const machine of active.values()) {
-    const published = age(machine.publishedAt)
-    if (published !== undefined && published >= THRESHOLDS.designAfterPublish) {
-      const parts = state.parts.filter((part) => part.machineCode === machine.code)
-      const since = dayLabel(dayOf(machine.publishedAt)!)
-      if (!parts.length && !Object.keys(state.importedFiles[machine.code] ?? {}).length) reminders.push({
-        role: 'designer', kind: 'reminder', type: 'import-pending', severity: 'warning', link: '/designer', machineCode: machine.code, dedupeKey: `import-pending:${machine.code}`,
-        title: 'Part lists not imported', body: `${label(machine)} was published ${since}. Import the MFG and STD part lists.`,
-      })
-      const pending = parts.filter((part) => part.kind === 'MFG' && !part.drawing).length
-      if (pending) reminders.push({
-        role: 'designer', kind: 'reminder', type: 'drawing-pending', severity: 'warning', link: '/designer', machineCode: machine.code, dedupeKey: `drawing-pending:${machine.code}`,
-        title: 'Drawings pending', body: `${label(machine)}: ${plural(pending, 'MFG part')} still ${pending === 1 ? 'needs' : 'need'} a PDF drawing (published ${since}).`,
-      })
-    }
     const delivery = dayOf(machine.expectedDeliveryDate)
     if (delivery) {
       const left = daysBetween(today, delivery)

@@ -1,16 +1,23 @@
+import { orderLabel } from '../../../shared/domain/orders.js'
 import { partList, plural, type Notice } from './notice.js'
 
-interface Machine { code: string; name: string }
-const label = (machine: Machine) => `${machine.code} · ${machine.name}`
+/** An order of a model (`code` is the order key: 5069, 5069-2), or with `model` the model itself. */
+interface Machine { code: string; name: string; model?: boolean }
+const label = (machine: Machine) => machine.model ? `Model ${machine.code} · ${machine.name}` : `${orderLabel(machine.code)} · ${machine.name}`
 
 /** Hand-offs: something one role did that is now another role's work. */
 export const handoffs = {
-  projectPublished: (machine: Machine, actor: string): Notice[] => [{
+  /** A new model waits for the Designer's lists; a new order of a model that has them is ready for PPC to plan. */
+  projectPublished: (machine: Machine, actor: string, partsListed = false): Notice[] => [partsListed ? {
+    role: 'ppc', kind: 'update', type: 'project-published', severity: 'info', link: '/ppc', machineCode: machine.code,
+    title: `New order ${label(machine)}`, body: `Published by ${actor}. Its parts list is in place: plan the MFG parts.`,
+  } : {
     role: 'designer', kind: 'update', type: 'project-published', severity: 'info', link: '/designer', machineCode: machine.code,
     title: `New project ${label(machine)}`, body: `Published by ${actor}. Import the MFG and STD part lists.`,
   }],
 
-  projectCompleted: (machine: Machine, actor: string): Notice[] => (['designer', 'ppc'] as const).map((role) => ({
+  /** The Designer hears only when the model has no open order left. */
+  projectCompleted: (machine: Machine, actor: string, lastOpen = true): Notice[] => (lastOpen ? ['designer', 'ppc'] as const : ['ppc'] as const).map((role) => ({
     role, kind: 'update', type: 'project-completed', severity: 'info', link: role === 'ppc' ? '/ppc' : '/designer', machineCode: machine.code,
     title: `Project ${label(machine)} completed`, body: `Marked completed by ${actor}. No further work is expected on it.`,
   })),
@@ -65,10 +72,11 @@ export const handoffs = {
     title: `Parts approved on ${label(machine)}`, body: `Quality approved pieces of ${partList(partNos)} today.`,
   }),
 
-  /** Every piece of every MFG part of the assembly is approved. */
-  assemblyReady: (machine: Machine, assembly: { code: string; name: string }, day: string): Notice => ({
+  /** A complete kit of OK pieces no build holds yet: a machine can start the assembly. */
+  assemblyReady: (machine: Machine, assembly: { code: string; name: string }, free: number, units: number, day: string): Notice => ({
     role: 'assembly', kind: 'update', type: 'assembly-ready', severity: 'info', link: '/assembly', machineCode: machine.code, dedupeKey: `assembly-ready:${machine.code}:${assembly.code}:${day}`,
-    title: `Assembly ${assembly.code} ready on ${label(machine)}`, body: `Every MFG part of ${assembly.code} · ${assembly.name} is approved by Quality.`,
+    title: `Assembly ${assembly.code} ready on ${label(machine)}`,
+    body: units === 1 ? `Every MFG part of ${assembly.code} · ${assembly.name} is approved by Quality.` : `${plural(free, 'kit')} of ${assembly.code} · ${assembly.name} approved by Quality and ready to build.`,
   }),
 
   /** Assembly sent approved pieces back to Quality. */
@@ -76,6 +84,21 @@ export const handoffs = {
     role: 'quality', kind: 'update', type: 'assembly-issue', severity: 'warning', link: '/quality', machineCode: machine.code, dedupeKey: `assembly-issue:${machine.code}:${day}`,
     title: `Assembly raised an issue on ${label(machine)}`, body: `${actor} sent pieces of ${partList(partNos)} back for inspection.`,
   }),
+
+  /** The Designer changed parts whose RFQ or purchase order already went out; one notice per order and day. */
+  orderedPartsChanged: (machine: Machine, partNos: string[], actor: string, day: string): Notice => ({
+    role: 'ppc', kind: 'update', type: 'design-changed', severity: 'warning', link: '/ppc', machineCode: machine.code, dedupeKey: `design-changed:${machine.code}:${day}`,
+    title: `Design changed on ordered parts of ${label(machine)}`, body: `${actor} changed ${partList(partNos)} after the RFQ or purchase order went out. Check the quantity and drawing with the vendor.`,
+  }),
+
+  /** The Director changed how many machines an order builds: PPC's quantities follow, Assembly gets or loses columns. */
+  machinesChanged: (machine: Machine, before: number, after: number, shortParts: number, actor: string): Notice[] => (['ppc', 'assembly'] as const).map((role) => ({
+    role, kind: 'update', type: 'machines-changed', severity: role === 'ppc' && shortParts > 0 ? 'warning' : 'info', link: role === 'ppc' ? '/ppc/deliveries' : '/assembly', machineCode: machine.code,
+    title: `${label(machine)} now builds ${plural(after, 'machine')}`,
+    body: role === 'ppc'
+      ? `${actor} changed the order from ${before} to ${after}. Required quantities follow${shortParts ? `; ${plural(shortParts, 'part')} already ordered ${shortParts === 1 ? 'is' : 'are'} short and need${shortParts === 1 ? 's' : ''} a re-order after delivery` : ''}.`
+      : `${actor} changed the order from ${before} to ${after} machines.`,
+  })),
 
   /** A single-part send leaves no dispatch record to retry, so the failure is reported once. */
   sendFailed: (kind: 'RFQ' | 'ORDER', machineCode: string, partNo: string, vendors: string[], error: string): Notice => ({
