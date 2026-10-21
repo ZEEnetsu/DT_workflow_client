@@ -4,7 +4,7 @@ import { arrivalLabel, isLocked, lockLabel, STATUS_TONE, stampDay, sumSegments, 
 import type { QualityBoardPart } from '../../domain/types'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { MachineQty, PartPreview, PriorityBadge, StatusBadge } from '../../shared/components/ui'
+import { PartPreview, PriorityBadge, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { PieceBar } from './PieceBar'
 import type { Density } from './useQualityView'
@@ -29,15 +29,16 @@ function Arrival({ part, today }: { part: QualityBoardPart; today: string }) {
 const allDone = (parts: QualityBoardPart[]) => parts.every((part) => part.ledger.ok >= part.ledger.required)
 
 /** A collapsible group heading: chevron, code, title with its part count, and the work waiting in it (or All OK). */
-function GroupToggle({ groupKey, open, onToggle, mark, title, meta, parts }: {
+/** `inline` puts the title and its count on one line, for the shorter assembly rows. */
+function GroupToggle({ groupKey, open, onToggle, mark, title, meta, parts, inline = false }: {
   groupKey: string; open: boolean; onToggle: (key: string, open: boolean) => void
-  mark: ReactNode; title: string; meta: string; parts: QualityBoardPart[]
+  mark: ReactNode; title: string; meta: string; parts: QualityBoardPart[]; inline?: boolean
 }) {
   const toInspect = parts.filter((part) => part.status === 'To inspect').length
   return <button type="button" data-row-nav data-group={groupKey} className={tw('q-group-toggle')} aria-expanded={open} onClick={() => onToggle(groupKey, !open)}>
     <ChevronRight size={17} aria-hidden="true" className={tw('q-group-chevron')} />
     {mark}
-    <span className={tw('q-group-title')}><strong>{title}</strong><small>{meta}</small></span>
+    <span className={tw('q-group-title')} data-inline={inline}><strong>{title}</strong><small>{meta}</small></span>
     {toInspect > 0 ? <span className={tw('q-hot-chip')}><span className={tw('q-pulse')} aria-hidden="true" />{toInspect} to inspect</span>
       : allDone(parts) && <span className={tw('q-ready-chip')}><CheckCircle2 size={13} aria-hidden="true" />All OK</span>}
   </button>
@@ -67,7 +68,8 @@ function PartRow({ part, compact, selected, today, onOpen }: { part: QualityBoar
       <span className={tw('q-part-top')}><strong className={tw('q-part-name')}>{part.partName}</strong>{part.priority !== 'Normal' && <PriorityBadge priority={part.priority} />}</span>
       {spec && <small>{spec}</small>}
     </span></td>
-    <td className={tw('number-col quantity-cell')}><MachineQty total={part.quantity} perMachine={part.quantity / part.units} units={part.units} /></td>
+    <td className={tw('number-col quantity-cell')}>{part.quantity / part.units}</td>
+    <td className={tw('number-col quantity-cell')}>{part.quantity}</td>
     <td><span className={tw('q-pieces')}><PieceBar totals={sumSegments([part])} size="row" label={part.partNo} /></span></td>
     <td><span className={tw('q-status')} data-compact={compact}>
       {state === 'locked' ? <Arrival part={part} today={today} /> : <StatusBadge tone={STATUS_TONE[part.status]}>{part.status}</StatusBadge>}
@@ -92,7 +94,7 @@ export function QualitySheet({ sections, showMachines, density, openId, today, i
   onOpen: (partId: string) => void
 }) {
   const compact = density === 'compact'
-  const columns = compact ? 5 : 6
+  const columns = compact ? 6 : 7
   const hot = (parts: QualityBoardPart[]) => parts.some((part) => part.status === 'To inspect')
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
@@ -121,7 +123,7 @@ export function QualitySheet({ sections, showMachines, density, openId, today, i
     const open = isOpen(key, hot(assembly.parts))
     return [
       <tr key={key} className={tw('q-group-asm')} data-nested={nested}><td colSpan={columns}>
-        <GroupToggle groupKey={key} open={open} onToggle={onToggle} parts={assembly.parts} title={assembly.name}
+        <GroupToggle groupKey={key} open={open} onToggle={onToggle} parts={assembly.parts} title={assembly.name} inline
           mark={<span className={tw('q-asm-code')}>{assemblyLabel(assembly.machineCode, assembly.code)}</span>} meta={plural(assembly.parts.length, 'part')} />
       </td></tr>,
       ...(open ? assembly.parts.map((part) => <PartRow key={part.id} part={part} compact={compact} selected={openId === part.id} today={today} onOpen={onOpen} />) : []),
@@ -133,7 +135,7 @@ export function QualitySheet({ sections, showMachines, density, openId, today, i
       <thead><tr>
         <th className={tw('sticky-col sticky-head')}>Part no.</th>
         {!compact && <th>Preview</th>}
-        <th>Part</th><th className={tw('number-col')}>Qty</th><th>Pieces</th><th>Status</th>
+        <th>Part</th><th className={tw('number-col')}>Qty</th><th className={tw('number-col')}>Batch qty</th><th>Pieces</th><th>Status</th>
       </tr></thead>
       <tbody>{sections.flatMap((section) => {
         if (!showMachines) return section.assemblies.flatMap((assembly) => assemblyRows(assembly, false))

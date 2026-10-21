@@ -1,5 +1,4 @@
 import { PartHistory } from '../../shared/components/HistoryChange';
-import { MachineQty } from "../../shared/components/ui";
 import { requiredPieces } from "../../domain/model";
 import { EmailHistory } from '../../shared/components/EmailRecordCard';
 import { tw } from "../../shared/styles/classes";
@@ -256,6 +255,7 @@ export function PpcPage() {
                 <th>Assembly</th>
                 <th>Priority</th>
                 <th className={tw("number-col")}>Qty</th>
+                <th className={tw("number-col")}>Batch qty</th>
                 <th>Material</th>
                 <th>Drawing</th>
                 <SheetHeader sheet={sheet} column={routeColumn} />
@@ -271,14 +271,16 @@ export function PpcPage() {
                   className={tw("assembly-group-row")}
                   key={`assembly-${group.key}`}
                 >
-                  <td colSpan={13}>
-                    <span className={tw("assembly-group-code")}>
-                      {assemblyLabel(machineCode, group.code)}
-                    </span>
-                    <strong>{group.name}</strong>
-                    <span>
-                      {group.parts.length}{" "}
-                      {group.parts.length === 1 ? "part" : "parts"}
+                  <td colSpan={14}>
+                    <span className={tw("group-row-label")}>
+                      <span className={tw("assembly-group-code")}>
+                        {assemblyLabel(machineCode, group.code)}
+                      </span>
+                      <strong>{group.name}</strong>
+                      <span>
+                        {group.parts.length}{" "}
+                        {group.parts.length === 1 ? "part" : "parts"}
+                      </span>
                     </span>
                   </td>
                 </tr>,
@@ -312,7 +314,10 @@ export function PpcPage() {
                         <PriorityBadge priority={part.priority} />
                       </td>
                       <td className={tw("number-col quantity-cell")}>
-                        <MachineQty total={requiredPieces(part)} perMachine={part.quantity} units={part.units ?? 1} />
+                        {part.quantity}
+                      </td>
+                      <td className={tw("number-col quantity-cell")}>
+                        {requiredPieces(part)}
                       </td>
                       <td>{part.material}</td>
                       <td>

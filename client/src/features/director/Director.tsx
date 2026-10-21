@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useLocation } from 'react-router'
-import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, Factory, FileText, Pencil, Plus, Rocket, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Factory, FileText, Pencil, Plus, Rocket, X } from 'lucide-react'
 import { PageHeading, SearchBox, StatCard, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { ListHeader } from '../../shared/components/ListHeader'
+import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { listProjects, projectAction, type Project, type ProjectEvent } from './api'
 import { compareOrderKeys, modelCodeOf, orderLabel, serialRange } from '../../domain/orders'
@@ -65,6 +66,7 @@ export function DirectorPage() {
     finally { setBusy(false) }
   }
   const searched = data.projects.filter((project) => `${project.code} ${orderLabel(project.code)} ${project.name} ${project.serialPrefix ?? ''} ${project.machineNames?.join(' ') ?? ''} ${project.client?.company ?? ''} ${project.client?.name ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const today = localDay(new Date())
   const filterFields = useMemo(() => {
     const now = new Date()
     return projectFilterFields(localDay(now), localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30)))
@@ -73,7 +75,7 @@ export function DirectorPage() {
   const visible = filters.apply(searched)
   if (loading) return <div role="status" className="p-8 text-muted">Loading projects…</div>
   return <>
-    <PageHeading eyebrow="DIRECTOR / PROJECTS" title={creating ? 'Create a project' : editing ? 'Edit project' : selected ? selected.name : 'Project workspace'} aside={!creating && !editing ? <Link className={tw('button button-primary')} to="/director/new"><Plus size={16} /> New project</Link> : undefined} />
+    <PageHeading eyebrow="DIRECTOR / PROJECTS" title={creating ? 'Create a project' : editing ? 'Edit project' : selected ? selected.name : 'Project workspace'} />
     {error && <div role="alert" className="mb-4 flex items-center gap-3 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink"><span className="flex-1">{error}</span><button aria-label="Dismiss error" onClick={() => setError('')}><X size={16} /></button></div>}
     {notice && <div role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</div>}
     {(creating || editing && selected) ? <ProjectEditor key={creating ? 'new' : `${selected!.projectId ?? selected!.code}:${selected!.revision}`} existing={creating ? undefined : selected} onSaved={async (project) => { await reload(); navigate(`/director/projects/${project.code}`); setNotice(project.status !== 'Active' ? 'Project saved.' : (project.orderNo ?? 1) > 1 || (project.modelOrders ?? 1) > 1 ? 'Published. The parts list is in place, so PPC can plan the order now.' : 'Published. Designer can import the project lists.') }} /> : selected ? <>
@@ -86,21 +88,29 @@ export function DirectorPage() {
     </> : code ? <div className={`${tw('surface')} p-8`}>Project not found. <Link className="text-accent" to="/director">Return to projects</Link></div> : <>
       <div className={tw('stat-grid')}><StatCard icon={<Factory size={19} />} label="All projects" value={data.projects.length} detail={`Orders of ${new Set(data.projects.map((project) => project.modelCode ?? modelCodeOf(project.code))).size} models`} /><StatCard icon={<FileText size={19} />} label="Drafts" value={data.projects.filter((p) => p.status === 'Draft').length} detail="Prepare before publishing" /><StatCard icon={<Rocket size={19} />} label="Active" value={data.projects.filter((p) => p.status === 'Active').length} detail="Available to your team" /><StatCard icon={<CheckCircle2 size={19} />} label="Completed" value={data.projects.filter((p) => p.status === 'Completed').length} detail="Workflow records retained" /></div>
       <section className={tw('surface')}>
-        <ListHeader title="Projects" count={data.projects.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search models, orders or clients" />} filters={filters} meta={<span><b>{visible.length}</b> of {data.projects.length} projects</span>} />
-        <div className="p-5">{!visible.length ? <div className="grid place-items-center px-3 py-14 text-center"><div className="mb-4 grid size-16 place-items-center rounded-2xl bg-accent/10 text-accent"><Factory size={28} /></div><h2 className="text-xl font-bold">{data.projects.length ? 'No matching projects' : 'No projects yet'}</h2>{data.projects.length ? <button type="button" className={`${tw('text-link')} mt-3`} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button> : <Link className={`${tw('button button-primary')} mt-6`} to="/director/new"><Plus size={15} /> Create first project</Link>}</div> : <div className="space-y-7">{byModel(visible).map((group) => <section key={group.code} aria-label={`Model ${group.code} ${group.name}`}>
-          <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="grid h-9 min-w-14 place-items-center rounded-lg bg-[linear-gradient(135deg,#4969ec_0%,#0a21c0_55%,#081b61_100%)] px-2 font-mono text-sm font-extrabold text-white">{group.code}</span>
-            <div className="min-w-0"><h3 className="truncate text-base font-extrabold text-ink">{group.name}</h3><p className="text-[11.5px] font-semibold text-muted">{group.prefix ? `${group.prefix}### · ` : ''}{group.machines} {group.machines === 1 ? 'machine' : 'machines'} · {group.projects.length} {group.projects.length === 1 ? 'order' : 'orders'}</p></div>
-            <Link className={`${tw('button button-secondary')} ml-auto`} to={`/director/new?model=${group.code}`}><Plus size={15} /> New order</Link>
-          </header>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{group.projects.map((project) => <Link key={project.code} to={`/director/projects/${project.code}`} className="group rounded-xl bg-surface-soft p-5 transition-colors hover:bg-surface-selected focus-visible:outline-2 focus-visible:outline-accent">
-            <div className="flex items-center justify-between gap-3"><span className="font-mono text-sm font-bold text-accent">{orderLabel(project.code)}</span><StatusBadge tone={tone(project.status)}>{project.status}</StatusBadge></div>
-            <h3 className="mt-4 truncate text-lg font-bold text-ink">{project.client?.company || 'Client details to add'}</h3>
-            <p className="mt-1 truncate text-sm text-muted">{project.machineCount ?? 1} {(project.machineCount ?? 1) === 1 ? 'machine' : 'machines'}{project.machineNames?.length ? ` · ${project.serialPrefix ? serialRange(project.serialPrefix, project.serials ?? []) || project.machineNames.join(', ') : project.machineNames.join(', ')}` : ''}</p>
-            <div className="mt-5 flex items-center gap-2 border-t border-line pt-4 text-xs text-ink-soft"><CalendarDays size={14} /><span>{project.expectedDeliveryDate || 'Delivery date to add'}</span><ArrowRight size={15} className="ml-auto text-accent" /></div>
-          </Link>)}</div>
-        </section>)}</div>}
-        </div>
+        <ListHeader title="Projects" count={data.projects.length} actions={<Link className={tw('button button-primary')} to="/director/new"><Plus size={15} /> New order</Link>} search={<SearchBox value={search} onChange={setSearch} placeholder="Search models, orders or clients" />} filters={filters} meta={<span><b>{visible.length}</b> of {data.projects.length} projects</span>} />
+        {!visible.length ? <div className="grid place-items-center px-3 py-14 text-center"><div className="mb-4 grid size-16 place-items-center rounded-2xl bg-accent/10 text-accent"><Factory size={28} /></div><h2 className="text-xl font-bold">{data.projects.length ? 'No matching projects' : 'No projects yet'}</h2>{data.projects.length ? <button type="button" className={`${tw('text-link')} mt-3`} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button> : <p className="mt-2 text-sm text-muted">Use New order to start the first one.</p>}</div> : <ScrollableTable><table className={tw('data-table')}>
+          <thead><tr><th className={tw('sticky-col sticky-head')}>Order</th><th>Client</th><th className={tw('number-col')}>Machines</th><th>Serials</th><th>Delivery</th><th>Status</th><th className={tw('action-col')}>Open</th></tr></thead>
+          <tbody>{byModel(visible).flatMap((group) => [
+            <tr key={`model-${group.code}`} className={tw('assembly-group-row')} aria-label={`Model ${group.code} ${group.name}`}><td colSpan={7}><span className={tw('group-row-label')}>
+              <span className={tw('assembly-group-code')}>{group.code}</span><strong>{group.name}</strong><span>{group.prefix ? `${group.prefix}### · ` : ''}{group.machines} {group.machines === 1 ? 'machine' : 'machines'} · {group.projects.length} {group.projects.length === 1 ? 'order' : 'orders'}</span>
+            </span></td></tr>,
+            ...group.projects.map((project) => {
+              const machines = project.machineCount ?? 1
+              const serials = project.serialPrefix ? serialRange(project.serialPrefix, project.serials ?? []) || project.machineNames?.join(', ') : project.machineNames?.join(', ')
+              const overdue = deliveryBucket(project, today, today) === 'Overdue'
+              return <tr key={project.code} className={`${tw('part-row')} cursor-pointer`} onClick={() => navigate(`/director/projects/${project.code}`)}>
+                <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{orderLabel(project.code)}</span></td>
+                <td>{project.client?.company ? <strong className="text-ink">{project.client.company}</strong> : <span className={tw('muted-cell')}>Client details to add</span>}</td>
+                <td className={tw('number-col quantity-cell')}>{machines}</td>
+                <td>{serials || <span className={tw('muted-cell')}>—</span>}</td>
+                <td>{project.expectedDeliveryDate ? <span className={overdue ? 'font-bold text-danger-ink' : undefined}>{project.expectedDeliveryDate}{overdue && ' · Overdue'}</span> : <span className={tw('muted-cell')}>To add</span>}</td>
+                <td><StatusBadge tone={tone(project.status)}>{project.status}</StatusBadge></td>
+                <td className={tw('action-col')}><Link className={tw('table-action')} aria-label={`Open order ${orderLabel(project.code)}`} to={`/director/projects/${project.code}`} onClick={(event) => event.stopPropagation()}><ArrowUpRight size={15} /></Link></td>
+              </tr>
+            }),
+          ])}</tbody>
+        </table></ScrollableTable>}
       </section>
     </>}
   </>

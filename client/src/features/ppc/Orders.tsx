@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, PackageCheck, Send, Truck, Zap } fro
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
-import { isDirect, orderBlocker, orderQuantity, winningQuote } from '../../domain/model'
+import { isDirect, orderBlocker, requiredPieces, winningQuote } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -99,8 +99,8 @@ export function OrderPage() {
       <BatchMailSummary kind="order" />
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
-          <thead><tr><th className={tw("sticky-col sticky-head")}><input type="checkbox" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")}>Open</th></tr></thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={12}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
+          <thead><tr><th className={tw("sticky-col sticky-head")}><input type="checkbox" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")}>Open</th></tr></thead>
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={13}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const quote = winningQuote(flow)
             const vendor = vendorOf(flow.winningVendorCode)
@@ -116,7 +116,8 @@ export function OrderPage() {
               <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
               <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
-              <td className={tw("number-col quantity-cell")}>{orderQuantity(part)}</td>
+              <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+              <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
               <td>{flow.winningVendorCode
                 ? <span className="flex items-start gap-2"><span className={tw("quote-vendor")}><strong>{vendor?.name ?? flow.winningVendorCode}</strong><small>{vendor?.email || 'No email — add it in Vendors'}</small></span>{vendor && <VendorInfoButton vendor={vendor} />}</span>

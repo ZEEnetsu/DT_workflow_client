@@ -163,10 +163,12 @@ const recipes = {
   'selected-row': '[&_td]:!bg-surface-selected',
   'number-col': 'text-right',
   'action-col': 'w-16 min-w-16 !px-2 text-center',
-  // Group rows keep their 51px height; only part rows grow to fit the preview picture.
-  'assembly-group-row': '[&_td]:!h-[51px] [&_td]:border-y [&_td]:border-line [&_td]:!bg-surface-soft [&_td]:px-3.5 [&_td]:text-ink [&_td]:before:mr-3 [&_td]:before:inline-block [&_td]:before:h-[17px] [&_td]:before:w-[3px] [&_td]:before:rounded [&_td]:before:bg-accent [&_td]:before:align-middle [&_strong]:mr-3 [&_strong]:text-[13px] [&_span:last-child]:text-[12px] [&_span:last-child]:text-muted',
+  // Group rows are 40px, shorter than part rows (60px, sized for the preview picture). Their label sits in a
+  // pinned span so it stays in view while the sheet scrolls sideways.
+  'assembly-group-row': '[&>td]:!h-10 [&>td]:border-y [&>td]:border-line [&>td]:!bg-surface-soft [&>td]:px-3.5 [&>td]:text-ink [&>td>span>span:last-child]:text-[12px] [&>td>span>span:last-child]:text-muted',
   // Deliveries: one heading per purchase order; a late PO gets a red tick.
-  'po-group-row': '[&_td]:!h-[51px] [&_td]:border-y [&_td]:border-line [&_td]:!bg-surface-soft [&_td]:px-3.5 [&_td]:text-ink [&_td]:before:mr-3 [&_td]:before:inline-block [&_td]:before:h-[17px] [&_td]:before:w-[3px] [&_td]:before:rounded [&_td]:before:bg-accent [&_td]:before:align-middle data-[late=true]:[&_td]:before:bg-danger [&_strong]:mr-3 [&_strong]:text-[13px]',
+  'po-group-row': '[&>td]:!h-10 [&>td]:border-y [&>td]:border-line [&>td]:!bg-surface-soft [&>td]:px-3.5 [&>td]:text-ink data-[late=true]:[&>td>span]:before:bg-danger',
+  'group-row-label': 'sticky left-3.5 inline-flex items-center whitespace-nowrap before:mr-3 before:inline-block before:h-[17px] before:w-[3px] before:shrink-0 before:rounded before:bg-accent [&>strong]:mr-3 [&>strong]:text-[13px]',
   'po-group-meta': 'mr-3 inline-flex items-center gap-2 align-middle text-[12px] text-muted',
   'assembly-group-code': 'mr-3 inline-block text-[12px] font-extrabold text-accent',
   'part-code': 'text-[12px] font-extrabold tracking-wide text-accent',
@@ -511,12 +513,12 @@ const recipes = {
   'q-part-top': 'flex min-w-0 items-center gap-2 overflow-hidden',
   // Status cell: the state (or where the pieces are) with the vendor and last delivery under it.
   'q-status': 'grid justify-items-start gap-1.5 data-[compact=true]:flex data-[compact=true]:items-center data-[compact=true]:gap-2.5',
-  'q-group-machine': '[&>td]:!h-16 [&>td]:border-y [&>td]:border-line [&>td]:!bg-[color-mix(in_srgb,var(--accent)_7%,var(--surface))] [&>td]:!px-2 [&>td]:text-ink',
-  'q-group-asm': '[&>td]:!h-[52px] [&>td]:!bg-surface-soft [&>td]:!px-2 [&>td]:text-ink data-[nested=true]:[&>td]:!pl-8',
+  'q-group-machine': '[&>td]:!h-[52px] [&>td]:border-y [&>td]:border-line [&>td]:!bg-[color-mix(in_srgb,var(--accent)_7%,var(--surface))] [&>td]:!px-2 [&>td]:text-ink',
+  'q-group-asm': '[&>td]:!h-11 [&>td]:!bg-surface-soft [&>td]:!px-2 [&>td]:text-ink data-[nested=true]:[&>td]:!pl-8',
   'q-group-toggle': `sticky left-2 flex w-max max-w-[min(100%,1000px)] cursor-pointer scroll-mt-12 items-center gap-3 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left text-ink ${focusable}`,
   'q-group-static': 'cursor-default',
   'q-group-chevron': 'shrink-0 text-muted transition-transform duration-300 motion-reduce:transition-none [[aria-expanded=true]>&]:rotate-90 [[aria-expanded=true]>&]:text-accent',
-  'q-group-title': 'grid w-[230px] min-w-0 [&>strong]:truncate [&>strong]:text-[14px] [&>strong]:font-extrabold [&>strong]:text-ink [&>small]:truncate [&>small]:text-[11.5px] [&>small]:font-semibold [&>small]:text-muted max-[640px]:w-[150px]',
+  'q-group-title': 'grid w-[230px] min-w-0 data-[inline=true]:flex data-[inline=true]:items-baseline data-[inline=true]:gap-2 data-[inline=true]:[&>small]:shrink-0 [&>strong]:truncate [&>strong]:text-[14px] [&>strong]:font-extrabold [&>strong]:text-ink [&>small]:truncate [&>small]:text-[11.5px] [&>small]:font-semibold [&>small]:text-muted max-[640px]:w-[150px]',
   'q-machine-mark': 'grid h-9 min-w-[56px] shrink-0 place-items-center rounded-lg bg-[linear-gradient(135deg,#4969ec_0%,#0a21c0_55%,#081b61_100%)] px-2 text-[12.5px] font-extrabold tracking-wide text-white shadow-[0_8px_16px_-10px_#0a21c0]',
   'q-asm-code': 'min-w-[72px] shrink-0 rounded-md bg-surface px-2 py-1 text-center text-[11.5px] font-extrabold tracking-wide text-accent ring-1 ring-line',
   'q-ready-chip': 'inline-flex shrink-0 items-center gap-1 rounded-full bg-positive-soft px-2.5 py-1 text-[11px] font-extrabold text-positive-ink',

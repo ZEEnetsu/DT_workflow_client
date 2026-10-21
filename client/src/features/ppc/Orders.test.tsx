@@ -99,14 +99,22 @@ describe('Order page', () => {
     expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).toBeNull()
   })
 
+  it('shows the quantity per machine and for the whole batch of machines', async () => {
+    await render((state) => ({ ...state, parts: state.parts.map((part) => part.partNo === '5069-003-002' ? { ...part, units: 3 } : part) }))
+    const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent)
+    expect(heads.slice(heads.indexOf('Qty'), heads.indexOf('Qty') + 2)).toEqual(['Qty', 'Batch qty'])
+    expect([...row('5069-003-002').querySelectorAll('td')].slice(4, 6).map((cell) => cell.textContent)).toEqual(['8', '24'])
+  })
+
   it('orders only the replaced pieces on a re-order, marked with its quantity', async () => {
     // 5069-003-001 needs 2; Quality rejected 1, so its new order cycle covers 1 piece.
     await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor!, orderQty: 1, reorder: { lotIds: ['l1'], startedAt: '2026-10-14T06:30:00.000Z', startedBy: 'Rahul Mehta' } } } } : part) }))
     const reorder = row('5069-003-001')
-    expect(reorder.querySelectorAll('td')[4].textContent).toBe('1')
+    // Qty and Batch qty stay the part's own; the badge carries the pieces this cycle buys.
+    expect([...reorder.querySelectorAll('td')].slice(4, 6).map((cell) => cell.textContent)).toEqual(['2', '2'])
     expect(reorder.querySelector('[title="Replaces 1 of 2 required"]')?.textContent).toBe('Re-order · 1 pc')
     // Other parts order their full quantity, without the badge.
-    expect(row('5069-003-002').querySelectorAll('td')[4].textContent).toBe('8')
+    expect([...row('5069-003-002').querySelectorAll('td')].slice(4, 6).map((cell) => cell.textContent)).toEqual(['8', '8'])
     expect(row('5069-003-002').textContent).not.toContain('Re-order')
 
     // The direct order prices the replaced piece only.

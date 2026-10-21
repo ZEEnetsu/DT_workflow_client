@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } 
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
-import { isDirect, orderBlocker, orderQuantity, unsentVendors } from '../../domain/model'
+import { isDirect, orderBlocker, requiredPieces, unsentVendors } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -119,7 +119,7 @@ export function QuotationPage() {
         <table className={tw("data-table quote-table")} {...sheet.tableProps}>
           <thead>
             <tr>
-              <th rowSpan={2} className={tw("sticky-col sticky-head")}>Part no.</th><th rowSpan={2}>Preview</th><th rowSpan={2}>Assembly</th><th rowSpan={2}>Part name</th><th rowSpan={2} className={tw("number-col")}>Qty</th><th rowSpan={2}>Drawing</th>
+              <th rowSpan={2} className={tw("sticky-col sticky-head")}>Part no.</th><th rowSpan={2}>Preview</th><th rowSpan={2}>Assembly</th><th rowSpan={2}>Part name</th><th rowSpan={2} className={tw("number-col")}>Qty</th><th rowSpan={2} className={tw("number-col")}>Batch qty</th><th rowSpan={2}>Drawing</th>
               <SheetHeader sheet={sheet} column={columns[0]} rowSpan={2} />
               {VENDOR_SLOTS.map((slot) => <th key={slot} colSpan={2} className={tw("quote-group-head")}>Vendor {slot + 1}</th>)}
               <th colSpan={2} className={tw("quote-group-head")}>Winning quotation</th>
@@ -127,7 +127,7 @@ export function QuotationPage() {
             </tr>
             <tr>{columns.slice(1).map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.key.startsWith('vendor.') ? 'Vendor' : column.key.startsWith('price.') ? 'Unit price ₹' : column.label} className={`thead-sub ${column.className?.includes('quote-slot') ? 'quote-slot' : ''}`} />)}</tr>
           </thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={6 + columns.length + 3}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></td></tr>, ...group.parts.map((part) => {
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={7 + columns.length + 3}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const unsent = flow.orderSentAt ? 0 : unsentVendors(flow).length
             const current = stageOf(part)
@@ -140,7 +140,8 @@ export function QuotationPage() {
               <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
               <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
-              <td className={tw("number-col quantity-cell")}>{orderQuantity(part)}</td>
+              <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+              <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
               {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
               <td><StatusBadge tone={stageTone[current]}>{current === 'Awaiting prices' ? `${pricedCount(part)} of ${flow.selectedVendorCodes.length} priced` : current}</StatusBadge></td>

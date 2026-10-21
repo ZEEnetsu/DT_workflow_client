@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { ArrowUpRight, CheckCircle2, Clock, History, PackageCheck, TriangleAlert, Truck } from "lucide-react";
 import { demoUsers } from "../../data/demo";
 import { istToday } from "../../domain/days";
-import { orderQuantity } from "../../domain/model";
+import { requiredPieces } from "../../domain/model";
 import { DELIVERY_TAB_LABEL, DELIVERY_TABS, deliveryState, inDeliveryTab, isDeliveryRow, poGroups, ppcParts, type DeliveryTab } from "../../domain/ppc-stages";
 import type { Part } from "../../domain/types";
 import { useListFilters, type FilterField } from "../../shared/components/Filters";
@@ -89,17 +89,17 @@ export function DeliveriesPage() {
       <ScrollableTable>
         <table className={tw("data-table delivery-table")} {...sheet.tableProps}>
           <thead><tr>
-            <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th className={tw("number-col")}>Qty</th><th>Due</th>
+            <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Due</th>
             {deliveryColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} />)}
             <th>Quality</th><th className={tw("action-col")}>Open</th>
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
-            <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={10}>
+            <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={11}><span className={tw("group-row-label")}>
               <span className={tw("assembly-group-code")}>{group.poNumber ?? "No PO number"}</span>
               <strong>{vendorName(group.vendorCode)}</strong>
               <span className={tw("po-group-meta")}>{group.sentAt && <>Sent {shortDate(group.sentAt)} ·</>} Due <DueDay day={group.due} days={group.days} done={group.delivered === group.parts.length} /></span>
               <span><StatusBadge tone={group.delivered === group.parts.length ? "green" : group.late ? "red" : "neutral"}>{group.delivered} of {group.parts.length} delivered</StatusBadge></span>
-            </td></tr>,
+            </span></td></tr>,
             ...group.shown.map((part) => {
               const delivery = stateOf(part);
               const focused = part.id === focusId;
@@ -108,7 +108,8 @@ export function DeliveriesPage() {
                 <td><PartPreview part={part} /></td>
                 <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
                 <td>{part.assemblyName}</td>
-                <td className={tw("number-col quantity-cell")}>{orderQuantity(part)}</td>
+                <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+                <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
                 <td><DueDay day={delivery.due} days={delivery.days} done={delivery.delivered} /></td>
                 {deliveryColumns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
                 <td><QualityCell part={part} /></td>

@@ -34,11 +34,6 @@ export function initials(name: string) {
   return name.split(' ').slice(0, 2).map((word) => word[0]).join('').toUpperCase()
 }
 
-/** A required quantity: every machine's pieces, with "4 × 3" (per machine × machines) when an order builds several. */
-export function MachineQty({ total, perMachine, units }: { total: number; perMachine: number; units: number }) {
-  return units > 1 ? <span className="inline-grid justify-items-end leading-tight" title={`${perMachine} per machine × ${units} machines`}>{total}<small className="text-[10.5px] font-semibold text-muted">{perMachine} × {units}</small></span> : <>{total}</>
-}
-
 export function PriorityBadge({ priority }: { priority: Priority }) {
   return <span className={tw(`priority priority-${priority.toLowerCase()}`)}><span className={tw("priority-dot")} />{priority}</span>
 }
