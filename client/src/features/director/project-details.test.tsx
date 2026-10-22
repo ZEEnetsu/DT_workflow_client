@@ -23,6 +23,16 @@ describe('saved Director project details', () => {
     expect(project).toEqual(before)
     expect(html).toContain('Machine code locked')
   })
+  it('shows an internal order without client details, and a client without a company by name only', () => {
+    const internal = renderToStaticMarkup(<ProjectDetails project={{ ...project, client: { kind: 'internal', name: '', company: '', email: '', phone: '', gst: '', address: '' } }} />)
+    expect(internal).toContain('Internal order')
+    expect(internal).not.toContain('To be added')
+    expect(internal).not.toContain('Email')
+    const named = renderToStaticMarkup(<ProjectDetails project={{ ...project, client: { ...project.client!, company: '', email: '' } }} />)
+    expect(named).toContain('Contact')
+    expect(named).not.toContain('Company name to add')
+    expect(named).not.toContain('To be added')
+  })
   it('retains long contact values and the editable-code explanation', () => {
     const address = 'Long address '.repeat(40)
     const html = renderToStaticMarkup(<ProjectDetails project={{ ...project, codeLocked: false, client: { ...project.client!, address } }} />)

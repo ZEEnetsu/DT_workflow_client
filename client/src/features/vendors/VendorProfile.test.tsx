@@ -14,7 +14,7 @@ const part = (n: number, extra: Partial<VendorProfileData['parts'][number]>) => 
 const profile: VendorProfileData = {
   vendor,
   parts: [
-    part(1, { rfqSentAt: '2026-10-01T09:00:00Z', quote: { price: '900', expectedDate: '2026-11-01' }, winner: true, winnerChosenAt: '2026-10-03T00:00:00Z', poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', deliveryStatus: 'Delivered' }),
+    part(1, { rfqSentAt: '2026-10-01T09:00:00Z', quote: { price: '900', expectedDate: '2026-11-01' }, winner: true, winnerChosenAt: '2026-10-03T00:00:00Z', poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', deliveryStage: 'Received', dueDate: '2026-11-01', receivedDate: '2026-10-09' }),
     part(2, { rfqSentAt: '2026-10-01T09:00:00Z', quote: { price: '400', expectedDate: '' }, otherWinner: true }),
     part(3, { rfqSentAt: '2026-10-02T09:00:00Z' }),
   ],
@@ -43,8 +43,9 @@ describe('vendor profile', () => {
     await render('ppc')
     expect(host.querySelector('h1')?.textContent).toBe('Northstar Machining')
     expect(host.textContent).toContain('Rank #2')
-    // KPIs: 3 asked, 2 quoted (67%), 1 won of 2 decided (50%), 1 PO, ₹1,800 ordered, 1 of 1 delivered.
+    // KPIs: 3 asked, 2 quoted (67%), 1 won of 2 decided (50%), 1 PO, ₹1,800 ordered, 1 of 1 received.
     expect([kpi('Parts asked'), kpi('Quotes returned'), kpi('Won'), kpi('Purchase orders'), kpi('Order value')]).toEqual(['3', '2', '1', '1', '₹1,800'])
+    expect(host.textContent).toContain('1 / 1Received0 on order · 0 delayed')
     expect(host.textContent).toContain('67% response')
     expect(host.textContent).toContain('50% win rate')
     // Contact, ratings and machines are all visible.
@@ -56,7 +57,10 @@ describe('vendor profile', () => {
     // Each part's stage; another vendor's win reads as "Not selected".
     const rows = [...host.querySelectorAll('li')].filter((item) => item.querySelector('ol[aria-label="Progress with this vendor"]'))
     expect(rows.map((row) => row.querySelector('strong')?.textContent)).toEqual(['5069-001-001', '5069-001-002', '5069-001-003'])
-    expect(rows.map((row) => row.textContent?.match(/Delivered|Not selected|Asked/)?.[0])).toEqual(['Delivered', 'Not selected', 'Asked'])
+    expect(rows.map((row) => row.textContent?.match(/Received|Not selected|Asked/)?.[0])).toEqual(['Received', 'Not selected', 'Asked'])
+    // A received order shows the day it was received in place of its due day.
+    expect(rows[0].querySelector('small')?.textContent).toBe('received 09 Oct 2026')
+    expect(rows[0].querySelector('[title="Received 09 Oct 2026"]')).not.toBeNull()
     // Filter to one project.
     await act(async () => [...host.querySelectorAll('button')].find((item) => item.textContent === '5070 · #1 · Rotary Station')!.click())
     expect(host.querySelectorAll('ol[aria-label="Progress with this vendor"]')).toHaveLength(1)
@@ -87,7 +91,7 @@ describe('vendor profile', () => {
   it('keeps an order a Quality re-order replaced as its own archived row', async () => {
     // Quality rejected 1 of p1's 2 pieces: PO-26-00004 was archived and PO-26-00009 re-orders the one piece.
     const reordered: VendorProfileData = { ...profile, parts: [
-      part(1, { key: 'p1:PO-26-00009', quantity: 1, sourcing: 'Direct', quote: { price: '950', expectedDate: '2026-11-10' }, winner: true, poNumber: 'PO-26-00009', orderSentAt: '2026-10-12T00:00:00Z', deliveryStatus: 'In transit' }),
+      part(1, { key: 'p1:PO-26-00009', quantity: 1, sourcing: 'Direct', quote: { price: '950', expectedDate: '2026-11-10' }, winner: true, poNumber: 'PO-26-00009', orderSentAt: '2026-10-12T00:00:00Z', deliveryStage: 'Delayed', dueDate: '2026-10-15', revisedDate: '2026-10-15' }),
       part(1, { ...profile.parts[0], key: 'p1:PO-26-00004', archived: true, archivedAt: '2026-10-11T00:00:00Z', archiveReason: 'Quality reject' }),
     ] }
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(reordered), { status: 200, headers: { 'Content-Type': 'application/json' } })))
@@ -99,11 +103,73 @@ describe('vendor profile', () => {
       ['5069-001-001', 'true', 'Qty 2'],
     ])
     expect(rows[0].textContent).not.toContain('Archived')
+    // The re-order is past its revised due day: Delayed on its row and in the receiving mix, the agreed day struck through.
+    expect(rows[0].textContent).toContain('Delayed')
+    expect(rows[0].querySelector('small')?.textContent).toBe('10 Nov 2026 by 15 Oct 2026')
+    expect(rows[0].querySelector('small s')?.textContent).toBe('10 Nov 2026')
+    expect(rows[0].querySelector('[title="Delayed · due 15 Oct 2026 (revised)"]')).not.toBeNull()
+    expect(host.textContent).toContain('1 / 2Received0 on order · 1 delayed')
     expect(rows[1].querySelector('[title="Archived 11 Oct 2026"]')?.textContent).toBe('Archived · Quality reject')
     // Both orders count: two purchase orders, ₹950 + 2 × ₹900.
     expect([kpi('Purchase orders'), kpi('Order value')]).toEqual(['2', '₹2,750'])
     // One row per order, so React never sees a repeated key.
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key')
     errors.mockRestore()
+  })
+
+  it('does not stall a direct order sent without a price: value counts priced lines, mail shows quantities only', async () => {
+    const unpriced: VendorProfileData = { ...profile,
+      parts: [profile.parts[0], part(4, { sourcing: 'Direct', quote: { price: '', expectedDate: '2026-11-20' }, winner: true, winnerChosenAt: '2026-10-06T00:00:00Z', poNumber: 'PO-26-00011', orderSentAt: '2026-10-07T00:00:00Z', deliveryStage: 'Ordered' })],
+      emails: [{ id: 'm2', partIds: ['p4'], vendorCode: 'VEN-003', kind: 'ORDER', poNumber: 'PO-26-00011', subject: 'Purchase order PO-26-00011 · Model 5070 #1 · 1 part', body: 'Quantities only', attachmentNames: [], actor: 'Rahul Mehta', at: '2026-10-07T00:00:00Z', mode: 'preview',
+        lines: [{ partNo: '5069-001-004', partName: 'Plate 4', quantity: 2, expectedDate: '2026-11-20' }] }],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(unpriced), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    await render('ppc')
+    // Only the priced line adds to the order value, and the card says how many were priced.
+    expect(kpi('Order value')).toBe('₹1,800')
+    expect(host.textContent).toContain('1 of 2 priced')
+    const row = [...host.querySelectorAll('li')].find((item) => item.querySelector('ol[aria-label="Progress with this vendor"]') && item.textContent?.includes('5069-001-004'))!
+    expect(row.textContent).toContain('price not set · by 20 Nov 2026')
+    // The price step is settled, so the pipeline moves on to delivery.
+    const price = row.querySelector('li[title="Not on PO (quantities only)"]')!
+    expect(price.textContent).toContain('Price')
+    expect(price.getAttribute('data-state')).toBe('done')
+    // The purchase order in the mail history has no price columns.
+    await act(async () => tab('Mail history')!.click())
+    await act(async () => (host.querySelector('button[aria-expanded]') as HTMLButtonElement).click())
+    const table = host.querySelector('table')!
+    expect([...table.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['#', 'Part', 'Assembly', 'Qty', 'Delivery'])
+    expect(host.textContent).toContain('Quantities only')
+    expect(table.textContent).not.toContain('₹')
+  })
+
+  it('shows an order the Director cancelled as Cancelled, outside the order and delivery counts', async () => {
+    // PO-26-00007 to this vendor was cancelled on 12 Oct; p2's order, where another vendor won, was cancelled too.
+    const cancelled: VendorProfileData = { ...profile,
+      parts: [profile.parts[0],
+        part(5, { key: 'p5:PO-26-00007', rfqSentAt: '2026-10-02T09:00:00Z', quote: { price: '700', expectedDate: '2026-10-10' }, winner: true, winnerChosenAt: '2026-10-03T00:00:00Z', poNumber: 'PO-26-00007', orderSentAt: '2026-10-04T00:00:00Z', deliveryStage: 'Delayed', dueDate: '2026-10-10', archived: true, archivedAt: '2026-10-12T00:00:00Z', archiveReason: 'Cancelled', cancelled: true }),
+        part(2, { key: 'p2:2026-10-12T00:00:00Z', rfqSentAt: '2026-10-01T09:00:00Z', quote: { price: '400', expectedDate: '' }, otherWinner: true, archived: true, archivedAt: '2026-10-12T00:00:00Z', archiveReason: 'Cancelled' })],
+      emails: [
+        { id: 'm3', partIds: ['p5'], vendorCode: 'VEN-003', kind: 'CANCEL', poNumber: 'PO-26-00007', subject: 'Order cancelled · PO-26-00007', body: 'Stop all work', attachmentNames: [], actor: 'Director', at: '2026-10-12T00:00:00Z', mode: 'preview' },
+        { id: 'm4', partIds: ['p6'], vendorCode: 'VEN-003', kind: 'WITHDRAW', subject: 'Quotation request withdrawn', body: 'Please do not quote', attachmentNames: [], actor: 'Director', at: '2026-10-11T00:00:00Z', mode: 'preview' },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(cancelled), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    await render('ppc')
+    // Only PO-26-00004 counts: one purchase order, ₹1,800, 1 of 1 received and nothing delayed.
+    expect([kpi('Won'), kpi('Purchase orders'), kpi('Order value')]).toEqual(['2', '1', '₹1,800'])
+    expect(host.textContent).toContain('1 / 1Received0 on order · 0 delayed')
+    const rows = [...host.querySelectorAll('li')].filter((item) => item.querySelector('ol[aria-label="Progress with this vendor"]'))
+    const row = rows.find((item) => item.textContent?.includes('5069-001-005'))!
+    expect(row.textContent).toMatch(/^5069-001-005CancelledArchived/)
+    expect(row.querySelector('small')?.textContent).toBe('cancelled 12 Oct 2026')
+    expect(row.querySelector('li[title="Cancelled by the Director 12 Oct 2026"]')?.getAttribute('data-state')).toBe('failed')
+    // The other vendor's order that was cancelled reads as not selected, archived.
+    expect(rows.find((item) => item.textContent?.includes('5069-001-002'))!.textContent).toMatch(/^5069-001-002Not selectedArchived/)
+    // The stage filter finds it, and Recent activity names the cancellation and the withdrawn RFQ.
+    await act(async () => { const select = host.querySelector<HTMLSelectElement>('select[aria-label="Filter by stage"]')!; select.value = 'Cancelled'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+    expect(host.querySelectorAll('ol[aria-label="Progress with this vendor"]')).toHaveLength(1)
+    const activity = [...host.querySelectorAll('section[aria-label="Recent activity"] li')].map((item) => item.querySelector('span.min-w-0')?.textContent)
+    expect(activity.slice(0, 2)).toEqual(['Order PO-26-00007 cancelled', 'Quotation request withdrawn'])
   })
 })

@@ -59,3 +59,9 @@ export const requirePermission = (permission: Permission) => async (request: Fas
   const auth = requireAuth(request)
   if (!auth.permissions.includes(permission)) throw new DomainError('forbidden', `Missing permission: ${permission}.`)
 }
+
+/** Route guard for routes several roles share: any one of the permissions will do. */
+export const requireAny = (...permissions: Permission[]) => async (request: FastifyRequest) => {
+  const auth = requireAuth(request)
+  if (!permissions.some((permission) => auth.permissions.includes(permission))) throw new DomainError('forbidden', `Missing permission: ${permissions.join(' or ')}.`)
+}

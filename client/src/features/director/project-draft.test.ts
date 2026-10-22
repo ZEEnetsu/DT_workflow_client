@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { clearDirectorDrafts, clearProjectDraft, projectDraftKey, readProjectDraft, writeProjectDraft } from './project-draft'
 import { emptyProjectFields, validateProject } from './project-form'
 import type { Project } from './api'
+import { todayIst } from '../../domain/input-rules'
 
 function storage() {
   const records = new Map<string, string>()
@@ -9,7 +10,9 @@ function storage() {
     getItem: (key: string) => records.get(key) ?? null, setItem: (key: string, value: string) => { records.set(key, value) },
     removeItem: (key: string) => { records.delete(key) } }
 }
-const complete = () => ({ ...emptyProjectFields(), code: '5069', name: 'Assembly machine', estimatedBudget: '750000.50', expectedDeliveryDate: '2026-12-15',
+/** Two months ahead: a new delivery date must not be in the past. */
+const delivery = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 60 * 86_400_000).toISOString().slice(0, 10)
+const complete = () => ({ ...emptyProjectFields(), code: '5069', name: 'Assembly machine', estimatedBudget: '750000.50', expectedDeliveryDate: delivery,
   client: { name: 'Contact', company: 'Company', email: 'contact@example.com', phone: '+91 98765 43210', gst: '', address: '' } })
 
 describe('Director progress', () => {
@@ -73,8 +76,27 @@ describe('Director validation', () => {
   it('keeps drafts available without inventing planning or contact values', () => {
     const fields = { ...emptyProjectFields(), code: '5069', name: 'Machine' }
     expect(validateProject(fields, false)).toEqual({})
-    expect(Object.keys(validateProject(fields, true))).toEqual(['expectedDeliveryDate', 'estimatedBudget', 'clientName', 'company', 'email', 'phone'])
+    expect(Object.keys(validateProject(fields, true))).toEqual(['expectedDeliveryDate', 'estimatedBudget', 'clientName', 'contact'])
     expect(fields.client?.gst).toBe('')
+  })
+  it('publishes a client order with a name and an email or a phone, company optional, and an internal order with no client', () => {
+    const client = { name: 'Contact', company: '', email: '', phone: '', gst: '', address: '' }
+    const order = { ...complete(), client }
+    expect(validateProject(order, true)).toEqual({ contact: 'Add an email or a phone number before publishing.' })
+    expect(validateProject({ ...order, client: { ...client, phone: '+91 98765 43210' } }, true)).toEqual({})
+    expect(validateProject({ ...order, client: { ...client, email: 'contact@example.com' } }, true)).toEqual({})
+    // Internal: no client questions at all, not even a check of what was typed before switching; delivery and budget still count.
+    const internal = { ...order, client: { ...client, kind: 'internal' as const, name: '', email: 'not an email' } }
+    expect(validateProject(internal, true)).toEqual({})
+    expect(Object.keys(validateProject({ ...internal, expectedDeliveryDate: '', estimatedBudget: '' }, true))).toEqual(['expectedDeliveryDate', 'estimatedBudget'])
+  })
+  it('keeps the internal choice in saved progress', () => {
+    const store = storage()
+    const fields = { ...complete(), client: { ...complete().client, kind: 'internal' as const } }
+    writeProjectDraft('key', fields, 1, store)
+    expect(readProjectDraft('key', store)?.fields.client).toMatchObject({ kind: 'internal' })
+    writeProjectDraft('key', complete(), 1, store)
+    expect(readProjectDraft('key', store)?.fields.client).not.toHaveProperty('kind')
   })
   it('requires valid codes, budgets and contacts and accepts complete project details', () => {
     expect(validateProject(complete(), true)).toEqual({})

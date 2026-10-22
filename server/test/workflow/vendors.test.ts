@@ -21,7 +21,7 @@ describe('Director vendor management', () => {
         const headers = await signIn(app, role)
         expect((await app.inject({ method: 'GET', url: '/api/vendors', headers })).statusCode).toBe(['director', 'ppc'].includes(role) ? 200 : 403)
         expect((await app.inject({ method: 'POST', url: '/api/vendors', headers, payload: fields })).statusCode).toBe(role === 'director' ? 200 : 403)
-        expect((await app.inject({ method: 'PATCH', url: '/api/vendors/VEN-001', headers, payload: { ...fields, revision: 0 } })).statusCode).toBe(role === 'director' ? 200 : 403)
+        expect((await app.inject({ method: 'PATCH', url: '/api/vendors/VEN-001', headers, payload: { ...fields, email: 'office@precision.example', revision: 0 } })).statusCode).toBe(role === 'director' ? 200 : 403)
         // A stale revision proves the Director passed the permission check without deleting anything.
         expect((await app.inject({ method: 'DELETE', url: '/api/vendors/VEN-002', headers, payload: { revision: 99 } })).statusCode).toBe(role === 'director' ? 409 : 403)
       }
@@ -36,7 +36,7 @@ describe('Director vendor management', () => {
     const { app } = await testApp({ pool: database.pool })
     try {
       const headers = await signIn(app, 'director')
-      const results = await Promise.all(['One', 'Two'].map((name) => app.inject({ method: 'POST', url: '/api/vendors', headers, payload: { ...fields, name } })))
+      const results = await Promise.all(['One', 'Two'].map((name) => app.inject({ method: 'POST', url: '/api/vendors', headers, payload: { ...fields, name: `Works ${name}`, email: `${name.toLowerCase()}@precision.example` } })))
       expect(results.map((response) => response.statusCode)).toEqual([200, 200])
       expect(results.map((response) => response.json().code).sort()).toEqual(['VEN-008', 'VEN-009'])
       expect(database.getState().machines).toEqual([])
@@ -46,7 +46,7 @@ describe('Director vendor management', () => {
       const ppcList = (await app.inject({ method: 'GET', url: '/api/vendors', headers: await signIn(app, 'ppc') })).json()
       expect(ppcList.vendors).toHaveLength(9)
       expect(ppcList.history).toEqual([])
-      expect((await app.inject({ method: 'POST', url: '/api/vendors', headers, payload: { ...fields, code: 'VEN-008' } })).statusCode).toBe(400)
+      expect((await app.inject({ method: 'POST', url: '/api/vendors', headers, payload: { ...fields, email: 'three@precision.example', code: 'VEN-008' } })).statusCode).toBe(400)
     } finally { await app.close() }
   })
 
@@ -63,9 +63,9 @@ describe('Director vendor management', () => {
       // Same machines in another key order, plus an explicit zero, is not an edit; absent optional text equals blank.
       expect((await patch({ ...unchanged, machines: { Lathe: 3, VMC: 1, Milling: 1, CNC: 0 }, remarks: '', revision: 0 })).json().revision).toBe(0)
       expect(database.getEvents()).toHaveLength(0)
-      const edited = await patch({ ...fields, ...attributes, city: 'Mohali', gstNumber: '03ABCDE1234F1Z5', revision: 0 })
+      const edited = await patch({ ...fields, ...attributes, city: 'Mohali', gstNumber: '03ABCDE1234F1ZA', revision: 0 })
       expect(edited.statusCode).toBe(200)
-      expect(edited.json()).toMatchObject({ ...fields, ...attributes, categories: ['Job work', 'Hardware'], machines: { CNC: 2 }, city: 'Mohali', gstNumber: '03ABCDE1234F1Z5', code: 'VEN-001', revision: 1 })
+      expect(edited.json()).toMatchObject({ ...fields, ...attributes, categories: ['Job work', 'Hardware'], machines: { CNC: 2 }, city: 'Mohali', gstNumber: '03ABCDE1234F1ZA', code: 'VEN-001', revision: 1 })
       const event = database.getState().audit[0]
       expect(event).toMatchObject({ vendorCode: 'VEN-001', reason: 'Vendor edited', role: 'Director', actor: 'director user' })
       const changes = event.changes as { field: string; before: unknown; after: unknown }[]
@@ -73,7 +73,7 @@ describe('Director vendor management', () => {
       expect(changes.find((change) => change.field === 'machines')).toEqual({ field: 'machines', before: 'VMC 1, Milling 1, Lathe 3', after: 'CNC 2' })
       expect(changes.find((change) => change.field === 'categories')).toEqual({ field: 'categories', before: 'Job work', after: 'Job work, Hardware' })
       // Clearing a rating records a blank, not "null".
-      expect((await patch({ ...fields, ...attributes, city: 'Mohali', gstNumber: '03ABCDE1234F1Z5', qualityRating: null, revision: 1 })).statusCode).toBe(200)
+      expect((await patch({ ...fields, ...attributes, city: 'Mohali', gstNumber: '03ABCDE1234F1ZA', qualityRating: null, revision: 1 })).statusCode).toBe(200)
       expect(database.getState().audit[0].changes).toEqual([{ field: 'qualityRating', before: 9, after: '' }])
       await patch({ ...fields, revision: 2 })
       expect((await patch({ ...fields, name: 'Stale copy', revision: 0 })).statusCode).toBe(409)
@@ -126,15 +126,15 @@ describe('Director vendor management', () => {
       const [done, open] = database.getState().parts
       expect((await save(open, { ...(open.ppc.vendor as object), selectedVendorCodes: ['VEN-001'] })).json().error).toContain('deleted')
       expect((await save(open, { ...(open.ppc.vendor as object), selectedVendorCodes: ['VEN-002'] })).statusCode).toBe(200)
-      expect((await save(done, { ...(done.ppc.vendor as object), deliveryStatus: 'Delivered' })).statusCode).toBe(200)
+      expect((await save(done, { ...(done.ppc.vendor as object), deliveryStatus: 'Received' })).statusCode).toBe(200)
     } finally { await app.close() }
   })
 
   it('shows one vendor profile to PPC and the Director: its parts across projects, its own quotes and its emails', async () => {
     const asked = { 'VEN-001': '2026-10-01T09:00:00Z', 'VEN-002': '2026-10-01T09:00:00Z' }
     const state = withParts(
-      // Won and ordered.
-      part('won', '5069-001-001', flow(['VEN-001', 'VEN-002'], { rfqSentTo: asked, quotes: [{ vendorCode: 'VEN-001', price: '900', expectedDate: '2026-11-01' }, { vendorCode: 'VEN-002', price: '950', expectedDate: '2026-11-03' }], winningVendorCode: 'VEN-001', winnerChosenAt: '2026-10-03T00:00:00Z', poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', orderDate: '2026-10-04', deliveryStatus: 'In transit' })),
+      // Won and ordered; the vendor's revised day has passed, so it is Delayed.
+      part('won', '5069-001-001', flow(['VEN-001', 'VEN-002'], { rfqSentTo: asked, quotes: [{ vendorCode: 'VEN-001', price: '900', expectedDate: '2026-11-01' }, { vendorCode: 'VEN-002', price: '950', expectedDate: '2026-11-03' }], winningVendorCode: 'VEN-001', winnerChosenAt: '2026-10-03T00:00:00Z', poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', orderDate: '2026-10-04', deliveryStatus: 'Ordered', revisedDate: '2026-10-10' })),
       // Lost to another vendor.
       part('lost', '5069-001-002', flow(['VEN-001', 'VEN-002'], { rfqSentTo: asked, quotes: [{ vendorCode: 'VEN-001', price: '400', expectedDate: '' }, { vendorCode: 'VEN-002', price: '380', expectedDate: '' }], winningVendorCode: 'VEN-002' })),
       // Not involved.
@@ -157,7 +157,8 @@ describe('Director vendor management', () => {
       expect(director.vendor).toMatchObject({ code: 'VEN-001', revision: 0 })
       // Draft projects stay private; competitors' prices never leak.
       expect(director.parts.map((row: { partNo: string }) => row.partNo)).toEqual(['5069-001-001', '5069-001-002'])
-      expect(director.parts[0]).toMatchObject({ machineName: 'Machine', quote: { price: '900', expectedDate: '2026-11-01' }, winner: true, poNumber: 'PO-26-00004', deliveryStatus: 'In transit', rfqSentAt: '2026-10-01T09:00:00Z' })
+      expect(director.parts[0]).toMatchObject({ machineName: 'Machine', quote: { price: '900', expectedDate: '2026-11-01' }, winner: true, poNumber: 'PO-26-00004', deliveryStage: 'Delayed', dueDate: '2026-10-10', revisedDate: '2026-10-10', rfqSentAt: '2026-10-01T09:00:00Z' })
+      expect(director.parts[0]).not.toHaveProperty('receivedDate')
       expect(director.parts[1]).toMatchObject({ quote: { price: '400' }, winner: false, otherWinner: true })
       expect(JSON.stringify(director.parts)).not.toContain('950')
       expect(director.emails.map((email: { id: string }) => email.id)).toEqual(['m1'])
@@ -173,7 +174,7 @@ describe('Director vendor management', () => {
 
   it('keeps orders a Quality re-order replaced in the vendor history, with the quantity each order covered', async () => {
     const asked = { 'VEN-001': '2026-10-01T09:00:00Z', 'VEN-002': '2026-10-01T09:00:00Z' }
-    const delivered = flow(['VEN-001', 'VEN-002'], { rfqSentAt: asked['VEN-001'], rfqSentTo: asked, quotes: [{ vendorCode: 'VEN-001', price: '900', expectedDate: '2026-11-01' }, { vendorCode: 'VEN-002', price: '950', expectedDate: '2026-11-03' }], winningVendorCode: 'VEN-001', poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', orderDate: '2026-10-04', deliveryStatus: 'Delivered', orderQty: 4 })
+    const delivered = flow(['VEN-001', 'VEN-002'], { rfqSentAt: asked['VEN-001'], rfqSentTo: asked, quotes: [{ vendorCode: 'VEN-001', price: '900', expectedDate: '2026-11-01' }, { vendorCode: 'VEN-002', price: '950', expectedDate: '2026-11-03' }], winningVendorCode: 'VEN-001', poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', orderDate: '2026-10-04', deliveryStatus: 'Received', receivedDate: '2026-10-09', orderQty: 4 })
     // The re-order of one rejected piece went to VEN-002 and is still out.
     const replacement = flow(['VEN-002'], { sourcing: 'Direct', quotes: [{ vendorCode: 'VEN-002', price: '980', expectedDate: '2026-11-10' }], winningVendorCode: 'VEN-002', poNumber: 'PO-26-00009', orderSentAt: '2026-10-12T00:00:00Z', orderDate: '2026-10-12', deliveryStatus: 'Ordered', orderQty: 1, reorder: { lotIds: ['lot-1'], startedAt: '2026-10-11T00:00:00Z', startedBy: 'ppc user' } })
     const reordered = { ...part('p', '5069-001-001', replacement), quantity: 4 }
@@ -182,11 +183,11 @@ describe('Director vendor management', () => {
     const { app } = await testApp({ pool: database.pool })
     try {
       const get = async (code: string) => (await app.inject({ method: 'GET', url: `/api/vendors/${code}/profile`, headers: await signIn(app, 'director') })).json()
-      // The winner of the archived order keeps it: its own PO, the full quantity, Delivered.
+      // The winner of the archived order keeps it: its own PO, the full quantity, Received.
       const winner = await get('VEN-001')
       expect(winner.parts).toEqual([{
         key: 'p:PO-26-00004', partId: 'p', machineCode: '5069', machineName: 'Machine', partNo: '5069-001-001', partName: 'Plate', assemblyName: 'Frame', quantity: 4, priority: 'Normal', sourcing: 'RFQ',
-        rfqSentAt: '2026-10-01T09:00:00Z', quote: { price: '900', expectedDate: '2026-11-01' }, winner: true, otherWinner: false, poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', deliveryStatus: 'Delivered',
+        rfqSentAt: '2026-10-01T09:00:00Z', quote: { price: '900', expectedDate: '2026-11-01' }, winner: true, otherWinner: false, poNumber: 'PO-26-00004', orderSentAt: '2026-10-04T00:00:00Z', deliveryStage: 'Received', dueDate: '2026-11-01', receivedDate: '2026-10-09',
         archived: true, archivedAt: '2026-10-11T00:00:00Z', archiveReason: 'Quality reject',
       }])
       // VEN-002 lost the archived order and won the re-order: one row each, the re-order first, never the other PO.
@@ -203,11 +204,68 @@ describe('Director vendor management', () => {
     } finally { await app.close() }
   })
 
+  it('holds every vendor field to the input standard, stores it cleaned and names the field in each message', async () => {
+    const database = workflowPool(emptyState())
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const headers = await signIn(app, 'director')
+      const create = (patch: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/vendors', headers, payload: { ...fields, ...patch } })
+      for (const [patch, message] of [
+        [{ name: 'P' }, 'Company name needs at least 2 characters.'],
+        [{ name: 'Precision\u200bWorks' }, 'Company name contains hidden characters. Retype it.'],
+        [{ email: '' }, 'Email is required.'],
+        [{ email: 'sales@precision' }, 'Enter a valid email address, like name@company.com.'],
+        [{ phone: '' }, 'Phone number is required.'],
+        [{ phone: '98765' }, 'Enter a valid phone number (7 to 15 digits).'],
+        [{ alternatePhone: '+91 98765-43210-99999' }, 'Enter a valid alternate phone number (7 to 15 digits).'],
+        [{ gstNumber: '27AAPFU0939F1ZX' }, 'This GST number fails its check character. Check it for typing mistakes.'],
+        [{ gstNumber: 'GST-PENDING' }, 'Enter a valid 15-character GST number.'],
+        [{ contactPerson: 'C'.repeat(81) }, 'Contact person can be at most 80 characters.'],
+        [{ city: '---' }, 'City needs letters or digits.'],
+        [{ areaOfWork: 'Turning\u202e' }, 'Area of work contains hidden characters. Retype it.'],
+        [{ remarks: 'r'.repeat(601) }, 'Remarks can be at most 600 characters.'],
+      ] as const) {
+        const response = await create(patch)
+        expect(response.statusCode, JSON.stringify(patch)).toBe(400)
+        expect(response.json().error).toBe(message)
+      }
+      expect(database.getEvents()).toHaveLength(0)
+      const saved = await create({ name: '  Precision   Works ', email: ' Sales@Precision.EXAMPLE ', phone: ' +91 98765 43210 ', gstNumber: '27aapfu 0939f1zv', city: ' Pune ', address: ' Plot 4,  \r\nMIDC \n', contactPerson: ' Asha  Rani ', remarks: 'Reliable\n\n' })
+      expect(saved.statusCode, saved.body).toBe(200)
+      expect(saved.json()).toMatchObject({ name: 'Precision Works', email: 'Sales@precision.example', phone: '+91 98765 43210', gstNumber: '27AAPFU0939F1ZV', city: 'Pune', address: 'Plot 4,\nMIDC', contactPerson: 'Asha Rani', remarks: 'Reliable' })
+    } finally { await app.close() }
+  })
+
+  it('gives each active vendor its own email, ignoring case, and frees the email of a deleted vendor', async () => {
+    const initial = emptyState()
+    // Two vendors saved before the rule share an email.
+    initial.vendors = initial.vendors.map((vendor) => vendor.code === 'VEN-003' ? { ...vendor, email: 'sales@meridiantoolcraft.example' } : vendor)
+    const database = workflowPool(initial)
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const headers = await signIn(app, 'director')
+      const taken = 'This email is already used by Apex Precision Works (VEN-001). Each vendor needs its own email.'
+      const created = await app.inject({ method: 'POST', url: '/api/vendors', headers, payload: { ...fields, email: ' QUOTES@ApexPrecision.example ' } })
+      expect(created.statusCode).toBe(409)
+      expect(created.json().error).toBe(taken)
+      const patch = (code: string, payload: Record<string, unknown>) => app.inject({ method: 'PATCH', url: `/api/vendors/${code}`, headers, payload })
+      const original = (code: string) => initial.vendors.find((vendor) => vendor.code === code)!
+      const detailsOf = (code: string) => { const { code: _code, ...rest } = original(code); return { ...rest, phone: '' } }
+      expect((await patch('VEN-002', { ...detailsOf('VEN-002'), email: 'Quotes@apexprecision.example', revision: 0 })).json().error).toBe(taken)
+      // The shared email was there before: other edits of those vendors still save.
+      expect((await patch('VEN-003', { ...detailsOf('VEN-003'), city: 'Gurugram', revision: 0 })).statusCode).toBe(200)
+      // A vendor may change the case of its own email.
+      expect((await patch('VEN-001', { ...detailsOf('VEN-001'), email: 'Quotes@apexprecision.example', revision: 0 })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'DELETE', url: '/api/vendors/VEN-001', headers, payload: { revision: 1 } })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: '/api/vendors', headers, payload: { ...fields, email: 'quotes@apexprecision.example' } })).statusCode).toBe(200)
+    } finally { await app.close() }
+  })
+
   it.each([
-    { ...fields, name: '' }, { ...fields, email: 'bad' }, { ...fields, phone: 'abc' }, { ...fields, address: 'a'.repeat(501) },
+    { ...fields, name: '' }, { ...fields, email: 'bad' }, { ...fields, phone: 'abc' }, { ...fields, address: 'a'.repeat(601) },
     { ...fields, categories: undefined }, { ...fields, categories: [] }, { ...fields, categories: ['Plating'] },
     { ...fields, qualityRating: 0 }, { ...fields, deliveryRating: 11 }, { ...fields, qualityRating: 7.5 }, { ...fields, preferenceRank: 0 },
-    { ...fields, machines: { Drill: 1 } }, { ...fields, machines: { CNC: -1 } }, { ...fields, alternatePhone: 'abc' }, { ...fields, remarks: 'a'.repeat(501) },
+    { ...fields, machines: { Drill: 1 } }, { ...fields, machines: { CNC: -1 } }, { ...fields, alternatePhone: 'abc' }, { ...fields, remarks: 'a'.repeat(601) },
   ])('validates vendor input without storing invalid records', async (payload) => {
     const database = workflowPool(emptyState())
     const { app } = await testApp({ pool: database.pool })

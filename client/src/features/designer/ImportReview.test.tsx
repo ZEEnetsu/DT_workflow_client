@@ -23,4 +23,17 @@ describe('workbook import review', () => {
     expect(render('done')).toContain('Imported 2 parts')
     expect(render('idle')).toBe('')
   })
+
+  it('asks for a reason in words before committing corrections', () => {
+    const corrections = { ...preview, requiresReason: true }
+    const page = (reason: string) => renderToStaticMarkup(<ImportReview kind="MFG" file="Denso-5071-MFG.xlsx" phase="review" preview={corrections} reason={reason} onReason={() => {}} onCommit={() => {}} onClose={() => {}} />)
+    const commitDisabled = (markup: string) => /<button type="button" class="[^"]*" disabled=""[^>]*>.*Commit reviewed import/s.test(markup)
+    expect(commitDisabled(page(''))).toBe(true)
+    expect(page('')).not.toContain('role="alert"')
+    expect(page('x')).toContain('Write a short reason in words (at least 4 characters).')
+    expect(page('x')).toContain('aria-invalid="true"')
+    expect(commitDisabled(page('x'))).toBe(true)
+    expect(page('Match the drawing')).not.toContain('Write a short reason')
+    expect(commitDisabled(page('Match the drawing'))).toBe(false)
+  })
 })

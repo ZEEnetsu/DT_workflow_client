@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
 import { HEADERS, PREVIEW_HEADER, parseWorkbook } from '../../src/modules/workflow/application/import-workbook.js'
-import { samplePreview } from '../../src/modules/workflow/application/sample-previews.js'
+import { encodePng, samplePreview } from '../../src/modules/workflow/application/sample-previews.js'
 import { embedPictures, imageType } from '../../src/modules/workflow/application/workbook-pictures.js'
 
 const png = samplePreview('Base plate')
@@ -69,6 +69,13 @@ describe('workbook preview pictures', () => {
       { row: 2, column: PREVIEW_HEADER, message: expect.stringMatching(/more than one picture/) },
       { row: 3, column: PREVIEW_HEADER, message: expect.stringMatching(/PNG or JPEG/) },
     ])
+  })
+
+  it('refuses preview pictures smaller than 16 or larger than 8,000 pixels a side', async () => {
+    const tiny = encodePng(8, 8, new Uint8Array(8 * 8 * 3))
+    const parsed = await parseWorkbook(embedPictures(book([part(1)]), [{ row: 1, col: 6, data: tiny, width: 8, height: 8 }]), 'std.xlsx', 'STD', '5069')
+    expect(parsed.issues).toEqual([{ row: 2, column: PREVIEW_HEADER, message: 'Pictures must be 16 to 8,000 pixels on each side; this one is 8 × 8.' }])
+    expect(parsed.rows[0].picture).toBeUndefined()
   })
 
   it('recognises PNG and JPEG by content', () => {

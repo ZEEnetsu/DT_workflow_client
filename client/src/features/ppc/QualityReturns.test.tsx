@@ -8,6 +8,12 @@ import { DemoProvider } from '../../state/store'
 import { AuthProvider, type Profile } from '../../state/auth'
 import { createSeedState, defaultVendorFlow } from '../../data/demo'
 import { confirmOutcome, returnBoard, returnsBadge, startableReorder } from '../../domain/quality'
+import { dayLabel } from '../../domain/days'
+import { todayIst } from '../../domain/input-rules'
+
+/** Days from today, India time: a return day that is set or changed may not be in the past. */
+const inDays = (days: number) => new Date(Date.parse(`${todayIst()}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+const RETURN_DAY = inDays(14), NEXT_DAY = inDays(15)
 import type { AppState, InspectionLot, Part, PieceLedger, VendorFlow } from '../../domain/types'
 
 const profile: Profile = { user: { id: 'p', loginId: 'ppc', displayName: 'Rahul Mehta', roles: ['ppc'] }, permissions: ['parts:read', 'parts.planning:write', 'quality.returns:write'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }], comingSoon: [] }
@@ -15,7 +21,7 @@ const at = '2026-10-14T06:30:00.000Z'
 const ledger = (extra: Partial<PieceLedger> & { required: number }): PieceLedger => ({ ok: 0, awaiting: 0, reworkToConfirm: 0, rejectToConfirm: 0, atVendor: 0, reordered: 0, originalPending: 0, shortfall: 0, ...extra })
 const ordered = (vendor: string, poNumber: string, extra: Partial<VendorFlow> = {}): VendorFlow => ({
   ...defaultVendorFlow(), sourcing: 'Direct', selectedVendorCodes: [vendor], quotes: [{ vendorCode: vendor, price: '500', expectedDate: '2026-10-10' }], winningVendorCode: vendor,
-  orderSentAt: '2026-10-01T05:00:00.000Z', poNumber, orderDate: '2026-10-01', deliveryStatus: 'Delivered', ...extra,
+  orderSentAt: '2026-10-01T05:00:00.000Z', poNumber, orderDate: '2026-10-01', deliveryStatus: 'Received', ...extra,
 })
 const lot = (id: string, round: number, qty: number, counts: { ok: number; rework: number; reject: number } | null, extra: Partial<InspectionLot> = {}): InspectionLot => ({
   id, round, source: 'Delivery', qty, vendorCode: 'VEN-001', poNumber: 'PO-26-00002', orderRef: 'PO-26-00002', deliveredAt: at, deliveredBy: 'Rahul Mehta',
@@ -33,8 +39,8 @@ const part = (id: string, partNo: string, quantity: number, extra: Partial<Part>
   drawing: { id: `dw-${id}`, name: `${partNo}.pdf`, type: 'PDF', attachedAt: at }, ppc: { route: 'Vendor', vendor: ordered('VEN-001', 'PO-26-00002') }, ...extra,
 })
 
-// p1 waits for PPC; p2's rework is in transit on 5070; p3 has a replacement in transit; p4 has a backlog it can start;
-// p5 is closed; p6 waits too but its project is completed, so it stays off the page.
+// p1 waits for PPC; p2's rework on 5070 was due back 10 Oct, so it is Delayed; p3 has a replacement on its way; p4 has a
+// backlog it can start; p5 is closed; p6 waits too but its project is completed, so it stays off the page.
 function scenario(): AppState {
   const seed = createSeedState()
   const parts: Part[] = [
@@ -42,17 +48,17 @@ function scenario(): AppState {
     part('p2', '5070-001-001', 2, {
       ppc: { route: 'Vendor', vendor: ordered('VEN-002', 'PO-26-00004') },
       quality: { revision: 2, lots: [lot('l2', 1, 2, { ok: 0, rework: 2, reject: 0 }, { vendorCode: 'VEN-002', poNumber: 'PO-26-00004', finalizedAt: at, finalizedBy: 'Rahul Mehta' })], issues: [], ledger: ledger({ required: 2, atVendor: 2 }),
-        reworks: [{ id: 'r2', lotId: 'l2', qty: 2, vendorCode: 'VEN-002', poNumber: 'PO-26-00004', status: 'In transit', statusAt: at, confirmedAt: at, confirmedBy: 'Rahul Mehta' }] },
+        reworks: [{ id: 'r2', lotId: 'l2', qty: 2, vendorCode: 'VEN-002', poNumber: 'PO-26-00004', status: 'At vendor', statusAt: at, expectedDate: '2026-10-10', confirmedAt: at, confirmedBy: 'Rahul Mehta' }] },
     }),
     part('p3', '5069-002-001', 4, {
-      ppc: { route: 'Vendor', vendor: ordered('VEN-003', 'PO-26-00007', { deliveryStatus: 'In transit', orderQty: 1, reorder: { lotIds: ['l3'], startedAt: at, startedBy: 'Rahul Mehta' } }), vendorHistory: [{ flow: ordered('VEN-001', 'PO-26-00003'), archivedAt: at, archivedBy: 'Rahul Mehta', reason: 'Quality reject' }] },
+      ppc: { route: 'Vendor', vendor: ordered('VEN-003', 'PO-26-00007', { deliveryStatus: 'Ordered', orderQty: 1, reorder: { lotIds: ['l3'], startedAt: at, startedBy: 'Rahul Mehta' } }), vendorHistory: [{ flow: ordered('VEN-001', 'PO-26-00003'), archivedAt: at, archivedBy: 'Rahul Mehta', reason: 'Quality reject' }] },
       quality: { revision: 4, lots: [lot('l3', 1, 4, { ok: 3, rework: 0, reject: 1 }, { poNumber: 'PO-26-00003', finalizedAt: at, finalizedBy: 'Rahul Mehta' })], reworks: [], issues: [], ledger: ledger({ required: 4, ok: 3, reordered: 1 }) },
     }),
     part('p4', '5069-002-002', 4, { quality: { revision: 7, lots: [lot('l4', 1, 4, { ok: 2, rework: 0, reject: 2 }, { finalizedAt: at, finalizedBy: 'Rahul Mehta' })], reworks: [], issues: [], reorderBacklog: { qty: 2, lotIds: ['l4'] }, ledger: ledger({ required: 4, ok: 2, reordered: 2 }) } }),
     part('p5', '5069-003-001', 2, {
       quality: { revision: 3, issues: [], ledger: ledger({ required: 2, ok: 2 }),
         lots: [lot('l5', 1, 2, { ok: 1, rework: 1, reject: 0 }, { finalizedAt: at, finalizedBy: 'Rahul Mehta' }), lot('l6', 2, 1, { ok: 1, rework: 0, reject: 0 }, { source: 'Rework return', finalizedAt: at, finalizedBy: 'Quality Lead' })],
-        reworks: [{ id: 'r5', lotId: 'l5', qty: 1, vendorCode: 'VEN-001', poNumber: 'PO-26-00002', status: 'Delivered', statusAt: at, returnLotId: 'l6', confirmedAt: at, confirmedBy: 'Rahul Mehta' }] },
+        reworks: [{ id: 'r5', lotId: 'l5', qty: 1, vendorCode: 'VEN-001', poNumber: 'PO-26-00002', status: 'Received', statusAt: at, expectedDate: '2026-10-12', receivedDate: '2026-10-14', returnLotId: 'l6', confirmedAt: at, confirmedBy: 'Rahul Mehta' }] },
     }),
     part('p6', '5071-001-001', 2, { quality: { revision: 1, lots: [lot('l7', 1, 2, { ok: 1, rework: 0, reject: 1 })], reworks: [], issues: [], ledger: ledger({ required: 2, ok: 1, rejectToConfirm: 1 }) } }),
   ]
@@ -72,8 +78,8 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal') })
 
 /** `answer` replies to quality POSTs; the workspace is served from `current`, which a test may change. */
-async function render(path = '/ppc/quality-returns', answer: (url: string, body: Record<string, unknown>) => Response = () => response({ part: {} })) {
-  const state = { current: scenario() }
+async function render(path = '/ppc/quality-returns', answer: (url: string, body: Record<string, unknown>) => Response = () => response({ part: {} }), prepare = (state: AppState) => state) {
+  const state = { current: prepare(scenario()) }
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/workspace') return response(state.current)
     if (url.startsWith('/api/quality/')) return answer(url, JSON.parse(String(init?.body ?? '{}')))
@@ -89,6 +95,15 @@ const button = (label: string, scope: ParentNode = document.body) => [...scope.q
 const tab = (label: string) => [...host.querySelectorAll('[role="tab"]')].find((item) => item.textContent?.startsWith(label)) as HTMLButtonElement
 const card = (label: string) => host.querySelector(`article[aria-label^="${label}"]`)
 const kpi = (label: string) => [...host.querySelectorAll('span')].find((item) => item.textContent === label)?.parentElement?.nextElementSibling?.textContent
+/** Types into a controlled input as a user would. */
+const type = async (field: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value)
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+})
+const submitForm = async (dialog: Element) => { await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
+/** Changes p2's rework in the served workspace. */
+const withRework = (state: AppState, change: (quality: NonNullable<Part['quality']>) => Partial<NonNullable<Part['quality']>>): AppState =>
+  ({ ...state, parts: state.parts.map((item) => item.id === 'p2' ? { ...item, quality: { ...item.quality!, ...change(item.quality!) } } : item) })
 const posts = (fetcher: ReturnType<typeof vi.fn>) => fetcher.mock.calls.filter(([url]) => String(url).startsWith('/api/quality/')).map(([url, init]) => [url, JSON.parse(String((init as RequestInit).body))])
 
 describe('Quality returns domain', () => {
@@ -102,7 +117,7 @@ describe('Quality returns domain', () => {
     expect(returnsBadge(parts)).toBe(2)
   })
 
-  it('words the outcome after the current order: a delivered order starts a new cycle, an unsent replacement grows, otherwise the pieces wait', () => {
+  it('words the outcome after the current order: a received order starts a new cycle, an unsent replacement grows, otherwise the pieces wait', () => {
     const name = (code?: string) => code === 'VEN-001' ? 'Apex Precision Works' : String(code)
     const p1 = scenario().parts[0]
     expect(confirmOutcome(p1, p1.quality!.lots[0], name).map((line) => line.text)).toEqual([
@@ -111,15 +126,15 @@ describe('Quality returns domain', () => {
     ])
     const unsent: Part = { ...p1, ppc: { route: 'Vendor', vendor: { ...defaultVendorFlow(), orderQty: 2, reorder: { lotIds: [], startedAt: at, startedBy: 'Rahul Mehta' } } } }
     expect(confirmOutcome(unsent, p1.quality!.lots[0], name)[1].text).toBe('1 piece is added to the open re-order, which then covers 3 pieces.')
-    const inTransit: Part = { ...p1, ppc: { route: 'Vendor', vendor: ordered('VEN-001', 'PO-26-00002', { deliveryStatus: 'In transit' }) } }
-    expect(confirmOutcome(inTransit, p1.quality!.lots[0], name)[1].text).toBe('1 piece waits to be re-ordered until the current order PO-26-00002 is delivered.')
+    const open: Part = { ...p1, ppc: { route: 'Vendor', vendor: ordered('VEN-001', 'PO-26-00002', { deliveryStatus: 'Ordered' }) } }
+    expect(confirmOutcome(open, p1.quality!.lots[0], name)[1].text).toBe('1 piece waits to be re-ordered until the current order PO-26-00002 is received.')
   })
 
-  it('offers Start re-order only where the server accepts it: after delivery, or into a replacement nothing was sent for', () => {
+  it('offers Start re-order only where the server accepts it: once received, or into a replacement nothing was sent for', () => {
     const p4 = scenario().parts[3]
     const withFlow = (vendor: VendorFlow): Part => ({ ...p4, ppc: { route: 'Vendor', vendor } })
     expect(startableReorder(p4)).toBe(2)
-    expect(startableReorder(withFlow(ordered('VEN-001', 'PO-26-00008', { deliveryStatus: 'In transit' })))).toBe(0)
+    expect(startableReorder(withFlow(ordered('VEN-001', 'PO-26-00008', { deliveryStatus: 'Ordered' })))).toBe(0)
     // An original order that was never placed already covers the part, so there is nothing to re-order into.
     expect(startableReorder(withFlow(defaultVendorFlow()))).toBe(0)
     expect(startableReorder(withFlow({ ...defaultVendorFlow(), orderQty: 1, reorder: { lotIds: [], startedAt: at, startedBy: 'Rahul Mehta' } }))).toBe(2)
@@ -155,12 +170,23 @@ describe('Quality returns page', () => {
     expect(dialog.textContent).toContain('1 piece goes back to Apex Precision Works for rework on PO-26-00002.')
     expect(dialog.textContent).toContain('1 piece is re-ordered: the part returns to Get quotation for a new RFQ or direct order with a new PO.')
     expect(dialog.textContent).toContain('No email is sent to the vendor.')
-    expect(dialog.querySelector('input, textarea, select')).toBeNull()
+    // The only field is the day the reworked piece is due back, and it is required.
+    expect(dialog.querySelector('input:not([type="date"]), textarea, select')).toBeNull()
+    expect(document.activeElement).toBe(dialog.querySelector('input[type="date"]'))
+    const confirm = button('Confirm verdict', dialog) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    await submitForm(dialog)
+    expect(posts(fetcher)).toEqual([])
+    await type(dialog.querySelector('input[type="date"]')!, inDays(-1))
+    expect(confirm.disabled).toBe(true)
+    expect(dialog.textContent).toContain('Expected return date cannot be in the past.')
+    await type(dialog.querySelector('input[type="date"]')!, RETURN_DAY)
+    expect(confirm.disabled).toBe(false)
+    expect(dialog.textContent).not.toContain('cannot be in the past')
 
     state.current = { ...state.current, parts: state.current.parts.map((item) => item.id === 'p1' ? { ...item, quality: { ...item.quality!, revision: 6, lots: item.quality!.lots.map((entry) => ({ ...entry, finalizedAt: at, finalizedBy: 'Rahul Mehta' })) } } : item) }
-    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-    await flush()
-    expect(posts(fetcher)).toEqual([['/api/quality/parts/p1/lots/l1/confirm', { qualityRevision: 5 }]])
+    await submitForm(dialog)
+    expect(posts(fetcher)).toEqual([['/api/quality/parts/p1/lots/l1/confirm', { qualityRevision: 5, expectedDate: RETURN_DAY }]])
     // The page reloads the workspace: the lot has left To confirm and the dialog is closed.
     expect(fetcher.mock.calls.filter(([url]) => url === '/api/workspace').length).toBeGreaterThan(1)
     expect(document.querySelector('dialog[aria-labelledby="confirm-return-title"]')).toBeNull()
@@ -172,8 +198,8 @@ describe('Quality returns page', () => {
     const { fetcher } = await render(undefined, () => response({ error: '5069-001-001 changed after you opened it. Refresh and try again.' }, 409))
     await click(button('Confirm verdict', card('5069-001-001')!))
     const dialog = document.querySelector('dialog[aria-labelledby="confirm-return-title"]')!
-    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-    await flush()
+    await type(dialog.querySelector('input[type="date"]')!, RETURN_DAY)
+    await submitForm(dialog)
     expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('5069-001-001 changed after you opened it. Refresh and try again.')
     expect(fetcher.mock.calls.filter(([url]) => url === '/api/workspace').length).toBeGreaterThan(1)
   })
@@ -187,61 +213,159 @@ describe('Quality returns page', () => {
       state.current = { ...state.current, parts: state.current.parts.map((item) => item.id === 'p1' ? { ...item, quality: { ...item.quality!, ...quality(item.quality!) } } : item) }
     }
     await click(button('Confirm verdict', card('5069-001-001')!))
-    // Quality changed the part meanwhile: the refusal reloads it behind the open dialog.
+    await type(dialog()!.querySelector('input[type="date"]')!, RETURN_DAY)
+    // Quality changed the part meanwhile: the refusal reloads it behind the open dialog, which keeps the date.
     update(() => ({ revision: 6 }))
     await submit()
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toMatch(/changed after you opened it/)
     refuse = false
     await submit()
-    expect(posts(fetcher).map(([, body]) => body)).toEqual([{ qualityRevision: 5 }, { qualityRevision: 6 }])
+    expect(posts(fetcher).map(([, body]) => body)).toEqual([{ qualityRevision: 5, expectedDate: RETURN_DAY }, { qualityRevision: 6, expectedDate: RETURN_DAY }])
     expect(dialog()).toBeNull()
 
     // Another PPC user confirmed it first: once reloaded, the return has left To confirm and its dialog closes.
     refuse = true
     await click(button('Confirm verdict', card('5069-001-001')!))
+    await type(dialog()!.querySelector('input[type="date"]')!, NEXT_DAY)
     update((quality) => ({ revision: 7, lots: quality.lots.map((entry) => ({ ...entry, finalizedAt: at, finalizedBy: 'Asha PPC' })) }))
     await submit()
-    expect(posts(fetcher).at(-1)).toEqual(['/api/quality/parts/p1/lots/l1/confirm', { qualityRevision: 6 }])
+    expect(posts(fetcher).at(-1)).toEqual(['/api/quality/parts/p1/lots/l1/confirm', { qualityRevision: 6, expectedDate: NEXT_DAY }])
     expect(dialog()).toBeNull()
     expect(card('5069-001-001')).toBeNull()
   })
 
-  it('moves rework forward at once and asks for a reason to move it back', async () => {
-    const { fetcher } = await render('/ppc/quality-returns?tab=rework')
+  it('marks rework Received at once, shows its return days, and asks for a reason to move it back', async () => {
+    const { fetcher, state } = await render('/ppc/quality-returns?tab=rework')
     const rework = card('5070-001-001')!
     expect(rework.textContent).toContain('Meridian Toolcraft')
-    expect(rework.querySelector('[aria-current="step"]')?.textContent).toBe('In transit')
-    await click(button('Mark Delivered', rework))
-    expect(posts(fetcher)).toEqual([['/api/quality/parts/p2/reworks/r2/status', { qualityRevision: 2, status: 'Delivered' }]])
-    expect(document.querySelector('dialog[aria-labelledby="rework-back-title"]')).toBeNull()
+    // Due back 10 Oct and still at the vendor: Delayed, worked out on today's India day.
+    expect(rework.getAttribute('aria-label')).toBe('5070-001-001 rework Delayed')
+    expect(rework.querySelector('[aria-current="step"]')?.textContent).toBe('Delayed')
+    expect(rework.querySelector('dl[aria-label="Return dates"]')?.textContent).toMatch(/^Expected back10 Oct\d+d late$/)
+    expect(button('Move back to At vendor', rework)).toBeUndefined()
 
-    await click(button('Move back to At vendor', card('5070-001-001')!))
+    // The reloaded workspace has the pieces back with Quality, received today.
+    state.current = withRework(state.current, (quality) => ({
+      revision: 3, lots: [...quality.lots, lot('l2b', 2, 2, null, { source: 'Rework return', vendorCode: 'VEN-002', poNumber: 'PO-26-00004' })],
+      reworks: [{ ...quality.reworks[0], status: 'Received', statusAt: at, receivedDate: '2026-10-21', returnLotId: 'l2b' }],
+    }))
+    await click(button('Mark Received', rework))
+    await flush()
+    expect(posts(fetcher)).toEqual([['/api/quality/parts/p2/reworks/r2/status', { qualityRevision: 2, status: 'Received' }]])
+    expect(document.querySelector('dialog[aria-labelledby="rework-back-title"]')).toBeNull()
+    const back = card('5070-001-001')!
+    expect(back.querySelector('[aria-current="step"]')?.textContent).toBe('Received')
+    expect(back.querySelector('dl[aria-label="Return dates"]')?.textContent).toBe('Expected back10 OctReceived21 Oct')
+    expect(back.textContent).toContain('Back with Quality as round 2')
+    expect(button('Revise date', back)).toBeUndefined()
+
+    await click(button('Move back to At vendor', back))
     const dialog = document.querySelector('dialog[aria-labelledby="rework-back-title"]')!
+    expect(dialog.textContent).toContain('The 2 pieces handed to Quality as round 2 are withdrawn.')
     const submit = button('Move back to At vendor', dialog) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     const reason = dialog.querySelector('textarea')!
     // The reason is required, so the dialog opens with the cursor in it rather than on Close.
     expect(document.activeElement).toBe(reason)
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, 'Driver turned back at the gate')
-      reason.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    await type(reason, 'Driver turned back at the gate')
     expect(submit.disabled).toBe(false)
-    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-    await flush()
-    expect(posts(fetcher).at(-1)).toEqual(['/api/quality/parts/p2/reworks/r2/status', { qualityRevision: 2, status: 'At vendor', reason: 'Driver turned back at the gate' }])
+    await submitForm(dialog)
+    expect(posts(fetcher).at(-1)).toEqual(['/api/quality/parts/p2/reworks/r2/status', { qualityRevision: 3, status: 'At vendor', reason: 'Driver turned back at the gate' }])
+  })
+
+  it('revises the day rework is due back, and asks a reason only to change a recorded revision', async () => {
+    // Days set or changed may not be in the past and at most three years ahead.
+    const revisedDay = inDays(40), laterDay = inDays(45)
+    const { fetcher, state } = await render('/ppc/quality-returns?tab=rework')
+    await click(button('Revise date', card('5070-001-001')!))
+    const dialog = document.querySelector('dialog[aria-labelledby="rework-dates-title"]')!
+    expect(dialog.textContent).toContain('Expected back 10 Oct')
+    expect(dialog.querySelector('textarea')).toBeNull()
+    const day = dialog.querySelector('input[type="date"]') as HTMLInputElement
+    expect(document.activeElement).toBe(day)
+    const save = button('Save revised date', dialog) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    expect(day.min).toBe(todayIst())
+    await type(day, inDays(-1))
+    expect(save.disabled).toBe(true)
+    expect(dialog.textContent).toContain('Revised date cannot be in the past.')
+    await type(day, revisedDay)
+    expect(dialog.textContent).not.toContain('cannot be in the past')
+    expect(save.disabled).toBe(false)
+    // The reloaded rework is due back on the revised day, the expected one struck through, and no longer Delayed.
+    state.current = withRework(state.current, (quality) => ({ revision: 3, reworks: [{ ...quality.reworks[0], revisedDate: revisedDay }] }))
+    await submitForm(dialog)
+    expect(posts(fetcher)).toEqual([['/api/quality/parts/p2/reworks/r2/dates', { qualityRevision: 2, revisedDate: revisedDay }]])
+    expect(document.querySelector('dialog[aria-labelledby="rework-dates-title"]')).toBeNull()
+    const revised = card('5070-001-001')!
+    expect(revised.getAttribute('aria-label')).toBe('5070-001-001 rework At vendor')
+    expect(revised.querySelector('dl s')?.textContent).toBe('10 Oct')
+    expect(revised.querySelector('dl[aria-label="Return dates"]')?.textContent).toMatch(new RegExp(`^Expected back10 OctRevised${dayLabel(revisedDay)}in \\d+d$`))
+
+    // Changing the recorded revision needs a reason.
+    await click(button('Revise date', revised))
+    const again = document.querySelector('dialog[aria-labelledby="rework-dates-title"]')!
+    const field = again.querySelector('input[type="date"]') as HTMLInputElement
+    expect(field.value).toBe(revisedDay)
+    await type(field, laterDay)
+    const resave = button('Save revised date', again) as HTMLButtonElement
+    expect(resave.disabled).toBe(true)
+    // The reason is words, as the server asks.
+    await type(again.querySelector('textarea')!, 'x')
+    expect(resave.disabled).toBe(true)
+    expect(again.textContent).toContain('Write a short reason in words (at least 4 characters).')
+    await type(again.querySelector('textarea')!, 'Heat treatment queue')
+    expect(resave.disabled).toBe(false)
+    await submitForm(again)
+    expect(posts(fetcher).at(-1)).toEqual(['/api/quality/parts/p2/reworks/r2/dates', { qualityRevision: 3, revisedDate: laterDay, reason: 'Heat treatment queue' }])
+  })
+
+  it('asks for the expected return day on rework confirmed before return dates, without a reason', async () => {
+    const { fetcher } = await render('/ppc/quality-returns?tab=rework', undefined, (state) => withRework(state, (quality) => ({ reworks: quality.reworks.map(({ expectedDate: _expected, ...batch }) => batch) })))
+    const rework = card('5070-001-001')!
+    // Without a due day it cannot be Delayed.
+    expect(rework.getAttribute('aria-label')).toBe('5070-001-001 rework At vendor')
+    expect(rework.querySelector('dl[aria-label="Return dates"]')?.textContent).toBe('Expected backNot set')
+    expect(button('Revise date', rework)).toBeUndefined()
+    await click(button('Set expected return date', rework))
+    const dialog = document.querySelector('dialog[aria-labelledby="rework-dates-title"]')!
+    expect(dialog.textContent).toContain('No return date recorded yet')
+    expect(dialog.querySelector('textarea')).toBeNull()
+    await type(dialog.querySelector('input[type="date"]')!, RETURN_DAY)
+    await submitForm(dialog)
+    expect(posts(fetcher)).toEqual([['/api/quality/parts/p2/reworks/r2/dates', { qualityRevision: 2, expectedDate: RETURN_DAY }]])
+  })
+
+  it('puts delayed rework first and filters rework by At vendor, Delayed and Received', async () => {
+    await render('/ppc/quality-returns?tab=rework', undefined, (state) => withRework(state, (quality) => ({
+      lots: [...quality.lots, lot('l2c', 2, 1, null, { source: 'Rework return', vendorCode: 'VEN-002', poNumber: 'PO-26-00004' })],
+      reworks: [
+        { ...quality.reworks[0], id: 'r3', qty: 1, expectedDate: '2099-01-01', confirmedAt: '2026-10-01T00:00:00.000Z' },
+        { ...quality.reworks[0], id: 'r4', qty: 1, status: 'Received', receivedDate: '2026-10-20', returnLotId: 'l2c', confirmedAt: '2026-10-02T00:00:00.000Z' },
+        quality.reworks[0],
+      ],
+    })))
+    const labels = () => [...host.querySelectorAll('article')].map((item) => item.getAttribute('aria-label'))
+    // The delayed rework leads, the rest oldest first.
+    expect(labels()).toEqual(['5070-001-001 rework Delayed', '5070-001-001 rework At vendor', '5070-001-001 rework Received'])
+    await click(button('Filters'))
+    const status = document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Status"]')!
+    expect([...status.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['At vendor', 'Delayed', 'Received'])
+    await click([...status.querySelectorAll('button')].find((item) => item.textContent?.startsWith('Delayed')))
+    expect(labels()).toEqual(['5070-001-001 rework Delayed'])
   })
 
   it('shows each re-order with its progress and links, and starts a waiting re-order', async () => {
     const { fetcher } = await render('/ppc/quality-returns?tab=reorder')
     const replacement = card('5069-002-001 re-order')!
     expect(replacement.querySelector('[aria-current="step"]')?.textContent).toBe('PO sent')
-    expect(replacement.textContent).toContain('In transit · PO-26-00007 · 1 pc')
+    // Due 10 Oct and not received: the replacement is Delayed.
+    expect(replacement.textContent).toContain('Delayed · PO-26-00007 · 1 pc')
     expect(replacement.textContent).toContain('Round 1 · 1 piece rejected')
     expect(replacement.querySelector('a[href="/ppc/quotations"]')).not.toBeNull()
     expect(replacement.querySelector('a[href="/ppc/orders"]')).not.toBeNull()
-    // The PO is out, so its delivery is tracked on Deliveries: that link leads.
-    expect(replacement.querySelector('a[data-next="true"]')?.getAttribute('href')).toBe('/ppc/deliveries?part=p3')
+    // The PO is out, so its receipt is tracked on Receiving: that link leads.
+    expect(replacement.querySelector('a[data-next="true"]')?.getAttribute('href')).toBe('/ppc/receiving?part=p3')
     expect(button('Start re-order (1)', replacement)).toBeUndefined()
 
     const waiting = card('5069-002-002 re-order')!

@@ -41,14 +41,15 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\
 export const partNumberPattern = (key: string) => new RegExp(`^${escapeRegExp(modelCodeOf(key))}-\\d{3}-\\d{3}$`)
 
 export const SERIAL_PREFIX = /^[A-Z][A-Z0-9]{1,5}$/
-/** BPM001: the model's prefix and a 3-digit running number. Mirrors the server. */
-export const serialLabel = (prefix: string, serial: number) => `${prefix}${String(serial).padStart(3, '0')}`
-/** "BPM006–BPM008" for a run, else the names one by one. */
-export function serialRange(prefix: string, serials: readonly number[]) {
+/** 3-BPM5069: the running number, then the model's prefix and code. Mirrors the server. */
+export const serialLabel = (prefix: string, modelCode: string, serial: number) => `${serial}-${prefix}${modelCode}`
+/** "6-BPM5069 – 8-BPM5069" for a run, else the names one by one. */
+export function serialRange(prefix: string, modelCode: string, serials: readonly number[]) {
   const sorted = [...serials].sort((a, b) => a - b)
   if (!sorted.length) return ''
+  const label = (serial: number) => serialLabel(prefix, modelCode, serial)
   const contiguous = sorted.every((serial, index) => index === 0 || serial === sorted[index - 1] + 1)
-  return contiguous && sorted.length > 2 ? `${serialLabel(prefix, sorted[0])}–${serialLabel(prefix, sorted.at(-1)!)}` : sorted.map((serial) => serialLabel(prefix, serial)).join(', ')
+  return contiguous && sorted.length > 2 ? `${label(sorted[0])} – ${label(sorted.at(-1)!)}` : sorted.map(label).join(', ')
 }
 /**
  * A serial prefix from the name's initials (Bolt Press Machine → BPM); a one-word name gives its first three

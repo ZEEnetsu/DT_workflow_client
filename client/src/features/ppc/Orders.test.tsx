@@ -4,14 +4,23 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OrderPage } from './Orders'
-import { DemoProvider } from '../../state/store'
+import { QuotationPage } from './Quotations'
+import { DemoProvider, useDemo } from '../../state/store'
+import { todayIst } from '../../domain/input-rules'
 import { AuthProvider } from '../../state/auth'
-import { createSeedState } from '../../data/demo'
+import { createSeedState, defaultVendorFlow } from '../../data/demo'
 import type { AppState } from '../../domain/types'
 
 // Seed: mfg-03 has vendors but no RFQ, mfg-04 has RFQs out without a winner, mfg-05 has a winning quotation.
 const profile = { user: { id: 'u', loginId: 'ppc', displayName: 'ppc user', roles: ['ppc' as const] }, permissions: ['parts:read', 'parts.planning:write', 'quotations:write', 'orders:send'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }], comingSoon: [] }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+/** Days from today, India time: a delivery date may not be in the past. */
+const inDays = (days: number) => new Date(Date.parse(`${todayIst()}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+const DELIVERY = inDays(30)
+/** The combined send's reply: every listed part on one sent PO, or one failed email. */
+const sentBatch = (body: { onlyPartIds?: string[] }, ok = true) => ({ requestId: 'r', mode: 'preview', skippedPartIds: [], skippedParts: [], results: [{ dispatchId: 'd1', vendorCode: 'VEN-006', partIds: body.onlyPartIds ?? [], poNumber: 'PO-26-00001', to: 'quotes@sierrafab.example', ok, status: ok ? 'sent' : 'failed', sentAt: ok ? '2026-10-22T05:00:00.000Z' : '', subject: 'Purchase order PO-26-00001', text: '', ...(ok ? {} : { error: "The mail service refused this email. Check the vendor's email address, then try again." }) }] })
+/** The store's message after an action, as the app shell shows it. */
+function Toast() { const { notice } = useDemo(); return <output aria-label="Notice">{notice?.text}</output> }
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 let host: HTMLDivElement, root: Root
@@ -31,19 +40,21 @@ const setValue = async (control: HTMLInputElement | HTMLSelectElement, value: st
   })
 }
 
-async function render(change: (state: AppState) => AppState = (state) => state) {
+async function render(change: (state: AppState) => AppState = (state) => state, options: { page?: 'orders' | 'quotations'; mail?: (body: { onlyPartIds?: string[] }, call: number) => unknown } = {}) {
   const seed = change(createSeedState())
+  let mailCalls = 0
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/mail/status') return response({ mode: 'preview', redirectTo: null })
     if (url === '/api/parts/batch') return response({ parts: JSON.parse(String(init!.body)).parts, events: [] })
-    if (url === '/api/mail/order/batch') return response({ requestId: 'r', mode: 'preview', results: [], skippedPartIds: [], skippedParts: [] })
+    if (url === '/api/mail/order/batch' || url === '/api/mail/order') { const body = JSON.parse(String(init!.body)); return response(options.mail ? options.mail(body, ++mailCalls) : sentBatch(url === '/api/mail/order' ? { onlyPartIds: [body.partId] } : body)) }
     return response(seed)
   })
   vi.stubGlobal('fetch', fetcher)
-  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={seed} initialReady><OrderPage /></DemoProvider></AuthProvider></MemoryRouter>))
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={seed} initialReady>{options.page === 'quotations' ? <QuotationPage /> : <OrderPage />}<Toast /></DemoProvider></AuthProvider></MemoryRouter>))
   await flush()
   return fetcher
 }
+const submit = async (dialog: Element) => { await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
 
 describe('Order page', () => {
   it('lists every vendor part with how it is ordered and what can be done next', async () => {
@@ -75,28 +86,101 @@ describe('Order page', () => {
     await act(async () => vendorDetails.dispatchEvent(new Event('cancel', { cancelable: true })))
     expect(host.querySelector('dialog[aria-labelledby="vendor-details-VEN-006"]')).toBeNull()
     expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).not.toBeNull()
-    await setValue(dialog.querySelector('input[type=date]')!, '2026-11-20')
+    await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
 
-    // A missing price is reported in the dialog and nothing is saved.
-    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-    await flush()
-    expect(dialog.querySelector('[role=alert]')?.textContent).toBe('Enter the unit price for 5069-002-002.')
+    // A price is optional, but a blank one makes the whole PO quantities only. The confirm step says so, and that
+    // sending locks the vendor; Back saves nothing.
+    expect(dialog.querySelector('tfoot')!.textContent).toContain('Quantities only')
+    await submit(dialog)
+    const confirm = dialog.querySelector('[role="group"][aria-label="Confirm the purchase order"]')!
+    expect(confirm.textContent).toContain('Sending locks Sierra Industrial Fabrication for these 2 parts; only the Director can cancel.')
+    expect(confirm.textContent).toContain('1 of 2 parts has no price — this PO will be sent without any prices (quantities only).')
+    expect(button('Send without prices', dialog)).toBeDefined()
+    await act(async () => button('Back', dialog)!.click())
+    expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')).toBeNull()
+    expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).not.toBeNull()
     expect(fetcher.mock.calls.some(([url]) => url === '/api/parts/batch')).toBe(false)
 
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-002-002"]')!, '980')
-    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await submit(dialog)
+    expect(dialog.textContent).not.toContain('no price')
+    await act(async () => button('Send PO', dialog)!.click())
     await flush(); await flush()
     const save = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/parts/batch')![1]!.body))
     expect(save.sheet).toBe('Quotation')
     expect(save.parts.map((part: { id: string; ppc: { vendor: unknown } }) => [part.id, part.ppc.vendor])).toEqual([
-      ['mfg-03', expect.objectContaining({ sourcing: 'Direct', selectedVendorCodes: ['VEN-006'], winningVendorCode: 'VEN-006', quotes: [{ vendorCode: 'VEN-006', price: '450', expectedDate: '2026-11-20' }] })],
+      ['mfg-03', expect.objectContaining({ sourcing: 'Direct', selectedVendorCodes: ['VEN-006'], winningVendorCode: 'VEN-006', quotes: [{ vendorCode: 'VEN-006', price: '450', expectedDate: DELIVERY }] })],
       // RFQ history stays on record when ordering directly afterwards.
       ['mfg-04', expect.objectContaining({ sourcing: 'Direct', selectedVendorCodes: ['VEN-006'], winningVendorCode: 'VEN-006', rfqSentTo: expect.objectContaining({ 'VEN-003': expect.any(String) }) })],
     ])
     const batch = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/mail/order/batch')![1]!.body))
     expect(batch).toMatchObject({ machineCode: '5069', onlyPartIds: ['mfg-03', 'mfg-04'] })
     expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).toBeNull()
+  })
+
+  it('follows receiving once sent: Delayed past the due day, a revised day over the struck agreed one, and Received', async () => {
+    // All on PO-26-00011 to VEN-002: mfg-03 was due 5 Oct and is not received, mfg-04 was agreed for 8 Oct and
+    // revised to 2099, and mfg-05 was received.
+    const sent = (expectedDate: string, extra = {}) => ({ route: 'Vendor' as const, vendor: { ...defaultVendorFlow(), selectedVendorCodes: ['VEN-002'], rfqSentTo: { 'VEN-002': '2026-09-24T09:40:00.000Z' }, quotes: [{ vendorCode: 'VEN-002', price: '5200', expectedDate }], winningVendorCode: 'VEN-002', orderSentAt: '2026-10-01T05:00:00.000Z', poNumber: 'PO-26-00011', orderDate: '2026-10-01', deliveryStatus: 'Ordered' as const, ...extra } })
+    await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: sent('2026-10-05') }
+      : part.id === 'mfg-04' ? { ...part, ppc: sent('2026-10-08', { revisedDate: '2099-01-20' }) }
+      : part.id === 'mfg-05' ? { ...part, ppc: sent('2026-10-02', { deliveryStatus: 'Received', receivedDate: '2026-10-03' }) }
+      : part) }))
+    const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent)
+    const cell = (partNo: string, head: string) => row(partNo).querySelectorAll('td')[heads.indexOf(head)]
+    expect(cell('5069-003-001', 'Order status').textContent).toBe('Delayed')
+    expect(cell('5069-003-001', 'Delivery date').textContent).toMatch(/^5 Oct\d+d late$/)
+    // Judged against the revised day, not the passed agreed one.
+    expect(cell('5069-002-002', 'Order status').textContent).toBe('Ordered')
+    expect(cell('5069-002-002', 'Delivery date').querySelector('s')?.textContent).toBe('8 Oct')
+    expect(cell('5069-002-002', 'Delivery date').textContent).toMatch(/^8 Oct20 Janin \d+d$/)
+    expect(cell('5069-003-002', 'Order status').textContent).toBe('Received')
+    expect(cell('5069-003-002', 'Delivery date').textContent).toBe('2 Oct')
+    // Orders sent counts Ordered and Delayed; Received has its own card.
+    const stat = (label: string) => [...host.querySelectorAll('span')].find((item) => item.textContent === label)?.parentElement?.nextElementSibling?.textContent
+    expect([stat('Vendor parts'), stat('Orders to send'), stat('Orders sent'), stat('Received')]).toEqual(['3', '0', '2', '1'])
+  })
+
+  it('places a direct order without prices once PPC confirms it goes as quantities only', async () => {
+    const fetcher = await render()
+    await act(async () => button('Direct order for 5069-003-001', row('5069-003-001'))!.click())
+    const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
+    await setValue(dialog.querySelector('select')!, 'VEN-006')
+    await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
+    await submit(dialog)
+    expect(dialog.textContent).toContain('Sending locks Sierra Industrial Fabrication for this part; only the Director can cancel.')
+    expect(dialog.textContent).toContain('1 of 1 part has no price')
+    await act(async () => button('Send without prices', dialog)!.click())
+    await flush(); await flush()
+    const save = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/parts/batch')![1]!.body))
+    expect(save.parts[0].ppc.vendor).toMatchObject({ sourcing: 'Direct', winningVendorCode: 'VEN-006', quotes: [{ vendorCode: 'VEN-006', price: '', expectedDate: DELIVERY }] })
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(true)
+    expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).toBeNull()
+    // The message after sending says the email was only a preview.
+    expect(host.querySelector('output[aria-label="Notice"]')!.textContent).toContain('(preview: saved in server/outbox, not delivered)')
+  })
+
+  it('asks before sending pending orders when a PO has an unpriced line, and sends nothing on Cancel', async () => {
+    // 5069-003-001 is a direct order to the same vendor as 5069-003-002's winning quotation, with no price.
+    const fetcher = await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: { route: 'Vendor', vendor: { ...part.ppc.vendor!, sourcing: 'Direct', selectedVendorCodes: ['VEN-002'], winningVendorCode: 'VEN-002', quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] } } } : part) }))
+    expect(row('5069-003-001').textContent).toContain('Ready to order')
+    const sendAll = button('Send all pending orders')!
+    await act(async () => sendAll.click())
+    const confirm = host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!
+    expect(confirm.textContent).toContain('1 of 2 parts has no price — this PO will be sent without any prices (quantities only).')
+    await act(async () => button('Cancel', confirm)!.click())
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(false)
+    // The row's own Send order asks the same way.
+    await act(async () => button('Send order for 5069-003-001', row('5069-003-001'))!.click())
+    expect(host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!.textContent).toContain('1 of 1 part has no price')
+    await act(async () => button('Cancel', host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!)!.click())
+    expect(fetcher.mock.calls.some(([url]) => String(url).startsWith('/api/mail/order'))).toBe(false)
+    // Confirming sends the combined POs.
+    await act(async () => button('Send all pending orders')!.click())
+    await act(async () => button('Send without prices', host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!)!.click())
+    await flush()
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(true)
   })
 
   it('shows the quantity per machine and for the whole batch of machines', async () => {
@@ -124,5 +208,97 @@ describe('Order page', () => {
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
     expect(dialog.querySelector('tbody tr')!.querySelectorAll('td')[2].textContent).toBe('1')
     expect(dialog.querySelector('tfoot')!.textContent).toContain('₹450')
+  })
+  it('shows what to fix next to each field before sending, and clears a message when its field changes', async () => {
+    const fetcher = await render((state) => ({ ...state, vendors: state.vendors.map((vendor) => vendor.code === 'VEN-006' ? { ...vendor, email: '' } : vendor) }))
+    await act(async () => button('Direct order for 5069-003-001', row('5069-003-001'))!.click())
+    const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
+    const date = dialog.querySelector<HTMLInputElement>('input[type=date]')!
+    // The calendar offers today to three years ahead.
+    expect(date.min).toBe(todayIst())
+    // The part's first vendor is suggested; without one the dialog asks for it.
+    await setValue(dialog.querySelector('select')!, '')
+    await submit(dialog)
+    expect(dialog.textContent).toContain('Choose a vendor.')
+    expect(dialog.textContent).toContain('Choose the delivery date.')
+    await setValue(dialog.querySelector('select')!, 'VEN-006')
+    expect(dialog.textContent).toContain('Sierra Industrial Fabrication has no valid email address. The Director can add it in the vendor directory.')
+    // Choosing another vendor drops the old vendor's message.
+    await setValue(dialog.querySelector('select')!, 'VEN-002')
+    expect(dialog.textContent).not.toContain('no valid email address')
+    await setValue(date, inDays(-1))
+    expect(dialog.textContent).toContain('Delivery date cannot be in the past.')
+    await setValue(date, DELIVERY)
+    expect(dialog.textContent).not.toContain('Delivery date cannot')
+    const price = dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!
+    for (const [typed, message] of [['abc', 'Enter the unit price as a number with up to two decimals, like 1250.50.'], ['12.345', 'Enter the unit price as a number with up to two decimals, like 1250.50.'], ['0', 'Unit price must be more than zero.']]) {
+      await setValue(price, typed)
+      expect(dialog.textContent).toContain(message)
+      expect(price.getAttribute('aria-invalid')).toBe('true')
+    }
+    await submit(dialog)
+    expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')).toBeNull()
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/parts/batch')).toBe(false)
+    await setValue(price, '450.50')
+    expect(price.getAttribute('aria-invalid')).toBe('false')
+    await submit(dialog)
+    expect(dialog.textContent).toContain('Sending locks Meridian Toolcraft for this part; only the Director can cancel.')
+  })
+
+  it('keeps the dialog open when the PO email fails: the order is saved, and Retry sends it again', async () => {
+    const fetcher = await render(undefined, { mail: (body, call) => sentBatch(body, call > 1) })
+    await act(async () => button('Direct order for 5069-003-001', row('5069-003-001'))!.click())
+    const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
+    await setValue(dialog.querySelector('select')!, 'VEN-006')
+    await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
+    await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
+    await submit(dialog)
+    await act(async () => button('Send PO', dialog)!.click())
+    await flush(); await flush()
+    // Saved, not sent: the dialog says so and offers the retry; the fields are final.
+    expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).not.toBeNull()
+    const alert = dialog.querySelector('[role="alert"]')!.textContent
+    expect(alert).toContain('The direct order to Sierra Industrial Fabrication is saved, but the purchase order was not sent.')
+    expect(alert).toContain("The mail service refused this email. Check the vendor's email address, then try again.")
+    expect(alert).toContain('Retry sends it again.')
+    expect(dialog.querySelector('fieldset')!.disabled).toBe(true)
+    await act(async () => button('Retry sending', dialog)!.click())
+    await flush(); await flush()
+    expect(fetcher.mock.calls.filter(([url]) => url === '/api/mail/order/batch')).toHaveLength(2)
+    expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).toBeNull()
+  })
+
+  it('sends a row through the protected send with a request id, and says when sending is only a preview', async () => {
+    const fetcher = await render()
+    await act(async () => button('Send order for 5069-003-002', row('5069-003-002'))!.click())
+    await flush(); await flush()
+    const call = fetcher.mock.calls.find(([url]) => url === '/api/mail/order')!
+    expect(JSON.parse(String(call[1]!.body))).toEqual({ partId: 'mfg-05', requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) })
+    expect(host.querySelector('output[aria-label="Notice"]')!.textContent).toBe('Purchase order PO-26-00001 for 5069-003-002 emailed to Meridian Toolcraft (preview: saved in server/outbox, not delivered).')
+  })
+
+  it("offers Retry on a row whose purchase order the last send could not deliver", async () => {
+    await render(undefined, { mail: (body) => sentBatch({ onlyPartIds: ['mfg-05'], ...body }, false) })
+    await act(async () => button('Send all pending orders')!.click())
+    await flush(); await flush()
+    expect(button('Send order for 5069-003-002', row('5069-003-002'))!.textContent?.trim()).toBe('Retry')
+  })
+
+  it('shows a completed order read-only: no ordering, no sending', async () => {
+    const completed = (state: AppState) => ({ ...state, machines: state.machines.map((machine) => machine.code === '5069' ? { ...machine, status: 'Completed' as const } : machine) })
+    await render(completed)
+    expect(host.textContent).toContain('Order completed: its parts are read-only.')
+    expect(button('Direct order')).toBeUndefined()
+    expect(button('Send all pending orders')).toBeUndefined()
+    expect(host.querySelectorAll('tbody input[type=checkbox]')).toHaveLength(0)
+    expect(button('Send order for 5069-003-002', row('5069-003-002'))).toBeUndefined()
+    expect(row('5069-003-002').textContent).toContain('Order completed')
+    // Get quotation: every cell is locked and no RFQ or PO goes out.
+    await act(async () => root.unmount()); root = createRoot(host)
+    await render(completed, { page: 'quotations' })
+    expect(host.textContent).toContain('Order completed: its parts are read-only.')
+    expect(button('Send all pending RFQs')).toBeUndefined()
+    expect(host.querySelector('[data-cell="mfg-03::vendor.0"]')?.getAttribute('title')).toBe('Order completed: its parts are read-only.')
+    expect([...host.querySelectorAll('button')].some((item) => /^Send (RFQ|PO)/.test(item.textContent?.trim() ?? ''))).toBe(false)
   })
 })

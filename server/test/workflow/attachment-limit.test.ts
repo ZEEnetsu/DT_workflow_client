@@ -13,9 +13,12 @@ const part: PartRecord = {
   assemblyName: 'Frame', priority: 'High', quantity: 1, material: 'EN8', hardening: '',
   surfaceTreatment: '', drawnBy: '', revision: 0, ppc: { route: 'Unassigned' },
 }
+/** A file of exactly `size` bytes that opens and closes like a real PDF or STEP file. */
 function content(type: string, size: number) {
   const buffer = Buffer.alloc(size, 32)
-  buffer.write(type === 'PDF' ? '%PDF-1.4' : 'ISO-10303-21;')
+  buffer.write(type === 'PDF' ? '%PDF-1.4\n' : 'ISO-10303-21;\n')
+  const end = type === 'PDF' ? '%%EOF\n' : 'END-ISO-10303-21;\n'
+  buffer.write(end, size - end.length)
   return buffer
 }
 

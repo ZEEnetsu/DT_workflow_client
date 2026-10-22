@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { CircleCheck, RefreshCw, RotateCcw, Stamp, Wrench } from 'lucide-react'
+import { dayLabel, istToday } from '../../domain/days'
 import { confirmOutcome, DEFECTS, isBackward, pcs, pieces, RETURN_TAB_LABEL, RETURN_TABS, REORDER_STEPS, reorderProgress, returnBoard, type ReturnItem, type ReturnTab, type ReworkItem } from '../../domain/quality'
+import { reworkStage } from '../../domain/receiving'
 import type { Machine, ReturnStatus } from '../../domain/types'
 import { orderLabel } from '../../domain/orders'
-import { confirmReturn, QualityRequestError, setReworkStatus, startReorder } from '../../lib/quality-api'
+import { confirmReturn, QualityRequestError, setReworkDates, setReworkStatus, startReorder } from '../../lib/quality-api'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { FilePreviewDialog, PageHeading, SearchBox, StatCard } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { useDemo } from '../../state/store'
 import { ClosedCard, ConfirmCard, ReorderCard, ReworkCard, type CardContext, type Photo } from './ReturnCard'
-import { ConfirmReturnDialog, ReworkReasonDialog } from './ReturnDialogs'
+import { ConfirmReturnDialog, ReworkDatesDialog, ReworkReasonDialog } from './ReturnDialogs'
 
 const TAB_ICON = { confirm: Stamp, rework: Wrench, reorder: RotateCcw, closed: CircleCheck } as const
 const EMPTY: Record<ReturnTab, string> = {
@@ -32,17 +34,18 @@ const defectsOf = (item: ReturnItem) => {
   return [...findings?.rework?.defects ?? [], ...findings?.reject?.defects ?? []]
 }
 const REORDER_STATES = [...REORDER_STEPS, 'Ready to start', 'Waiting']
-const statusOf = (item: ReturnItem) => item.kind === 'rework' ? item.batch.status
-  : item.kind === 'reorder' ? item.flow ? REORDER_STEPS[reorderProgress(item.flow).step] : item.startable ? 'Ready to start' : 'Waiting'
+/** Rework is At vendor, Delayed (past the day it is due back) or Received; a re-order is its step. */
+const statusOf = (item: ReturnItem, today: string) => item.kind === 'rework' ? reworkStage(item.batch, today)
+  : item.kind === 'reorder' ? item.flow ? REORDER_STEPS[reorderProgress(item.flow, today).step] : item.startable ? 'Ready to start' : 'Waiting'
   : null
 
 /** Filters for the open tab: machine, assembly, vendor and defect everywhere, status where a tab has steps. */
-const returnFilterFields = (tab: ReturnTab, machines: Machine[], vendorName: (code?: string) => string): FilterField<ReturnItem>[] => [
+const returnFilterFields = (tab: ReturnTab, machines: Machine[], vendorName: (code?: string) => string, today: string): FilterField<ReturnItem>[] => [
   { key: 'machine', label: 'Order', values: (item) => item.part.machineCode, format: (code) => `${orderLabel(code)} · ${machines.find((machine) => machine.code === code)?.name ?? ''}` },
   { key: 'assembly', label: 'Assembly', values: (item) => `${orderLabel(item.part.machineCode)} · ${item.part.assemblyName}` },
   { key: 'vendor', label: 'Vendor', values: vendorOf, format: vendorName },
   { key: 'defect', label: 'Defect', values: defectsOf, order: DEFECTS },
-  { key: 'status', label: 'Status', values: statusOf, order: tab === 'rework' ? ['At vendor', 'In transit', 'Delayed', 'Delivered'] : REORDER_STATES, hidden: tab === 'confirm' || tab === 'closed' },
+  { key: 'status', label: 'Status', values: (item) => statusOf(item, today), order: tab === 'rework' ? ['At vendor', 'Delayed', 'Received'] : REORDER_STATES, hidden: tab === 'confirm' || tab === 'closed' },
 ]
 
 /**
@@ -59,34 +62,37 @@ export function QualityReturnsPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [confirmTarget, setConfirmTarget] = useState<{ key: string; partNo: string } | null>(null)
   const [moving, setMoving] = useState<{ key: string; partNo: string; status: ReturnStatus } | null>(null)
+  const [dating, setDating] = useState<{ key: string; partNo: string } | null>(null)
   const [photo, setPhoto] = useState<Photo | null>(null)
+  const today = istToday()
 
   const machines = useMemo(() => state.machines.filter((machine) => machine.status === 'Active'), [state.machines])
   const board = useMemo(() => {
     const active = new Set(machines.map((machine) => machine.code))
-    return returnBoard(state.parts.filter((part) => active.has(part.machineCode)))
-  }, [state.parts, machines])
+    return returnBoard(state.parts.filter((part) => active.has(part.machineCode)), today)
+  }, [state.parts, machines, today])
   // Open dialogs read their return from the board, so after a reload (a refused save, or the background sync)
   // they show it as it is now and a retry sends its latest revision. A return that left its stage closes its dialog.
   const confirming = confirmTarget && board.confirm.find((item) => item.key === confirmTarget.key)
   const movingBack = moving && board.rework.find((item) => item.key === moving.key && isBackward(item.batch.status, moving.status))
-  const changed = (confirmTarget && !confirming ? confirmTarget.partNo : '') || (moving && !movingBack ? moving.partNo : '')
+  const datingItem = dating && board.rework.find((item) => item.key === dating.key && item.batch.status !== 'Received')
+  const changed = (confirmTarget && !confirming ? confirmTarget.partNo : '') || (moving && !movingBack ? moving.partNo : '') || (dating && !datingItem ? dating.partNo : '')
   useEffect(() => {
     if (!changed) return
-    setConfirmTarget(null); setMoving(null)
+    setConfirmTarget(null); setMoving(null); setDating(null)
     notify('error', `${changed} changed in the meantime, so the dialog closed. The page shows where it stands now.`)
   }, [changed])
   const vendorName = (code?: string) => code ? state.vendors.find((vendor) => vendor.code === code)?.name ?? code : 'the vendor'
   const items: ReturnItem[] = board[tab]
   const query = search.trim().toLowerCase()
   const searched = useMemo(() => items.filter((item) => !query || `${item.part.partNo} ${item.part.partName} ${item.part.machineCode} ${item.part.assemblyName} ${vendorOf(item) ? vendorName(vendorOf(item)) : ''} ${posOf(item).filter(Boolean).join(' ')}`.toLowerCase().includes(query)), [items, query, state.vendors])
-  const fields = useMemo(() => returnFilterFields(tab, machines, vendorName), [tab, machines, state.vendors])
+  const fields = useMemo(() => returnFilterFields(tab, machines, vendorName, today), [tab, machines, state.vendors, today])
   const filters = useListFilters(fields, searched)
   const visible = filters.apply(searched)
   const shownMachines = new Set(visible.map((item) => item.part.machineCode)).size
 
   const returned = board.confirm.reduce((sum, item) => sum + (item.lot.verdict ? item.lot.verdict.counts.rework + item.lot.verdict.counts.reject : 0), 0)
-  const reworkPieces = (delivered: boolean) => board.rework.filter((item) => (item.batch.status === 'Delivered') === delivered).reduce((sum, item) => sum + item.batch.qty, 0)
+  const reworkPieces = (received: boolean) => board.rework.filter((item) => (item.batch.status === 'Received') === received).reduce((sum, item) => sum + item.batch.qty, 0)
   const atVendor = reworkPieces(false), backWithQuality = reworkPieces(true)
   const toReplace = board.reorder.reduce((sum, item) => sum + item.qty, 0)
 
@@ -117,6 +123,7 @@ export function QualityReturnsPage() {
     busyKey,
     onPhoto: setPhoto,
     onOpen: selectMachine,
+    today,
   }
   const move = (item: ReworkItem, status: ReturnStatus) => {
     if (isBackward(item.batch.status, status)) { setMoving({ key: item.key, partNo: item.part.partNo, status }); return }
@@ -153,7 +160,7 @@ export function QualityReturnsPage() {
     {visible.length
       ? <div id="qr-panel" role="tabpanel" aria-labelledby={`qr-tab-${tab}`} className={tw('qr-grid')}>{visible.map((item) =>
         item.kind === 'confirm' ? <ConfirmCard key={item.key} item={item} ctx={ctx} onConfirm={() => setConfirmTarget({ key: item.key, partNo: item.part.partNo })} />
-          : item.kind === 'rework' ? <ReworkCard key={item.key} item={item} ctx={ctx} onMove={(status) => move(item, status)} />
+          : item.kind === 'rework' ? <ReworkCard key={item.key} item={item} ctx={ctx} onMove={(status) => move(item, status)} onDates={() => setDating({ key: item.key, partNo: item.part.partNo })} />
           : item.kind === 'reorder' ? <ReorderCard key={item.key} item={item} ctx={ctx} onStart={() => void run(item.key, () => startReorder(item.part.id, { qualityRevision: item.part.quality!.revision, revision: item.part.revision ?? 0 }), `Re-order started for ${pieces(item.startable)} of ${item.part.partNo}.`)} />
           : <ClosedCard key={item.key} item={item} ctx={ctx} />)}
       </div>
@@ -161,9 +168,9 @@ export function QualityReturnsPage() {
         ? <span>No returns match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></span>
         : <><CircleCheck size={30} aria-hidden="true" /><strong>{EMPTY[tab]}</strong></>}</div>}
 
-    {confirming && <ConfirmReturnDialog item={confirming} outcome={confirmOutcome(confirming.part, confirming.lot, vendorName)} onClose={() => setConfirmTarget(null)} onConfirm={async () => {
+    {confirming && <ConfirmReturnDialog item={confirming} outcome={confirmOutcome(confirming.part, confirming.lot, vendorName)} onClose={() => setConfirmTarget(null)} onConfirm={async (expectedDate) => {
       const { part, lot } = confirming
-      try { await confirmReturn(part.id, lot.id, part.quality!.revision) } catch (failure) { stale(failure); throw failure }
+      try { await confirmReturn(part.id, lot.id, part.quality!.revision, expectedDate) } catch (failure) { stale(failure); throw failure }
       // Saved: the lot leaves To confirm, which is no change to report.
       setConfirmTarget(null)
       await reload()
@@ -175,6 +182,15 @@ export function QualityReturnsPage() {
       setMoving(null)
       await reload()
       notify('success', `${pcs(item.batch.qty)} of ${item.part.partNo} moved back to ${status}.`)
+    }} />}
+    {dating && datingItem && <ReworkDatesDialog item={datingItem} onClose={() => setDating(null)} onSubmit={async (dates) => {
+      const item = datingItem
+      try { await setReworkDates(item.part.id, item.batch.id, { qualityRevision: item.part.quality!.revision, ...dates }) } catch (failure) { stale(failure); throw failure }
+      setDating(null)
+      await reload()
+      notify('success', dates.revisedDate
+        ? `${pcs(item.batch.qty)} of ${item.part.partNo} now due back ${dayLabel(dates.revisedDate)}.`
+        : `${pcs(item.batch.qty)} of ${item.part.partNo} expected back ${dayLabel(dates.expectedDate!)}.`)
     }} />}
     {photo && <FilePreviewDialog attachment={{ name: photo.name, type: 'IMAGE' }} url={photo.url} downloadable={false} kind={{ kicker: 'INSPECTION PHOTO', label: 'Inspection photo' }} onClose={() => setPhoto(null)} />}
   </>

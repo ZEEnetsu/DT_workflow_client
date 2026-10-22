@@ -12,11 +12,27 @@ import { ProjectEditor } from './ProjectEditor'
 import { ProjectDetails } from './ProjectDetails'
 import { AssemblyReadiness } from './AssemblyReadiness'
 import { MachinesPanel } from './MachinesPanel'
+import { VendorOrders } from './VendorOrders'
 import { useAuth } from '../../state/auth'
 import { AddPartDialog } from '../designer/AddPartDialog'
 
 const tone = (status: Project['status']) => status === 'Active' ? 'blue' : status === 'Completed' ? 'green' : 'neutral'
-const fieldNames: Record<string, string> = { code: 'Model code', name: 'Model name', client: 'Client details', expectedDeliveryDate: 'Delivery date', estimatedBudget: 'Estimated budget', status: 'Status', Machines: 'Machines', serialPrefix: 'Serial prefix', copiedFrom: 'Copied from model' }
+const fieldNames: Record<string, string> = { code: 'Model code', name: 'Model name', client: 'Client details', expectedDeliveryDate: 'Delivery date', estimatedBudget: 'Estimated budget', status: 'Status', Machines: 'Machines', serialPrefix: 'Serial prefix', copiedFrom: 'Copied from model', 'Purchase order': 'Purchase order', 'Cancelled parts': 'Cancelled parts', Vendor: 'Vendor', Email: 'Email', 'Cancellation request': 'Cancellation request' }
+const CANCEL_TITLE: Record<NonNullable<ProjectEvent['cancellation']>['kind'], string> = { PO: 'Purchase order cancelled', Winner: 'Chosen vendor cancelled', RFQ: 'RFQ withdrawn' }
+/** A cancellation is stored per part; the project history shows it once, listing every cancelled part. */
+function historyEntries(events: ProjectEvent[]) {
+  const merged = new Map<string, ProjectEvent>()
+  return events.flatMap((event) => {
+    const key = event.cancellation ? event.batchId ?? event.cancellation.id : undefined
+    if (!key) return [event]
+    const entry = merged.get(key)
+    if (!entry) { const first = { ...event, changes: event.changes.map((change) => ({ ...change })) }; merged.set(key, first); return [first] }
+    const parts = entry.changes.find((change) => change.field === 'Cancelled parts')
+    const more = event.changes.find((change) => change.field === 'Cancelled parts')
+    if (parts && more) parts.after = `${String(parts.after)}, ${String(more.after)}`
+    return []
+  })
+}
 /** The project list by model: each model with its orders in order-number order, models by code. */
 function byModel(projects: Project[]) {
   const groups = new Map<string, { code: string; name: string; prefix?: string; machines: number; projects: Project[] }>()
@@ -32,13 +48,16 @@ function byModel(projects: Project[]) {
 const localDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 /** Delivery date bucket relative to today; completed projects are never overdue. */
 const deliveryBucket = (project: Project, today: string, soon: string) => !project.expectedDeliveryDate ? '' : project.status !== 'Completed' && project.expectedDeliveryDate < today ? 'Overdue' : project.expectedDeliveryDate <= soon ? 'Due in 30 days' : 'Later'
+const internalOrder = (project: Project) => project.client?.kind === 'internal'
 const projectFilterFields = (today: string, soon: string): FilterField<Project>[] => [
   { key: 'status', label: 'Status', values: (project) => project.status, order: ['Draft', 'Active', 'Completed'] },
-  { key: 'client', label: 'Client company', values: (project) => project.client?.company },
+  { key: 'client', label: 'Client', values: (project) => internalOrder(project) ? 'Internal' : project.client?.company || project.client?.name },
   { key: 'delivery', label: 'Delivery', values: (project) => deliveryBucket(project, today, soon), order: ['Overdue', 'Due in 30 days', 'Later'] },
   { key: 'lists', label: 'Lists imported', values: (project) => project.codeLocked ? 'Yes' : 'No', order: ['Yes', 'No'] },
 ]
-const historyValue = (value: unknown) => value && typeof value === 'object' ? Object.entries(value).filter(([, item]) => item).map(([key, item]) => `${key === 'gst' ? 'GST' : key[0].toUpperCase() + key.slice(1)}: ${item}`).join(' · ') : String(value ?? 'Not set')
+const historyValue = (value: unknown) => value && typeof value === 'object'
+  ? (value as { kind?: string }).kind === 'internal' ? 'Internal order' : Object.entries(value).filter(([key, item]) => item && key !== 'kind').map(([key, item]) => `${key === 'gst' ? 'GST' : key[0].toUpperCase() + key.slice(1)}: ${item}`).join(' · ')
+  : String(value ?? 'Not set')
 
 export function DirectorPage() {
   const { has } = useAuth()
@@ -65,7 +84,7 @@ export function DirectorPage() {
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Project action failed.') }
     finally { setBusy(false) }
   }
-  const searched = data.projects.filter((project) => `${project.code} ${orderLabel(project.code)} ${project.name} ${project.serialPrefix ?? ''} ${project.machineNames?.join(' ') ?? ''} ${project.client?.company ?? ''} ${project.client?.name ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const searched = data.projects.filter((project) => `${project.code} ${orderLabel(project.code)} ${project.name} ${project.serialPrefix ?? ''} ${project.machineNames?.join(' ') ?? ''} ${project.client?.company ?? ''} ${project.client?.name ?? ''} ${internalOrder(project) ? 'internal' : ''}`.toLowerCase().includes(search.trim().toLowerCase()))
   const today = localDay(new Date())
   const filterFields = useMemo(() => {
     const now = new Date()
@@ -83,8 +102,9 @@ export function DirectorPage() {
       <ProjectDetails project={selected} />
       <MachinesPanel key={selected.code} project={selected} canEdit={has('projects:write')} onChanged={(project) => { setNotice(`${project.code} now builds ${project.machineCount} ${project.machineCount === 1 ? 'machine' : 'machines'}${project.status === 'Active' ? '. PPC and Assembly have been notified.' : '.'}`); void reload().catch(() => undefined) }} />
       {selected.status !== 'Draft' && <AssemblyReadiness key={`${selected.code}:${selected.machineCount ?? 1}`} machineCode={selected.code} partsAdded={partsAdded} />}
+      {selected.status !== 'Draft' && has('orders:cancel') && <VendorOrders key={`vendor-orders:${selected.code}`} code={selected.code} onChanged={() => void reload().catch(() => undefined)} />}
       {addingPart && <AddPartDialog machineCode={selected.code} onClose={() => setAddingPart(false)} onCreated={(part) => { setAddingPart(false); setPartsAdded((count) => count + 1); setNotice(`${part.partNo} added. The Designer has been notified.`); void reload().catch(() => undefined) }} />}
-      <section className={`${tw('surface')} mt-6 p-5`}><h2 className="mb-4 font-bold">Project history</h2><div className="space-y-4">{data.history.filter((event) => event.machineCode === selected.code || !!selected.projectId && event.projectId === selected.projectId).map((event) => <div key={event.id} className="border-b border-line-soft pb-3 last:border-0"><p className="text-sm font-semibold">{event.reason} <span className="font-normal text-muted">· {event.actor}</span></p><p className="mt-1 text-xs text-muted">{new Date(event.at).toLocaleString()}</p><details className="mt-3 text-sm"><summary className="cursor-pointer text-accent">View changes</summary><dl className="mt-3 space-y-3">{event.changes.filter((change) => change.field in fieldNames).map((change) => <div key={change.field}><dt className="font-semibold text-ink-soft">{fieldNames[change.field]}</dt><dd className="mt-1 break-words text-xs text-muted">Before: {historyValue(change.before)}</dd><dd className="mt-1 break-words text-xs text-ink">After: {historyValue(change.after)}</dd></div>)}</dl></details></div>)}</div></section>
+      <section className={`${tw('surface')} mt-6 p-5`}><h2 className="mb-4 font-bold">Project history</h2><div className="space-y-4">{historyEntries(data.history.filter((event) => event.machineCode === selected.code || !!selected.projectId && event.projectId === selected.projectId)).map((event) => <div key={event.id} className="border-b border-line-soft pb-3 last:border-0"><p className="text-sm font-semibold">{event.cancellation ? `${CANCEL_TITLE[event.cancellation.kind]} · ${event.reason}` : event.reason} <span className="font-normal text-muted">· {event.actor}</span></p><p className="mt-1 text-xs text-muted">{new Date(event.at).toLocaleString()}</p><details className="mt-3 text-sm"><summary className="cursor-pointer text-accent">View changes</summary><dl className="mt-3 space-y-3">{event.changes.filter((change) => change.field in fieldNames).map((change) => <div key={change.field}><dt className="font-semibold text-ink-soft">{fieldNames[change.field]}</dt>{event.cancellation && !change.before ? <dd className="mt-1 break-words text-xs text-ink">{historyValue(change.after)}</dd> : <><dd className="mt-1 break-words text-xs text-muted">Before: {historyValue(change.before)}</dd><dd className="mt-1 break-words text-xs text-ink">After: {historyValue(change.after)}</dd></>}</div>)}</dl></details></div>)}</div></section>
     </> : code ? <div className={`${tw('surface')} p-8`}>Project not found. <Link className="text-accent" to="/director">Return to projects</Link></div> : <>
       <div className={tw('stat-grid')}><StatCard icon={<Factory size={19} />} label="All projects" value={data.projects.length} detail={`Orders of ${new Set(data.projects.map((project) => project.modelCode ?? modelCodeOf(project.code))).size} models`} /><StatCard icon={<FileText size={19} />} label="Drafts" value={data.projects.filter((p) => p.status === 'Draft').length} detail="Prepare before publishing" /><StatCard icon={<Rocket size={19} />} label="Active" value={data.projects.filter((p) => p.status === 'Active').length} detail="Available to your team" /><StatCard icon={<CheckCircle2 size={19} />} label="Completed" value={data.projects.filter((p) => p.status === 'Completed').length} detail="Workflow records retained" /></div>
       <section className={tw('surface')}>
@@ -93,15 +113,15 @@ export function DirectorPage() {
           <thead><tr><th className={tw('sticky-col sticky-head')}>Order</th><th>Client</th><th className={tw('number-col')}>Machines</th><th>Serials</th><th>Delivery</th><th>Status</th><th className={tw('action-col')}>Open</th></tr></thead>
           <tbody>{byModel(visible).flatMap((group) => [
             <tr key={`model-${group.code}`} className={tw('assembly-group-row')} aria-label={`Model ${group.code} ${group.name}`}><td colSpan={7}><span className={tw('group-row-label')}>
-              <span className={tw('assembly-group-code')}>{group.code}</span><strong>{group.name}</strong><span>{group.prefix ? `${group.prefix}### · ` : ''}{group.machines} {group.machines === 1 ? 'machine' : 'machines'} · {group.projects.length} {group.projects.length === 1 ? 'order' : 'orders'}</span>
+              <span className={tw('assembly-group-code')}>{group.code}</span><strong>{group.name}</strong><span>{group.prefix ? `n-${group.prefix}${group.code} · ` : ''}{group.machines} {group.machines === 1 ? 'machine' : 'machines'} · {group.projects.length} {group.projects.length === 1 ? 'order' : 'orders'}</span>
             </span></td></tr>,
             ...group.projects.map((project) => {
               const machines = project.machineCount ?? 1
-              const serials = project.serialPrefix ? serialRange(project.serialPrefix, project.serials ?? []) || project.machineNames?.join(', ') : project.machineNames?.join(', ')
+              const serials = project.serialPrefix ? serialRange(project.serialPrefix, project.modelCode ?? modelCodeOf(project.code), project.serials ?? []) || project.machineNames?.join(', ') : project.machineNames?.join(', ')
               const overdue = deliveryBucket(project, today, today) === 'Overdue'
               return <tr key={project.code} className={`${tw('part-row')} cursor-pointer`} onClick={() => navigate(`/director/projects/${project.code}`)}>
                 <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{orderLabel(project.code)}</span></td>
-                <td>{project.client?.company ? <strong className="text-ink">{project.client.company}</strong> : <span className={tw('muted-cell')}>Client details to add</span>}</td>
+                <td>{internalOrder(project) ? <StatusBadge tone="purple">Internal</StatusBadge> : project.client?.company ? <strong className="text-ink">{project.client.company}</strong> : project.client?.name ? <span className="text-ink">{project.client.name}</span> : <span className={tw('muted-cell')}>{project.status === 'Draft' ? 'Client details to add' : '—'}</span>}</td>
                 <td className={tw('number-col quantity-cell')}>{machines}</td>
                 <td>{serials || <span className={tw('muted-cell')}>—</span>}</td>
                 <td>{project.expectedDeliveryDate ? <span className={overdue ? 'font-bold text-danger-ink' : undefined}>{project.expectedDeliveryDate}{overdue && ' · Overdue'}</span> : <span className={tw('muted-cell')}>To add</span>}</td>

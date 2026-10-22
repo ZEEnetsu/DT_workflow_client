@@ -1,12 +1,14 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type pg from 'pg'
+import { assemblyConflict, designIssues, priorityOf, type DesignKey } from '../../../shared/domain/design-rules.js'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { cleanLine, reasonIssue } from '../../../shared/domain/input-rules.js'
 import { orderLabel } from '../../../shared/domain/orders.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import type { Notice } from '../../notifications/domain/notice.js'
-import { dayOf, istDay } from '../../notifications/domain/time.js'
+import { istDay } from '../../notifications/domain/time.js'
 import { DESIGN_FILE_FIELDS, DESIGN_TEXT_FIELDS, designPartsOf, mergeDesign, openOrdersOf, sameDesign } from './models.js'
 import { assemblyCodeOf, checkAssemblyMove, settleQuantityChange, startedSerials } from './quality.js'
 import { partCorrections } from './reason-policy.js'
@@ -80,27 +82,52 @@ const ordered = (part: PartRecord) => {
 }
 
 /**
- * PPC hears once per order and day about design changes to parts whose RFQ or purchase order already went
- * out; the list covers every such part the Designer changed today.
+ * PPC hears about a change to parts whose RFQ or purchase order had already gone out: one notice per Active
+ * order, listing exactly the parts this change altered there (applyDesignChanges reports only real changes).
  */
-export function designChangeNotices(state: WorkflowState, copies: readonly CopyChange[], actor: string, now: Date): Notice[] {
+export function designChangeNotices(copies: readonly CopyChange[], actor: string, now: Date): Notice[] {
   const day = istDay(now)
-  const changedToday = new Set(state.audit.filter((event) => event.role === 'Designer' && dayOf(event.at) === day).map((event) => String(event.partId)))
-  const orders = new Map(copies.filter((change) => change.before && ordered(change.before) && change.order.status === 'Active').map((change) => [change.order.code, change.order]))
-  return [...orders.values()].map((order) => {
-    const partNos = state.parts.filter((part) => part.machineCode === order.code && ordered(part) && changedToday.has(String(part.designId))).map((part) => part.partNo)
-    return handoffs.orderedPartsChanged(order, partNos, actor, day)
-  })
+  const changed = new Map<string, { order: MachineRecord; partNos: string[] }>()
+  for (const { order, before, after } of copies) {
+    if (!before || order.status !== 'Active' || !ordered(before)) continue
+    const entry = changed.get(order.code) ?? { order, partNos: [] }
+    entry.partNos.push(after.partNo)
+    changed.set(order.code, entry)
+  }
+  return [...changed.values()].map(({ order, partNos }) => handoffs.orderedPartsChanged(order, partNos, actor, day))
 }
 
-/** Designer sheet save: one history entry per model part; reasons only for corrections, as before. */
+// JSONB returns object keys in its own order, so a fingerprint uses sorted keys.
+const canonical = (value: unknown) => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : item)
+
+/** A fingerprint of a model's parts list and imported file names: an import preview is stale once it changes. */
+export function designRevision(state: WorkflowState, modelCode: string) {
+  const parts = [...designPartsOf(state, modelCode)].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return createHash('sha256').update(canonical({ parts, files: state.importedFiles?.[modelCode] ?? {} })).digest('hex')
+}
+
+/** A reason given with a change: optional unless the change corrects saved values, always real words when given. */
+export function changeReason(value: string | undefined) {
+  if (value?.trim()) { const issue = reasonIssue(value); if (issue) throw new DomainError('invalid', issue) }
+  return cleanLine(value ?? '')
+}
+
+const SHEET_KEYS: readonly DesignKey[] = ['partNo', 'partName', 'assemblyName', 'priority', 'quantity', 'material', 'hardening', 'surfaceTreatment', 'drawnBy']
+const TEXT_KEYS = ['partNo', 'partName', 'assemblyName', 'material', 'hardening', 'surfaceTreatment', 'drawnBy'] as const
+
+/**
+ * Designer sheet save: one history entry per model part; reasons only for corrections, as before. Values are
+ * stored cleaned and only the fields a save changes are checked, so an older stored value never blocks a save.
+ */
 export async function saveDesignParts(pool: pg.Pool, auth: AuthContext, input: { parts: PartRecord[]; reason: string }) {
   if (!auth.permissions.includes('parts.design:write')) throw new DomainError('forbidden', 'Missing permission: parts.design:write.')
-  const reason = input.reason.trim()
   if (!input.parts.length || input.parts.length > 500) throw new DomainError('invalid', 'Save between 1 and 500 parts.')
+  const reason = changeReason(input.reason)
   return withLockedState(pool, async (state, _, client) => {
     const designs = [...(state.designParts ?? [])]
-    const writes: DesignWrite[] = []
+    const writes: { before: DesignPart; after: DesignPart }[] = []
     const events: Record<string, unknown>[] = []
     const batchId = randomUUID()
     const at = new Date().toISOString()
@@ -111,7 +138,10 @@ export async function saveDesignParts(pool: pg.Pool, auth: AuthContext, input: {
       if ((proposed.revision ?? 0) !== before.revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
       if (proposed.machineCode !== before.modelCode || proposed.kind !== before.kind) throw new DomainError('invalid', 'A part cannot move between models or lists.')
       if (DESIGN_FILE_FIELDS.some((field) => (proposed[field]?.id ?? null) !== (before[field]?.id ?? null))) throw new DomainError('forbidden', 'Upload files through the attachment endpoint.')
-      const candidate: DesignPart = { ...before, ...Object.fromEntries(DESIGN_TEXT_FIELDS.map((field) => [field, proposed[field]])) }
+      const typed: DesignPart = { ...before, ...Object.fromEntries(DESIGN_TEXT_FIELDS.map((field) => [field, proposed[field]])) }
+      const candidate: DesignPart = { ...typed, ...Object.fromEntries(TEXT_KEYS.map((field) => [field, cleanLine(String(typed[field] ?? ''))])), priority: priorityOf(String(typed.priority)) ?? typed.priority }
+      const issue = designIssues(typed, before.modelCode, SHEET_KEYS.filter((key) => candidate[key] !== before[key]))[0]
+      if (issue) throw new DomainError('invalid', `${before.partNo}: ${issue.message}`)
       validatePart(asPart(candidate), designs.filter((part) => part.modelCode === before.modelCode).map(asPart), before.id)
       const changes = DESIGN_TEXT_FIELDS.filter((field) => candidate[field] !== before[field]).map((field) => ({ field, before: JSON.stringify(before[field] ?? null), after: JSON.stringify(candidate[field] ?? null) }))
       if (!changes.length) continue
@@ -125,8 +155,14 @@ export async function saveDesignParts(pool: pg.Pool, auth: AuthContext, input: {
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, event.partId, auth.userId, auth.displayName, 'Designer', reason, JSON.stringify(changes), at])
     }
     const applied = applyDesignChanges(state, writes, at)
+    // An assembly number keeps one name across the model's lists; checked once every edit of the save is in.
+    for (const { before, after } of writes) {
+      if (after.partNo === before.partNo && after.assemblyName === before.assemblyName) continue
+      const conflict = assemblyConflict(after, designs.filter((part) => part.modelCode === after.modelCode && part.id !== after.id))
+      if (conflict) throw new DomainError('invalid', `${after.partNo}: ${conflict.message}`)
+    }
     const next = { ...applied.state, audit: [...events, ...state.audit] }
-    await notify(client, designChangeNotices(next, applied.copies, auth.displayName, new Date(at)), { refresh: true })
+    await notify(client, designChangeNotices(applied.copies, auth.displayName, new Date(at)), { refresh: true })
     return { state: next, result: { parts: input.parts.map((part) => designs.find((saved) => saved.id === part.id)).map((part) => part && asPart(part)), events } }
   })
 }

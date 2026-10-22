@@ -24,14 +24,16 @@ async function setup() {
   const db = workflowPool(world()); const test = await testApp({ pool: db.pool }); apps.push(test.app)
   return { ...test, db, director: await signIn(test.app, 'director') }
 }
-const order = { name: 'ignored for an existing model', expectedDeliveryDate: '2026-12-01', estimatedBudget: '900000', client: client('Mahindra') }
+/** Delivery dates are new on each order, so they must lie ahead: two months from today. */
+const delivery = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10)
+const order = { name: 'ignored for an existing model', expectedDeliveryDate: delivery, estimatedBudget: '900000', client: client('Mahindra') }
 
 describe('orders of a model', () => {
   it('numbers a new order of an existing model, continues its serials and gives it its own copy of the parts list', async () => {
     const test = await setup()
     const created = await test.app.inject({ method: 'POST', url: '/api/projects', headers: test.director, payload: { ...order, code: '5069', modelMode: 'existing', machineCount: 3 } })
     expect(created.statusCode, created.body).toBe(200)
-    expect(created.json()).toMatchObject({ code: '5069-2', modelCode: '5069', orderNo: 2, name: 'Bolt Press Machine', status: 'Draft', serials: [3, 4, 5], machineNames: ['BPM003', 'BPM004', 'BPM005'], machineCount: 3, serialPrefix: 'BPM' })
+    expect(created.json()).toMatchObject({ code: '5069-2', modelCode: '5069', orderNo: 2, name: 'Bolt Press Machine', status: 'Draft', serials: [3, 4, 5], machineNames: ['3-BPM5069', '4-BPM5069', '5-BPM5069'], machineCount: 3, serialPrefix: 'BPM' })
     const state = test.db.getState()
     expect(state.models!.find((model) => model.code === '5069')).toMatchObject({ lastOrderNo: 2, lastSerial: 5 })
     const copies = state.parts.filter((item) => item.machineCode === '5069-2')
@@ -39,14 +41,15 @@ describe('orders of a model', () => {
     expect(copies.every((item) => !['a', 'b'].includes(item.id))).toBe(true)
     // A draft stays with the Director; publishing tells PPC the order is ready to plan.
     const ppc = await signIn(test.app, 'ppc')
-    expect((await test.app.inject({ url: '/api/workspace', headers: ppc })).json().machines.map((item: { code: string }) => item.code)).toEqual(['5069', '5070'])
+    expect((await test.app.inject({ url: '/api/workspace', headers: ppc })).json().machines.map((item: { code: string }) => item.code)).toEqual(['5070', '5069'])
     expect((await test.app.inject({ method: 'POST', url: '/api/projects/5069-2/publish', headers: test.director, payload: { revision: 1 } })).json().status).toBe('Active')
     expect(test.db.getNotifications()).toMatchObject([{ role: 'ppc', type: 'project-published', machine_code: '5069-2', title: 'New order 5069 · #2 · Bolt Press Machine' }])
     const workspace = (await test.app.inject({ url: '/api/workspace', headers: ppc })).json()
+    // One line per batch, newest first: the order just published, then the two published together (higher model first).
     expect(workspace.machines).toEqual([
-      { code: '5069', name: 'Bolt Press Machine', status: 'Active', company: 'Tata Motors' },
-      { code: '5069-2', name: 'Bolt Press Machine', status: 'Active', company: 'Mahindra' },
-      { code: '5070', name: 'Rotary Indexing Station', status: 'Active', company: 'Bajaj' },
+      { code: '5069-2', name: 'Bolt Press Machine', status: 'Active', modelCode: '5069', orderNo: 2, firstSerial: '3-BPM5069', serialNames: ['3-BPM5069', '4-BPM5069', '5-BPM5069'], machineCount: 3, since: expect.any(String), company: 'Mahindra' },
+      { code: '5070', name: 'Rotary Indexing Station', status: 'Active', modelCode: '5070', orderNo: 1, firstSerial: '1-RIS5070', serialNames: ['1-RIS5070'], machineCount: 1, since: at, company: 'Bajaj' },
+      { code: '5069', name: 'Bolt Press Machine', status: 'Active', modelCode: '5069', orderNo: 1, firstSerial: '1-BPM5069', serialNames: ['1-BPM5069', '2-BPM5069'], machineCount: 2, since: at, company: 'Tata Motors' },
     ])
     expect(workspace.parts.filter((item: PartRecord) => item.machineCode === '5069-2')).toHaveLength(2)
     // One Designer change reaches both open orders.
@@ -63,7 +66,7 @@ describe('orders of a model', () => {
     expect((await test.app.inject({ method: 'POST', url: '/api/projects', headers: test.director, payload: { ...order, code: '5070', name: 'Again' } })).json().error).toBe('This model code is already in use.')
     expect((await test.app.inject({ method: 'POST', url: '/api/projects', headers: test.director, payload: { ...order, code: '9999', modelMode: 'existing' } })).statusCode).toBe(404)
     const created = await test.app.inject({ method: 'POST', url: '/api/projects', headers: test.director, payload: { ...order, code: '6100', name: 'Bracket Press Machine', machineCount: 2 } })
-    expect(created.json()).toMatchObject({ code: '6100', orderNo: 1, serials: [1, 2], serialPrefix: 'BPM2', machineNames: ['BPM2001', 'BPM2002'] })
+    expect(created.json()).toMatchObject({ code: '6100', orderNo: 1, serials: [1, 2], serialPrefix: 'BPM2', machineNames: ['1-BPM26100', '2-BPM26100'] })
     const models = (await test.app.inject({ url: '/api/models', headers: test.director })).json().models
     expect(models.map((model: { code: string; serialPrefix: string; nextOrderNo: number; orders: { code: string }[] }) => [model.code, model.serialPrefix, model.nextOrderNo, model.orders.map((item) => item.code)])).toEqual([
       ['5069', 'BPM', 2, ['5069']], ['5070', 'RIS', 2, ['5070']], ['6100', 'BPM2', 2, ['6100']],
@@ -98,7 +101,7 @@ describe('orders of a model', () => {
     const test = await setup()
     const created = await test.app.inject({ method: 'POST', url: '/api/projects', headers: test.director, payload: { ...order, code: '5081', name: 'Bolt Press Machine XL', copyFrom: '5069' } })
     expect(created.statusCode, created.body).toBe(200)
-    expect(created.json()).toMatchObject({ code: '5081', serialPrefix: 'BPMX', machineNames: ['BPMX001'] })
+    expect(created.json()).toMatchObject({ code: '5081', serialPrefix: 'BPMX', machineNames: ['1-BPMX5081'] })
     const state = test.db.getState()
     expect(state.models!.find((model) => model.code === '5081')).toMatchObject({ copiedFrom: '5069', lastSerial: 1 })
     const designs = state.designParts!.filter((item) => item.modelCode === '5081')

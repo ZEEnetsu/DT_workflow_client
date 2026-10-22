@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  arrivalLabel, boardSections, inspectQueue, inTab, istToday, ledgerSegments, lockLabel, machineSummaries, okProgress, QUALITY_TABS, STATUS_TONE, VERDICT_TONE,
+  arrivalLabel, boardSections, inspectQueue, inTab, isBackward, istToday, ledgerSegments, lockLabel, machineSummaries, okProgress, QUALITY_TABS, RETURN_STEPS, STATUS_TONE, VERDICT_TONE,
   verdictProblem, verdictStamp, type QualityTab, type VerdictDraft,
 } from './quality'
 import type { PieceLedger, QualityBoardPart } from './types'
@@ -37,7 +37,7 @@ describe('quality board mapping', () => {
     const tab = (key: QualityTab) => parts.filter((item) => inTab(item, key)).map((item) => item.id)
     expect(Object.fromEntries(QUALITY_TABS.map((key) => [key, tab(key)]))).toEqual({ all: ['a', 'b', 'c', 'd'], awaiting: ['a'], rework: ['c'], reject: ['c'], pending: ['b'], ok: ['d'] })
     expect(okProgress(parts)).toEqual({ ok: 3, required: 11, percent: 27 })
-    expect(machineSummaries([{ code: '5069', name: 'Bolt Press' }, { code: '5070', name: 'Rotary Station' }], parts).map(({ code, parts: count, toInspect, percent }) => [code, count, toInspect, percent]))
+    expect(machineSummaries([{ code: '5069', name: 'Bolt Press', status: 'Active' }, { code: '5070', name: 'Rotary Station', status: 'Active' }], parts).map(({ code, parts: count, toInspect, percent }) => [code, count, toInspect, percent]))
       .toEqual([['5069', 4, 1, 27], ['5070', 0, 0, 0]])
   })
 
@@ -57,23 +57,22 @@ describe('quality board mapping', () => {
   it('says where the next pieces are and flags late ones in India days', () => {
     const today = '2026-10-17'
     expect(istToday(new Date('2026-10-16T19:00:00Z'))).toBe('2026-10-17')
-    expect(arrivalLabel({ stage: 'In transit', due: '2026-10-22' }, today)).toEqual({ label: 'In transit · due 22 Oct', tone: 'blue' })
+    expect(arrivalLabel({ stage: 'Ordered', due: '2026-10-22' }, today)).toEqual({ label: 'Ordered · due 22 Oct', tone: 'blue' })
     expect(arrivalLabel({ stage: 'Ordered', due: '2026-10-17' }, today)).toEqual({ label: 'Ordered · due today', tone: 'amber' })
-    expect(arrivalLabel({ stage: 'Ordered', due: '2026-10-15' }, today)).toEqual({ label: 'Ordered · 2d late', tone: 'red' })
-    expect(arrivalLabel({ stage: 'Delayed', due: '2026-10-25' }, today)).toEqual({ label: 'Delayed · due 25 Oct', tone: 'red' })
-    expect(arrivalLabel({ stage: 'In transit' }, today)).toEqual({ label: 'In transit', tone: 'blue' })
+    expect(arrivalLabel({ stage: 'Delayed', due: '2026-10-15' }, today)).toEqual({ label: 'Delayed · 2d late', tone: 'red' })
+    expect(arrivalLabel({ stage: 'Ordered' }, today)).toEqual({ label: 'Ordered', tone: 'blue' })
     expect(arrivalLabel({ stage: 'PO to send' }, today)).toEqual({ label: 'PO to send', tone: 'neutral' })
     expect(arrivalLabel({ stage: 'In-house' }, today)).toEqual({ label: 'In-house · machining', tone: 'neutral' })
   })
 
   it('labels locked parts and stamps verdicts with who and when', () => {
     expect(lockLabel(part('x', { lock: { kind: 'in-house', label: '' } }))).toBe('In-house · awaiting machining')
-    expect(lockLabel(part('x', { lock: { kind: 'awaiting-delivery', label: 'Awaiting delivery' } }))).toBe('Awaiting delivery')
+    expect(lockLabel(part('x', { lock: { kind: 'awaiting-delivery', label: '' } }))).toBe('Awaiting receipt')
     expect(verdictStamp({ counts: { ok: 3, rework: 1, reject: 0 }, findings: {}, at: '2026-10-15T06:30:00.000Z', by: 'Quality Lead' })).toBe('OK 3 · Rework 1 · by Quality Lead · 15 Oct')
   })
 
   it('lists every active machine, empty ones too, with parts grouped by assembly', () => {
-    const sections = boardSections([{ code: '5069', name: 'Bolt Press' }, { code: '5070', name: 'Rotary Station' }], [
+    const sections = boardSections([{ code: '5069', name: 'Bolt Press', status: 'Active' }, { code: '5070', name: 'Rotary Station', status: 'Active' }], [
       part('a', {}), part('b', {}), part('c', { assemblyCode: '002', assemblyName: 'Head' }),
     ])
     expect(sections.map((section) => [section.code, section.assemblies.map((assembly) => [assembly.key, assembly.parts.length])])).toEqual([
@@ -102,5 +101,13 @@ describe('verdict rules', () => {
     expect(verdictProblem(draft({ ok: 1, rework: 3, reject: 0 }, { findings }), { qty: 4, verdict })).toBe('OK pieces are approved and stay approved: keep at least 2.')
     expect(verdictProblem(draft({ ok: 3, rework: 1, reject: 0 }, { findings }), { qty: 4, verdict })).toBe('Give a reason for changing the verdict.')
     expect(verdictProblem(draft({ ok: 3, rework: 1, reject: 0 }, { findings, reason: 'One dent polished out' }), { qty: 4, verdict })).toBeNull()
+  })
+})
+
+describe('rework steps', () => {
+  it('has two steps, At vendor then Received, and only moving back from Received needs a reason', () => {
+    expect(RETURN_STEPS).toEqual(['At vendor', 'Received'])
+    expect(isBackward('At vendor', 'Received')).toBe(false)
+    expect(isBackward('Received', 'At vendor')).toBe(true)
   })
 })

@@ -1,14 +1,11 @@
 import { tw } from '../styles/classes'
 import { useRef, useState, type ReactNode } from 'react'
 import { Check, Lock } from 'lucide-react'
-import { acceptsFile } from '../../lib/storage'
-import { attachmentSizeError } from '../../lib/attachment-upload'
+import { uploadFileIssue } from '../../lib/attachment-upload'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
 import { DropdownMenu } from '../components/Dropdown'
 import { cellKey, type SheetColumn, type SheetController } from './useSheet'
-
-const dropHints = { PDF: 'Drop a PDF file for the drawing.', STEP: 'Drop a .step or .stp file.', IMAGE: 'Drop a PNG or JPEG picture.' } as const
 
 /**
  * One sheet cell. Click, Shift/Ctrl+click and drag select; double-click, Enter or typing edits,
@@ -30,7 +27,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   const key = cellKey(part.id, column.key)
   const candidate = sheet.candidateOf(part)
   const applies = column.applies?.(candidate) ?? true
-  const lock = applies ? column.lockReason?.(candidate) ?? null : null
+  const lock = applies ? column.lockReason?.(candidate, part) ?? null : null
   const pending = sheet.isPending(part.id, column.key)
   const issue = sheet.issueAt(key)
   // Only cells this role can edit take focus or show the active ring.
@@ -83,14 +80,14 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     onMouseEnter={() => sheet.cellMouseEnter(key)}
     onDoubleClick={(event) => sheet.cellDoubleClick(key, event)}
     onDragOver={acceptsDrop ? (event) => event.preventDefault() : undefined}
-    onDrop={acceptsDrop ? (event) => {
+    onDrop={acceptsDrop ? async (event) => {
       event.preventDefault()
       const file = event.dataTransfer.files[0]
       if (!file || !column.fileType) return
-      const sizeError = attachmentSizeError(column.fileType, file)
-      if (sizeError) { notify('error', sizeError); return }
-      if (acceptsFile(column.fileType, file)) sheet.setCell(part.id, column.key, file)
-      else notify('error', dropHints[column.fileType])
+      // A dropped file passes the same name, size and content checks as an uploaded one.
+      const issue = await uploadFileIssue(column.fileType, file)
+      if (issue) notify('error', `${part.partNo} · ${column.label}: ${issue}`)
+      else sheet.setCell(part.id, column.key, file)
     } : undefined}
   >
     {prefix}{content}{suffix}
@@ -100,7 +97,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
       label={`${column.label} for ${part.partNo}`}
       value={value}
       options={[...new Set([value, ...(column.options?.(candidate) ?? [])])].map((option) => ({ value: option, label: column.optionLabel?.(option) ?? option }))}
-      renderOption={column.renderOption}
+      renderOption={column.renderOption && ((option) => column.renderOption!(option, candidate))}
       onSelect={sheet.chooseOption}
       onClose={sheet.cancelEdit}
     />}

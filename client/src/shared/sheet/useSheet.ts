@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { changesBetween, reasonOwner, requiresReason, validatePart } from '../../domain/model'
+import { changesBetween, chosenVendor, reasonOwner, requiresReason, validatePart, type FieldIssue } from '../../domain/model'
+import { reasonIssue } from '../../domain/input-rules'
 import { uploadServerAttachment } from '../../lib/workflow-api'
+import { firstUploadIssue, pendingUploads, savedSummary, uploadAll, withoutSaved } from './upload-sequence'
 import { countCells, useDemo, type CellValue, type PatchMap, type SheetId } from '../../state/store'
 import type { Attachment, DemoUser, Part } from '../../domain/types'
 
@@ -16,12 +18,12 @@ export interface SheetColumn {
   set: (part: Part, value: CellValue) => Part
   options?: (part: Part) => string[]
   optionLabel?: (value: string) => string
-  /** Rich option content in the dropdown, matching how the cell displays the value. */
-  renderOption?: (value: string) => ReactNode
+  /** Rich option content in the dropdown for this row, matching how the cell displays the value. */
+  renderOption?: (value: string, part: Part) => ReactNode
   /** False renders a muted dash: the column does not apply to this row. */
   applies?: (part: Part) => boolean
-  /** A message renders the cell locked with that tooltip. */
-  lockReason?: (part: Part) => string | null
+  /** A message renders the cell locked with that tooltip; `saved` is the row as stored, without pending edits. */
+  lockReason?: (part: Part, saved: Part) => string | null
   display?: (part: Part) => ReactNode
   /** Class recipe names for the cell. */
   className?: string
@@ -56,7 +58,7 @@ const splitKey = (key: string) => {
 export const fieldOf = (column: SheetColumn, part: Part) => typeof column.field === 'function' ? column.field(part) : column.field
 const signature = (patches: PatchMap) => JSON.stringify(patches, (_, value) => value instanceof File ? `file:${value.name}:${value.size}:${value.lastModified}` : value)
 const isTyped = (kind: CellKind) => kind === 'text' || kind === 'number' || kind === 'date'
-export const canEdit = (column: SheetColumn, part: Part) => (column.applies?.(part) ?? true) && !column.lockReason?.(part)
+export const canEdit = (column: SheetColumn, part: Part, saved: Part) => (column.applies?.(part) ?? true) && !column.lockReason?.(part, saved)
 const hadDownstreamWork = (part: Part) => !!(part.ppc.vendor?.rfqSentAt || part.ppc.vendor?.winningVendorCode || part.ppc.vendor?.orderSentAt || part.ppc.material?.assignedMachinist || part.ppc.material?.status === 'Ordered' || part.ppc.material?.status === 'Received')
 const onControl = (target: EventTarget) => target instanceof HTMLElement && !!target.closest('button, input, a, label')
 export interface GridPoint { row: number; column: number }
@@ -85,10 +87,15 @@ interface SheetOptions {
   columns: SheetColumn[]
   /** Every column the sheet can hold a pending value for, in apply order. */
   allColumns?: SheetColumn[]
+  /**
+   * The sheet's own rules for a pending row, checked before the shared ones: `saved` is the row as stored and
+   * `parts` every row with its pending edits.
+   */
+  validate?: (candidate: Part, saved: Part, parts: Part[]) => FieldIssue[]
 }
 
-export function useSheet({ sheet, user, rows, columns, allColumns = columns }: SheetOptions) {
-  const { state, drafts, setPatches, undoPatches, clearPatches, saveParts, notify } = useDemo()
+export function useSheet({ sheet, user, rows, columns, allColumns = columns, validate }: SheetOptions) {
+  const { state, drafts, setPatches, undoPatches, clearPatches, saveParts, notify, refresh } = useDemo()
   const { patches, undo } = drafts[sheet]
   const tableRef = useRef<HTMLTableElement>(null)
   // Selection: a rectangle from anchor to active, plus cells added with Ctrl/Cmd+click.
@@ -135,7 +142,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
     for (const edit of edits) {
       const original = partById(edit.partId)
       const column = columnByKey(edit.key)
-      if (!original || !column || !canEdit(column, candidateOf(original, next))) continue
+      if (!original || !column || !canEdit(column, candidateOf(original, next), original)) continue
       const row = prune(original, { ...next[edit.partId], [edit.key]: edit.value })
       if (Object.keys(row).length) next[edit.partId] = row
       else delete next[edit.partId]
@@ -148,11 +155,12 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
   const setCell = (partId: string, key: string, value: CellValue) => applyEdits([{ partId, key, value }])
 
   // Pending rows with their changes, cell-level issues and the cells that need a reason.
+  const withEdits = validate ? state.parts.map((part) => patches[part.id] ? candidateOf(part) : part) : []
   const pendingRows = Object.entries(patches).flatMap(([partId, row]) => {
     const original = partById(partId)
     if (!original) return []
     const candidate = candidateOf(original)
-    return [{ original, candidate, row, changes: changesBetween(original, candidate), issues: validatePart(state, candidate) }]
+    return [{ original, candidate, row, changes: changesBetween(original, candidate), issues: [...(validate?.(candidate, original, withEdits) ?? []), ...validatePart(state, candidate)] }]
   })
   const issueByCell: Record<string, string> = {}
   const reasonByCell = new Map<string, ReasonItem>()
@@ -193,7 +201,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
     const { partId, column: columnKey } = splitKey(key)
     const part = partById(partId)
     const column = columnByKey(columnKey)
-    return !!part && !!column && canEdit(column, candidateOf(part))
+    return !!part && !!column && canEdit(column, candidateOf(part), part)
   }
   const editablePoint = ({ row, column }: GridPoint) => !!rows[row] && !!columns[column] && editableAt(cellKey(rows[row].id, columns[column].key))
   const position = (key: string | null) => {
@@ -270,7 +278,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
     if (!original || !column) return
     const candidate = candidateOf(original)
     // Locked cells explain themselves in their tooltip; editing them is simply unavailable.
-    if (!canEdit(column, candidate)) return
+    if (!canEdit(column, candidate, original)) return
     setActive(key)
     if (column.kind === 'file') {
       cellElement(key)?.querySelector<HTMLInputElement>('input[type=file]')?.click()
@@ -519,20 +527,28 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
     if (summary.reasonItems.length && !reason.trim()) { notify('error', 'Enter a reason for these corrections.'); return }
     const resets = pendingRows.filter(({ original, candidate }) => candidate.ppc.route !== original.ppc.route && hadDownstreamWork(original))
     if (resets.length && !window.confirm(`Changing the route clears quotation, order, material, or assignment details on ${resets.map((row) => row.original.partNo).join(', ')}. The old actions remain in history. Continue?`)) return
+    // A chosen vendor stays until the Director cancels it, so one confirm covers every vendor this save chooses.
+    const choices = pendingRows.flatMap(({ original, candidate }) => {
+      const code = chosenVendor(candidate)
+      return code && code !== chosenVendor(original) ? [`${state.vendors.find((vendor) => vendor.code === code)?.name ?? code} for ${original.partNo}`] : []
+    })
+    if (choices.length && !window.confirm(choices.length === 1
+      ? `Choosing ${choices[0]} locks it; only the Director can cancel.`
+      : `Choosing these vendors locks the parts; only the Director can cancel:\n${choices.join('\n')}`)) return
     setSaving(true)
     try {
       const saveReason = reasonItems.length ? reason.trim() : ''
-      const candidates: Part[] = []
-      for (const { candidate, row } of pendingRows) {
-        let part = candidate
-        for (const column of allColumns) {
-          const value = row[column.key]
-            if (value instanceof File && column.attach && column.fileType) {
-              const uploaded = await uploadServerAttachment(part.id, column.fileType, value, saveReason, part.revision ?? 0)
-              part = { ...column.attach(part, uploaded.attachment), revision: uploaded.revision }
-            }
-        }
-        candidates.push(part)
+      // The Designer's files upload one by one before the text save. Everything is checked first, so a bad file
+      // or reason never leaves a save half done.
+      const uploads = pendingUploads(pendingRows, allColumns)
+      const problem = (sheet === 'Designer' && saveReason ? reasonIssue(saveReason) : undefined) ?? await firstUploadIssue(uploads)
+      if (problem) { notify('error', problem); return }
+      const { parts: candidates, saved, error } = await uploadAll(pendingRows.map((item) => item.candidate), uploads, allColumns, (item, part) => uploadServerAttachment(part.id, item.type, item.file, saveReason, part.revision ?? 0))
+      if (error) {
+        // Files stored before the failure stay stored: drop them from the draft and reload so revisions match.
+        if (saved.length) { setPatches(sheet, withoutSaved(patches, saved)); await refresh().catch(() => undefined) }
+        notify('error', `${error instanceof Error ? error.message : 'The selected file could not be saved.'}${saved.length ? ` Saved: ${savedSummary(saved)}. Your other edits are still pending.` : ''}`)
+        return
       }
       const cellNotes: Record<string, Record<string, string>> = {}
       for (const item of reasonItems) {
@@ -543,12 +559,12 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns }: S
         if (!note || !item.owned || !column || !part) continue
         cellNotes[partId] = { ...cellNotes[partId], [fieldOf(column, candidateOf(part))]: note }
       }
-      if (await saveParts(candidates, saveReason, cellNotes, user)) {
+      if (await saveParts(candidates, saveReason, cellNotes, user, savedSummary(saved))) {
         notify('success', `${summary.cells} edited ${summary.cells === 1 ? 'cell' : 'cells'} saved as one sheet update.`)
         clearPatches(sheet)
         setReason('')
         setNotes({})
-      }
+      } else if (saved.length) setPatches(sheet, withoutSaved(patches, saved))
     } catch (error) {
       notify('error', error instanceof Error ? error.message : 'The selected file could not be saved.')
     } finally {

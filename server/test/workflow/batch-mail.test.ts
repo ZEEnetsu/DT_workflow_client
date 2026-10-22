@@ -19,7 +19,7 @@ vi.mock('../../src/modules/workflow/infrastructure/private-files.js', () => ({
   },
 }))
 const apps: Awaited<ReturnType<typeof testApp>>['app'][] = []
-afterEach(async () => { await Promise.all(apps.splice(0).map((app) => app.close())) })
+afterEach(async () => { vi.useRealTimers(); await Promise.all(apps.splice(0).map((app) => app.close())) })
 
 function part(n: number, vendors = ['VEN-001'], machineCode = '5069'): PartRecord {
   return { id: `part-${machineCode}-${n}`, machineCode, kind: 'MFG', partNo: `${machineCode}-00${n > 3 ? 2 : 1}-00${n}`, partName: `Mounting plate ${n}`, assemblyName: n > 3 ? 'Head' : 'Base', priority: 'Normal', quantity: n, material: 'EN8', hardening: '', surfaceTreatment: '', drawnBy: 'Designer', revision: 1, drawing: { id: `pdf-${n}`, name: `plate-${n}.pdf`, type: 'PDF', attachedAt: '2026-10-01' }, ppc: { route: 'Vendor', vendor: { selectedVendorCodes: vendors, rfqSubject: 'CUSTOM SUBJECT', rfqBody: 'CUSTOM BODY', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' } } }
@@ -74,24 +74,52 @@ describe('combined vendor mail', () => {
     expect(orders[0].text).toContain('as agreed')
   })
 
+  it('sends a direct order without a price as quantities only, for the whole PO, and stores no order total', async () => {
+    const unpriced = (n: number) => { const value = directPart(n); (value.ppc.vendor as { quotes: { price: string }[] }).quotes[0].price = ''; return value }
+    // An RFQ winner without its quoted price is still skipped.
+    const rfq = orderPart(4, 'VEN-002'); (rfq.ppc.vendor as { quotes: { price: string }[] }).quotes[0].price = ''
+    const test = await setup([directPart(1), unpriced(2), unpriced(3), rfq])
+    const single = await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: unpriced(3).id } })
+    expect(single.json().results[0].ok).toBe(true)
+    expect(test.mailer.sent[0].text).not.toContain('₹')
+    expect(test.database.getState().emails[0]).not.toHaveProperty('orderTotal')
+    const bulk = (await test.request('order')).json()
+    expect(bulk.skippedPartIds).toEqual([rfq.id])
+    expect(bulk.results.flatMap((result: { partIds: string[] }) => result.partIds).sort()).toEqual([directPart(1).id, unpriced(2).id])
+    // One unpriced line hides every price on that PO, the priced line's included.
+    const combined = test.mailer.sent[1]
+    for (const word of ['₹', 'Unit price', 'Order total']) expect(combined.text).not.toContain(word)
+    expect(combined.text).toContain('Total quantity: 3')
+    const email = test.database.getState().emails[0]
+    expect(email).toMatchObject({ kind: 'ORDER', lines: [{ partNo: directPart(1).partNo, quantity: 1 }, { partNo: unpriced(2).partNo, quantity: 2 }] })
+    expect(email).not.toHaveProperty('orderTotal')
+    expect((email.lines as { price?: string }[]).some((line) => line.price)).toBe(false)
+  })
+
   const yy = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: '2-digit' }).format(new Date())
 
-  it('numbers purchase orders in sequence across bulk and single sends, keeping a number through a failed single send', async () => {
+  it('numbers purchase orders in sequence across bulk and single sends, keeping a number through a rejected single send', async () => {
     const test = await setup([orderPart(1), orderPart(2, 'VEN-002'), orderPart(3, 'VEN-003')])
-    // Single order for part 3: the first attempt fails, the retry keeps the same number.
+    // Single order for part 3: the provider refuses the first attempt, the retry keeps the same number.
     const vendor3 = String(test.database.getState().vendors.find((vendor) => vendor.code === 'VEN-003')!.email)
-    test.mailer.failFor.add(vendor3)
+    const send = test.mailer.send.bind(test.mailer)
+    let reject = true
+    test.mailer.send = async (mail) => { if (mail.to === vendor3 && reject) throw Object.assign(new Error('550 5.1.1 rejected by smtp.internal:/srv/mail/queue'), { code: 400 }); return send(mail) }
     const single = (partId: string) => test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId } })
-    expect((await single(part(3).id)).json().results[0].ok).toBe(false)
-    expect(test.database.getState().poReservations).toEqual({ [part(3).id]: `PO-${yy}-00001` })
-    test.mailer.failFor.delete(vendor3)
+    const refused = await single(part(3).id)
+    // The person reads what to do; the provider's own words and paths stay in the server log.
+    expect(refused.json().results[0]).toMatchObject({ ok: false, status: 'failed', poNumber: `PO-${yy}-00001`, error: "The mail service refused this email. Check the vendor's email address, then try again." })
+    expect(refused.body).not.toContain('/srv/mail')
+    // The number is held by the failed email itself, not a separate reservation.
+    expect(test.database.getState().poReservations).toBeUndefined()
+    reject = false
     const sent = await single(part(3).id)
     expect(sent.json().poNumber).toBe(`PO-${yy}-00001`)
     expect(test.mailer.sent[0].subject).toContain(`PO-${yy}-00001`)
     const state = test.database.getState()
     expect((state.parts[2].ppc.vendor as { poNumber: string }).poNumber).toBe(`PO-${yy}-00001`)
     expect(state.emails[0].poNumber).toBe(`PO-${yy}-00001`)
-    expect(state.poReservations).toEqual({})
+    expect(state.poReservations).toBeUndefined()
     // The bulk send continues the count: one PO per winning vendor.
     const bulk = (await test.request('order')).json().results.map((result: { poNumber: string }) => result.poNumber).sort()
     expect(bulk).toEqual([`PO-${yy}-00002`, `PO-${yy}-00003`])
@@ -102,7 +130,7 @@ describe('combined vendor mail', () => {
     const value = sourcing === 'Direct' ? directPart(n) : part(n)
     value.quantity = 5
     value.ppc.vendor = { ...(value.ppc.vendor as object), orderQty, reorder: { lotIds: ['lot-1'], startedAt: '2026-10-10T00:00:00Z', startedBy: 'ppc user' } }
-    value.ppc.vendorHistory = [{ flow: { ...(orderPart(n).ppc.vendor as object), poNumber: `PO-${yy}-00001`, orderSentAt: '2026-10-02T00:00:00Z', orderDate: '2026-10-02', deliveryStatus: 'Delivered', orderQty: 5 }, archivedAt: '2026-10-10T00:00:00Z', archivedBy: 'ppc user', reason: 'Quality reject' }]
+    value.ppc.vendorHistory = [{ flow: { ...(orderPart(n).ppc.vendor as object), poNumber: `PO-${yy}-00001`, orderSentAt: '2026-10-02T00:00:00Z', orderDate: '2026-10-02', deliveryStatus: 'Received', orderQty: 5 }, archivedAt: '2026-10-10T00:00:00Z', archivedBy: 'ppc user', reason: 'Quality reject' }]
     return value
   }
   const year = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format(new Date()))
@@ -291,6 +319,23 @@ describe('combined vendor mail', () => {
     expect(events[0].changes).toEqual([{ field: 'Order sent', before: null, after: `${numbers[0]} · ${email.vendorName}` }])
   })
 
+  it('dates a sent purchase order with the India day it went out', async () => {
+    // 01:30 on 22 Oct in India is still 21 Oct in UTC.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-21T20:00:00Z'))
+    const test = await setup([orderPart(1)])
+    expect((await test.request('order')).statusCode).toBe(200)
+    expect(test.database.getState().parts[0].ppc.vendor).toMatchObject({ orderDate: '2026-10-22', deliveryStatus: 'Ordered' })
+  })
+
+  it('dates a single purchase order with the India day it went out', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-21T20:00:00Z'))
+    const test = await setup([orderPart(1)])
+    expect((await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: orderPart(1).id } })).statusCode).toBe(200)
+    expect(test.database.getState().parts[0].ppc.vendor).toMatchObject({ orderDate: '2026-10-22', deliveryStatus: 'Ordered' })
+  })
+
   it('skips orders without priced RFQs or delivery dates and retains them as pending', async () => {
     const missing = orderPart(2); (missing.ppc.vendor as { quotes: { expectedDate: string }[] }).quotes[0].expectedDate = ''
     const test = await setup([orderPart(1), missing])
@@ -340,9 +385,12 @@ describe('combined vendor mail', () => {
     expect(first.json().results[0].status).toBe('uncertain')
     const retry = await test.request()
     expect(retry.json().results[0].status).toBe('uncertain')
+    // A row's Send goes through the same dispatch: it reports the uncertain email instead of sending another.
     const individual = await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: part(1).id } })
-    expect(individual.statusCode).toBe(409)
+    expect(individual.statusCode).toBe(200)
+    expect(individual.json().results).toMatchObject([{ dispatchId: first.json().results[0].dispatchId, ok: false, status: 'uncertain' }])
     expect(test.database.getState().emails).toHaveLength(0)
+    expect(test.database.getDispatches()).toHaveLength(1)
   })
 
   it('shares only relevant links and preserves separate vendor groups under a test redirect', async () => {
@@ -428,28 +476,36 @@ describe('combined vendor mail', () => {
     expect(test.database.getDispatches().find((dispatch) => dispatch.status === 'superseded')?.data).toMatchObject({ lines: [{ partId: part(1).id }] })
   })
 
-  it('waits for delivery before applying a concurrent design edit, then tells PPC the sent part changed', async () => {
+  it('never holds the workflow lock while the mail service answers; the parts being sent wait for the outcome', async () => {
     const value = part(1)
-    const test = await setup([value])
+    const test = await setup([value, part(2)])
     let finish!: () => void
     let started!: () => void
     const entered = new Promise<void>((resolve) => { started = resolve })
     const wait = new Promise<void>((resolve) => { finish = resolve })
     const send = test.mailer.send.bind(test.mailer)
     test.mailer.send = async (mail) => { started(); await wait; return send(mail) }
-    const sending = test.request()
+    const sending = test.request('rfq', randomUUID(), [part(2).id])
     await entered
+    // Another part saves while the email is with the mail service.
+    const workspace = (await test.app.inject({ url: '/api/workspace', headers: test.headers })).json()
+    const other = workspace.parts.find((item: PartRecord) => item.id === part(2).id)
+    other.ppc.vendor.selectedVendorCodes = ['VEN-001', 'VEN-002']
+    expect((await test.app.inject({ method: 'POST', url: '/api/parts/batch', headers: test.headers, payload: { sheet: 'Quotation', parts: [other], reason: '' } })).statusCode).toBe(200)
+    // The part in the email keeps its terms until the send settles.
+    const mine = workspace.parts.find((item: PartRecord) => item.id === value.id)
+    mine.ppc.vendor.selectedVendorCodes = ['VEN-001', 'VEN-003']
+    const blocked = await test.app.inject({ method: 'POST', url: '/api/parts/batch', headers: test.headers, payload: { sheet: 'Quotation', parts: [mine], reason: '' } })
+    expect([blocked.statusCode, blocked.json().error]).toEqual([409, `An email with ${value.partNo} is being sent, or its delivery is uncertain. Wait for the result, or settle it after checking the sending mailbox, then save again.`])
+    // The Designer's edit is not held up either; the vendor got the earlier design, so PPC is told after the send.
     const updated = { ...value, partName: 'Changed while sending' }
-    let completed = false
-    const edit = test.app.inject({ method: 'POST', url: '/api/parts/batch', headers: await signIn(test.app, 'designer'), payload: { sheet: 'Designer', parts: [updated], reason: 'Correct part name' } }).then((response) => { completed = true; return response })
-    await new Promise((resolve) => setTimeout(resolve, 25))
-    expect(completed).toBe(false)
+    expect((await test.app.inject({ method: 'POST', url: '/api/parts/batch', headers: await signIn(test.app, 'designer'), payload: { sheet: 'Designer', parts: [updated], reason: 'Correct part name' } })).statusCode).toBe(200)
+    expect(test.mailer.sent).toHaveLength(0)
     finish()
-    expect((await sending).statusCode).toBe(200)
-    // The Designer edits the model's part, which the send did not touch; the change reaches the order after it.
-    expect((await edit).statusCode).toBe(200)
-    expect(test.database.getState().parts[0].partName).toBe('Changed while sending')
-    expect(test.database.getNotifications().filter((notice) => notice.type === 'design-changed')).toMatchObject([{ role: 'ppc', body: expect.stringContaining('after the RFQ or purchase order went out') }])
+    expect((await sending).json().results).toMatchObject([{ ok: true, status: 'sent', partIds: [value.id] }])
+    expect(test.mailer.sent[0].text).toContain('Mounting plate 1')
+    expect(test.database.getState().parts[0]).toMatchObject({ partName: 'Changed while sending', ppc: { vendor: { rfqSentTo: { 'VEN-001': expect.any(String) } } } })
+    expect(test.database.getNotifications().filter((notice) => notice.type === 'design-changed')).toMatchObject([{ role: 'ppc', body: expect.stringContaining(`designer user changed 1 part (${value.partNo}) after the RFQ or purchase order went out`) }])
   })
 
   it('continues other vendor groups after a file-sharing failure and retries only the failed group', async () => {
@@ -517,5 +573,53 @@ describe('combined vendor mail', () => {
     expect(test.mailer.sent).toHaveLength(1)
     expect(test.database.getState().emails).toHaveLength(1)
     expect(test.database.getState().audit[0].reason).toBe('RFQ confirmed sent after mailbox review')
+  })
+  it("retries a failed combined PO whole from one row's Send, under its number, and never resends a sent one", async () => {
+    const test = await setup([directPart(1), directPart(2), directPart(3)])
+    const send = test.mailer.send.bind(test.mailer)
+    test.mailer.send = async () => { throw Object.assign(new Error('Rejected'), { code: 400 }) }
+    // A direct order of three parts: one PO, refused by the provider.
+    const first = (await test.app.inject({ method: 'POST', url: '/api/mail/order/batch', headers: test.headers, payload: { machineCode: '5069', requestId: randomUUID(), excludedPartIds: [], onlyPartIds: [directPart(1).id, directPart(2).id, directPart(3).id] } })).json()
+    expect(first.results).toMatchObject([{ ok: false, status: 'failed', poNumber: `PO-${yy}-00001` }])
+    test.mailer.send = send
+    // Retry on one row sends that same PO, with all three lines.
+    const retry = await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: directPart(2).id, requestId: randomUUID() } })
+    expect(retry.json()).toMatchObject({ poNumber: `PO-${yy}-00001`, results: [{ ok: true, status: 'sent', dispatchId: first.results[0].dispatchId }] })
+    expect(retry.json().results[0].partIds.sort()).toEqual([directPart(1).id, directPart(2).id, directPart(3).id])
+    expect(test.mailer.sent).toHaveLength(1)
+    expect(test.database.getState().parts.map((item) => (item.ppc.vendor as { poNumber?: string }).poNumber)).toEqual([`PO-${yy}-00001`, `PO-${yy}-00001`, `PO-${yy}-00001`])
+    // A replayed request reports the outcome instead of sending again.
+    expect((await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: directPart(2).id } })).json().error).toBe('The order was already sent.')
+    expect(test.mailer.sent).toHaveLength(1)
+  })
+
+  it('sends one email for concurrent clicks on a row and replays its outcome for the same request', async () => {
+    const test = await setup([orderPart(1)])
+    const requestId = randomUUID()
+    const click = () => test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: part(1).id, requestId } })
+    const responses = await Promise.all([click(), click()])
+    expect(responses.map((response) => response.json().results[0].status)).toEqual(['sent', 'sent'])
+    expect(test.mailer.sent).toHaveLength(1)
+    expect(test.database.getState().emails).toHaveLength(1)
+  })
+
+  it('uses up a number an older single send held for the part, and clears it once the order goes out', async () => {
+    const test = await setup([orderPart(1), orderPart(2, 'VEN-002')])
+    test.database.setState({ ...test.database.getState(), poReservations: { [part(1).id]: 'PO-26-00042', other: 'PO-26-00043' } })
+    const results = (await test.request('order')).json().results.map((result: { poNumber: string; partIds: string[] }) => [result.partIds[0], result.poNumber])
+    expect(results).toEqual([[part(1).id, 'PO-26-00042'], [part(2).id, `PO-${yy}-00001`]])
+    expect(test.database.getState().poReservations).toEqual({ other: 'PO-26-00043' })
+  })
+
+  it('reports a storage failure in plain words, without server paths or the provider reply', async () => {
+    const test = await setup([part(1)])
+    const ensure = test.drive.ensureFile.bind(test.drive)
+    test.drive.ensureFile = async () => { throw new Error("EACCES: permission denied, open 'C:\\srv\\outbox\\files\\drawing.pdf'") }
+    const failed = await test.request()
+    expect(failed.json().results).toMatchObject([{ ok: false, status: 'failed', error: 'Could not store the drawing for the email. Try again.' }])
+    expect(failed.body).not.toContain('EACCES')
+    expect(failed.body).not.toContain('outbox')
+    test.drive.ensureFile = ensure
+    expect((await test.request()).json().results).toMatchObject([{ ok: true, status: 'sent' }])
   })
 })

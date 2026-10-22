@@ -1,4 +1,5 @@
-import type { ArchivedOrder, DeliveryStatus, EmailLog, Priority, Vendor } from '../../domain/types'
+import type { DeliveryStage } from '../../domain/receiving'
+import type { ArchivedOrder, EmailLog, Priority, Vendor } from '../../domain/types'
 import type { VendorCategory, VendorMachine } from '../../domain/vendor-fields'
 export interface VendorEvent {
   id: string; vendorCode: string; actor: string; role?: string; at: string; reason: string
@@ -40,9 +41,17 @@ export interface VendorPartActivity {
   quote?: { price: string; expectedDate: string }
   /** This vendor won; `otherWinner` means another vendor was chosen. */
   winner: boolean; otherWinner: boolean; winnerChosenAt?: string
-  poNumber?: string; orderSentAt?: string; deliveryStatus?: DeliveryStatus
-  /** An earlier order of the part, kept for history after a re-order replaced it. */
+  poNumber?: string; orderSentAt?: string
+  /** A sent order's receiving stage on the server's today: Ordered, Delayed or Received. */
+  deliveryStage?: DeliveryStage
+  /** A sent order's due day: PPC's revised day (`revisedDate`) when the vendor warned of a delay, else the quote's. */
+  dueDate?: string; revisedDate?: string
+  /** The India day PPC marked the order Received. */
+  receivedDate?: string
+  /** An earlier order of the part, kept for history after a re-order replaced it or the Director cancelled it. */
   archived?: boolean; archivedAt?: string; archiveReason?: ArchivedOrder['reason']
+  /** The Director cancelled this vendor's order (or RFQ) on that archived order. */
+  cancelled?: boolean
 }
 export interface VendorProfileData { vendor: Vendor; parts: VendorPartActivity[]; emails: EmailLog[]; history: VendorEvent[] }
 /** The same profile for PPC and the Director; history is filled only for the Director. */

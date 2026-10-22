@@ -1,5 +1,5 @@
 import { tw } from "../shared/styles/classes";
-import { orderLabel } from '../domain/orders'
+import { batchLine } from '../domain/batches'
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -16,6 +16,7 @@ import {
   Building2,
   ChevronRight,
   Factory,
+  Layers3,
   LayoutGrid,
   Moon,
   PanelLeftClose,
@@ -30,7 +31,7 @@ import { DirectorVendorsPage } from '../features/director/Vendors';
 import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
 import { PpcPage } from "../features/ppc/Ppc";
-import { DeliveriesPage } from "../features/ppc/Deliveries";
+import { ReceivingPage } from "../features/ppc/Receiving";
 import { MachiningPage } from "../features/ppc/Machining";
 import { QuotationPage } from "../features/ppc/Quotations";
 import { OrderPage } from "../features/ppc/Orders";
@@ -43,6 +44,7 @@ import { NotificationBell } from "../features/notifications/NotificationBell";
 import { MigrationPage } from "../features/setup/Migration";
 import { QualityPage } from "../features/quality/QualityPage";
 import { AssemblyPage } from "../features/assembly/AssemblyPage";
+import { AllBatchesPage } from "../features/batches/AllBatchesPage";
 import { istToday } from "../domain/days";
 import { ppcNavCounts } from "../domain/ppc-stages";
 import { useAuth, type Role } from "../state/auth";
@@ -121,6 +123,8 @@ function SessionApp() {
 function NoPublishedMachine() { return <section className={tw('surface') + ' p-10 text-center'}><Factory size={32} className="mx-auto mb-4 text-accent" /><h1 className="text-xl font-bold">Waiting for a published project</h1><p className="mt-3 text-sm text-muted">The Director creates and publishes the machine first. Designer can then import its MFG and STD lists.</p></section> }
 
 function BlankWorkspace() { return <div className="min-h-full" aria-label="Empty workspace" /> }
+/** A renamed page: old links (and saved notices) land on the new path with their query and hash intact. */
+function MovedTo({ to }: { to: string }) { const { search, hash } = useLocation(); return <Navigate to={{ pathname: to, search, hash }} replace /> }
 
 function WorkspaceApp() {
   const { profile, has } = useAuth();
@@ -140,16 +144,18 @@ function WorkspaceApp() {
   const [ppcOpen, setPpcOpen] = useState(inPpc);
   const blankSection = blankRoles.find(({ role }) => location.pathname === `/${role}`)?.label;
   const ppcPage = inPpc ? ppcPageOf(location.pathname) : undefined;
-  const section = location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
+  const onBatches = location.pathname === "/batches";
+  const section = location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
     ? "Designer"
     : ppcPage?.item.label ?? "Production planning");
 
   // Breadcrumb: Workspace › role area › (PPC stage ›) page, with the page's own sidebar icon.
   const area = inPpc ? "PPC" : isDesigner ? "Designer" : location.pathname.startsWith("/director") ? "Director" : undefined;
   const crumb = location.pathname.startsWith("/director/vendors") ? "Vendor directory" : section;
-  const SectionIcon = ppcPage?.item.icon ?? { "Vendor directory": Building2, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench }[crumb] ?? ShieldCheck;
-  // Quality returns covers every active machine, so the machine picker steps aside there.
-  const allMachines = location.pathname === "/ppc/quality-returns";
+  const SectionIcon = ppcPage?.item.icon ?? { "Vendor directory": Building2, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
+  // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
+  const allMachines = location.pathname === "/ppc/quality-returns" || onBatches;
+  const selectedBatch = state.machines.find((machine) => machine.code === state.selectedMachineCode);
   // The bar sits on the page colour; once the page scrolls it gains an edge so content slides under cleanly.
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => setScrolled(false), [location.pathname]);
@@ -242,8 +248,8 @@ function WorkspaceApp() {
             <Factory size={18} />
           </div>
           <div>
-            <span>{scope === 'model' ? 'MODEL' : 'ORDER'}</span>
-            <strong>{!state.selectedMachineCode ? '—' : scope === 'model' ? state.selectedMachineCode : orderLabel(state.selectedMachineCode)}</strong>
+            <span>{scope === 'model' ? 'MODEL' : 'BATCH'}</span>
+            <strong title={selectedBatch && scope !== 'model' ? batchLine(selectedBatch).text : undefined}>{!state.selectedMachineCode ? '—' : scope === 'model' || !selectedBatch ? state.selectedMachineCode : batchLine(selectedBatch).text}</strong>
           </div>
         </div>}
         <div
@@ -343,7 +349,8 @@ function WorkspaceApp() {
             <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />
-            <Route path="/ppc/deliveries" element={canPpc ? (state.machines.length ? <DeliveriesPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/receiving" element={canPpc ? (state.machines.length ? <ReceivingPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/deliveries" element={<MovedTo to="/ppc/receiving" />} />
             <Route path="/ppc/machining" element={canPpc ? (state.machines.length ? <MachiningPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/quality-returns" element={has('quality.returns:write') ? (state.machines.length ? <QualityReturnsPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/vendors" element={canPpc ? <VendorListPage /> : <AccessDenied />} />
@@ -351,6 +358,7 @@ function WorkspaceApp() {
             <Route path="/ppc/machinists" element={has('machinists:read') ? <MachinistsPage /> : <AccessDenied />} />
             <Route path="/quality" element={has('quality:read') ? <QualityPage /> : <AccessDenied />} />
             <Route path="/assembly" element={has('assembly:read') ? <AssemblyPage /> : <AccessDenied />} />
+            <Route path="/batches" element={has('parts:read') || has('quality:read') || has('assembly:read') ? <AllBatchesPage /> : <AccessDenied />} />
             {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={profile?.user.roles.includes(role) ? <BlankWorkspace /> : <AccessDenied />} />)}
             <Route path="/setup/migrate" element={has('legacy:migrate') ? <MigrationPage /> : <AccessDenied />} />
             <Route

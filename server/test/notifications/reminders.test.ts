@@ -55,16 +55,22 @@ describe('reminder rules', () => {
   })
 
   it('flags late vendor deliveries and late raw material the day after they were due', () => {
-    const ordered = (expectedDate: string, deliveryStatus = 'Ordered') => vendor({ rfqSentTo: { 'VEN-001': '2026-10-01T00:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '100', expectedDate }], winningVendorCode: 'VEN-001', orderSentAt: '2026-10-02T00:00:00Z', deliveryStatus })
+    const ordered = (expectedDate: string, deliveryStatus = 'Ordered', extra = {}) => vendor({ rfqSentTo: { 'VEN-001': '2026-10-01T00:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '100', expectedDate }], winningVendorCode: 'VEN-001', orderSentAt: '2026-10-02T00:00:00Z', deliveryStatus, ...extra })
     expect(keys(state([part(1, ordered('2026-10-12'))]))).toEqual([])
     expect(keys(state([part(1, ordered('2026-10-11'))]))).toEqual(['delivery-late:5069:VEN-001'])
-    expect(keys(state([part(1, ordered('2026-10-01', 'Delivered'))]))).toEqual([])
+    expect(keys(state([part(1, ordered('2026-10-01', 'Received'))]))).toEqual([])
+    // A revised day the vendor gave replaces the agreed one.
+    expect(keys(state([part(1, ordered('2026-10-01', 'Ordered', { revisedDate: '2026-10-12' }))]))).toEqual([])
+    const [revised] = openReminders(state([part(1, ordered('2026-10-20', 'Ordered', { revisedDate: '2026-10-11' }))]), [], NOW)
+    expect(revised).toMatchObject({ dedupeKey: 'delivery-late:5069:VEN-001', body: '5069 · #1 · Bolt Press: 1 part (5069-001-001) due 11 Oct and not yet received.' })
+    // An unreadable revised day falls back to the agreed one, as Receiving judges Delayed.
+    expect(keys(state([part(1, ordered('2026-10-11', 'Ordered', { revisedDate: '2026-13-01' }))]))).toEqual(['delivery-late:5069:VEN-001'])
     const material = (status: string, expectedDate: string) => ({ route: 'In-house', material: { supplier: '', price: '', orderDate: '', expectedDate, status, assignedMachinist: '' } })
     expect(keys(state([part(1, material('Ordered', '2026-10-11'))]))).toEqual(['material-late:5069'])
     expect(keys(state([part(1, material('Received', '2026-10-01'))]))).toEqual([])
-    // Each opens the PPC page where that work is done: Deliveries and In-house machining.
+    // Each opens the PPC page where that work is done: Receiving and In-house machining.
     const links = openReminders(state([part(1, ordered('2026-10-11')), part(2, material('Ordered', '2026-10-11'))]), [], NOW).map((notice) => [notice.type, notice.link])
-    expect(links).toEqual(expect.arrayContaining([['delivery-late', '/ppc/deliveries'], ['material-late', '/ppc/machining']]))
+    expect(links).toEqual(expect.arrayContaining([['delivery-late', '/ppc/receiving'], ['material-late', '/ppc/machining']]))
   })
 
   it('reminds Designer about lists and drawings from the third day after publishing', () => {
@@ -86,12 +92,12 @@ describe('reminder rules', () => {
   it('reminds Quality about delivered lots still uninspected from the next India day', () => {
     const lot = (id: string, deliveredAt: string, extra: Record<string, unknown> = {}) => ({ id, round: 1, source: 'Delivery' as const, qty: 1, deliveredAt, deliveredBy: 'PPC', ...extra })
     const inspected = { counts: { ok: 1, rework: 0, reject: 0 }, findings: {}, at: '2026-10-11T06:00:00Z', by: 'Quality', byId: 'q' }
-    const delivered = (n: number, lots: ReturnType<typeof lot>[]) => part(n, vendor({ deliveryStatus: 'Delivered' }), { quality: { revision: 1, lots, reworks: [], issues: [] } })
+    const delivered = (n: number, lots: ReturnType<typeof lot>[]) => part(n, vendor({ deliveryStatus: 'Received' }), { quality: { revision: 1, lots, reworks: [], issues: [] } })
     // 23:00 IST on 11 Oct is already a day old on 12 Oct.
     const parts = [delivered(1, [lot('l1', '2026-10-11T17:30:00Z')]), delivered(2, [lot('l2', '2026-10-10T05:00:00Z'), lot('l3', '2026-10-11T05:00:00Z')])]
     expect(openReminders(state(parts), [], NOW)).toMatchObject([{
       role: 'quality', kind: 'reminder', type: 'inspect-overdue', severity: 'warning', link: '/quality', machineCode: '5069', dedupeKey: 'inspect-overdue:5069',
-      title: 'Inspection overdue', body: '5069 · #1 · Bolt Press: 2 parts (5069-001-001, 5069-001-002) delivered 10 Oct and not yet inspected.',
+      title: 'Inspection overdue', body: '5069 · #1 · Bolt Press: 2 parts (5069-001-001, 5069-001-002) received 10 Oct and not yet inspected.',
     }])
     // Delivered today, inspected or withdrawn lots do not count; neither do inactive projects.
     expect(keys(state([delivered(1, [lot('l1', '2026-10-12T01:00:00Z')])]))).toEqual([])
@@ -112,6 +118,21 @@ describe('reminder rules', () => {
       { role: 'ppc', dedupeKey: 'mail:d1', link: '/ppc/orders', title: 'Check the mailbox: Purchase order PO-26-00004 to Apex Precision may not have gone out' },
       { role: 'ppc', dedupeKey: 'mail:d2', link: '/ppc/quotations', title: 'RFQ email to Apex Precision failed', body: '5069 · #1 · 1 part. Retry with Send all pending RFQs.' },
     ])
+  })
+
+  it('tells the Director and PPC when a cancellation email did not go out', () => {
+    const dispatches = [
+      { id: 'c1', machineCode: '5069-2', kind: 'CANCEL' as const, vendorName: 'Apex Precision', status: 'failed', parts: 2, poNumber: 'PO-26-00004' },
+      { id: 'c2', machineCode: '5069', kind: 'WITHDRAW' as const, vendorName: 'Apex Precision', status: 'uncertain', parts: 1 },
+    ]
+    const notices = openReminders(state([]), dispatches, NOW)
+    expect(notices.map((notice) => [notice.role, notice.dedupeKey, notice.link])).toEqual([
+      ['director', 'mail:c1', '/director/projects/5069-2'], ['ppc', 'mail:c1', '/ppc/receiving'],
+      ['director', 'mail:c2', '/director/projects/5069'], ['ppc', 'mail:c2', '/ppc/receiving'],
+    ])
+    expect(notices[0]).toMatchObject({ severity: 'danger', title: 'Cancellation email for PO-26-00004 to Apex Precision not sent', body: '5069 · #2 · 2 parts. The cancellation took effect; the vendor has not been told yet. Retry under Vendor orders.' })
+    expect(notices[1].body).toContain('Retry from the Cancelled tab.')
+    expect(notices[2].title).toBe('Check the mailbox: RFQ withdrawal email to Apex Precision may not have gone out')
   })
 })
 

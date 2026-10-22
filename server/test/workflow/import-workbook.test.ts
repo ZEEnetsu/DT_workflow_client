@@ -61,8 +61,8 @@ describe('reviewed workbook parsing', () => {
   })
 
   it('rejects renamed content and unsupported extensions', async () => {
-    await expect(parseWorkbook(book('STD', [core]), 'std.xls', 'STD', '5069')).rejects.toThrow(/does not match/)
-    await expect(parseWorkbook(book('STD', [core]), 'std.xlsm', 'STD', '5069')).rejects.toThrow(/Only .xlsx and .xls/)
+    await expect(parseWorkbook(book('STD', [core]), 'std.xls', 'STD', '5069')).rejects.toThrow('This file is not a readable Excel workbook (.xlsx).')
+    await expect(parseWorkbook(book('STD', [core]), 'std.xlsm', 'STD', '5069')).rejects.toThrow('Choose a .xlsx or .xls file.')
   })
 
   it('reports missing values, duplicate numbers, and formula cells by row', async () => {
@@ -77,5 +77,87 @@ describe('reviewed workbook parsing', () => {
     const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, sheet, 'STD')
     const formula = await parseWorkbook(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'std.xlsx', 'STD', '5069')
     expect(formula.issues.some((issue) => issue.row === 2 && issue.column === 'Quantity' && /Formula/.test(issue.message))).toBe(true)
+  })
+
+  it('stores every cell cleaned and the priority in its canonical spelling', async () => {
+    const parsed = await parseWorkbook(book('MFG', [
+      ['  5069-001-001 ', '  Base   plate ', 'Main  frame', 'urgent', '12', ' EN8 ', ' 45  HRC ', '', 'Priya'],
+      ['5069-001-002', 'Pin', 'Main frame', 'HIGH', 100_000, 'EN24', '', '', ''],
+    ]), 'mfg.xlsx', 'MFG', '5069')
+    expect(parsed.issues).toEqual([])
+    expect(parsed.rows.map(({ part }) => part)).toMatchObject([
+      { partNo: '5069-001-001', partName: 'Base plate', assemblyName: 'Main frame', priority: 'Urgent', quantity: 12, material: 'EN8', hardening: '45 HRC', drawnBy: 'Priya' },
+      { partNo: '5069-001-002', priority: 'High', quantity: 100_000 },
+    ])
+  })
+
+  it('refuses hidden characters, overlong text and text without letters or digits, by row and column', async () => {
+    const parsed = await parseWorkbook(book('MFG', [
+      ['5069-001-001', 'Base​plate', 'Main frame', 'High', 1, 'EN8', '', '', ''],
+      ['5069-001-002', 'x'.repeat(121), 'y'.repeat(81), 'High', 1, 'z'.repeat(81), 'h'.repeat(81), 's'.repeat(81), 'd'.repeat(81)],
+      ['5069-001-003', 'Pin', 'Main frame', 'High', 1, '---', '', '', ''],
+      ['5069-001-004‮', 'Pin', 'Main frame', 'Normal​', 1, 'EN8', '', '', ''],
+    ]), 'mfg.xlsx', 'MFG', '5069')
+    expect(parsed.issues).toEqual([
+      { row: 2, column: 'Part name', message: 'Part name contains hidden characters. Retype it.' },
+      { row: 3, column: 'Part name', message: 'Part name can be at most 120 characters.' },
+      { row: 3, column: 'Assembly name', message: 'Assembly name can be at most 80 characters.' },
+      { row: 3, column: 'Material', message: 'Material can be at most 80 characters.' },
+      { row: 3, column: 'Hardening', message: 'Hardening can be at most 80 characters.' },
+      { row: 3, column: 'Surface treatment', message: 'Surface treatment can be at most 80 characters.' },
+      { row: 3, column: 'Drawn by', message: 'Drawn by can be at most 80 characters.' },
+      { row: 4, column: 'Material', message: 'Material needs letters or digits.' },
+      { row: 5, column: 'Part no.', message: 'Part no. contains hidden characters. Retype it.' },
+      { row: 5, column: 'Priority', message: 'Priority contains hidden characters. Retype it.' },
+    ])
+  })
+
+  it('takes whole quantities from 1 to 1,00,000 per machine, as numbers or digits', async () => {
+    const quantities: unknown[] = [0, 100_001, 2.5, '2.5', 'abc', '-3', true, '  ']
+    const parsed = await parseWorkbook(book('STD', quantities.map((quantity, index) => [`5069-001-00${index + 1}`, 'Pin', 'Main frame', 'High', quantity, 'EN8'])), 'std.xlsx', 'STD', '5069')
+    expect(parsed.issues.map(({ row, column, message }) => [row, column, message])).toEqual([
+      [2, 'Quantity', 'Quantity must be from 1 to 1,00,000.'],
+      [3, 'Quantity', 'Quantity must be from 1 to 1,00,000.'],
+      [4, 'Quantity', 'Quantity must be a whole number.'],
+      [5, 'Quantity', 'Quantity must be a whole number.'],
+      [6, 'Quantity', 'Quantity must be a whole number.'],
+      [7, 'Quantity', 'Quantity must be a whole number.'],
+      [8, 'Quantity', 'Quantity must be a whole number.'],
+      [9, 'Quantity', 'Quantity is required.'],
+    ])
+  })
+
+  it('accepts Urgent, High and Normal in any letter case only', async () => {
+    const parsed = await parseWorkbook(book('STD', [[...core.slice(0, 3), 'Low', ...core.slice(4)], ['5069-001-002', 'Pin', 'Main frame', '', 1, 'EN8']]), 'std.xlsx', 'STD', '5069')
+    expect(parsed.issues).toEqual([
+      { row: 2, column: 'Priority', message: 'Choose Urgent, High or Normal.' },
+      { row: 3, column: 'Priority', message: 'Priority is required.' },
+    ])
+  })
+
+  it('refuses merged cells, and hidden rows and columns that hold data', async () => {
+    const merged = XLSX.utils.aoa_to_sheet([[...HEADERS.STD], core, ['5069-001-002', 'Pin', '', 'High', 1, 'EN8']])
+    merged['!merges'] = [XLSX.utils.decode_range('C2:C3')]
+    const hidden = XLSX.utils.aoa_to_sheet([[...HEADERS.STD], core, ['5069-001-002', 'Pin', 'Main frame', 'High', 1, 'EN8'], [], ['', '', '', '', '', '']])
+    hidden['!rows'] = [{}, {}, { hidden: true }, { hidden: true }]
+    hidden['!cols'] = [{}, {}, {}, {}, {}, { hidden: true }]
+    const write = (sheet: XLSX.WorkSheet) => { const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, sheet, 'STD'); return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer }
+    const fromMerged = await parseWorkbook(write(merged), 'std.xlsx', 'STD', '5069')
+    expect(fromMerged.issues).toContainEqual({ row: 2, column: 'Assembly name', message: 'Merged cells (C2:C3) are not accepted. Unmerge them and fill each cell.' })
+    const fromHidden = await parseWorkbook(write(hidden), 'std.xlsx', 'STD', '5069')
+    // The empty hidden row is harmless; the hidden row and column with values are not.
+    expect(fromHidden.issues).toEqual([
+      { row: 1, column: 'Material', message: 'This column is hidden in Excel. Unhide it and check its values, or delete it.' },
+      { row: 3, column: 'Part no.', message: 'This row is hidden in Excel. Unhide it and check its values, or delete it.' },
+    ])
+  })
+
+  it('answers every unreadable file the same friendly way, never with parser text', async () => {
+    const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(200, 7)])
+    const ole = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(600, 1), Buffer.from('E\0n\0c\0r\0y\0p\0t\0e\0d\0P\0a\0c\0k\0a\0g\0e\0')])
+    const truncated = book('STD', [core]).subarray(0, 400)
+    for (const [content, name] of [[zip, 'parts.xlsx'], [ole, 'parts.xlsx'], [ole, 'parts.xls'], [truncated, 'parts.xlsx'], [Buffer.from('Part no.,Part name\n'), 'parts.xlsx']] as const) {
+      await expect(parseWorkbook(content, name, 'STD', '5069')).rejects.toThrow(/^This file is not a readable Excel workbook \(\.xlsx\)\.$/)
+    }
   })
 })

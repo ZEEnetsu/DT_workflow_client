@@ -25,8 +25,8 @@ export interface Sender {
 
 export interface OrderTerms {
   poNumber: string
-  /** Agreed price per piece, as quoted by the vendor. */
-  price: string
+  /** Agreed price per piece, as quoted by the vendor; a direct order may have none (quantities only). */
+  price?: string
   expectedDate: string
   quantity: number
 }
@@ -103,22 +103,27 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const items = single ? 'item' : 'items'
   const { accent, label } = THEME[kind]
   const esc = escapeHtml
-  const sorted = [...lines].sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
+  // One unpriced line makes the whole purchase order quantities only: no price, amount or total anywhere.
+  const priced = order && lines.every((line) => !!line.price?.trim())
+  const sorted = lines.map((line) => priced ? line : { ...line, price: undefined }).sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
   const totalQuantity = sorted.reduce((sum, line) => sum + line.part.quantity, 0)
   const amounts = sorted.map(lineAmount)
   const orderTotal = amounts.every((amount) => amount !== undefined) ? amounts.reduce<number>((sum, amount) => sum + amount!, 0) : undefined
-  const deliverBy = sorted.map((line) => line.expectedDate ?? '').filter(Boolean).sort().at(-1)
+  // One delivery day for the whole order heads it; lines due on different days each carry their own.
+  const days = [...new Set(sorted.map((line) => line.expectedDate ?? '').filter(Boolean))].sort()
+  const perLine = days.length > 1
+  const deliverBy = days.length === 1 ? longDate(days[0]) : perLine ? 'See each line' : '—'
   const model = vendorOrderLabel(machineCode)
   const documentNo = order ? poNumber ?? '' : `Model ${model}`
   const issued = dateFormat.format(date)
   const details: [string, string][] = order
-    ? [['PO date', issued], ['Model', model], ['Deliver by', deliverBy ? longDate(deliverBy) : '—'], ['Order total', orderTotal === undefined ? '—' : money(orderTotal)]]
+    ? [['PO date', issued], ['Model', model], ['Deliver by', deliverBy], priced ? ['Order total', orderTotal === undefined ? '—' : money(orderTotal)] : ['Total quantity', String(totalQuantity)]]
     : [['Date', issued], ['Model', model], ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
   const opening = order
     ? `Please supply the ${items} below in accordance with the linked drawings and the terms of this order.`
     : `We invite your quotation for the ${items} listed below.`
   const instructions = order
-    ? [`Please acknowledge this order by reply, confirming the delivery date.`, `Quote ${poNumber} on your invoice and delivery challan. Unit prices are per piece, as agreed.`]
+    ? [`Please acknowledge this order by reply, confirming the delivery date.`, `Quote ${poNumber} on your invoice and delivery challan.${priced ? ' Unit prices are per piece, as agreed.' : ''}`]
     : [`Please quote the unit price (per piece), delivery lead time and quote validity${single ? '' : ' for each item'}.`]
   const role = sender.role === 'PPC' ? 'Production Planning & Control' : sender.role
   const preheader = order ? `Purchase order ${poNumber} · ${plural(sorted.length, 'item')}${orderTotal === undefined ? '' : ` · ${money(orderTotal)}`}` : `Request for quotation · ${plural(sorted.length, 'item')} · Model ${model}`
@@ -130,7 +135,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const thumbnail = (line: CombinedLine) => line.previewCid
     ? `<img src="cid:${esc(line.previewCid)}" width="56" height="42" alt="" style="display:block;width:56px;height:42px;object-fit:contain;border:1px solid ${LINE};border-radius:3px;background:#ffffff;">`
     : `<table role="presentation" cellpadding="0" cellspacing="0" width="56"><tr><td height="42" bgcolor="${PAGE}" style="height:42px;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`
-  const columns = order ? 5 : 3
+  const columns = priced ? 5 : 3
   const headCell = (text: string, align = 'left', extra = '') => `<th align="${align}" class="${extra}" style="padding:0 0 10px;border-bottom:1px solid ${INK};text-align:${align};font-weight:400;">${caps(text)}</th>`
   const itemRow = (line: CombinedLine, index: number) => {
     const amount = amounts[sorted.indexOf(line)]
@@ -141,12 +146,12 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
 <td valign="top" style="${cell}"><div style="font-size:11px;letter-spacing:.03em;color:${MUTED};">${esc(line.part.partNo)}</div>
 <div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.part.partName)}</div>
 <div style="color:${MUTED};">${specsOf(line.part).map(esc).join(' &middot; ')}</div>
-${order && !single && line.expectedDate ? `<div style="color:${MUTED};">Delivery by ${esc(longDate(line.expectedDate))}</div>` : ''}
+${order && perLine && line.expectedDate ? `<div style="color:${MUTED};">Deliver by ${esc(longDate(line.expectedDate))}</div>` : ''}
 ${order && line.price ? `<div class="dt-sm-show" style="display:none;color:${MUTED};${num}">${esc(rupees(line.price))} per piece</div>` : ''}
 <div style="padding-top:4px;font-size:12px;">${line.links.map(link).join(`<span style="color:${LINE};"> &nbsp;|&nbsp; </span>`)}</div></td>
 </tr></table></td>
 <td valign="top" align="right" style="${cell}${num}padding:14px 0 14px 8px;border-bottom:1px solid ${LINE};color:${INK};font-weight:600;">${line.part.quantity}</td>
-${order ? `<td class="dt-sm-hide" valign="top" align="right" style="${cell}${num}padding:14px 0 14px 12px;border-bottom:1px solid ${LINE};">${line.price ? esc(rupees(line.price)) : '—'}</td>
+${priced ? `<td class="dt-sm-hide" valign="top" align="right" style="${cell}${num}padding:14px 0 14px 12px;border-bottom:1px solid ${LINE};">${line.price ? esc(rupees(line.price)) : '—'}</td>
 <td valign="top" align="right" style="${cell}${num}padding:14px 0 14px 12px;border-bottom:1px solid ${LINE};color:${INK};font-weight:600;">${amount === undefined ? '—' : money(amount)}</td>` : ''}
 </tr>`
   }
@@ -157,9 +162,10 @@ ${order ? `<td class="dt-sm-hide" valign="top" align="right" style="${cell}${num
     assembly = key
     return group + itemRow(line, index)
   }).join('')
+  const totalRow = (name: string, value: string) => `<tr><td style="font-family:${FONT};padding:10px 24px 0 0;border-top:2px solid ${accent};font-size:14px;font-weight:700;color:${INK};">${name}</td><td align="right" style="font-family:${FONT};${num}padding:10px 0 0;border-top:2px solid ${accent};font-size:16px;font-weight:700;color:${INK};">${value}</td></tr>`
   const totals = order ? `<tr><td style="padding:18px 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" align="right" style="min-width:250px;">
-${single ? '' : `<tr><td style="${cell}padding:0 24px 6px 0;">Total quantity</td><td align="right" style="${cell}${num}padding:0 0 6px;color:${INK};">${totalQuantity}</td></tr>`}
-<tr><td style="font-family:${FONT};padding:10px 24px 0 0;border-top:2px solid ${accent};font-size:14px;font-weight:700;color:${INK};">Order total</td><td align="right" style="font-family:${FONT};${num}padding:10px 0 0;border-top:2px solid ${accent};font-size:16px;font-weight:700;color:${INK};">${orderTotal === undefined ? '—' : money(orderTotal)}</td></tr>
+${priced ? `${single ? '' : `<tr><td style="${cell}padding:0 24px 6px 0;">Total quantity</td><td align="right" style="${cell}${num}padding:0 0 6px;color:${INK};">${totalQuantity}</td></tr>`}
+${totalRow('Order total', orderTotal === undefined ? '—' : money(orderTotal))}` : totalRow('Total quantity', String(totalQuantity))}
 </table></td></tr>` : ''
   const detailCells = details.map(([name, value], index) => `<td class="dt-stack" valign="top" width="25%" style="padding:14px ${index === details.length - 1 ? 0 : 12}px 14px ${index ? 14 : 0}px;${index ? `border-left:1px solid ${LINE};` : ''}">${caps(name)}<div style="font-family:${FONT};padding-top:4px;font-size:14px;font-weight:600;color:${INK};${num}">${esc(value)}</div></td>`).join('')
   const phoneLinks = COMPANY.phones.map((phone) => `<a href="tel:${phone.replace(/[^\d+]/g, '')}" style="color:${MUTED};text-decoration:none;">${esc(phone)}</a>`).join(' &nbsp;&middot;&nbsp; ')
@@ -184,7 +190,7 @@ ${single ? '' : `<tr><td style="${cell}padding:0 24px 6px 0;">Total quantity</td
 </tr></table></td></tr>
 <tr><td class="dt-pad" style="${pad}padding-top:24px;font-family:${FONT};font-size:14px;line-height:1.6;color:${BODY};"><p style="margin:0;color:${INK};">Dear ${esc(vendorName)},</p><p style="margin:6px 0 0;">${esc(opening)}</p></td></tr>
 <tr><td class="dt-pad" style="${pad}padding-top:22px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-<tr>${headCell('#', 'left', 'dt-sm-hide')}${headCell('Item')}${headCell('Qty', 'right')}${order ? `${headCell('Unit price', 'right', 'dt-sm-hide')}${headCell('Amount', 'right')}` : ''}</tr>
+<tr>${headCell('#', 'left', 'dt-sm-hide')}${headCell('Item')}${headCell('Qty', 'right')}${priced ? `${headCell('Unit price', 'right', 'dt-sm-hide')}${headCell('Amount', 'right')}` : ''}</tr>
 ${rows}
 </table></td></tr>
 ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${totals}</table></td></tr>` : ''}
@@ -215,12 +221,12 @@ ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" wid
         `   Assembly: ${line.part.assemblyName} · Model: ${vendorOrderLabel(line.part.machineCode)}`,
         `   Material: ${line.part.material} · Hardening: ${shown(line.part.hardening)} · Surface treatment: ${shown(line.part.surfaceTreatment)}`,
         `   Quantity: ${line.part.quantity}`,
-        ...(order ? [`   Unit price: ${line.price ? rupees(line.price) : '—'} · Amount: ${amount === undefined ? '—' : money(amount)}`, ...(line.expectedDate ? [`   Required delivery: ${longDate(line.expectedDate)}`] : [])] : []),
+        ...(order ? [...(priced ? [`   Unit price: ${line.price ? rupees(line.price) : '—'} · Amount: ${amount === undefined ? '—' : money(amount)}`] : []), ...(line.expectedDate ? [`   Required delivery: ${longDate(line.expectedDate)}`] : [])] : []),
         ...line.links.map((file) => `   - ${file.label}: ${file.url}`),
         '',
       ]
     }),
-    ...(order ? [`Total quantity: ${totalQuantity}`, `Order total: ${orderTotal === undefined ? '—' : money(orderTotal)}`, ''] : []),
+    ...(order ? [`Total quantity: ${totalQuantity}`, ...(priced ? [`Order total: ${orderTotal === undefined ? '—' : money(orderTotal)}`] : []), ''] : []),
     ...instructions,
     '',
     'Regards,',
@@ -249,9 +255,124 @@ export function orderEmail({ part, vendorName, links, sender, order, previewCid,
   return { subject: `Purchase order ${order.poNumber} · ${part.partNo} · ${part.partName}`, ...body }
 }
 
-/** One vendor's complete parts list, grouped by assembly. */
+/** One vendor's complete parts list, grouped by assembly; a single part is named in the subject, as in a row's own send. */
 export function combinedEmail(kind: Kind, machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string, date?: Date): EmailContent {
-  const title = kind === 'RFQ' ? `Request for quotation · Model ${vendorOrderLabel(machineCode)}` : `Purchase order ${poNumber} · Model ${vendorOrderLabel(machineCode)}`
+  const title = kind === 'RFQ' ? 'Request for quotation' : `Purchase order ${poNumber}`
   const body = renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date })
-  return { subject: `${title} · ${plural(lines.length, 'part')}`, ...body }
+  const only = lines.length === 1 ? lines[0].part : undefined
+  return { subject: only ? `${title} · ${only.partNo} · ${only.partName}` : `${title} · Model ${vendorOrderLabel(machineCode)} · ${plural(lines.length, 'part')}`, ...body }
+}
+
+/** One part named in a cancellation or withdrawal notice. */
+export interface NoticeLine { partNo: string; partName: string; assemblyName?: string; quantity: number }
+export type NoticeKind = 'CANCEL' | 'WITHDRAW'
+const NOTICE_THEME: Record<NoticeKind, { accent: string; label: string }> = {
+  CANCEL: { accent: '#b42318', label: 'Order cancellation' },
+  WITHDRAW: { accent: '#b45309', label: 'Quotation request withdrawn' },
+}
+
+/**
+ * The Director's notice to a vendor: a purchase order cancelled ('CANCEL', stop all work) or a quotation request
+ * withdrawn ('WITHDRAW', do not quote). It names parts and quantities only: no prices, no drawing links, and never
+ * the internal reason. The Director's optional note is quoted as written. `remaining` counts the purchase order's
+ * items that stay on order after a partial cancellation.
+ */
+export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender, poNumber = '', note, remaining = 0, date = new Date() }: { kind: NoticeKind; machineCode: string; vendorName: string; lines: NoticeLine[]; sender: Sender; poNumber?: string; note?: string; remaining?: number; date?: Date }): EmailContent {
+  const esc = escapeHtml
+  const cancel = kind === 'CANCEL'
+  const { accent, label } = NOTICE_THEME[kind]
+  const sorted = [...lines].sort((a, b) => a.partNo.localeCompare(b.partNo))
+  const single = sorted.length === 1
+  const items = single ? 'item' : 'items'
+  const totalQuantity = sorted.reduce((sum, line) => sum + line.quantity, 0)
+  const model = vendorOrderLabel(machineCode)
+  const issued = dateFormat.format(date)
+  const documentNo = cancel ? poNumber : `Model ${model}`
+  const details: [string, string][] = cancel
+    ? [['Date', issued], ['Purchase order', poNumber], ['Model', model], ['Cancelled', plural(sorted.length, 'item')]]
+    : [['Date', issued], ['Model', model], ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
+  const opening = cancel
+    ? `We are cancelling the ${items} below from purchase order ${poNumber}. Please stop all work on these items immediately.${remaining > 0 ? ` The remaining ${plural(remaining, 'item')} on ${poNumber} stay on order.` : ''}`
+    : `We are withdrawing our request for quotation for the ${items} below. Please do not quote for ${single ? 'it' : 'them'}.`
+  const instructions = cancel
+    ? ['Please stop all work on these items immediately and do not dispatch them.', `Reply to confirm the cancellation on ${poNumber} and tell us about any work already done.`]
+    : ['Please do not quote for these items. Any drawings we shared for them are withdrawn as well.']
+  const role = sender.role === 'PPC' ? 'Production Planning & Control' : sender.role
+  const subject = cancel ? `Order cancelled · ${poNumber} · stop all work` : `Quotation request withdrawn · Model ${model}`
+  const quoted = note?.trim()
+
+  const caps = (text: string, color = MUTED) => `<span style="font-family:${FONT};font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${color};">${esc(text.toUpperCase())}</span>`
+  const cell = `font-family:${FONT};font-size:13px;line-height:1.5;color:${BODY};`
+  const num = 'font-variant-numeric:tabular-nums;white-space:nowrap;'
+  const pad = 'padding-left:36px;padding-right:36px;'
+  const headCell = (text: string, align = 'left') => `<th align="${align}" style="padding:0 0 10px;border-bottom:1px solid ${INK};text-align:${align};font-weight:400;">${caps(text)}</th>`
+  const rows = sorted.map((line, index) => `<tr>
+<td valign="top" style="${cell}${num}padding:12px 10px 12px 0;border-bottom:1px solid ${LINE};color:${MUTED};">${index + 1}</td>
+<td valign="top" style="${cell}padding:12px 12px 12px 0;border-bottom:1px solid ${LINE};"><div style="font-size:11px;letter-spacing:.03em;color:${MUTED};">${esc(line.partNo)}</div><div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.partName)}</div>${line.assemblyName ? `<div style="color:${MUTED};">${esc(line.assemblyName)}</div>` : ''}</td>
+<td valign="top" align="right" style="${cell}${num}padding:12px 0 12px 8px;border-bottom:1px solid ${LINE};color:${INK};font-weight:600;">${line.quantity}</td>
+</tr>`).join('')
+  const detailCells = details.map(([name, value], index) => `<td class="dt-stack" valign="top" width="25%" style="padding:14px ${index === details.length - 1 ? 0 : 12}px 14px ${index ? 14 : 0}px;${index ? `border-left:1px solid ${LINE};` : ''}">${caps(name)}<div style="font-family:${FONT};padding-top:4px;font-size:14px;font-weight:600;color:${INK};${num}">${esc(value)}</div></td>`).join('')
+  const phoneLinks = COMPANY.phones.map((phone) => `<a href="tel:${phone.replace(/[^\d+]/g, '')}" style="color:${MUTED};text-decoration:none;">${esc(phone)}</a>`).join(' &nbsp;&middot;&nbsp; ')
+  const website = COMPANY.website.replace(/^https?:\/\//, '')
+
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(label)} ${esc(documentNo)}</title>
+<style>@media only screen and (max-width:560px){.dt-pad{padding-left:18px!important;padding-right:18px!important}.dt-stack{display:block!important;width:100%!important;border-left:0!important;padding-left:0!important;text-align:left!important}}</style></head>
+<body style="margin:0;padding:0;background:${PAGE};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(subject)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${PAGE}"><tr><td align="center" style="padding:32px 10px;">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:100%;max-width:640px;background:#ffffff;border:1px solid ${LINE};border-radius:4px;">
+<tr><td height="6" bgcolor="${accent}" style="height:6px;font-size:0;line-height:0;border-radius:4px 4px 0 0;">&nbsp;</td></tr>
+<tr><td class="dt-pad" style="${pad}padding-top:30px;padding-bottom:26px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td class="dt-stack" valign="middle"><img src="cid:${LOGO_CID}" width="168" height="39" alt="${esc(COMPANY.name)}" style="display:block;width:168px;height:39px;border:0;"></td>
+<td class="dt-stack" valign="middle" align="right" style="text-align:right;">${caps(label, accent)}<div style="font-family:${FONT};padding-top:6px;font-size:19px;font-weight:600;letter-spacing:-.01em;color:${INK};">${esc(documentNo)}</div></td>
+</tr></table></td></tr>
+<tr><td class="dt-pad" style="${pad}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ${LINE};border-bottom:1px solid ${LINE};"><tr>${detailCells}</tr></table></td></tr>
+<tr><td class="dt-pad" style="${pad}padding-top:24px;font-family:${FONT};font-size:14px;line-height:1.6;color:${BODY};"><p style="margin:0;color:${INK};">Dear ${esc(vendorName)},</p><p style="margin:6px 0 0;">${esc(opening)}</p></td></tr>
+${quoted ? `<tr><td class="dt-pad" style="${pad}padding-top:18px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td bgcolor="${FOOT}" style="background:${FOOT};border-left:3px solid ${accent};padding:12px 16px;font-family:${FONT};">${caps(`Note from ${sender.name}`)}<div style="padding-top:6px;font-size:14px;line-height:1.6;font-style:italic;color:${INK};white-space:pre-line;">&ldquo;${esc(quoted)}&rdquo;</div></td></tr></table></td></tr>` : ''}
+<tr><td class="dt-pad" style="${pad}padding-top:22px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+<tr>${headCell('#')}${headCell('Item')}${headCell('Qty', 'right')}</tr>
+${rows}
+</table></td></tr>
+<tr><td class="dt-pad" style="${pad}padding-top:24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="border-left:2px solid ${accent};padding:2px 0 2px 14px;font-family:${FONT};font-size:13px;line-height:1.6;color:${BODY};">${instructions.map(esc).join('<br>')}</td></tr></table></td></tr>
+<tr><td class="dt-pad" style="${pad}padding-top:26px;padding-bottom:32px;font-family:${FONT};font-size:14px;line-height:1.6;color:${BODY};">Regards,<br><span style="font-weight:600;color:${INK};">${esc(sender.name)}</span><br><span style="color:${MUTED};">${esc(role)} &middot; ${esc(COMPANY.name)}</span></td></tr>
+<tr><td class="dt-pad" bgcolor="${FOOT}" style="${pad}padding-top:22px;padding-bottom:22px;background:${FOOT};border-top:1px solid ${LINE};border-radius:0 0 4px 4px;font-family:${FONT};font-size:12px;line-height:1.7;color:${MUTED};">
+<div style="font-size:12px;font-weight:700;letter-spacing:.08em;color:${INK};">${esc(COMPANY.name.toUpperCase())}</div>
+<div>${esc(COMPANY.address)}</div>
+<div>${phoneLinks} &nbsp;&middot;&nbsp; <a href="mailto:${COMPANY.email}" style="color:${MUTED};text-decoration:none;">${COMPANY.email}</a> &nbsp;&middot;&nbsp; <a href="${COMPANY.website}" style="color:${accent};text-decoration:none;font-weight:600;">${website}</a></div>
+<div style="margin-top:10px;font-size:11px;color:#9ca3af;">This notice is intended for ${esc(vendorName)} only.</div>
+</td></tr>
+</table></td></tr></table></body></html>`
+
+  const text = [
+    `${label.toUpperCase()} ${documentNo}`,
+    details.map(([name, value]) => `${name}: ${value}`).join(' · '),
+    '',
+    `Vendor: ${vendorName}`,
+    `Issued by: ${COMPANY.name} · ${sender.name}, ${role}`,
+    '',
+    `Dear ${vendorName},`,
+    opening,
+    '',
+    ...(quoted ? [`Note from ${sender.name}: "${quoted}"`, ''] : []),
+    ...sorted.flatMap((line, index) => [
+      `${index + 1}. ${line.partNo} · ${line.partName}`,
+      ...(line.assemblyName ? [`   Assembly: ${line.assemblyName} · Model: ${model}`] : []),
+      `   Quantity: ${line.quantity}`,
+      '',
+    ]),
+    ...instructions,
+    '',
+    'Regards,',
+    sender.name,
+    `${role} · ${COMPANY.name}`,
+    '',
+    '--',
+    COMPANY.name,
+    COMPANY.address,
+    `Phone: ${COMPANY.phones.join(' · ')}`,
+    `Email: ${COMPANY.email}`,
+    `Web: ${COMPANY.website}`,
+    `This notice is intended for ${vendorName} only.`,
+  ].join('\n')
+  return { subject, html, text }
 }

@@ -3,7 +3,7 @@ import {
   pieceLedger, qualityIncoming, qualityLock, qualityStatus, requiredPieces, serialName, serialsOf, vendorFlowOf, vendorHistoryOf, type AssemblyBuild, type AssemblyStatus, type DefectCategory, type Finding, type InspectionLot, type LotSource,
   type PieceLedger, type QualityIncoming, type QualityLock, type QualityPartStatus, type Verdict,
 } from './quality.js'
-import { compareOrderKeys } from '../../../shared/domain/orders.js'
+import { batchesOf, type BatchSummary } from './batches.js'
 import type { AttachmentRecord, MachineRecord, PartRecord, WorkflowState } from './state.js'
 
 /**
@@ -25,7 +25,7 @@ export interface QualityBoardPart {
   preview?: AttachmentRef; drawing?: AttachmentRef; vendorName?: string
   qualityRevision: number; status: QualityPartStatus; lock?: QualityLock; incoming?: QualityIncoming; ledger: PieceLedger; lots: QualityBoardLot[]
 }
-export interface QualityBoard { machines: { code: string; name: string; company?: string }[]; parts: QualityBoardPart[]; defects: DefectCategory[] }
+export interface QualityBoard { machines: BatchSummary[]; parts: QualityBoardPart[]; defects: DefectCategory[] }
 
 export const attachmentRef = (file: AttachmentRecord): AttachmentRef => ({ id: file.id, name: file.name, type: file.type, attachedAt: file.attachedAt })
 
@@ -92,7 +92,7 @@ export function qualityBoardPart(state: WorkflowState, part: PartRecord): Qualit
 
 /**
  * PPC's view of a part, as one entry of the PPC /api/workspace: the whole record, with the
- * server-computed piece ledger on parts with inspection records, i.e. delivered pieces or archived
+ * server-computed piece ledger on parts with inspection records, i.e. received pieces or archived
  * orders. A part whose only delivery was withdrawn has none, so it shows as not inspected yet.
  * The HTTP layer still withholds file links for roles without drawing downloads.
  */
@@ -117,7 +117,7 @@ export function qualityBoard(state: WorkflowState): QualityBoard {
 
 // ---- Assembly and the Director's readiness strip ----
 
-export type AssemblyPendingLabel = 'Not delivered yet' | 'In-house' | 'Awaiting inspection' | 'In rework' | 'Rejected · awaiting PPC' | 'Re-ordered' | 'Issue raised' | 'Quantity changed'
+export type AssemblyPendingLabel = 'Not received yet' | 'In-house' | 'Awaiting inspection' | 'In rework' | 'Rejected · awaiting PPC' | 'Re-ordered' | 'Issue raised' | 'Quantity changed'
 export interface AssemblyPending { label: AssemblyPendingLabel; pieces: number }
 export interface AssemblyBoardPart {
   /** `quantity` is per machine; `required` for every machine of the order. */
@@ -145,8 +145,8 @@ export interface AssemblyBoardAssembly {
   serials: AssemblyCellView[]
   parts: AssemblyBoardPart[]
 }
-/** Active orders with their machines (BPM001…). */
-export interface AssemblyBoard { machines: { code: string; name: string; company?: string; serials: { serial: number; name: string }[] }[]; assemblies: AssemblyBoardAssembly[] }
+/** Active orders with their machines (1-BPM5069…). */
+export interface AssemblyBoard { machines: (BatchSummary & { serials: { serial: number; name: string }[] })[]; assemblies: AssemblyBoardAssembly[] }
 export interface ProjectAssembly {
   code: string; name: string; parts: number; pieces: number
   ok: number; awaiting: number; rework: number; rejected: number; reordered: number; notDelivered: number
@@ -156,11 +156,11 @@ export interface ProjectAssembly {
 }
 
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
-/** Active orders, with the client's company so teams can tell orders of one model apart. */
-const activeMachines = (state: WorkflowState) => state.machines.filter((machine) => machine.status === 'Active').map((machine) => ({ code: machine.code, name: machine.name, ...(machine.client?.company ? { company: machine.client.company } : {}) })).sort((a, b) => compareOrderKeys(a.code, b.code))
+/** Active orders as batches, newest first, so teams tell orders of one model apart by serials and client. */
+const activeMachines = (state: WorkflowState) => batchesOf(state, (machine) => machine.status === 'Active')
 
 /**
- * The ledger read views show. A part marked Delivered before inspection tracking gets its lot when
+ * The ledger read views show. A part marked Received before inspection tracking gets its lot when
  * the Quality board first loads; until then its pieces count as awaiting inspection, not as missing.
  */
 function viewLedger(part: PartRecord): PieceLedger {
@@ -175,7 +175,7 @@ function pendingOf(part: PartRecord, ledger: PieceLedger): AssemblyPending[] {
   const inHouse = part.ppc.route === 'In-house'
   const issue = issueAwaiting(part)
   const buckets: [AssemblyPendingLabel, number][] = [
-    ['Not delivered yet', inHouse ? 0 : ledger.originalPending],
+    ['Not received yet', inHouse ? 0 : ledger.originalPending],
     ['In-house', inHouse ? ledger.originalPending : 0],
     ['Awaiting inspection', ledger.awaiting - issue],
     // Returned rework pieces head back to the vendor once PPC confirms them; rejects wait for PPC to start the re-order.
@@ -233,7 +233,7 @@ export function assemblyBoard(state: WorkflowState): AssemblyBoard {
 
 /**
  * The Director's per-assembly readiness: piece counts by stage and the build status, nothing else.
- * Pieces short after a quantity change count as not delivered. Draft projects have no assemblies yet.
+ * Pieces short after a quantity change count as not received. Draft projects have no assemblies yet.
  */
 export function projectAssemblies(state: WorkflowState, project: MachineRecord): { assemblies: ProjectAssembly[] } {
   if (project.status === 'Draft') return { assemblies: [] }

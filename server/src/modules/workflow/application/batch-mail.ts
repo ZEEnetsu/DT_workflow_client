@@ -1,16 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { dayIssue, emailIssue, moneyIssue } from '../../../shared/domain/input-rules.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { combinedEmail, type EmailContent, type FileLink, type PartDetails } from '../../procurement/domain/email-templates.js'
-import { storeDrawings, type MailDeps, type SendResult } from '../../procurement/application/send-mail.js'
+import { logMailFailure, MAIL_FAILURE, storeDrawings, type MailDeps, type SendResult } from '../../procurement/application/send-mail.js'
 import type { InlineImage, StoredFile } from '../../procurement/application/ports.js'
 import { logoImage, partImage, placeholderImage, previewCid, PREVIEW_BUDGET_BYTES, referencedImages } from '../../procurement/infrastructure/email-images.js'
 import { getPrivate } from '../infrastructure/private-files.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dispatchReminder } from '../../notifications/domain/reminders.js'
-import { allocatePoNumber, readState, withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
+import { istDay } from '../../notifications/domain/time.js'
+import { allocatePoNumber, assertOrderActive, readState, withLockedState, withWorkflowTransaction, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
 import { orderQuantity } from './quality.js'
 
 type Kind = 'RFQ' | 'ORDER'
@@ -35,12 +37,16 @@ export interface BatchResponse { requestId: string; mode: MailDeps['mode']; redi
 /** `onlyPartIds` limits a send to those parts (a direct bulk order); other parts are left out quietly. */
 export interface BatchInput { machineCode: string; requestId: string; excludedPartIds: string[]; onlyPartIds?: string[] }
 
-/** What the email said, kept as data so mail history can show it as a table rather than raw text. */
+/**
+ * What the email said, kept as data so mail history can show it as a table rather than raw text.
+ * One unpriced line makes the whole purchase order quantities only, as the email showed it.
+ */
 export function emailFacts(kind: Kind, machineCode: string, vendorName: string, lines: { partId: string; part: PartDetails; price?: string; expectedDate?: string }[], redirectedTo?: string) {
+  const priced = kind === 'ORDER' && lines.every((line) => line.price?.trim())
   const items = lines.map(({ partId, part, price, expectedDate }) => ({ partId, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: part.quantity,
-    ...(kind === 'ORDER' && price ? { price } : {}), ...(kind === 'ORDER' && expectedDate ? { expectedDate } : {}) }))
-  const total = kind === 'ORDER' ? items.reduce((sum, item) => sum + Number(item.price ?? 0) * item.quantity, 0) : undefined
-  return { machineCode, vendorName, lines: items, ...(total ? { orderTotal: total } : {}), ...(redirectedTo ? { redirectedTo } : {}) }
+    ...(priced && price ? { price } : {}), ...(kind === 'ORDER' && expectedDate ? { expectedDate } : {}) }))
+  const total = priced ? items.reduce((sum, item) => sum + Number(item.price ?? 0) * item.quantity, 0) : undefined
+  return { machineCode, vendorName, lines: items, ...(total !== undefined ? { orderTotal: total } : {}), ...(redirectedTo ? { redirectedTo } : {}) }
 }
 
 /** A re-order asks the vendor only for the replaced pieces (orderQuantity), not the part's full quantity. */
@@ -54,11 +60,6 @@ const resultOf = (dispatch: Dispatch): BatchResult => dispatch.outcome ?? ({ dis
 async function pendingDispatches(client: pg.PoolClient, partId: string, kind: Kind) {
   const { rows } = await client.query<Dispatch>("select * from workflow_mail_dispatches where kind=$1 and status in ('prepared','sending','uncertain','failed')", [kind])
   return rows.filter((row) => row.data.lines.some((line) => line.partId === partId))
-}
-
-/** Individual sends cannot bypass a failed PO's number or an uncertain combined delivery. */
-export async function assertNoPendingDispatch(client: pg.PoolClient, partId: string, kind: Kind) {
-  if ((await pendingDispatches(client, partId, kind)).length) throw new DomainError('conflict', 'This part has a pending combined email. Use Send all pending to retry; check the sending mailbox if delivery is uncertain.')
 }
 
 /** A combined RFQ or PO for the part whose provider response was lost may already be with the vendor, until a mailbox review settles it. */
@@ -86,23 +87,35 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
     for (const code of codes) {
       const vendor = state.vendors.find((vendor) => vendor.code === code)
       const quote = flow.quotes?.find((quote) => quote.vendorCode === code)
-      if (!vendor || vendor.deletedAt || typeof vendor.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email) || (kind === 'ORDER' && ((flow.sourcing !== 'Direct' && !flow.rfqSentTo?.[code]) || !quote?.price || !Number.isFinite(Number(quote.price)) || Number(quote.price) < 0 || !quote.expectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(quote.expectedDate)))) { skipped.add(part.id); continue }
-      const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, step: part.step, ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { price: quote!.price, expectedDate: quote!.expectedDate } : {}) }
+      // A direct order may go without a unit price (the PO then shows quantities only); an RFQ winner needs its quoted price.
+      if (!vendor || vendor.deletedAt || !validEmail(vendor.email) || (kind === 'ORDER' && (!quote || (flow.sourcing !== 'Direct' && (!flow.rfqSentTo?.[code] || !quote.price)) || (quote.price && moneyIssue(quote.price)) || !quote.expectedDate || dayIssue(quote.expectedDate)))) { skipped.add(part.id); continue }
+      const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, step: part.step, ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { ...(quote!.price ? { price: quote!.price } : {}), expectedDate: quote!.expectedDate } : {}) }
       groups.set(code, [...groups.get(code) ?? [], line])
     }
   }
-  for (const lines of groups.values()) lines.sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
+  for (const lines of groups.values()) lines.sort(byPartNo)
   return { groups, skipped }
 }
+const byPartNo = (a: Line, b: Line) => a.part.partNo.localeCompare(b.part.partNo)
+const validEmail = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && !emailIssue(value)
 
 async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: MailDeps, kind: Kind, input: BatchInput, auth: AuthContext): Promise<Batch> {
-  if (!state.machines.some((machine) => machine.code === input.machineCode)) throw new DomainError('not_found', 'Machine not found.')
+  // Draft and Completed orders send nothing.
+  assertOrderActive(state, input.machineCode)
   const { groups, skipped } = candidates(state, kind, input)
   const pending = await client.query<Dispatch>("select * from workflow_mail_dispatches where machine_code=$1 and kind=$2 and status in ('prepared','failed','sending','uncertain') order by created_at", [input.machineCode, kind])
+  // A send limited to some parts (a row's Send, a direct order) retries an unchanged failed email of theirs as a
+  // whole, so every part of it keeps its one PO number.
+  const everything = input.onlyPartIds?.length ? candidates(state, kind, { ...input, onlyPartIds: undefined }).groups : undefined
   const dispatchIds: string[] = []
-  for (const [vendorCode, lines] of groups) {
+  for (const [vendorCode, chosen] of groups) {
     const vendor = state.vendors.find((vendor) => vendor.code === vendorCode)!
     const recipient = { vendorCode, name: String(vendor.name), email: String(vendor.email) }
+    let lines = chosen
+    for (const dispatch of everything ? pending.rows.filter((row) => row.vendor_code === vendorCode && ['prepared', 'failed'].includes(row.status) && row.data.lines.some((line) => chosen.some((current) => current.partId === line.partId))) : []) {
+      const same = (everything!.get(vendorCode) ?? []).filter((line) => dispatch.data.lines.some((old) => old.partId === line.partId))
+      if (same.length === dispatch.data.lines.length && signature(recipient, same, deps) === dispatch.data.signature) lines = [...lines, ...same.filter((line) => !lines.some((item) => item.partId === line.partId))].sort(byPartNo)
+    }
     const prior = pending.rows.filter((dispatch) => dispatch.vendor_code === vendorCode && dispatch.data.lines.some((line) => lines.some((current) => current.partId === line.partId)))
     const uncertain = prior.find((dispatch) => ['sending', 'uncertain'].includes(dispatch.status))
     if (uncertain) { dispatchIds.push(uncertain.id); lines.forEach((line) => skipped.add(line.partId)); continue }
@@ -118,7 +131,9 @@ async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: Ma
     // Changed terms represent a new order, rather than a retry of the immutable old snapshot.
     for (const old of prior) await client.query('update workflow_mail_dispatches set status=$2 where id=$1', [old.id, 'superseded'])
     const id = randomUUID()
-    const poNumber = kind === 'ORDER' ? retry?.po_number ?? await allocatePoNumber(client) : undefined
+    // A number an older single send held for this one part is used before a new one is issued.
+    const held = lines.length === 1 ? state.poReservations?.[lines[0].partId] : undefined
+    const poNumber = kind === 'ORDER' ? retry?.po_number ?? held ?? await allocatePoNumber(client) : undefined
     const data: Snapshot = { actorId: auth.userId, actorName: auth.displayName, recipient, lines, mode: deps.mode, redirectTo: deps.redirectTo, signature: signature(recipient, lines, deps) }
     await client.query('insert into workflow_mail_dispatches(id,machine_code,kind,vendor_code,status,po_number,data) values($1,$2,$3,$4,$5,$6,$7)', [id, input.machineCode, kind, vendorCode, 'prepared', poNumber ?? null, JSON.stringify(data)])
     dispatchIds.push(id)
@@ -164,17 +179,36 @@ async function previewImages(lines: Line[]): Promise<InlineImage[]> {
   return images
 }
 
-async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dispatch, outcome: BatchResult, reconciliation?: AuthContext) {
+/** Cancellation notices (CANCEL, WITHDRAW) share the dispatch table but settle only through cancel-mail.ts. */
+const assertVendorDocument = (dispatch: { kind: string }) => {
+  if (dispatch.kind !== 'RFQ' && dispatch.kind !== 'ORDER') throw new DomainError('conflict', 'This is a cancellation email: retry or check it under Vendor orders.')
+}
+
+// JSONB returns object keys in its own order, so snapshots are compared with sorted keys.
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys)
+function sortedKeys(_: string, value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value
+}
+/** The part's design moved on while its email was on the way, so the vendor got the earlier version. */
+const designMoved = (line: Line, part: PartRecord, kind: Kind) => !sameJson(details(part), line.part) || part.drawing?.id !== line.drawing.id || (kind === 'ORDER' && (part.step?.id ?? null) !== (line.step?.id ?? null))
+
+/** `verify` runs first inside the transaction, against the state the success is recorded on. */
+async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dispatch, outcome: BatchResult, reconciliation?: AuthContext, verify?: (state: WorkflowState) => void) {
+  assertVendorDocument(dispatch)
   await withLockedState(pool, async (state, _, transaction) => {
+    verify?.(state)
     const parts = [...state.parts]
     const events: Record<string, unknown>[] = []
+    const moved: PartRecord[] = []
     for (const line of dispatch.data.lines) {
       const index = parts.findIndex((part) => part.id === line.partId)
       if (index < 0) throw new DomainError('conflict', 'A dispatched part no longer exists.')
       const current = parts[index]
+      if (designMoved(line, current, dispatch.kind)) moved.push(current)
       const flow = current.ppc.vendor as Flow
       // A purchase order keeps the quantity it asked for, so a later change to the part's quantity does not rewrite the order.
-      const nextFlow = dispatch.kind === 'RFQ' ? { ...flow, rfqSentAt: flow.rfqSentAt ?? outcome.sentAt, rfqSentTo: { ...flow.rfqSentTo, [dispatch.vendor_code]: outcome.sentAt } } : { ...flow, poNumber: dispatch.po_number, orderSentAt: outcome.sentAt, orderDate: outcome.sentAt.slice(0, 10), deliveryStatus: 'Ordered', orderQty: line.part.quantity }
+      // Its order date is the India day it went out.
+      const nextFlow = dispatch.kind === 'RFQ' ? { ...flow, rfqSentAt: flow.rfqSentAt ?? outcome.sentAt, rfqSentTo: { ...flow.rfqSentTo, [dispatch.vendor_code]: outcome.sentAt } } : { ...flow, poNumber: dispatch.po_number, orderSentAt: outcome.sentAt, orderDate: istDay(new Date(outcome.sentAt)), deliveryStatus: 'Ordered', orderQty: line.part.quantity }
       parts[index] = { ...current, drawing: current.drawing && { ...current.drawing, driveFileId: line.stored!.drawing.fileId }, step: current.step && line.stored?.step ? { ...current.step, driveFileId: line.stored.step.fileId } : current.step, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
       // Readable in the sheet history: the vendor's name, and the PO number for orders.
       const vendor = dispatch.data.recipient.name || dispatch.vendor_code
@@ -189,88 +223,142 @@ async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dis
     await resolveNotices(transaction, `mail:${dispatch.id}`)
     const machine = state.machines.find((item) => item.code === dispatch.machine_code)
     if (dispatch.kind === 'ORDER' && machine) await notify(transaction, handoffs.orderSent(machine, dispatch.data.recipient.name, dispatch.po_number, dispatch.data.lines.length, reconciliation?.displayName ?? dispatch.data.actorName))
-    return { state: { ...state, parts, emails: [email, ...state.emails], audit: [...events, ...state.audit] }, result: undefined }
+    // Edits wait only for the moment of sending, not for the whole send: the Designer may have changed a part
+    // while its email was on the way, and PPC checks it with the vendor.
+    if (moved.length && machine?.status === 'Active') {
+      const designer = state.audit.find((event) => event.role === 'Designer' && moved.some((part) => event.partId === part.designId || event.partId === part.id))?.actor
+      await notify(transaction, { ...handoffs.orderedPartsChanged(machine, moved.map((part) => part.partNo), String(designer ?? 'The Designer'), istDay(new Date())), dedupeKey: `design-changed:${machine.code}:${dispatch.id}` })
+    }
+    // A number an older single send held for these parts is used up.
+    const held = dispatch.data.lines.filter((line) => state.poReservations?.[line.partId])
+    const poReservations = held.length ? Object.fromEntries(Object.entries(state.poReservations!).filter(([partId]) => !held.some((line) => line.partId === partId))) : state.poReservations
+    return { state: { ...state, parts, ...(poReservations ? { poReservations } : {}), emails: [email, ...state.emails], audit: [...events, ...state.audit] }, result: undefined }
   }, client)
 }
 
-const message = (error: unknown) => error instanceof Error ? error.message : String(error)
-const knownRejection = (error: unknown) => {
+/** The provider refused the message outright (4xx), so it was certainly not delivered and may be retried. */
+export const knownRejection = (error: unknown) => {
   const code = Number((error as { code?: unknown; response?: { status?: number } })?.response?.status ?? (error as { code?: unknown })?.code)
   return code >= 400 && code < 500 && code !== 408
 }
 
-export async function sendBatch(pool: pg.Pool, deps: MailDeps, kind: Kind, input: BatchInput, auth: AuthContext): Promise<BatchResponse> {
-  return withWorkflowLock(pool, async (client) => {
-    const saved = await client.query<Batch>('select * from workflow_mail_batches where id=$1', [input.requestId])
-    let batch = saved.rows[0]
-    if (batch && (batch.actor_id !== auth.userId || batch.machine_code !== input.machineCode || batch.kind !== kind || JSON.stringify(batch.excluded_ids) !== JSON.stringify([...new Set(input.excludedPartIds)].sort()))) throw new DomainError('conflict', 'This request ID belongs to another send request.')
-    if (!batch) {
-      const { state } = await readState(client)
-      await client.query('begin')
-      try { batch = await createBatch(client, state, deps, kind, input, auth); await client.query('commit') }
-      catch (error) { await client.query('rollback'); throw error }
+/** Why a prepared email may no longer go out, or undefined: its order closed, or its parts or terms changed. */
+function staleReason(state: WorkflowState, dispatch: Dispatch, batch: Pick<Batch, 'excluded_ids'>, deps: MailDeps): string | undefined {
+  if (!state.machines.some((machine) => machine.code === dispatch.machine_code && machine.status === 'Active')) return 'This order is no longer active, so nothing more is sent for it.'
+  const current = candidates(state, dispatch.kind, { machineCode: dispatch.machine_code, requestId: dispatch.id, excludedPartIds: batch.excluded_ids }).groups.get(dispatch.vendor_code) ?? []
+  const currentLines = current.filter((line) => dispatch.data.lines.some((old) => old.partId === line.partId))
+  const vendor = state.vendors.find((vendor) => vendor.code === dispatch.vendor_code)
+  const recipient = vendor && { vendorCode: dispatch.vendor_code, name: String(vendor.name), email: String(vendor.email) }
+  if (!recipient || currentLines.length !== dispatch.data.lines.length || signature(recipient, currentLines, deps) !== dispatch.data.signature) return 'Parts changed. Start a new Send all pending request.'
+  return undefined
+}
+
+/**
+ * One request at a time works on a dispatch: a second request for it (a double click, a retry after a lost
+ * reply) waits here and then reports the first one's outcome. This per-email lock, unlike the workflow lock,
+ * may be held while the drawings upload and the mail service answers.
+ */
+async function withDispatchLock<T>(pool: pg.Pool, id: string, run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect()
+  const key = `denso-mail-dispatch:${id}`
+  try {
+    await client.query('select pg_advisory_lock(hashtext($1))', [key])
+    try { return await run(client) }
+    finally { await client.query('select pg_advisory_unlock(hashtext($1))', [key]) }
+  } finally { client.release() }
+}
+
+/**
+ * Sends one prepared vendor email. The workflow lock is held only for short checks and writes, never during
+ * the uploads or the mail service call: the last check before sending marks the email 'sending' under the
+ * lock, so a sheet save or another request can no longer change or resend it, and a lost reply leaves it
+ * 'uncertain' until a mailbox review.
+ */
+async function sendDispatch(pool: pg.Pool, deps: MailDeps, id: string, batch: Batch, files: Map<string, Promise<{ drawing: StoredFile; step?: StoredFile }>>): Promise<BatchResult> {
+  return withDispatchLock(pool, id, async (client) => {
+    const selected = await client.query<Dispatch>('select * from workflow_mail_dispatches where id=$1', [id])
+    const dispatch = selected.rows[0]
+    if (!dispatch) throw new DomainError('conflict', 'Dispatch record missing.')
+    if (dispatch.data.mode !== deps.mode || dispatch.data.redirectTo !== deps.redirectTo) throw new DomainError('conflict', 'Mail configuration changed. Start a new Send all pending request.')
+    if (!['prepared', 'failed'].includes(dispatch.status)) return resultOf(dispatch)
+    // An old request may not send an obsolete snapshot after a Designer/PPC edit.
+    const early = staleReason((await readState(client)).state, dispatch, batch, deps)
+    if (early) return { ...resultOf(dispatch), status: 'stale', error: early }
+    let step: 'store' | 'share' | 'send' = 'store'
+    let invited = false
+    let outcome: BatchResult
+    try {
+      await prepare(client, dispatch, deps, files)
+      step = 'share'
+      const to = dispatch.data.redirectTo ?? dispatch.data.recipient.email
+      const ids = new Set(dispatch.data.lines.flatMap((line) => [line.stored!.drawing.fileId, ...(line.stored?.step ? [line.stored.step.fileId] : [])]))
+      for (const fileId of ids) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
+      const refused = await withWorkflowTransaction(pool, async (transaction) => {
+        const latest = (await transaction.query<Dispatch>('select * from workflow_mail_dispatches where id=$1', [id])).rows[0]
+        if (!latest || !['prepared', 'failed'].includes(latest.status)) return { ...resultOf(dispatch), status: 'stale', error: 'Parts changed. Start a new Send all pending request.' }
+        const reason = staleReason((await readState(transaction)).state, dispatch, batch, deps)
+        if (reason) return { ...resultOf(dispatch), status: 'stale', error: reason }
+        await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [id, 'sending', null])
+        return undefined
+      }, client)
+      if (refused) return refused
+      step = 'send'
+      const images = referencedImages(dispatch.data.content!.html, [logoImage(), ...await previewImages(dispatch.data.lines)])
+      const { messageId } = await deps.mailer.send({ to, ...dispatch.data.content!, images })
+      outcome = { ...resultOf(dispatch), ok: true, status: 'sent', sentAt: new Date().toISOString(), subject: dispatch.data.content!.subject, text: dispatch.data.content!.text, messageId, invited, error: undefined }
+    } catch (error) {
+      const status = step === 'send' && !knownRejection(error) ? 'uncertain' : 'failed'
+      logMailFailure(`${step} for ${dispatch.kind} dispatch ${id}`, error)
+      // A failure of ours before the send names itself; a provider's or the disk's own words never reach the person.
+      const reason = status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : step === 'send' ? MAIL_FAILURE.rejected : error instanceof DomainError ? error.message : MAIL_FAILURE[step]
+      const failed: BatchResult = { ...resultOf(dispatch), ok: false, status, error: reason }
+      await withWorkflowTransaction(pool, async (transaction) => {
+        // A request that superseded this email meanwhile keeps it superseded.
+        const latest = (await transaction.query<Dispatch>('select * from workflow_mail_dispatches where id=$1', [id])).rows[0]
+        if (latest?.status === 'superseded') return
+        await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [id, status, JSON.stringify(failed)])
+        await notify(transaction, dispatchReminder({ id, machineCode: dispatch.machine_code, kind: dispatch.kind, vendorName: dispatch.data.recipient.name, status, parts: dispatch.data.lines.length, poNumber: dispatch.po_number }))
+      }, client)
+      return failed
     }
-    const results: BatchResult[] = []
-    const files = new Map<string, Promise<{ drawing: StoredFile; step?: StoredFile }>>()
-    for (const id of batch.dispatch_ids) {
-      const selected = await client.query<Dispatch>('select * from workflow_mail_dispatches where id=$1', [id])
-      const dispatch = selected.rows[0]
-      if (!dispatch) throw new DomainError('conflict', 'Dispatch record missing.')
-      if (dispatch.data.mode !== deps.mode || dispatch.data.redirectTo !== deps.redirectTo) throw new DomainError('conflict', 'Mail configuration changed. Start a new Send all pending request.')
-      if (!['prepared', 'failed'].includes(dispatch.status)) { results.push(resultOf(dispatch)); continue }
-      // An old request may not send an obsolete snapshot after a Designer/PPC edit.
-      const { state } = await readState(client)
-      const current = candidates(state, kind, { ...input, excludedPartIds: batch.excluded_ids }).groups.get(dispatch.vendor_code) ?? []
-      const currentLines = current.filter((line) => dispatch.data.lines.some((old) => old.partId === line.partId))
-      const vendor = state.vendors.find((vendor) => vendor.code === dispatch.vendor_code)
-      const recipient = vendor && { vendorCode: dispatch.vendor_code, name: String(vendor.name), email: String(vendor.email) }
-      if (!recipient || currentLines.length !== dispatch.data.lines.length || signature(recipient, currentLines, deps) !== dispatch.data.signature) {
-        results.push({ ...resultOf(dispatch), status: 'stale', error: 'Parts changed. Start a new Send all pending request.' }); continue
-      }
-      let invited = false
-      let attemptingDelivery = false
-      let outcome: BatchResult
-      try {
-        await prepare(client, dispatch, deps, files)
-        const to = dispatch.data.redirectTo ?? dispatch.data.recipient.email
-        const ids = new Set(dispatch.data.lines.flatMap((line) => [line.stored!.drawing.fileId, ...(line.stored?.step ? [line.stored.step.fileId] : [])]))
-        for (const fileId of ids) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
-        await client.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [id, 'sending', null])
-        attemptingDelivery = true
-        const images = referencedImages(dispatch.data.content!.html, [logoImage(), ...await previewImages(dispatch.data.lines)])
-        const { messageId } = await deps.mailer.send({ to, ...dispatch.data.content!, images })
-        outcome = { ...resultOf(dispatch), ok: true, status: 'sent', sentAt: new Date().toISOString(), subject: dispatch.data.content!.subject, text: dispatch.data.content!.text, messageId, invited, error: undefined }
-      } catch (error) {
-        const status = attemptingDelivery && !knownRejection(error) ? 'uncertain' : 'failed'
-        outcome = { ...resultOf(dispatch), ok: false, status, error: status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : message(error) }
-        await client.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [id, status, JSON.stringify(outcome)])
-        await notify(client, dispatchReminder({ id, machineCode: dispatch.machine_code, kind: dispatch.kind, vendorName: dispatch.data.recipient.name, status, parts: dispatch.data.lines.length, poNumber: dispatch.po_number }))
-        results.push(outcome); continue
-      }
-      // If this transaction fails after provider acceptance, durable 'sending' prevents an automatic duplicate.
-      await recordSuccess(pool, client, dispatch, outcome)
-      results.push(outcome)
-    }
-    const { state } = await readState(client)
-    return { requestId: input.requestId, mode: deps.mode, redirectedTo: deps.redirectTo, results, skippedPartIds: batch.skipped_ids, skippedParts: batch.skipped_ids.map((id) => ({ id, partNo: state.parts.find((part) => part.id === id)?.partNo ?? id })) }
+    // If this transaction fails after provider acceptance, durable 'sending' prevents an automatic duplicate.
+    await recordSuccess(pool, client, dispatch, outcome)
+    return outcome
   })
+}
+
+export async function sendBatch(pool: pg.Pool, deps: MailDeps, kind: Kind, input: BatchInput, auth: AuthContext): Promise<BatchResponse> {
+  // Finding or creating the batch is one short transaction under the workflow lock.
+  const batch = await withWorkflowTransaction(pool, async (client) => {
+    const saved = await client.query<Batch>('select * from workflow_mail_batches where id=$1', [input.requestId])
+    const existing = saved.rows[0]
+    if (existing && (existing.actor_id !== auth.userId || existing.machine_code !== input.machineCode || existing.kind !== kind || JSON.stringify(existing.excluded_ids) !== JSON.stringify([...new Set(input.excludedPartIds)].sort()))) throw new DomainError('conflict', 'This request ID belongs to another send request.')
+    return existing ?? createBatch(client, (await readState(client)).state, deps, kind, input, auth)
+  })
+  const results: BatchResult[] = []
+  const files = new Map<string, Promise<{ drawing: StoredFile; step?: StoredFile }>>()
+  for (const id of batch.dispatch_ids) results.push(await sendDispatch(pool, deps, id, batch, files))
+  const { state } = await readState(pool)
+  return { requestId: input.requestId, mode: deps.mode, redirectedTo: deps.redirectTo, results, skippedPartIds: batch.skipped_ids, skippedParts: batch.skipped_ids.map((id) => ({ id, partNo: state.parts.find((part) => part.id === id)?.partNo ?? id })) }
 }
 
 /** Only a human mailbox review can resolve a send whose provider response was lost. */
 export async function reconcileDispatch(pool: pg.Pool, id: string, delivery: 'sent' | 'not-sent', messageId: string | undefined, auth: AuthContext): Promise<BatchResult> {
-  return withWorkflowLock(pool, async (client) => {
+  // The review waits for a send of the same email still in progress.
+  return withDispatchLock(pool, id, async (client) => {
     const selected = await client.query<Dispatch>('select * from workflow_mail_dispatches where id=$1', [id])
     const dispatch = selected.rows[0]
     if (!dispatch) throw new DomainError('not_found', 'Dispatch not found.')
+    assertVendorDocument(dispatch)
     if (!auth.permissions.includes(dispatch.kind === 'RFQ' ? 'rfq:send' : 'orders:send')) throw new DomainError('forbidden', 'Missing mail permission.')
     if (!['sending', 'uncertain'].includes(dispatch.status)) throw new DomainError('conflict', 'Only uncertain delivery requires mailbox review.')
     const outcome: BatchResult = { ...resultOf(dispatch), status: delivery === 'sent' ? 'sent' : 'failed', ok: delivery === 'sent', sentAt: new Date().toISOString(), subject: dispatch.data.content!.subject, text: dispatch.data.content!.text, ...(delivery === 'sent' ? { messageId, error: undefined } : { error: 'Confirmed not sent after mailbox review. Ready to retry.' }) }
     if (delivery === 'sent') {
       if (!messageId?.trim()) throw new DomainError('invalid', 'Enter the message reference from the sending mailbox.')
-      const { state } = await readState(client)
-      const lines = candidates(state, dispatch.kind, { machineCode: dispatch.machine_code, requestId: id, excludedPartIds: [] }).groups.get(dispatch.vendor_code)?.filter((line) => dispatch.data.lines.some((old) => old.partId === line.partId)) ?? []
-      if (lines.length !== dispatch.data.lines.length || signature(dispatch.data.recipient, lines, { mode: dispatch.data.mode, redirectTo: dispatch.data.redirectTo } as MailDeps) !== dispatch.data.signature) throw new DomainError('conflict', 'These parts changed after the send. Restore the original terms before recording confirmed delivery.')
-      await recordSuccess(pool, client, dispatch, outcome, auth)
+      await recordSuccess(pool, client, dispatch, outcome, auth, (state) => {
+        const lines = candidates(state, dispatch.kind, { machineCode: dispatch.machine_code, requestId: id, excludedPartIds: [] }).groups.get(dispatch.vendor_code)?.filter((line) => dispatch.data.lines.some((old) => old.partId === line.partId)) ?? []
+        if (lines.length !== dispatch.data.lines.length || signature(dispatch.data.recipient, lines, { mode: dispatch.data.mode, redirectTo: dispatch.data.redirectTo } as MailDeps) !== dispatch.data.signature) throw new DomainError('conflict', 'These parts changed after the send. Restore the original terms before recording confirmed delivery.')
+      })
     } else {
       await withLockedState(pool, async (state, _, transaction) => {
         const events: Record<string, unknown>[] = []

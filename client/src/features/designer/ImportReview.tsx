@@ -1,4 +1,5 @@
 import { CheckCircle2, FileCheck2, FileSpreadsheet, X } from 'lucide-react'
+import { reasonIssue } from '../../domain/input-rules'
 import { tw } from '../../shared/styles/classes'
 import { BusyIcon, ProgressRail } from '../../shared/components/ui'
 import type { ImportPreview } from '../../lib/workflow-api'
@@ -19,6 +20,8 @@ export function ImportReview({ kind, file, phase, preview, reason, onReason, onC
   if (phase === 'idle') return null
   const working = phase === 'checking' || phase === 'committing'
   const finished = phase === 'done' || phase === 'closing'
+  // The server's reason rule; the message shows once something is typed, and the commit waits for a valid reason.
+  const reasonProblem = preview?.requiresReason ? reasonIssue(reason) : undefined
   // Collapses with the same grid-rows technique as the sidebar groups.
   return <div className="grid grid-rows-[1fr] transition-[grid-template-rows] duration-300 ease-out data-[open=false]:grid-rows-[0fr] motion-reduce:transition-none" data-open={phase !== 'closing'}>
     <div className="min-h-0 overflow-hidden">
@@ -32,8 +35,8 @@ export function ImportReview({ kind, file, phase, preview, reason, onReason, onC
           {!preview.issues.length && <div className="mt-4 max-h-64 overflow-auto text-sm text-ink-soft">{preview.preview.map((row, index) => <div key={row.row} className={`flex gap-4 border-b border-line-soft py-2 ${tw('enter-up')}`} style={{ animationDelay: `${Math.min(index, 10) * 28}ms` }}><strong className="min-w-40 text-ink">{row.partNo}</strong><span>{row.action === 'add' ? (row.picture ? 'New part with preview' : 'New part') : row.changes.length ? row.changes.map((change) => `${change.field}: ${String(change.before || '—')} → ${String(change.after || '—')}`).join(' · ') : 'Unchanged'}</span></div>)}</div>}
           </div>
           {!!preview.id && <div className="mt-5 flex flex-wrap items-end gap-3">
-            {preview.requiresReason ? <label className="min-w-64 flex-1 text-sm text-ink">Reason for corrections<input className="mt-2 w-full rounded-xl bg-input px-3 py-2 outline outline-1 outline-line focus:outline-accent" value={reason} disabled={working || finished} onChange={(event) => onReason(event.target.value)} /></label> : <p className="mr-auto text-sm text-muted">No correction reason needed. Changes will still be recorded.</p>}
-            <button type="button" className={finished ? `${tw('button status-green')} cursor-default border-transparent` : `${tw('button button-primary')} ${phase === 'committing' ? 'cursor-wait' : ''}`} disabled={!working && !finished && !!preview.requiresReason && !reason.trim()} aria-disabled={working || finished} aria-live="polite" onClick={() => { if (!working && !finished) onCommit() }}>
+            {preview.requiresReason ? <label className="min-w-64 flex-1 text-sm text-ink">Reason for corrections<input className="mt-2 w-full rounded-xl bg-input px-3 py-2 outline outline-1 outline-line focus:outline-accent aria-invalid:outline-danger" value={reason} disabled={working || finished} aria-invalid={!!reason && !!reasonProblem} aria-describedby={reason && reasonProblem ? 'import-reason-error' : undefined} onChange={(event) => onReason(event.target.value)} />{!!reason && reasonProblem && <span id="import-reason-error" role="alert" className="mt-1.5 block text-xs font-medium text-danger-ink">{reasonProblem}</span>}</label> : <p className="mr-auto text-sm text-muted">No correction reason needed. Changes will still be recorded.</p>}
+            <button type="button" className={finished ? `${tw('button status-green')} cursor-default border-transparent` : `${tw('button button-primary')} ${phase === 'committing' ? 'cursor-wait' : ''}`} disabled={!working && !finished && !!reasonProblem} aria-disabled={working || finished} aria-live="polite" onClick={() => { if (!working && !finished) onCommit() }}>
               {finished ? <CheckCircle2 size={16} aria-hidden="true" className={`shrink-0 ${tw('success-pop')}`} /> : <BusyIcon busy={phase === 'committing'} icon={FileCheck2} />}
               {finished ? importedLabel(preview) : phase === 'committing' ? 'Committing…' : 'Commit reviewed import'}
             </button>

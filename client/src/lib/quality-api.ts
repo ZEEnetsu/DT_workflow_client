@@ -30,13 +30,23 @@ const post = async (path: string, body: unknown): Promise<{ part: Part }> =>
   checked(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).then((response) => response.json())
 const partPath = (partId: string) => `/api/quality/parts/${encodeURIComponent(partId)}`
 
-/** PPC confirms Quality's returns on a lot: rework goes back to its vendor and PO, rejects are re-ordered. No email is sent. */
-export const confirmReturn = (partId: string, lotId: string, qualityRevision: number) =>
-  post(`${partPath(partId)}/lots/${encodeURIComponent(lotId)}/confirm`, { qualityRevision })
+/**
+ * PPC confirms Quality's returns on a lot: rework goes back to its vendor and PO, expected back on
+ * `expectedDate` (required when the lot has rework), rejects are re-ordered. No email is sent.
+ */
+export const confirmReturn = (partId: string, lotId: string, qualityRevision: number, expectedDate?: string) =>
+  post(`${partPath(partId)}/lots/${encodeURIComponent(lotId)}/confirm`, { qualityRevision, ...(expectedDate ? { expectedDate } : {}) })
 
-/** Moves reworked pieces along At vendor, In transit / Delayed, Delivered; a move back needs a reason. */
+/** Marks reworked pieces Received (they go back to Quality), or moves them back to At vendor with a reason. */
 export const setReworkStatus = (partId: string, reworkId: string, body: { qualityRevision: number; status: ReturnStatus; reason?: string }) =>
   post(`${partPath(partId)}/reworks/${encodeURIComponent(reworkId)}/status`, body)
+
+/**
+ * Records when reworked pieces are due back: a first expected day, or a revised day after the vendor warned
+ * of a delay ('' clears it). Changing a recorded day needs a reason.
+ */
+export const setReworkDates = (partId: string, reworkId: string, body: { qualityRevision: number; expectedDate?: string; revisedDate?: string; reason?: string }) =>
+  post(`${partPath(partId)}/reworks/${encodeURIComponent(reworkId)}/dates`, body)
 
 /** Starts the waiting re-order (backlog plus any shortfall). `revision` is the part's sheet revision. */
 export const startReorder = (partId: string, body: { qualityRevision: number; revision: number }) =>

@@ -13,6 +13,9 @@ export interface EmailFacts {
   deliverBy?: string
 }
 
+/** A purchase order showed prices only when every line had one; otherwise it listed quantities only. */
+export const pricedOrder = (facts: Pick<EmailFacts, 'lines'>) => facts.lines.length > 0 && facts.lines.every((line) => !!line.price)
+
 const amount = (text: string | undefined) => {
   const value = Number(String(text ?? '').replace(/[₹,\s]/g, ''))
   return text && text.trim() !== '—' && Number.isFinite(value) ? value : undefined

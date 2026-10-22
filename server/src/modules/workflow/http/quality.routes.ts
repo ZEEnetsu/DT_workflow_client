@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
+import type { FastifyPluginAsync } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { day, optional, reason } from '../../../shared/domain/input-schemas.js'
 import { readAttachment } from '../../../shared/http/attachment-upload.js'
-import type { Permission } from '../../identity/domain/access.js'
-import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
+import { requireAny, requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { hasUncertainDispatch } from '../application/batch-mail.js'
 import { MAX_PICTURE_BYTES } from '../application/import-workbook.js'
 import { withoutPdfDownloads } from '../application/pdf-access.js'
 import {
-  assemblyCodeOf, backfillDelivery, checkVerdict, confirmReturn, DEFECTS, FINDING_KINDS, MAX_PHOTOS, needsDeliveryBackfill, recordVerdict, RETURN_STATUSES, setReworkStatus,
+  assemblyCodeOf, backfillDelivery, checkVerdict, confirmReturn, DEFECTS, FINDING_KINDS, MAX_PHOTOS, needsDeliveryBackfill, recordVerdict, RETURN_STATUSES, setReworkDates, setReworkStatus,
   settledReturnKeys, startedSerials, startReorder, verdictNotices, type ChangeRow, type FindingKind, type NewPhotos,
 } from '../application/quality.js'
 import { onQualityBoard, ppcPartView, qualityBoard, qualityBoardPart } from '../application/quality-views.js'
@@ -33,28 +33,37 @@ const findingPayload = z.object({
   keepPhotoIds: z.array(z.string().max(120)).max(MAX_PHOTOS).optional(),
 }).strict()
 const count = z.number().int().min(0).max(1_000_000)
+/** A reason that may be left out: blank counts as not given; a given one must be words (reasonIssue), stored cleaned. */
+const givenReason = z.preprocess((value) => typeof value === 'string' && !value.trim() ? '' : value, optional(reason())).optional()
 const verdictPayload = z.object({
   qualityRevision: z.number().int().nonnegative(),
   counts: z.object({ ok: count, rework: count, reject: count }).strict(),
   findings: z.object({ rework: findingPayload.optional(), reject: findingPayload.optional() }).strict(),
-  reason: z.string().max(1000).optional(),
+  // Asked when a saved inspection changes; checked and cleaned whenever given.
+  reason: givenReason,
 }).strict()
 
 const revision = z.number().int().nonnegative()
-const confirmPayload = z.object({ qualityRevision: revision }).strict()
-const reworkStatusPayload = z.object({ qualityRevision: revision, status: z.enum(RETURN_STATUSES), reason: z.string().max(1000).optional() }).strict()
+// The expected return day is required when the lot has rework pieces; confirmReturn checks it, and that it is not in the past.
+const confirmPayload = z.object({ qualityRevision: revision, expectedDate: day('Expected return date').optional() }).strict()
+// Moving rework back needs a reason; setReworkStatus asks for it.
+const reworkStatusPayload = z.object({ qualityRevision: revision, status: z.enum(RETURN_STATUSES), reason: givenReason }).strict()
+// An empty revised day clears it. A day set or changed may not be in the past (setReworkDates).
+const reworkDatesPayload = z.object({ qualityRevision: revision, expectedDate: day('Expected return date').optional(), revisedDate: optional(day('Revised date')).optional(), reason: givenReason }).strict()
 const reorderPayload = z.object({ qualityRevision: revision, revision }).strict()
+
+/** The input standard's own words for a field (they name it), also from inside an optional field's alternatives. */
+function standardMessage(issue: z.core.$ZodIssue | undefined): string | undefined {
+  if (issue?.code === 'custom') return issue.message
+  if (issue?.code === 'invalid_union') return issue.errors.flat().map(standardMessage).find(Boolean)
+  return undefined
+}
 
 export function parseBody<T>(schema: z.ZodType<T>, body: unknown, label: string): T {
   const parsed = schema.safeParse(body)
   if (parsed.success) return parsed.data
   const issue = parsed.error.issues[0]
-  throw new DomainError('invalid', `Invalid ${label}: ${issue?.path.join('.') || 'payload'}: ${issue?.message ?? 'unknown issue'}`)
-}
-
-const requireAny = (...permissions: Permission[]) => async (request: FastifyRequest) => {
-  const auth = requireAuth(request)
-  if (!permissions.some((permission) => auth.permissions.includes(permission))) throw new DomainError('forbidden', `Missing permission: ${permissions.join(' or ')}.`)
+  throw new DomainError('invalid', standardMessage(issue) ?? `Invalid ${label}: ${issue?.path.join('.') || 'payload'}: ${issue?.message ?? 'unknown issue'}`)
 }
 
 /** Browser uploads are often named "blob"; the stored name keeps a readable stem and the sniffed type. */
@@ -110,7 +119,7 @@ export const qualityRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
     const auth = requireAuth(request)
     const { state } = await readState(pool)
     if (!state.parts.some((part) => onQualityBoard(state, part) && needsDeliveryBackfill(part))) return qualityBoard(state)
-    // Parts marked Delivered before inspection tracking existed get their lot once.
+    // Parts marked Received before inspection tracking existed get their lot once.
     const filled = await withLockedState(pool, async (latest, _, client) => {
       const at = new Date().toISOString()
       const events: Record<string, unknown>[] = []
@@ -120,7 +129,7 @@ export const qualityRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
         const result = backfillDelivery(part, { id: auth.userId, name: 'System' }, at)
         parts.push(result.part)
         if (!result.changes.length) continue
-        const event = { id: randomUUID(), partId: part.id, actor: 'System', actorId: auth.userId, role: 'System', at, reason: 'Delivered before inspection tracking began', changes: result.changes }
+        const event = { id: randomUUID(), partId: part.id, actor: 'System', actorId: auth.userId, role: 'System', at, reason: 'Received before inspection tracking began', changes: result.changes }
         events.push(event)
         await client.query(INSERT_EVENT, [event.id, part.id, auth.userId, 'System', event.role, event.reason, JSON.stringify(event.changes), at])
       }
@@ -209,7 +218,7 @@ export const qualityRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
       const { index, part } = followUp(state, partId)
       const now = new Date(), at = now.toISOString()
       // Rejects never grow a re-order whose email may already be with the vendor.
-      const outcome = confirmReturn(part, lotId, input, { id: auth.userId, name: auth.displayName }, at, { mailPending: await hasUncertainDispatch(client, part.id), started: startedOn(state, part) })
+      const outcome = confirmReturn(part, lotId, input, { id: auth.userId, name: auth.displayName }, at, { mailPending: await hasUncertainDispatch(client, part.id), started: startedOn(state, part), dueFrom: now })
       let next = await recordPpc(client, state, index, outcome.part, outcome.changes, '', auth, at)
       if (outcome.archived) next = withoutReservation(next, part.id)
       // Nothing left to confirm on the machine closes its "Quality returns" notices.
@@ -229,6 +238,19 @@ export const qualityRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
       const next = await recordPpc(client, state, index, outcome.part, outcome.changes, input.reason?.trim() ?? '', auth, at)
       // Returned pieces are a delivery for Quality; taking them back withdraws it.
       if (outcome.created || outcome.voided) await syncDeliveredNotice(client, next, part.machineCode, now)
+      return { state: next, result: { part: ppcPartView(outcome.part) } }
+    })
+  })
+
+  app.post('/quality/parts/:partId/reworks/:reworkId/dates', { preHandler: requirePermission('quality.returns:write') }, async (request) => {
+    const auth = requireAuth(request)
+    const { partId, reworkId } = request.params as { partId: string; reworkId: string }
+    const input = parseBody(reworkDatesPayload, request.body, 'rework dates')
+    return withLockedState(pool, async (state, _, client) => {
+      const { index, part } = followUp(state, partId)
+      const outcome = setReworkDates(part, reworkId, input, { dueFrom: new Date() })
+      if (!outcome.changes.length) return { state, result: { part: ppcPartView(part) } }
+      const next = await recordPpc(client, state, index, outcome.part, outcome.changes, input.reason?.trim() ?? '', auth, new Date().toISOString())
       return { state: next, result: { part: ppcPartView(outcome.part) } }
     })
   })

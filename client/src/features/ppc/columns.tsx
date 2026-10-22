@@ -3,6 +3,9 @@ import {
   defaultMaterialFlow,
   defaultVendorFlow,
 } from "../../data/demo";
+import { dayLabel, daysBetween, istToday } from "../../domain/days";
+import { routeLockReason } from "../../domain/model";
+import { agreedDue, deliveryStage, effectiveDue } from "../../domain/receiving";
 import type {
   DeliveryStatus,
   Machinist,
@@ -14,19 +17,15 @@ import type {
 } from "../../domain/types";
 import { money, shortDate, StatusBadge } from "../../shared/components/ui";
 import type { SheetColumn } from "../../shared/sheet/useSheet";
+import { DueChip } from "./stage-ui";
 
 export const materialStatuses: MaterialStatus[] = [
   "Needed",
   "Ordered",
   "Received",
 ];
-export const deliveryStatuses: DeliveryStatus[] = [
-  "Not ordered",
-  "Ordered",
-  "In transit",
-  "Delayed",
-  "Delivered",
-];
+/** What PPC can set once the order is sent; Delayed follows from the due day. */
+export const deliveryStatuses: DeliveryStatus[] = ["Ordered", "Received"];
 export const routeOptions: Route[] = ["Unassigned", "In-house", "Vendor"];
 
 const inHouse = (part: Part) => part.ppc.route === "In-house";
@@ -35,6 +34,11 @@ const orderLock = (part: Part) =>
   part.ppc.vendor?.orderSentAt
     ? null
     : "Available after the order email is recorded in the row workspace.";
+const dueLock = (part: Part) =>
+  orderLock(part) ??
+  (part.ppc.vendor?.deliveryStatus === "Received"
+    ? "Received: the due date no longer changes."
+    : null);
 const muted = <span className={tw("muted-cell")}>—</span>;
 const routeChip = (route: string) => (
   <span className={tw(`route-chip route-${route.toLowerCase()}`)}>{route}</span>
@@ -43,10 +47,25 @@ const materialBadge = (status: string) => (
   <StatusBadge tone={status === "Received" ? "green" : "amber"}>{status}</StatusBadge>
 );
 const deliveryBadge = (status: string) => (
-  <StatusBadge tone={status === "Delayed" ? "red" : status === "Delivered" ? "green" : "blue"}>
+  <StatusBadge tone={status === "Delayed" ? "red" : status === "Received" ? "green" : "blue"}>
     {status}
   </StatusBadge>
 );
+/** The due day with how it stands today; a revised day follows the agreed one, struck through. */
+export function dueDisplay(flow: VendorFlow) {
+  const due = effectiveDue(flow);
+  if (!due) return <span className={tw("muted-cell")}>No date</span>;
+  const agreed = agreedDue(flow);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {agreed && agreed !== due && (
+        <s className={tw("due-struck")} title="Agreed with the vendor">{dayLabel(agreed)}</s>
+      )}
+      <span className="tabular-nums">{dayLabel(due)}</span>
+      {flow.deliveryStatus !== "Received" && <DueChip days={daysBetween(istToday(), due)} />}
+    </span>
+  );
+}
 // Removed machinists keep their assignments, marked so PPC can see they are no longer on the roster.
 const mechanistName = (roster: Machinist[]) => (name: string) => {
   if (!name) return <span className={tw("muted-cell")}>Not assigned</span>;
@@ -95,6 +114,10 @@ const materialText = (
       : muted,
 });
 
+/** Every cell of a read-only sheet (a completed order) shows its value locked, with `reason` as the tooltip. */
+export const lockedColumns = (columns: SheetColumn[], reason: string | null): SheetColumn[] =>
+  reason ? columns.map((column) => ({ ...column, lockReason: () => reason })) : columns;
+
 /**
  * PPC sheet columns, in apply order: the route comes first so its details can follow in the same save.
  * The Mechanist options come from the active machinist roster.
@@ -108,11 +131,8 @@ export function ppcColumns(roster: Machinist[]): SheetColumn[] {
     field: "Route",
     label: "Route",
     kind: "select",
-    // Inspected pieces (or an archived re-ordered order) tie the part to its route; the server refuses a change.
-    lockReason: (part) =>
-      part.quality?.lots.some((lot) => !lot.voidedAt) || part.ppc.vendorHistory?.length
-        ? "Quality has inspection records for this part, so the route can no longer change."
-        : null,
+    // Inspected pieces, a re-ordered order or a chosen vendor tie the saved part to its route; the server refuses a change.
+    lockReason: (_part, saved) => routeLockReason(saved),
     options: () => routeOptions,
     get: (part) => part.ppc.route,
     set: (part, value) =>
@@ -196,31 +216,34 @@ export function ppcColumns(roster: Machinist[]): SheetColumn[] {
     renderOption: mechanist,
   },
   {
-    key: "vendor.orderDate",
-    field: "Order date",
-    label: "Order date",
+    // The cell shows the day the order is due; a day other than the agreed one is recorded as the revised date.
+    key: "vendor.revisedDate",
+    field: "Revised date",
+    label: "Due date",
     kind: "date",
     applies: vendorRoute,
-    lockReason: orderLock,
-    get: (part) => part.ppc.vendor?.orderDate ?? "",
-    set: (part, value) => withVendor(part, { orderDate: String(value) }),
-    display: (part) =>
-      part.ppc.vendor?.orderDate ? shortDate(part.ppc.vendor.orderDate) : muted,
+    lockReason: dueLock,
+    get: (part) => (part.ppc.vendor ? effectiveDue(part.ppc.vendor) ?? "" : ""),
+    set: (part, value) => {
+      const day = String(value);
+      const agreed = part.ppc.vendor ? agreedDue(part.ppc.vendor) : undefined;
+      return withVendor(part, { revisedDate: day && day !== agreed ? day : undefined });
+    },
+    display: (part) => (part.ppc.vendor ? dueDisplay(part.ppc.vendor) : muted),
   },
   {
     key: "vendor.deliveryStatus",
-    field: "Delivery status",
-    label: "Delivery status",
+    field: "Status",
+    label: "Status",
     kind: "select",
     applies: vendorRoute,
     lockReason: orderLock,
-    options: () =>
-      deliveryStatuses.filter((status) => status !== "Not ordered"),
+    options: () => deliveryStatuses,
     get: (part) => part.ppc.vendor?.deliveryStatus ?? "",
     set: (part, value) =>
       withVendor(part, { deliveryStatus: value as DeliveryStatus }),
     display: (part) =>
-      part.ppc.vendor?.orderSentAt ? deliveryBadge(part.ppc.vendor.deliveryStatus) : muted,
+      part.ppc.vendor?.orderSentAt ? deliveryBadge(deliveryStage(part.ppc.vendor)) : muted,
     renderOption: deliveryBadge,
   },
 ];

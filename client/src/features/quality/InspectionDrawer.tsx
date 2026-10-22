@@ -180,7 +180,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
                 <strong>Round {lot.round}</strong>
                 <StatusBadge tone={SOURCE_TONE[lot.source]}>{lot.source}</StatusBadge>
                 <span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span>
-                <span className={tw('q-lot-when')}>Delivered {shortDate(lot.deliveredAt)}{lot.vendorName ? ` · ${lot.vendorName}` : ''}</span>
+                <span className={tw('q-lot-when')}>Received {shortDate(lot.deliveredAt)}{lot.vendorName ? ` · ${lot.vendorName}` : ''}</span>
               </div>
               <div className={tw('q-lot-chips')}>
                 <LotState lot={lot} />
@@ -201,7 +201,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
                   : isEditable(lot) && <button type="button" className={`${tw('button button-secondary q-touch')} justify-self-start`} onClick={() => choose(lot.id, true)}><PencilLine size={16} aria-hidden="true" />Edit verdict</button>)}
             </div>
           </li>
-        })}</ol> : <p className={tw('q-empty')}>Nothing delivered yet.</p>}
+        })}</ol> : <p className={tw('q-empty')}>Nothing received yet.</p>}
       </section>
     </div>
 

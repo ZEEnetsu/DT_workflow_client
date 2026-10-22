@@ -1,0 +1,168 @@
+import { DomainError } from '../../../shared/domain/errors.js'
+import { istDay } from '../../notifications/domain/time.js'
+import { deliveryStage, effectiveDue, orderQuantity, requiredPieces, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type Cancellation } from './quality.js'
+import { defaultVendor, type MachineRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
+
+/**
+ * The Director's cancellations: (a) 'PO' a sent purchase order not yet received, (b) 'Winner' a chosen vendor
+ * before its order went out, (c) 'RFQ' one vendor's open quotation request. Pure: callers persist the result
+ * inside the workflow lock, write the audit events and send the vendor's email.
+ */
+
+export const CANCEL_KINDS = ['PO', 'Winner', 'RFQ'] as const
+export type CancelKind = Cancellation['kind']
+export interface CancelInput { kind: CancelKind; vendorCode: string; reason: string; note?: string; id: string; dispatchId?: string }
+/** Where one vendor's work on a part stands, as the Director sees it. */
+export type VendorOrderStage = 'RFQ sent' | 'Winner chosen' | 'Ordered' | 'Delayed' | 'Received'
+
+export interface VendorOrderLine {
+  partId: string; partNo: string; partName: string; assemblyName: string; quantity: number; revision: number
+  stage: VendorOrderStage; due?: string
+  /** What the Director may cancel on this line now; absent once Received or when the order is not Active. */
+  action?: CancelKind
+  cancelRequest?: VendorFlow['cancelRequest']
+}
+export interface VendorOrderGroup { kind: CancelKind; vendorCode: string; vendorName: string; poNumber?: string; orderDate?: string; lines: VendorOrderLine[] }
+export interface CancelledOrder {
+  id: string; kind: CancelKind; vendorCode: string; vendorName: string; poNumber?: string; reason: string; note?: string; by: string; at: string
+  email?: Cancellation['email']; lines: { partId: string; partNo: string; partName: string; quantity: number }[]
+}
+export interface VendorOrdersView {
+  machineCode: string; status: MachineRecord['status']
+  /** Purchase orders, then vendors chosen but not ordered yet, then open RFQs; each by vendor. */
+  orders: VendorOrderGroup[]; chosen: VendorOrderGroup[]; rfqs: VendorOrderGroup[]
+  /** Newest first. */
+  cancelled: CancelledOrder[]
+}
+
+export const CANCEL_TEXT: Record<CancelKind, string> = { PO: 'the purchase order', Winner: 'the chosen vendor', RFQ: 'the RFQ' }
+
+/** What the Director may cancel on the part with this vendor right now, if anything. */
+export function cancelKindOf(flow: VendorFlow | undefined, vendorCode: string): CancelKind | undefined {
+  if (!flow || !vendorCode) return undefined
+  if (flow.orderSentAt) return flow.winningVendorCode === vendorCode && flow.deliveryStatus !== 'Received' ? 'PO' : undefined
+  if (flow.winningVendorCode === vendorCode) return 'Winner'
+  return flow.rfqSentTo?.[vendorCode] ? 'RFQ' : undefined
+}
+
+/** Only an Active order's vendor work can be cancelled; a Draft has none and a Completed one is closed. */
+export function activeOrder(state: WorkflowState, machineCode: string): MachineRecord {
+  const order = state.machines.find((item) => item.code === machineCode)
+  if (!order) throw new DomainError('not_found', 'Project not found.')
+  if (order.status !== 'Active') throw new DomainError('conflict', `Vendor orders of a ${order.status.toLowerCase()} order cannot be cancelled.`)
+  return order
+}
+
+const withoutRequest = ({ cancelRequest: _request, ...flow }: VendorFlow): VendorFlow => flow
+
+/** The part's vendor flow when `kind` with this vendor is still open; a received order is final. */
+export function cancellableFlow(part: PartRecord, kind: CancelKind, vendorCode: string): VendorFlow {
+  const flow = vendorFlowOf(part)
+  if (!flow) throw new DomainError('conflict', `${part.partNo} has no vendor order to cancel.`)
+  if (flow.orderSentAt && flow.deliveryStatus === 'Received' && flow.winningVendorCode === vendorCode) throw new DomainError('conflict', `${part.partNo} was received, so its order can no longer be cancelled.`)
+  if (cancelKindOf(flow, vendorCode) !== kind) throw new DomainError('conflict', `${part.partNo} changed: ${CANCEL_TEXT[kind]} is no longer open. Reload the vendor orders.`)
+  return flow
+}
+
+/**
+ * Cancels the part's work with one vendor and archives it on the part with reason 'Cancelled'. (a) and (b)
+ * archive the whole flow and start completely fresh; a cancelled replacement order keeps the pieces it was
+ * for. (c) archives only that vendor's slice: the other vendors and their quotes carry on and its slot frees.
+ * Every kind bumps part.revision (the PPC sheet token) and drops an open cancellation request.
+ */
+export function applyCancellation(part: PartRecord, input: CancelInput, actor: Actor, at: string): { part: PartRecord; archived: ArchivedOrder } {
+  const flow = cancellableFlow(part, input.kind, input.vendorCode)
+  const reason = input.reason.trim()
+  if (!reason) throw new DomainError('invalid', 'Enter the reason for the cancellation.')
+  const note = input.kind === 'Winner' ? undefined : input.note?.trim()
+  const cancellation: Cancellation = {
+    id: input.id, kind: input.kind, vendorCode: input.vendorCode, reason, ...(note ? { note } : {}), by: actor.name, byId: actor.id,
+    ...(input.dispatchId ? { email: { dispatchId: input.dispatchId, status: 'pending' } } : {}),
+  }
+  const live = withoutRequest(flow)
+  let archivedFlow: VendorFlow
+  let next: VendorFlow
+  if (input.kind === 'RFQ') {
+    const code = input.vendorCode
+    const sentAt = flow.rfqSentTo![code]
+    const { winningVendorCode: _winner, winnerChosenAt: _chosen, rfqSentAt: _sentAt, rfqSentTo: _sentTo, ...rest } = live
+    archivedFlow = { ...rest, selectedVendorCodes: [code], rfqSentAt: sentAt, rfqSentTo: { [code]: sentAt }, quotes: flow.quotes.filter((quote) => quote.vendorCode === code) }
+    const rfqSentTo = Object.fromEntries(Object.entries(flow.rfqSentTo ?? {}).filter(([vendor]) => vendor !== code))
+    // ISO timestamps sort as text; with no RFQ left the part reads as never asked.
+    const earliest = Object.values(rfqSentTo).sort()[0]
+    const { rfqSentAt: _first, rfqSentTo: _all, ...kept } = live
+    next = { ...kept, selectedVendorCodes: flow.selectedVendorCodes.filter((vendor) => vendor !== code), quotes: flow.quotes.filter((quote) => quote.vendorCode !== code), ...(earliest ? { rfqSentAt: earliest, rfqSentTo } : {}) }
+  } else {
+    // A cancelled purchase order keeps the quantity it asked the vendor for.
+    archivedFlow = input.kind === 'PO' ? { ...live, orderQty: orderQuantity(part) } : live
+    next = { ...defaultVendor(), ...(flow.reorder ? { reorder: flow.reorder, ...(flow.orderQty !== undefined ? { orderQty: flow.orderQty } : {}) } : {}) }
+  }
+  const archived: ArchivedOrder = { flow: archivedFlow, archivedAt: at, archivedBy: actor.name, reason: 'Cancelled', cancellation }
+  return { part: { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor: next, vendorHistory: [...vendorHistoryOf(part), archived] } }, archived }
+}
+
+/** Sets the email status on every archived entry of one cancellation email; parts keep their revision. */
+export function withEmailStatus(part: PartRecord, dispatchId: string, status: NonNullable<Cancellation['email']>['status']): PartRecord {
+  const history = vendorHistoryOf(part)
+  if (!history.some((order) => order.cancellation?.email?.dispatchId === dispatchId)) return part
+  return { ...part, ppc: { ...part.ppc, vendorHistory: history.map((order) => order.cancellation?.email?.dispatchId === dispatchId ? { ...order, cancellation: { ...order.cancellation, email: { dispatchId, status } } } : order) } }
+}
+
+/**
+ * The order's vendor work for the Director, per part: the vendor, where it stands, the PO number, due day and
+ * what may be cancelled, grouped by purchase order, then chosen vendors not ordered yet, then open RFQs.
+ * A part chosen from one vendor can also wait on another vendor's RFQ; an ordered part's other RFQs are closed.
+ */
+export function vendorOrdersView(state: WorkflowState, machineCode: string, now = new Date()): VendorOrdersView {
+  const order = state.machines.find((item) => item.code === machineCode)
+  if (!order) throw new DomainError('not_found', 'Project not found.')
+  const today = istDay(now)
+  const open = order.status === 'Active'
+  const vendorName = (code: string) => String(state.vendors.find((vendor) => vendor.code === code)?.name ?? code)
+  const groups = { orders: new Map<string, VendorOrderGroup>(), chosen: new Map<string, VendorOrderGroup>(), rfqs: new Map<string, VendorOrderGroup>() }
+  const add = (section: keyof typeof groups, key: string, group: Omit<VendorOrderGroup, 'lines' | 'vendorName'>, line: VendorOrderLine) => {
+    const existing = groups[section].get(key)
+    if (existing) existing.lines.push(line)
+    else groups[section].set(key, { ...group, vendorName: vendorName(group.vendorCode), lines: [line] })
+  }
+  const cancelled = new Map<string, CancelledOrder>()
+  const parts = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG').sort((a, b) => a.partNo.localeCompare(b.partNo))
+  for (const part of parts) {
+    const base = { partId: part.id, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, revision: part.revision ?? 0 }
+    for (const archived of vendorHistoryOf(part)) {
+      const cancellation = archived.cancellation
+      if (!cancellation) continue
+      const entry = cancelled.get(cancellation.id) ?? {
+        id: cancellation.id, kind: cancellation.kind, vendorCode: cancellation.vendorCode, vendorName: vendorName(cancellation.vendorCode),
+        ...(cancellation.kind === 'PO' && archived.flow.poNumber ? { poNumber: archived.flow.poNumber } : {}),
+        reason: cancellation.reason, ...(cancellation.note ? { note: cancellation.note } : {}), by: cancellation.by, at: archived.archivedAt,
+        ...(cancellation.email ? { email: cancellation.email } : {}), lines: [],
+      }
+      entry.lines.push({ partId: part.id, partNo: part.partNo, partName: part.partName, quantity: archived.flow.orderQty ?? requiredPieces(part) })
+      cancelled.set(cancellation.id, entry)
+    }
+    const flow = vendorFlowOf(part)
+    if (!flow) continue
+    const request = flow.cancelRequest ? { cancelRequest: flow.cancelRequest } : {}
+    const quantity = orderQuantity(part)
+    const due = effectiveDue(flow)
+    if (flow.orderSentAt && flow.winningVendorCode) {
+      const stage = deliveryStage(flow, today) as VendorOrderStage
+      add('orders', `${flow.winningVendorCode}:${flow.poNumber ?? flow.orderSentAt}`, { kind: 'PO', vendorCode: flow.winningVendorCode, ...(flow.poNumber ? { poNumber: flow.poNumber } : {}), ...(flow.orderDate ? { orderDate: flow.orderDate } : {}) },
+        { ...base, quantity, stage, ...(due ? { due } : {}), ...(open && stage !== 'Received' ? { action: 'PO' as const } : {}), ...request })
+      continue
+    }
+    if (flow.winningVendorCode) add('chosen', flow.winningVendorCode, { kind: 'Winner', vendorCode: flow.winningVendorCode }, { ...base, quantity, stage: 'Winner chosen', ...(due ? { due } : {}), ...(open ? { action: 'Winner' as const } : {}), ...request })
+    for (const code of Object.keys(flow.rfqSentTo ?? {})) {
+      if (code !== flow.winningVendorCode) add('rfqs', code, { kind: 'RFQ', vendorCode: code }, { ...base, quantity, stage: 'RFQ sent', ...(open ? { action: 'RFQ' as const } : {}) })
+    }
+  }
+  const byVendor = (a: VendorOrderGroup, b: VendorOrderGroup) => a.vendorName.localeCompare(b.vendorName)
+  return {
+    machineCode, status: order.status,
+    orders: [...groups.orders.values()].sort((a, b) => String(a.poNumber ?? '').localeCompare(String(b.poNumber ?? '')) || byVendor(a, b)),
+    chosen: [...groups.chosen.values()].sort(byVendor),
+    rfqs: [...groups.rfqs.values()].sort(byVendor),
+    cancelled: [...cancelled.values()].sort((a, b) => b.at.localeCompare(a.at)),
+  }
+}

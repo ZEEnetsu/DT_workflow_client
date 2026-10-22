@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emailFacts, emailPartIds } from './mail'
+import { emailFacts, emailPartIds, pricedOrder } from './mail'
 
 // A purchase order as older records stored it: only the text that was sent.
 const legacyOrder = `PURCHASE ORDER PO-000001-26
@@ -58,5 +58,19 @@ describe('email facts', () => {
     const stored = { partNo: '5069-001-002', partName: 'Stored', quantity: 3, price: '9' }
     expect(emailFacts({ body: rfq, lines: [stored], orderTotal: 27, vendorName: 'Apex Precision Works' })).toMatchObject({ lines: [stored], orderTotal: 27, vendorName: 'Apex Precision Works', machineCode: '5069' })
     expect(emailFacts({ body: 'Please quote for part 5069-001-001.' })).toEqual({ lines: [], machineCode: undefined, orderTotal: undefined, deliverBy: undefined, vendorName: undefined })
+  })
+})
+
+describe('quantities-only purchase orders', () => {
+  it('shows prices only when every line of the order had one', () => {
+    expect(pricedOrder(emailFacts({ body: legacyOrder }))).toBe(true)
+    // A PO sent without prices: its text has no unit prices and no order total.
+    const quantitiesOnly = legacyOrder.replace(/ · Order total: ₹500/, ' · Total quantity: 3').replace(/\n {3}Unit price: [^\n]+/g, '').replace(/\nOrder total: ₹500/, '')
+    const facts = emailFacts({ body: quantitiesOnly })
+    expect(facts.orderTotal).toBeUndefined()
+    expect(facts.lines.map((line) => [line.partNo, line.quantity, line.price])).toEqual([['5070-001-001', 1, undefined], ['5070-004-001', 2, undefined]])
+    expect(pricedOrder(facts)).toBe(false)
+    expect(pricedOrder({ lines: [{ partNo: 'a', partName: 'A', quantity: 1, price: '5' }, { partNo: 'b', partName: 'B', quantity: 1 }] })).toBe(false)
+    expect(pricedOrder({ lines: [] })).toBe(false)
   })
 })

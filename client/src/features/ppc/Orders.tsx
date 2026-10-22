@@ -1,36 +1,40 @@
 import { tw } from '../../shared/styles/classes'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowUpRight, Award, CheckCircle2, PackageCheck, Send, Truck, Zap } from 'lucide-react'
+import { ArrowUpRight, Award, CheckCircle2, PackageCheck, RotateCcw, Send, Truck, Zap } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
-import { isDirect, orderBlocker, requiredPieces, winningQuote } from '../../domain/model'
+import { isDirect, orderBlocker, orderReadOnly, requiredPieces, winningQuote } from '../../domain/model'
+import { deliveryStage, effectiveDue } from '../../domain/receiving'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
+import { CancelRequestBadge } from './CancelRequest'
+import { dueDisplay } from './columns'
 import { DirectOrderDialog } from './DirectOrderDialog'
 import { ReorderBadge } from './ReorderBadge'
+import { useUnpricedConfirm } from './UnpricedConfirm'
 import { VendorInfoButton } from './VendorDetails'
 import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
 import { AttachmentButton, BusyIcon, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
-type OrderState = 'Not ordered' | 'Ready to order' | 'Ordered' | 'In transit' | 'Delayed' | 'Delivered'
-const ORDER_STATES: OrderState[] = ['Not ordered', 'Ready to order', 'Ordered', 'In transit', 'Delayed', 'Delivered']
-/** Sent orders follow delivery; before that a part is ready (vendor and price chosen) or not ordered yet. */
+type OrderState = 'Not ordered' | 'Ready to order' | 'Ordered' | 'Delayed' | 'Received'
+const ORDER_STATES: OrderState[] = ['Not ordered', 'Ready to order', 'Ordered', 'Delayed', 'Received']
+/** Sent orders follow receiving (Delayed past the due day); before that a part is ready (vendor and price chosen) or not ordered yet. */
 export function orderState(part: Part): OrderState {
   const flow = part.ppc.vendor
-  if (flow?.orderSentAt) return flow.deliveryStatus === 'Not ordered' ? 'Ordered' : flow.deliveryStatus
+  if (flow?.orderSentAt) { const stage = deliveryStage(flow); return stage === 'Not ordered' ? 'Ordered' : stage }
   return flow?.winningVendorCode ? 'Ready to order' : 'Not ordered'
 }
-const stateTone = (value: OrderState) => value === 'Delivered' ? 'green' : value === 'Delayed' ? 'red' : value === 'Not ordered' ? 'amber' : 'blue'
+const stateTone = (value: OrderState) => value === 'Received' ? 'green' : value === 'Delayed' ? 'red' : value === 'Not ordered' ? 'amber' : 'blue'
 /** No vendor and price chosen yet, and not ordered: these can be ordered directly. */
 export const canOrderDirectly = (part: Part) => !part.ppc.vendor?.orderSentAt && !part.ppc.vendor?.winningVendorCode
 
-/** Order filters; order status splits "sent" into the delivery steps. */
+/** Order filters; order status splits "sent" into the receiving steps. */
 const orderFilterFields = (vendors: Vendor[]): FilterField<Part>[] => [
   { key: 'assembly', label: 'Assembly', values: (part) => part.assemblyName },
   { key: 'priority', label: 'Priority', values: (part) => part.priority, order: ['Urgent', 'High', 'Normal'] },
@@ -44,12 +48,17 @@ const orderFilterFields = (vendors: Vendor[]): FilterField<Part>[] => [
  * directly from one vendor without quotations, one part or many at once.
  */
 export function OrderPage() {
-  const { state, sendOrderForPart, sending, sendAllPending, directOrder, mailBusy, batchSending, justSent } = useDemo()
+  const { state, sendOrderForPart, sending, sendAllPending, directOrder, mailBusy, batchSending, justSent, batchResult } = useDemo()
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [ordering, setOrdering] = useState<Part[] | null>(null)
+  const unpricedConfirm = useUnpricedConfirm(state.vendors)
   const machineCode = state.selectedMachineCode
+  // A completed order is read-only: nothing is ordered or sent for it any more.
+  const closed = orderReadOnly(state.machines, machineCode)
+  // Rows whose purchase order the last send could not deliver offer to send it again.
+  const failed = new Set(batchResult?.kind === 'order' && batchResult.machineCode === machineCode ? batchResult.response.results.filter((result) => !result.ok && result.status === 'failed').flatMap((result) => result.partIds) : [])
   const vendorParts = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor)
   const searched = vendorParts.filter((part) => `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase().includes(search.trim().toLowerCase()))
   const filterFields = useMemo(() => orderFilterFields(state.vendors), [state.vendors])
@@ -64,7 +73,7 @@ export function OrderPage() {
   const count = (...values: OrderState[]) => vendorParts.filter((part) => values.includes(orderState(part))).length
   const vendorOf = (code?: string) => state.vendors.find((vendor) => vendor.code === code)
   // Ticks only count on rows that can still be ordered directly and are on screen.
-  const eligible = visible.filter(canOrderDirectly)
+  const eligible = closed ? [] : visible.filter(canOrderDirectly)
   const picked = eligible.filter((part) => selected.has(part.id))
   const allPicked = eligible.length > 0 && picked.length === eligible.length
   const toggle = (id: string) => setSelected((current) => {
@@ -79,8 +88,8 @@ export function OrderPage() {
     <div className={tw("stat-grid")}>
       <StatCard icon={<Award size={19} />} label="Vendor parts" value={vendorParts.length} detail="On the vendor route" />
       <StatCard icon={<Send size={19} />} label="Orders to send" value={count('Not ordered', 'Ready to order')} detail="Purchase order not sent" tone="amber" animatedPending />
-      <StatCard icon={<Truck size={19} />} label="Orders sent" value={count('Ordered', 'In transit', 'Delayed')} detail="Awaiting delivery" tone="purple" />
-      <StatCard icon={<PackageCheck size={19} />} label="Delivered" value={count('Delivered')} detail="Received from vendors" tone="green" />
+      <StatCard icon={<Truck size={19} />} label="Orders sent" value={count('Ordered', 'Delayed')} detail="Awaiting receipt" tone="purple" />
+      <StatCard icon={<PackageCheck size={19} />} label="Received" value={count('Received')} detail="Handed to Quality" tone="green" />
     </div>
 
     <section className={tw("surface table-surface")}>
@@ -89,9 +98,9 @@ export function OrderPage() {
         count={vendorParts.length}
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
-        actions={<>
+        actions={closed ? <StatusBadge tone="neutral">{closed}</StatusBadge> : <>
           <button className={tw("button button-secondary toolbar-button")} type="button" disabled={!picked.length || mailBusy} title={picked.length ? 'Order the ticked parts from one vendor, without quotations' : 'Tick parts that have no order yet'} onClick={() => setOrdering(picked)}><Zap size={16} /> Direct order{picked.length ? ` (${picked.length})` : ''}</button>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('order')}><BusyIcon busy={batchSending === 'order'} icon={Send} /> {batchSending === 'order' ? 'Sending orders…' : mailBusy ? 'Sending emails…' : `Send all pending orders (${pending.length})`}</button>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => unpricedConfirm.confirm(ready, () => void sendAllPending('order'))}><BusyIcon busy={batchSending === 'order'} icon={Send} /> {batchSending === 'order' ? 'Sending orders…' : mailBusy ? 'Sending emails…' : `Send all pending orders (${pending.length})`}</button>
         </>}
         meta={<><span><b>{visible.length}</b> of {vendorParts.length} parts · {groups.length} assemblies{picked.length ? <> · <b>{picked.length}</b> ticked</> : null}</span><span className="inline-flex flex-wrap items-center gap-2">{notice && <StatusBadge tone={notice.tone}>{notice.text}</StatusBadge>}{ready.length > 0 && <span>{ready.length} ready to order</span>}</span></>}
       />
@@ -107,7 +116,7 @@ export function OrderPage() {
             const blocker = orderBlocker(part)
             const busy = sending[part.id] === 'order'
             const rowBlocker = sendBlocker(mail, [!!blocker, blocker ?? ''], [busy || mailBusy, 'Sending emails…'])
-            const direct = canOrderDirectly(part)
+            const direct = !closed && canOrderDirectly(part)
             const status = orderState(part)
             return <tr className={tw("part-row")} key={part.id}>
               <td className={tw("sticky-col sticky-body")}><span className="inline-flex items-center gap-2">{direct
@@ -115,7 +124,7 @@ export function OrderPage() {
                 : <span className="inline-block size-[13px]" aria-hidden="true" />}<span className={tw("part-code")}>{part.partNo}</span></span></td>
               <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
-              <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
+              <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /><CancelRequestBadge part={part} /></span></td>
               <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
               <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
@@ -123,13 +132,14 @@ export function OrderPage() {
                 ? <span className="flex items-start gap-2"><span className={tw("quote-vendor")}><strong>{vendor?.name ?? flow.winningVendorCode}</strong><small>{vendor?.email || 'No email — add it in Vendors'}</small></span>{vendor && <VendorInfoButton vendor={vendor} />}</span>
                 : <span className={tw("muted-cell")}>{flow.rfqSentAt ? 'Quotation in progress' : 'Not chosen'}</span>}</td>
               <td className={tw("number-col")}>{quote?.price ? money(quote.price) : <span className={tw("muted-cell")}>—</span>}</td>
-              <td>{quote?.expectedDate ? shortDate(quote.expectedDate) : <span className={tw("muted-cell")}>{flow.winningVendorCode ? 'Add on Get quotation' : '—'}</span>}</td>
+              <td>{effectiveDue(flow) ? dueDisplay(flow) : <span className={tw("muted-cell")}>{flow.winningVendorCode ? 'Add on Get quotation' : '—'}</span>}</td>
               <td><span className="inline-flex flex-wrap items-center gap-1">{isDirect(flow) && <StatusBadge tone="purple">Direct order</StatusBadge>}<StatusBadge tone={stateTone(status)}>{status}</StatusBadge></span></td>
               <td>{flow.orderSentAt
                 ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
+                : closed ? <span className={tw("muted-cell")}>Order completed</span>
                 : direct
                   ? <button className={tw("attachment-link")} type="button" disabled={mailBusy} aria-label={`Direct order for ${part.partNo}`} title="Order from one vendor without quotations" onClick={() => setOrdering([part])}><Zap size={14} /> Direct order</button>
-                  : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => sendOrderForPart(part.id, demoUsers.ppc)}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : 'Send order'}</button>}</td>
+                  : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => unpricedConfirm.confirm([part], () => void sendOrderForPart(part.id, demoUsers.ppc))}><BusyIcon busy={busy} icon={failed.has(part.id) ? RotateCcw : Send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>
           })])}</tbody>
@@ -141,5 +151,6 @@ export function OrderPage() {
       await directOrder(ordering.map((part) => part.id), order)
       setSelected(new Set())
     }} />}
+    {unpricedConfirm.dialog}
   </>
 }

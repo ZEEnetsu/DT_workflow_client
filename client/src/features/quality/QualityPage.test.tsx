@@ -16,11 +16,15 @@ const part = (id: string, partNo: string, extra: Partial<QualityBoardPart>): Qua
 })
 const at = '2026-10-14T06:30:00.000Z'
 const board: QualityBoard = {
-  machines: [{ code: '5069', name: 'Bolt Press' }, { code: '5070', name: 'Rotary Station' }],
+  // Newest batch first, as the server sends them.
+  machines: [
+    { code: '5069', name: 'Bolt Press', status: 'Active', modelCode: '5069', orderNo: 1, firstSerial: '1-BP5069', serialNames: ['1-BP5069'], machineCount: 1, since: '2026-10-02T00:00:00Z', company: 'Tata Motors' },
+    { code: '5070', name: 'Rotary Station', status: 'Active', modelCode: '5070', orderNo: 1, firstSerial: '1-RS5070', serialNames: ['1-RS5070'], machineCount: 1, since: '2026-10-01T00:00:00Z', internal: true },
+  ],
   defects: ['Dimension', 'Surface finish', 'Hardening', 'Material', 'Damage', 'Missing feature', 'Other'],
   parts: [
     part('p1', '5069-001-001', { status: 'To inspect', ledger: ledger({ required: 4, awaiting: 4 }), lots: [{ id: 'l1', round: 1, source: 'Delivery', qty: 4, deliveredAt: at, vendorName: 'Apex Precision Works' }] }),
-    part('p2', '5069-001-002', { quantity: 3, status: 'Locked', lock: { kind: 'awaiting-delivery', label: 'Awaiting delivery' }, incoming: { stage: 'In transit', due: '2099-01-15' }, ledger: ledger({ required: 3, originalPending: 3 }) }),
+    part('p2', '5069-001-002', { quantity: 3, status: 'Locked', lock: { kind: 'awaiting-delivery', label: 'Awaiting receipt' }, incoming: { stage: 'Ordered', due: '2099-01-15' }, ledger: ledger({ required: 3, originalPending: 3 }) }),
     part('p3', '5069-002-001', { quantity: 2, status: 'Approved', ledger: ledger({ required: 2, ok: 2 }), lots: [{ id: 'l3', round: 1, source: 'Delivery', qty: 2, deliveredAt: at, verdict: { counts: { ok: 2, rework: 0, reject: 0 }, findings: {}, at, by: 'Quality Lead' }, finalizedAt: at }] }),
     part('p4', '5069-002-002', { quantity: 3, status: 'Awaiting PPC', ledger: ledger({ required: 3, ok: 1, reworkToConfirm: 1, rejectToConfirm: 1 }), lots: [{ id: 'l4', round: 1, source: 'Delivery', qty: 3, deliveredAt: at, verdict: {
       counts: { ok: 1, rework: 1, reject: 1 }, at, by: 'Quality Lead',
@@ -64,7 +68,7 @@ const sheetParts = () => [...host.querySelectorAll('button[data-open-part]')].ma
 const group = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('button[data-group]')].find((item) => item.textContent?.includes(text))
 const tab = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent?.startsWith(label))
 const switcher = () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
-const menu = () => host.querySelector<HTMLElement>('[role="dialog"][aria-label="Choose an order"]')
+const menu = () => host.querySelector<HTMLElement>('[role="dialog"][aria-label="Choose a batch"]')
 const options = () => [...menu()!.querySelectorAll<HTMLButtonElement>('button[data-option]')]
 const drawer = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label^="Inspect"]')
 const key = (target: Element, name: string) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true })) })
@@ -89,7 +93,7 @@ describe('Quality inspection sheet', () => {
     expect(bar.textContent).toMatch(/\d+%OK/)
     expect(button('Start inspecting1')).toBeDefined()
     // Parts per queue live in the tabs only; the bar's segments are not buttons.
-    expect([...host.querySelectorAll('[role="tab"]')].map((item) => item.textContent)).toEqual(['All parts5', 'To inspect1', 'Rework2', 'Reject1', 'Not delivered1', 'Done1'])
+    expect([...host.querySelectorAll('[role="tab"]')].map((item) => item.textContent)).toEqual(['All parts5', 'To inspect1', 'Rework2', 'Reject1', 'Not received1', 'Done1'])
     expect(host.querySelector('[aria-label="Pieces by stage"]')).toBeNull()
     expect(host.querySelector('button[data-seg]')).toBeNull()
     // The queue is not also a filter.
@@ -97,12 +101,18 @@ describe('Quality inspection sheet', () => {
     const filters = document.querySelector('[role="dialog"][aria-label="Filters"]')!
     expect([...filters.querySelectorAll('section')].map((item) => item.getAttribute('aria-label'))).not.toContain('Status')
     await click(button('Filters'))
-    // No side card: one machine dropdown above the sheet, machines with work first, the one at the vendor too.
+    // No side card: one batch dropdown above the sheet, All orders pinned, then the newest batches with their work as badges.
     expect(host.querySelector('nav[aria-label="Machines"]')).toBeNull()
-    expect(switcher().getAttribute('aria-label')).toBe('Order: All orders. Change order')
+    expect(switcher().getAttribute('aria-label')).toBe('Batch: All orders. Change batch')
     await click(switcher())
-    expect([...menu()!.querySelectorAll('p')].map((item) => item.textContent)).toEqual(['Needs inspection', 'Other orders'])
-    expect(options().map((item) => item.querySelector('span')?.textContent)).toEqual(['ALL', '5069', '5070'])
+    expect(menu()!.querySelectorAll('p')).toHaveLength(0)
+    expect(options().map((item) => item.querySelector('b')?.textContent)).toEqual(['ALL', '1-BP5069', '1-RS5070'])
+    expect(options().map((item) => item.querySelector('[aria-label$="to inspect"]')?.getAttribute('aria-label') ?? null)).toEqual(['1 to inspect', '1 to inspect', null])
+    // Each batch line: first serial │ model │ name ×machines, with the client or Internal under it.
+    expect(options()[1].textContent).toContain('1-BP5069│5069│Bolt Press×1')
+    expect(options()[1].textContent).toContain('Tata Motors')
+    expect(options()[2].textContent).toContain('Internal')
+    expect(menu()!.querySelector('a')?.getAttribute('href')).toBe('/batches?back=%2F')
     expect(options()[0].getAttribute('aria-current')).toBe('true')
     // Options name the machine and its work waiting: no bars or OK share.
     expect(menu()!.querySelector('[role="img"]')).toBeNull()
@@ -118,15 +128,15 @@ describe('Quality inspection sheet', () => {
     expect(host.querySelector('#q-sheet')!.textContent).not.toMatch(/\d+ of \d+ parts/)
     expect(sheetParts()).toEqual(['5069-001-001', '5069-001-002'])
     expect(row('5069-001-001')!.dataset.state).toBe('inspect')
-    // Not arrived: dimmed in part-number order, with its stage and agreed day.
+    // Not arrived: dimmed in part-number order, with its stage and due day.
     const locked = row('5069-001-002')!
     expect(locked.dataset.state).toBe('locked')
-    expect(locked.textContent).toContain('In transit · due 15 Jan')
+    expect(locked.textContent).toContain('Ordered · due 15 Jan')
 
     await click(openButton('5069-001-002'))
     const panel = drawer()!
     expect(panel.getAttribute('aria-label')).toBe('Inspect 5069-001-002')
-    expect(panel.textContent).toContain('Awaiting delivery')
+    expect(panel.textContent).toContain('Awaiting receipt')
     // Locked is said once, in the header: no banner, no machine tile, no pieces count chip.
     expect(panel.querySelectorAll('[role="status"]')).toHaveLength(0)
     expect(panel.querySelector('[class*="machine-code-mark"], [class*="count-chip"]')).toBeNull()
@@ -259,14 +269,14 @@ describe('Quality inspection sheet', () => {
 
   it('still explains a refused save when the reload closes the form', async () => {
     let current = board
-    await render(() => response({ error: 'PPC withdrew this delivery. Refresh the board.' }, 409), () => current)
+    await render(() => response({ error: 'PPC withdrew this receipt. Refresh the board.' }, 409), () => current)
     await click(openButton('5069-001-001'))
     const panel = drawer()!
     await click(button('All OK', panel))
-    current = { ...board, parts: board.parts.map((item) => item.id === 'p1' ? { ...item, qualityRevision: 2, status: 'Locked', lock: { kind: 'awaiting-delivery', label: 'Awaiting delivery' }, ledger: ledger({ required: 4, originalPending: 4 }), lots: [] } : item) }
+    current = { ...board, parts: board.parts.map((item) => item.id === 'p1' ? { ...item, qualityRevision: 2, status: 'Locked', lock: { kind: 'awaiting-delivery', label: 'Awaiting receipt' }, ledger: ledger({ required: 4, originalPending: 4 }), lots: [] } : item) }
     await click(button('Save verdict', panel))
     expect(panel.querySelector('form')).toBeNull()
-    expect(panel.querySelector('[role="alert"]')?.textContent).toBe('PPC withdrew this delivery. Refresh the board.')
+    expect(panel.querySelector('[role="alert"]')?.textContent).toBe('PPC withdrew this receipt. Refresh the board.')
   })
 
   it('narrows the sheet by queue, search and machine, and shows where matches are in the machine list', async () => {
@@ -295,7 +305,7 @@ describe('Quality inspection sheet', () => {
     await click(options().find((item) => item.textContent?.includes('Rotary Station')))
     expect(group('Bolt Press')).toBeUndefined()
     expect(group('5070-001')).toBeDefined()
-    expect(switcher().getAttribute('aria-label')).toBe('Order: 5070 · #1 · Rotary Station. Change order')
+    expect(switcher().getAttribute('aria-label')).toBe('Batch: 1-RS5070 │ 5070 │ Rotary Station ×1. Change batch')
     expect(menu()).toBeNull()
     expect(button('Nothing to inspect')!.hasAttribute('disabled')).toBe(true)
   })
@@ -359,11 +369,11 @@ describe('Quality inspection sheet', () => {
     const search = menu()!.querySelector('input')!
     expect(document.activeElement).toBe(search)
     await type(search, 'rotary')
-    expect(options().map((item) => item.querySelector('span')?.textContent)).toEqual(['5070'])
+    expect(options().map((item) => item.querySelector('b')?.textContent)).toEqual(['1-RS5070'])
     // Enter takes the first match, closes the list and hands focus back to the dropdown.
     await key(search, 'Enter')
     expect(menu()).toBeNull()
-    expect(switcher().getAttribute('aria-label')).toBe('Order: 5070 · #1 · Rotary Station. Change order')
+    expect(switcher().getAttribute('aria-label')).toBe('Batch: 1-RS5070 │ 5070 │ Rotary Station ×1. Change batch')
     expect(document.activeElement).toBe(switcher())
     expect(sheetParts()).toEqual([])
     expect(group('5070-001')).toBeDefined()
@@ -377,7 +387,7 @@ describe('Quality inspection sheet', () => {
     await key(document.activeElement!, 'ArrowUp')
     expect(document.activeElement).toBe(menu()!.querySelector('input'))
     await type(menu()!.querySelector('input')!, 'zzz')
-    expect(menu()!.textContent).toContain('No order matches “zzz”.')
+    expect(menu()!.textContent).toContain('No batch matches “zzz”.')
     await key(menu()!.querySelector('input')!, 'Escape')
     expect(menu()).toBeNull()
     expect(document.activeElement).toBe(switcher())
@@ -386,7 +396,7 @@ describe('Quality inspection sheet', () => {
   it('remembers the machine, queue, density and folds on this device', async () => {
     localStorage.setItem('dt.quality.view.v1.q', JSON.stringify({ machine: '5069', tab: 'all', density: 'compact', expanded: { 'a:5069-002': true } }))
     await render()
-    expect(switcher().getAttribute('aria-label')).toBe('Order: 5069 · #1 · Bolt Press. Change order')
+    expect(switcher().getAttribute('aria-label')).toBe('Batch: 1-BP5069 │ 5069 │ Bolt Press ×1. Change batch')
     // Compact rows drop the pictures; the remembered fold opened Head.
     expect([...host.querySelectorAll('th')].map((item) => item.textContent)).not.toContain('Preview')
     expect(sheetParts()).toEqual(['5069-001-001', '5069-001-002', '5069-002-001', '5069-002-002'])
@@ -399,7 +409,7 @@ describe('Quality inspection sheet', () => {
     root = createRoot(host)
     localStorage.setItem('dt.quality.view.v1.q', JSON.stringify({ machine: '9999', tab: 'nonsense', density: 'wide' }))
     await render()
-    expect(switcher().getAttribute('aria-label')).toBe('Order: All orders. Change order')
+    expect(switcher().getAttribute('aria-label')).toBe('Batch: All orders. Change batch')
     expect(tab('All parts')!.getAttribute('aria-selected')).toBe('true')
   })
 })

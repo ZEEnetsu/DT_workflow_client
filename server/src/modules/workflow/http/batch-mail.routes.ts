@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
+import { line } from '../../../shared/domain/input-schemas.js'
 import { ORDER_KEY } from '../../../shared/domain/orders.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { parsePayload, type MailDeps } from '../../procurement/application/send-mail.js'
@@ -14,7 +15,7 @@ export const batchMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps
   }
   app.post('/dispatches/:id/reconcile', { preHandler: requirePermission('rfq:send') }, async (request) => {
     const { id } = parsePayload(z.object({ id: z.uuid() }), request.params)
-    const body = parsePayload(z.object({ delivery: z.enum(['sent', 'not-sent']), mailboxChecked: z.literal(true), messageId: z.string().trim().min(1).max(255).optional() }).strict(), request.body)
+    const body = parsePayload(z.object({ delivery: z.enum(['sent', 'not-sent']), mailboxChecked: z.literal(true), messageId: line('Message reference', { min: 1, max: 255 }).optional() }).strict(), request.body)
     return reconcileDispatch(pool, id, body.delivery, body.messageId, requireAuth(request))
   })
 }

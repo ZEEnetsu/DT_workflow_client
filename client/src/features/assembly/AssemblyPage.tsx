@@ -14,10 +14,11 @@ import { BuildConfirmDialog, BuildMatrix, type BuildAction } from './BuildMatrix
 import { KitDrawer } from './KitDrawer'
 import { SEGMENT_CLASS } from './kit'
 import { OrderSwitcher, type OrderSummary } from './OrderSwitcher'
+import { usePickedBatch } from '../../shared/hooks/usePickedBatch'
 
 const LEGEND: { key: KitSegment; label: string }[] = [
   { key: 'ok', label: 'OK' }, { key: 'awaiting', label: 'Awaiting inspection' }, { key: 'issue', label: 'Issue raised' }, { key: 'rework', label: 'In rework' },
-  { key: 'rejected', label: 'Rejected · awaiting PPC' }, { key: 'reordered', label: 'Re-ordered' }, { key: 'notDelivered', label: 'Not delivered' }, { key: 'inHouse', label: 'In-house' },
+  { key: 'rejected', label: 'Rejected · awaiting PPC' }, { key: 'reordered', label: 'Re-ordered' }, { key: 'notDelivered', label: 'Not received' }, { key: 'inHouse', label: 'In-house' },
   { key: 'changed', label: 'Quantity changed' },
 ]
 const DONE: Record<BuildAction, string> = { start: 'Build started', complete: 'Assembly completed' }
@@ -31,12 +32,12 @@ const statusFilter: FilterField<AssemblyBoardAssembly>[] = [
 const matches = (assembly: AssemblyBoardAssembly, query: string) => !query
   || `${assemblyLabel(assembly.machineCode, assembly.code)} ${assembly.name} ${assembly.parts.map((part) => `${part.partNo} ${part.partName}`).join(' ')}`.toLowerCase().includes(query)
 
-/** Each active order with its machines and what they can do now; orders with a free kit first, then building ones. */
+/** Each active order as a batch (newest first, as the server sends them), with what its machines can do now. */
 function orderSummaries(board: AssemblyBoard): OrderSummary[] {
-  return board.machines.map((order) => {
+  return board.machines.map(({ serials, ...order }) => {
     const cells = board.assemblies.filter((assembly) => assembly.machineCode === order.code).flatMap((assembly) => assembly.serials)
     return {
-      code: order.code, name: order.name, ...(order.company ? { company: order.company } : {}), machines: order.serials.length, builds: cells.length,
+      ...order, machines: serials.length, builds: cells.length,
       free: board.assemblies.filter((assembly) => assembly.machineCode === order.code).reduce((sum, assembly) => sum + assembly.free, 0),
       building: cells.filter((cell) => cell.status === 'In build').length, built: cells.filter((cell) => cell.status === 'Completed').length,
     }
@@ -98,6 +99,8 @@ export function AssemblyPage() {
   }, [all, building, openKey])
 
   const chooseOrder = (code: string) => { setOrderCode(code); remember(code); setSearch(''); filters.clear() }
+  // A batch picked on "View all batches" comes back here.
+  usePickedBatch(chooseOrder)
   const replaceAssembly = (next: AssemblyBoardAssembly) =>
     board.replace((current) => ({ ...current, assemblies: current.assemblies.map((item) => item.key === next.key ? next : item) }))
   // A refused change means the board moved on (another user, Quality, a completed order): load where it stands now.

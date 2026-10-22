@@ -1,53 +1,55 @@
 import { daysBetween, validDay } from './days'
-import { partStatus, winningQuote } from './model'
+import { partStatus } from './model'
 import { returnProgress, returnsBadge, type QualityTone, type ReturnTab } from './quality'
-import type { AppState, Part } from './types'
+import { deliveryStage, effectiveDue } from './receiving'
+import type { AppState, ArchivedOrder, Cancellation, Part } from './types'
 
 // PPC by lifecycle stage: Plan → Source → Receive → Quality. This file holds the Receive stage's rules
-// (deliveries and in-house machining) and the sidebar's counts for every stage.
+// (receiving vendor orders and in-house machining) and the sidebar's counts for every stage.
 
 /** Drawing-ready MFG parts of one machine: what every PPC sheet works on. */
 export const ppcParts = (parts: readonly Part[], machineCode: string) =>
   parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing)
 
-// ---- Deliveries ----
+// ---- Receiving ----
 
 /** "Due soon" reaches this many days ahead. */
 export const DUE_SOON_DAYS = 3
 
 export interface DeliveryState {
-  /** The agreed day: the winning quote's delivery date. */
+  /** The day the order is due: PPC's revised day, else the winning quote's delivery date. */
   due?: string
   /** Days from today to `due`; negative once it has passed. */
   days?: number
-  delivered: boolean
+  received: boolean
+  /** Delayed: not received by the end of the due day. */
   late: boolean
   dueSoon: boolean
 }
 
-/** Where a sent order stands against its agreed day. Late is the server's overdue rule: the day has passed (India days). */
+/** Where a sent order stands against its due day. Delayed is the server's overdue rule: the day has passed (India days). */
 export function deliveryState(part: Part, today: string): DeliveryState {
   const flow = part.ppc.vendor
-  const delivered = flow?.deliveryStatus === 'Delivered'
-  const due = flow ? validDay(winningQuote(flow)?.expectedDate) : undefined
+  const received = flow?.deliveryStatus === 'Received'
+  const due = flow ? effectiveDue(flow) : undefined
   const days = due ? daysBetween(today, due) : undefined
   return {
-    due, days, delivered,
-    late: !delivered && days !== undefined && days < 0,
-    dueSoon: !delivered && days !== undefined && days >= 0 && days <= DUE_SOON_DAYS,
+    due, days, received,
+    late: !!flow && deliveryStage(flow, today) === 'Delayed',
+    dueSoon: !received && days !== undefined && days >= 0 && days <= DUE_SOON_DAYS,
   }
 }
 
-/** Vendor parts whose purchase order went out, re-orders included: the Deliveries sheet. */
+/** Vendor parts whose purchase order went out, re-orders included: the Receiving sheet. */
 export const isDeliveryRow = (part: Part) => part.ppc.route === 'Vendor' && !!part.ppc.vendor?.orderSentAt
 
-export type DeliveryTab = 'open' | 'late' | 'soon' | 'delivered' | 'all'
-export const DELIVERY_TABS: readonly DeliveryTab[] = ['open', 'late', 'soon', 'delivered', 'all']
-export const DELIVERY_TAB_LABEL: Record<DeliveryTab, string> = { open: 'Open', late: 'Late', soon: `Due in ${DUE_SOON_DAYS} days`, delivered: 'Delivered', all: 'All' }
+export type DeliveryTab = 'open' | 'late' | 'soon' | 'received' | 'all'
+export const DELIVERY_TABS: readonly DeliveryTab[] = ['open', 'late', 'soon', 'received', 'all']
+export const DELIVERY_TAB_LABEL: Record<DeliveryTab, string> = { open: 'Open', late: 'Delayed', soon: `Due in ${DUE_SOON_DAYS} days`, received: 'Received', all: 'All' }
 export function inDeliveryTab(state: DeliveryState, tab: DeliveryTab) {
   if (tab === 'all') return true
-  if (tab === 'delivered') return state.delivered
-  if (tab === 'open') return !state.delivered
+  if (tab === 'received') return state.received
+  if (tab === 'open') return !state.received
   return tab === 'late' ? state.late : state.dueSoon
 }
 
@@ -56,15 +58,15 @@ export interface PoGroup {
   poNumber?: string
   vendorCode?: string
   sentAt?: string
-  /** The earliest agreed day still open, or the earliest of all once everything arrived. */
+  /** The earliest due day still open, or the earliest of all once everything arrived. */
   due?: string
   days?: number
   late: boolean
-  delivered: number
+  received: number
   parts: Part[]
 }
 
-/** Sent orders grouped by purchase order (one combined PO per vendor): late first, then by agreed day. */
+/** Sent orders grouped by purchase order (one combined PO per vendor): delayed first, then by due day. */
 export function poGroups(parts: readonly Part[], today: string): PoGroup[] {
   const groups = new Map<string, Part[]>()
   for (const part of parts) {
@@ -74,19 +76,31 @@ export function poGroups(parts: readonly Part[], today: string): PoGroup[] {
   }
   return [...groups].map(([key, members]): PoGroup => {
     const states = members.map((part) => deliveryState(part, today))
-    const open = states.filter((state) => !state.delivered && state.due)
+    const open = states.filter((state) => !state.received && state.due)
     const days = (open.length ? open : states.filter((state) => state.due)).map((state) => state.days!).sort((a, b) => a - b)[0]
     const flow = members[0].ppc.vendor!
     return {
       key, poNumber: flow.poNumber, vendorCode: flow.winningVendorCode, sentAt: flow.orderSentAt,
       due: states.find((state) => state.days === days)?.due, days,
-      late: states.some((state) => state.late), delivered: states.filter((state) => state.delivered).length,
+      late: states.some((state) => state.late), received: states.filter((state) => state.received).length,
       parts: [...members].sort((a, b) => a.partNo.localeCompare(b.partNo)),
     }
   }).sort((a, b) => Number(b.late) - Number(a.late)
-    || Number(a.delivered === a.parts.length) - Number(b.delivered === b.parts.length)
+    || Number(a.received === a.parts.length) - Number(b.received === b.parts.length)
     || (a.days ?? Number.MAX_SAFE_INTEGER) - (b.days ?? Number.MAX_SAFE_INTEGER)
     || a.key.localeCompare(b.key))
+}
+
+/** A purchase order the Director cancelled, kept on its part's history; `key` is unique per part and archive. */
+export interface CancelledOrder { key: string; part: Part; order: ArchivedOrder; cancellation: Cancellation }
+
+/** Purchase orders the Director cancelled on the machine's parts, newest first, whatever route each part took next. */
+export function cancelledOrders(parts: readonly Part[], machineCode: string): CancelledOrder[] {
+  return ppcParts(parts, machineCode)
+    .flatMap((part) => (part.ppc.vendorHistory ?? []).flatMap((order) => order.cancellation?.kind === 'PO'
+      ? [{ key: `${part.id}:${order.archivedAt}`, part, order, cancellation: order.cancellation }]
+      : []))
+    .sort((a, b) => b.order.archivedAt.localeCompare(a.order.archivedAt) || a.part.partNo.localeCompare(b.part.partNo))
 }
 
 // ---- In-house machining ----
@@ -138,7 +152,7 @@ export interface PpcStatus { label: string; tone: QualityTone; /** Quality retur
 const orderTone = (part: Part, status: string): QualityTone =>
   status.includes('pending') || status === 'Needs route' || status === 'Material needed' ? 'amber'
     : status === 'Delayed' ? 'red'
-    : status === 'Delivered' || status === 'Mechanist assigned' ? 'green'
+    : status === 'Received' || status === 'Mechanist assigned' ? 'green'
     : part.ppc.route === 'Vendor' ? 'purple' : 'blue'
 
 /**
@@ -157,7 +171,7 @@ export function ppcStatus(part: Part): PpcStatus {
 
 // ---- Sidebar counts ----
 
-export interface PpcCounts { plan: number; quotations: number; orders: number; deliveries: number; machining: number; returns: number }
+export interface PpcCounts { plan: number; quotations: number; orders: number; receiving: number; machining: number; returns: number }
 
 /**
  * What waits at each stage. Plan, Source and Receive count the selected machine; Quality returns
@@ -173,7 +187,7 @@ export function ppcNavCounts(state: Pick<AppState, 'parts' | 'machines' | 'selec
     quotations: vendorParts.filter(({ ppc: { vendor: flow } }) => !flow!.winningVendorCode && flow!.sourcing !== 'Direct'
       && (!flow!.selectedVendorCodes.length || flow!.selectedVendorCodes.some((code) => !flow!.rfqSentTo?.[code]))).length,
     orders: vendorParts.filter((part) => part.ppc.vendor!.winningVendorCode && !part.ppc.vendor!.orderSentAt).length,
-    deliveries: parts.filter((part) => isDeliveryRow(part) && deliveryState(part, today).late).length,
+    receiving: parts.filter((part) => isDeliveryRow(part) && deliveryState(part, today).late).length,
     machining: parts.filter((part) => isMachiningRow(part) && needsMachiningAction(machiningState(part, today))).length,
     returns: returnsBadge(state.parts.filter((part) => active.has(part.machineCode))),
   }

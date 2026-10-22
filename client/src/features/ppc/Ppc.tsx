@@ -1,5 +1,5 @@
 import { PartHistory } from '../../shared/components/HistoryChange';
-import { requiredPieces } from "../../domain/model";
+import { orderReadOnly, requiredPieces } from "../../domain/model";
 import { EmailHistory } from '../../shared/components/EmailRecordCard';
 import { tw } from "../../shared/styles/classes";
 import { emailPartIds } from '../../domain/mail';
@@ -43,13 +43,15 @@ import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
 import { useSheet } from "../../shared/sheet/useSheet";
 import { useAuth } from "../../state/auth";
 import { useDemo } from "../../state/store";
-import { ppcColumns } from "./columns";
+import { lockedColumns, ppcColumns } from "./columns";
+import { ReasonHint } from "./ReasonHint";
 import { pcs, qualityStates, QUALITY_STATES, RETURN_TABS, returnBoard, returnProgress, sumSegments } from "../../domain/quality";
 import { QualityCell } from "./QualityCell";
 import { PieceStack } from "../quality/PieceBar";
 import { InspectorStamp } from "./ReturnCard";
 import { ReorderBadge } from "./ReorderBadge";
-import type { Part, PieceLedger, VendorFlow } from "../../domain/types";
+import { useCancelRequest } from "./CancelRequest";
+import type { ArchivedOrder, Part, PieceLedger, VendorFlow } from "../../domain/types";
 import {
   AttachmentButton,
   money,
@@ -101,7 +103,7 @@ const ppcFilterFields: FilterField<Part>[] = [
   { key: "priority", label: "Priority", values: (part) => part.priority, order: ["Urgent", "High", "Normal"] },
   { key: "route", label: "Route", values: (part) => part.ppc.route, order: ["Unassigned", "In-house", "Vendor"] },
   // Quality included: an open return, pieces with Quality, all OK, then the route and order status.
-  { key: "status", label: "Status", values: (part) => ppcStatus(part).label, order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Direct order", "Ready to order", "Ordered", "In transit", "Delayed", "Delivered", "With Quality · to inspect", "Return to confirm", "Rework · At vendor", "Rework · In transit", "Rework · Delayed", "Rework back · to inspect", "All OK"] },
+  { key: "status", label: "Status", values: (part) => ppcStatus(part).label, order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Direct order", "Ready to order", "Ordered", "Delayed", "Received", "With Quality · to inspect", "Return to confirm", "Rework · At vendor", "Rework · Delayed", "Rework back · to inspect", "All OK"] },
   { key: "quality", label: "Quality", values: qualityStates, order: QUALITY_STATES },
 ];
 
@@ -135,8 +137,10 @@ export function PpcPage() {
   const selectedId = panel?.kind === "part" ? panel.id : null;
   const selected = ready.find((part) => part.id === selectedId);
   const groups = groupPartsByAssembly(visible);
-  const columns = useMemo(() => ppcColumns(state.machinists ?? []), [state.machinists]);
-  // Planning edits the route only; Deliveries and In-house machining edit the rest of the same PPC sheet.
+  // A completed order's planning is read-only.
+  const closed = orderReadOnly(state.machines, machineCode);
+  const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed), [state.machinists, closed]);
+  // Planning edits the route only; Receiving and In-house machining edit the rest of the same PPC sheet.
   const routeColumn = columns[0];
   const sheet = useSheet({
     sheet: "PPC",
@@ -200,7 +204,7 @@ export function PpcPage() {
           icon={<Truck size={19} />}
           label="Vendor route"
           value={ready.filter((part) => part.ppc.route === "Vendor").length}
-          detail="RFQ & delivery"
+          detail="RFQ & receiving"
           tone="purple"
         />
         <StatCard
@@ -242,6 +246,7 @@ export function PpcPage() {
               {awaitingDrawing > 0 && (
                 <span>{awaitingDrawing} waiting for a Designer PDF</span>
               )}
+              {closed && <StatusBadge tone="neutral">{closed}</StatusBadge>}
             </>
           }
         />
@@ -345,10 +350,10 @@ export function PpcPage() {
                         ) : part.ppc.route === "Vendor" && part.ppc.vendor?.orderSentAt ? (
                           <Link
                             className={tw("next-step-link")}
-                            to={`/ppc/deliveries?part=${encodeURIComponent(part.id)}`}
-                            title="Open in Deliveries"
+                            to={`/ppc/receiving?part=${encodeURIComponent(part.id)}`}
+                            title="Open in Receiving"
                           >
-                            <Truck size={14} /><span>{part.ppc.vendor.deliveryStatus === "Delivered" ? "Delivered" : "Track delivery"}</span>
+                            <Truck size={14} /><span>{part.ppc.vendor.deliveryStatus === "Received" ? "Received" : "Track receipt"}</span>
                           </Link>
                         ) : part.ppc.route === "Vendor" && part.ppc.vendor ? (
                           <button
@@ -414,6 +419,7 @@ export function PpcPage() {
             </div>
           )}
         </ScrollableTable>
+        <ReasonHint sheet={sheet} />
         <SheetFooter sheet={sheet} />
       </section>
       {panel?.kind === "history" && (
@@ -463,13 +469,14 @@ function RowButton({
   );
 }
 
-/** Row workspace: vendor sourcing summary with links to Get quotation, Purchase orders and Deliveries, emails and part history. */
+/** Row workspace: vendor sourcing summary with links to Get quotation, Purchase orders and Receiving, emails and part history. */
 function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
   const { state } = useDemo();
   const flow = part.ppc.vendor;
   const emailLog = state.emails.filter((email) => emailPartIds(email).includes(part.id));
   const vendorName = (code: string) =>
     state.vendors.find((vendor) => vendor.code === code)?.name ?? code;
+  const cancelRequest = useCancelRequest(part, vendorName(flow?.winningVendorCode ?? ""));
 
   return (
     <section
@@ -569,6 +576,7 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
           ) : (
             <p className={tw("save-first")}>No vendors chosen yet.</p>
           )}
+          {cancelRequest.note}
           <div className={tw("order-strip")}>
             <div>
               <strong>
@@ -592,11 +600,13 @@ function PpcRowPanel({ part, onClose }: { part: Part; onClose: () => void }) {
               Purchase orders <ArrowUpRight size={15} />
             </Link>
             {flow.orderSentAt && (
-              <Link className={tw("button button-primary")} to={`/ppc/deliveries?part=${encodeURIComponent(part.id)}`}>
-                Deliveries <ArrowUpRight size={15} />
+              <Link className={tw("button button-primary")} to={`/ppc/receiving?part=${encodeURIComponent(part.id)}`}>
+                Receiving <ArrowUpRight size={15} />
               </Link>
             )}
+            {cancelRequest.button}
           </div>
+          {cancelRequest.dialog}
         </div>
       )}
 
@@ -691,7 +701,13 @@ function InspectionSummary({
   );
 }
 
-/** Orders a re-order replaced, kept for history: vendor and PO, pieces, when and why. */
+/** What the Director cancelled, as one line under the vendor: the PO, the chosen vendor before its PO, or one RFQ. */
+const cancelledWhat = (order: ArchivedOrder) =>
+  order.cancellation?.kind === "PO" ? `${order.flow.poNumber ?? "Purchase order"} cancelled`
+    : order.cancellation?.kind === "Winner" ? "Choice cancelled before the PO"
+    : "RFQ withdrawn";
+
+/** Orders a re-order replaced or the Director cancelled, kept for history: vendor and PO, pieces, when and why. */
 function EarlierOrders({
   part,
   vendorName,
@@ -719,11 +735,13 @@ function EarlierOrders({
           >
             <div>
               <strong>
-                {order.flow.winningVendorCode
-                  ? vendorName(order.flow.winningVendorCode)
-                  : "No vendor"}
+                {order.cancellation
+                  ? vendorName(order.cancellation.vendorCode)
+                  : order.flow.winningVendorCode
+                    ? vendorName(order.flow.winningVendorCode)
+                    : "No vendor"}
               </strong>
-              <small>{order.flow.poNumber ?? "No PO number"}</small>
+              <small>{order.cancellation ? cancelledWhat(order) : order.flow.poNumber ?? "No PO number"}</small>
             </div>
             <div>
               <strong>{pcs(order.flow.orderQty ?? requiredPieces(part))}</strong>
@@ -733,9 +751,14 @@ function EarlierOrders({
               <strong>{shortDate(order.archivedAt)}</strong>
               <small>by {order.archivedBy}</small>
             </div>
-            <StatusBadge tone={order.reason === "Quality reject" ? "red" : "amber"}>
+            <StatusBadge tone={order.reason === "Shortfall" ? "amber" : "red"}>
               {order.reason}
             </StatusBadge>
+            {order.cancellation && (
+              <p className="col-span-full m-0 text-[11.5px] text-muted">
+                Reason: <span className="text-ink-soft">{order.cancellation.reason}</span>
+              </p>
+            )}
           </li>
         ))}
       </ol>

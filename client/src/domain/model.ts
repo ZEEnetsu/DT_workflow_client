@@ -1,9 +1,11 @@
 import { defaultMaterialFlow, defaultVendorFlow } from '../data/demo'
+import { istToday } from './days'
+import { dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue } from './input-rules'
 import { modelCodeOf, partNumberPattern } from './orders'
-import type { AppState, AuditEvent, Change, DemoUser, EmailLog, MailResponse, MailSendResult, Part, Quote, Role, VendorFlow } from './types'
+import { deliveryStage } from './receiving'
+import type { AppState, AuditEvent, Change, DemoUser, EmailLog, Machine, MailResponse, MailSendResult, Part, Quote, Role, VendorFlow } from './types'
 
 const id = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
-const dateOnly = (at: string) => at.slice(0, 10)
 const clean = (value: unknown): string => {
   if (value === undefined || value === null || typeof value === 'string' && !value.trim()) return '—'
   if (Array.isArray(value)) return value.length ? value.map(clean).join(', ') : '—'
@@ -43,7 +45,8 @@ function trackedFields(part: Part): Record<string, unknown> {
     'Winning vendor': vendor?.winningVendorCode,
     'Order sent': vendor?.orderSentAt,
     'Order date': vendor?.orderDate,
-    'Delivery status': vendor?.deliveryStatus,
+    'Revised date': vendor?.revisedDate,
+    'Status': vendor?.deliveryStatus,
     'Raw material supplier': material?.supplier,
     'Raw material price': material?.price,
     'Raw material order date': material?.orderDate,
@@ -71,11 +74,10 @@ export function changesBetween(before: Part, after: Part): Change[] {
 }
 
 const materialSteps = ['Needed', 'Ordered', 'Received']
+// Moving back from Received needs a reason; Delayed is worked out from the due day, never stored.
 const deliveryNextSteps: Record<string, string[]> = {
-  'Not ordered': ['Ordered', 'In transit', 'Delayed', 'Delivered'],
-  Ordered: ['In transit', 'Delayed', 'Delivered'],
-  'In transit': ['Delayed', 'Delivered'],
-  Delayed: ['In transit', 'Delivered'],
+  'Not ordered': ['Ordered', 'Received'],
+  Ordered: ['Received'],
 }
 const systemDefaults: Record<string, string> = {
   Route: 'Unassigned',
@@ -93,7 +95,7 @@ export function requiresReason({ field, before, after, beforeEmpty, planned }: C
   if (beforeEmpty ?? before === '—') return false
   if (before === after && beforeEmpty === undefined) return false
   if (field === 'Raw material status') return !(materialSteps.indexOf(before) >= 0 && materialSteps.indexOf(after) > materialSteps.indexOf(before))
-  if (field === 'Delivery status') return !(deliveryNextSteps[before] ?? []).includes(after)
+  if (field === 'Status') return !(deliveryNextSteps[before] ?? []).includes(after)
   if (systemDefaults[field] === before) return false
   if (field === 'RFQ message' && before === 'Please quote for this part.') return false
   // Choosing RFQ or a direct order is a planning choice; a dropped price is still its own correction.
@@ -124,6 +126,31 @@ export interface FieldIssue {
   message: string
 }
 
+/** Once a vendor is chosen (an RFQ winner or a direct order's vendor), PPC keeps it; only the Director cancels. */
+export const CHOSEN_VENDOR_LOCK = 'Chosen vendor — only the Director can cancel.'
+
+/** The vendor chosen on a part's vendor route, if any. */
+export const chosenVendor = (part: Part) => part.ppc.route === 'Vendor' ? part.ppc.vendor?.winningVendorCode : undefined
+
+/**
+ * Why PPC can no longer change the saved part's route, or null; the server's routeLockReason says the same.
+ * An order the Director cancelled frees the route, so PPC may start over in-house.
+ */
+export function routeLockReason(part: Part): string | null {
+  if (part.quality?.lots.some((lot) => !lot.voidedAt)) return 'Quality has inspection records for this part, so the route can no longer change.'
+  if (part.ppc.vendorHistory?.some((order) => order.reason !== 'Cancelled')) return 'An earlier order of this part was re-ordered, so the route can no longer change.'
+  return chosenVendor(part) || (part.ppc.route === 'Vendor' && part.ppc.vendor?.orderSentAt) ? CHOSEN_VENDOR_LOCK : null
+}
+
+/** The Director cancelled this vendor's order or RFQ for the part before; the vendor may still be chosen again. */
+export const cancelledEarlier = (part: Part, vendorCode: string) => !!vendorCode && (part.ppc.vendorHistory ?? []).some((order) => order.cancellation?.vendorCode === vendorCode)
+
+/** Why an order's PPC sheets are read-only, or null: a completed order is closed (the server refuses changes too). */
+export const orderReadOnly = (machines: Pick<Machine, 'code' | 'status'>[], code: string) => machines.find((machine) => machine.code === code)?.status === 'Completed' ? 'Order completed: its parts are read-only.' : null
+
+/** A line PPC can ask the Director to cancel: a chosen vendor, or a sent purchase order not received yet. */
+export const cancellable = (part: Part) => !!chosenVendor(part) && part.ppc.vendor?.deliveryStatus !== 'Received'
+
 /** Field-level problems for a candidate row, so a sheet can mark the exact cells. */
 export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
   const issues: FieldIssue[] = []
@@ -136,6 +163,8 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
     issues.push({ field: 'Part number', message: 'This part number is already used on the model.' })
   }
   if (!Number.isInteger(candidate.quantity) || candidate.quantity < 1) issues.push({ field: 'Required quantity', message: 'Required quantity must be a whole number above zero.' })
+  const routeLock = before && before.ppc.route !== candidate.ppc.route ? routeLockReason(before) : null
+  if (routeLock) issues.push({ field: 'Route', message: routeLock })
 
   const vendor = candidate.ppc.vendor
   if (candidate.ppc.route === 'Vendor') {
@@ -155,12 +184,33 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
       const earlyQuote = isDirect(vendor) ? undefined : vendor.quotes.find((quote) => quote.price && !sentTo[quote.vendorCode])
       if (earlyQuote) issues.push({ field: `Quote ${earlyQuote.vendorCode} price`, message: 'Record a price after this vendor has received the RFQ.' })
       const winner = vendor.winningVendorCode
-      if (winner && !codes.includes(winner)) issues.push({ field: 'Winning vendor', message: 'Choose a winning vendor from the RFQ recipients.' })
-      else if (winner && !vendor.quotes.find((quote) => quote.vendorCode === winner)?.price) issues.push({ field: 'Winning vendor', message: 'The winning vendor needs a recorded price.' })
       const ordered = before?.ppc.vendor?.orderSentAt ? before.ppc.vendor : undefined
+      // The chosen vendor stays until the Director cancels it; its price and date may still be completed before the PO.
+      const saved = before && !ordered ? chosenVendor(before) : undefined
+      if (saved && (isDirect(vendor) !== isDirect(before!.ppc.vendor) || winner !== saved || !codes.includes(saved))) issues.push({ field: 'Winning vendor', message: CHOSEN_VENDOR_LOCK })
+      else if (winner && !codes.includes(winner)) issues.push({ field: 'Winning vendor', message: 'Choose a winning vendor from the RFQ recipients.' })
+      // A direct order may go without a price (quantities only); an RFQ winner needs its quoted price.
+      else if (winner && !isDirect(vendor) && !vendor.quotes.find((quote) => quote.vendorCode === winner)?.price) issues.push({ field: 'Winning vendor', message: 'The winning vendor needs a recorded price.' })
+      // Prices and days follow the input standard when they are new or changed, as the server checks them;
+      // a value stored earlier stays as it is, so an old record never blocks a save.
+      for (const quote of vendor.quotes) {
+        const stored = before?.ppc.vendor?.quotes.find((item) => item.vendorCode === quote.vendorCode)
+        const price = quote.price.trim(), day = quote.expectedDate.trim()
+        const priceIssue = price && price !== (stored?.price ?? '').trim() ? moneyIssue(price, { label: 'Unit price' }) : undefined
+        if (priceIssue) issues.push({ field: `Quote ${quote.vendorCode} price`, message: priceIssue })
+        const dayProblem = day && day !== (stored?.expectedDate ?? '').trim() ? dueDayIssue(day, 'Delivery date') : undefined
+        if (dayProblem) issues.push({ field: `Quote ${quote.vendorCode} delivery`, message: dayProblem })
+      }
+      const revised = vendor.revisedDate?.trim()
+      if (revised && revised !== before?.ppc.vendor?.revisedDate) {
+        const orderDate = before?.ppc.vendor?.orderDate
+        const message = dayIssue(revised, 'Revised date') ?? dueDayIssue(revised, 'Revised date') ?? (orderDate && revised < orderDate ? `Revised date cannot be before the order date (${orderDate}).` : undefined)
+        if (message) issues.push({ field: 'Revised date', message })
+      }
       if (ordered) {
-        const orderedQuote = JSON.stringify(ordered.quotes.find((quote) => quote.vendorCode === ordered.winningVendorCode))
-        if (winner !== ordered.winningVendorCode || JSON.stringify(vendor.quotes.find((quote) => quote.vendorCode === winner)) !== orderedQuote) {
+        // A sent direct order's unit price can still be filled in internally; nothing else changes.
+        const terms = (quote?: Quote) => JSON.stringify(quote && isDirect(ordered) ? { ...quote, price: '' } : quote)
+        if (winner !== ordered.winningVendorCode || terms(vendor.quotes.find((quote) => quote.vendorCode === winner)) !== terms(ordered.quotes.find((quote) => quote.vendorCode === ordered.winningVendorCode))) {
           issues.push({ field: 'Winning vendor', message: 'The order has been sent; the winning quotation is final.' })
         }
       }
@@ -169,7 +219,16 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
   const material = candidate.ppc.material
   if (candidate.ppc.route === 'In-house' && material) {
     if (material.assignedMachinist && material.status !== 'Received') issues.push({ field: 'Assigned Mechanist', message: 'Raw material must be Received before assigning a Mechanist.' })
-    if (material.price && !(Number(material.price) >= 0)) issues.push({ field: 'Raw material price', message: 'Enter a price of 0 or more.' })
+    const stored = before?.ppc.route === 'In-house' ? before.ppc.material : undefined
+    const changed = (key: 'supplier' | 'price' | 'orderDate' | 'expectedDate') => (material[key] ?? '') !== (stored?.[key] ?? '') && !!material[key]?.trim()
+    const checks: [string, string | undefined][] = [
+      ['Raw material supplier', changed('supplier') ? lineIssue('Material supplier', material.supplier, { max: LIMITS.name }) : undefined],
+      ['Raw material price', changed('price') ? moneyIssue(material.price, { label: 'Material price' }) : undefined],
+      ['Raw material order date', changed('orderDate') ? dayIssue(material.orderDate.trim(), 'Material order date') : undefined],
+      ['Raw material expected date', changed('expectedDate') ? dueDayIssue(material.expectedDate.trim(), 'Material expected date')
+        ?? (material.orderDate?.trim() && material.expectedDate.trim() < material.orderDate.trim() ? 'Material expected date cannot be before the order date.' : undefined) : undefined],
+    ]
+    for (const [field, message] of checks) if (message) issues.push({ field, message })
   }
   return issues
 }
@@ -223,24 +282,23 @@ export const orderQuantity = (part: Part) => (part.ppc.route === 'Vendor' ? part
 
 /**
  * Pieces the original purchase order did not ask for while it is still on its way (the order now builds
- * more machines, or the parts list grew). They are re-ordered once it is delivered.
+ * more machines, or the parts list grew). They are re-ordered once it is received.
  */
 export function orderShort(part: Part) {
   const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor : undefined
-  if (!flow?.orderSentAt || flow.reorder || flow.deliveryStatus === 'Delivered') return 0
+  if (!flow?.orderSentAt || flow.reorder || flow.deliveryStatus === 'Received') return 0
   return Math.max(0, requiredPieces(part) - orderQuantity(part))
 }
 
-/** The flow for ordering `vendor` directly at `price`, deliverable by `date`; RFQ history is kept. */
+/** The flow for ordering `vendor` directly at `price` (blank: quantities only), deliverable by `date`; RFQ history is kept. */
 export function directOrderFlow(flow: VendorFlow, vendor: string, price: string, date: string): VendorFlow {
   return tidyDirect({ ...flow, sourcing: 'Direct', selectedVendorCodes: [vendor], quotes: [{ vendorCode: vendor, price, expectedDate: date }] })
 }
 
-/** A direct order's vendor wins once its price is agreed, as the server decides; RFQ flows are unchanged. */
+/** A direct order's vendor wins as soon as it is chosen, priced or not, as the server decides; RFQ flows are unchanged. */
 export function tidyDirect(flow: VendorFlow): VendorFlow {
   if (!isDirect(flow) || flow.orderSentAt) return flow
-  const vendor = flow.selectedVendorCodes.find(Boolean)
-  const winner = vendor && flow.quotes.some((quote) => quote.vendorCode === vendor && quote.price) ? vendor : undefined
+  const winner = flow.selectedVendorCodes.find(Boolean)
   if (winner === flow.winningVendorCode) return flow
   const { winningVendorCode: _old, ...rest } = flow
   return winner ? { ...rest, winningVendorCode: winner } : rest
@@ -308,11 +366,29 @@ export function orderBlocker(part: Part): string | null {
   const flow = part.ppc.vendor
   if (part.ppc.route !== 'Vendor' || !flow) return 'This part is not on the vendor route.'
   if (flow.orderSentAt) return 'The order has already been sent.'
-  if (!flow.winningVendorCode) return isDirect(flow) ? 'Choose the vendor and unit price first.' : 'Choose a winning quotation first.'
+  if (!flow.winningVendorCode) return isDirect(flow) ? 'Choose the vendor first.' : 'Choose a winning quotation first.'
   const quote = winningQuote(flow)
-  if (!quote?.price) return 'The winning vendor needs a price.'
-  if (!quote.expectedDate) return 'Add the delivery date on Get quotation.'
+  // A direct order needs only its vendor and delivery date; without a price the PO lists quantities only.
+  if (!isDirect(flow) && !quote?.price) return 'The winning vendor needs a price.'
+  if (!quote?.expectedDate) return 'Add the delivery date on Get quotation.'
   return null
+}
+
+/** One vendor's purchase order with lines that have no unit price. */
+export interface UnpricedGroup { vendorCode: string; parts: Part[]; unpriced: Part[] }
+
+/**
+ * The purchase orders `parts` would make (one combined PO per winning vendor) that have a line without
+ * a unit price: each of them goes out with quantities only, its priced lines included.
+ */
+export function unpricedGroups(parts: Part[]): UnpricedGroup[] {
+  const groups = new Map<string, Part[]>()
+  for (const part of parts) {
+    const code = part.ppc.route === 'Vendor' ? part.ppc.vendor?.winningVendorCode : undefined
+    if (code) groups.set(code, [...groups.get(code) ?? [], part])
+  }
+  return [...groups].map(([vendorCode, group]) => ({ vendorCode, parts: group, unpriced: group.filter((part) => !winningQuote(part.ppc.vendor!)?.price?.trim()) }))
+    .filter((group) => group.unpriced.length > 0)
 }
 
 // Remembers the Drive copies so later emails reuse them instead of uploading again.
@@ -349,7 +425,7 @@ export function recordRfqEmails(state: AppState, partId: string, user: DemoUser,
   return { ...changed, emails: [...sent.map((result) => emailRecord(part, 'RFQ', result, response, user.name)), ...changed.emails] }
 }
 
-/** Records a sent purchase order: the winner becomes final and delivery tracking starts. */
+/** Records a sent purchase order: the winner becomes final and receiving starts, dated with the India day. */
 export function recordOrderEmail(state: AppState, partId: string, user: DemoUser, response: MailResponse, at = new Date().toISOString()): AppState {
   const part = state.parts.find((item) => item.id === partId)
   if (!part) throw new Error('This part no longer exists.')
@@ -361,13 +437,13 @@ export function recordOrderEmail(state: AppState, partId: string, user: DemoUser
   const vendorName = state.vendors.find((vendor) => vendor.code === result.vendorCode)?.name ?? result.vendorCode
   const nextPart = withDriveIds({
     ...part,
-    ppc: { ...part.ppc, vendor: { ...flow, orderSentAt: result.sentAt, orderDate: dateOnly(result.sentAt), deliveryStatus: 'Ordered' } },
+    ppc: { ...part.ppc, vendor: { ...flow, orderSentAt: result.sentAt, orderDate: istToday(new Date(result.sentAt)), deliveryStatus: 'Ordered' } },
   }, response.links)
   const changed = commitPart(state, nextPart, user, `Order emailed to ${vendorName}`, at)
   return { ...changed, emails: [emailRecord(part, 'ORDER', result, response, user.name), ...changed.emails] }
 }
 
-export function partStatus(part: Part): string {
+export function partStatus(part: Part, today = istToday()): string {
   if (!part.drawing && part.kind === 'MFG') return 'Drawing pending'
   if (part.kind === 'STD') return 'Designer list'
   if (part.ppc.route === 'Unassigned') return 'Needs route'
@@ -377,8 +453,7 @@ export function partStatus(part: Part): string {
     return material?.status === 'Received' ? 'Ready to assign' : `Material ${material?.status?.toLowerCase() ?? 'needed'}`
   }
   const flow = part.ppc.vendor
-  if (flow?.deliveryStatus === 'Delivered') return 'Delivered'
-  if (flow?.orderSentAt) return flow.deliveryStatus
+  if (flow?.orderSentAt) return deliveryStage(flow, today)
   if (isDirect(flow)) return flow?.winningVendorCode ? 'Ready to order' : 'Direct order'
   if (flow?.winningVendorCode) return 'Winner selected'
   if (flow?.rfqSentAt) return 'Awaiting quote decision'

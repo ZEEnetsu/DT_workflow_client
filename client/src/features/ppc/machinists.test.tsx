@@ -59,6 +59,6 @@ describe('PPC machinist roster', () => {
     const part = createSeedState().parts[0]
     expect(column.options!(part)).toEqual(['', 'Sanjay Kumar'])
     expect(column.optionLabel!('Sanjay Kumar')).toBe('Sanjay Kumar · DT-101')
-    expect(renderToStaticMarkup(<>{column.renderOption!('Imran Shaikh')}</>)).toContain('· removed')
+    expect(renderToStaticMarkup(<>{column.renderOption!('Imran Shaikh', part)}</>)).toContain('· removed')
   })
 })

@@ -1,6 +1,6 @@
 # Private file storage
 
-The application has two storage adapters: Cloudinary for deployment and local private files for development/testing. Workflow, import and mail callers use `putPrivate`/`getPrivate`; they do not call a service SDK. Browser uploads still go through the authenticated API, with filename, signature, size, reason, role and revision checks. PDF/STEP files are limited to 50 KB (51,200 bytes); pictures and Excel retain their separate limits.
+The application has two storage adapters: Cloudinary for deployment and local private files for development/testing. Workflow, import and mail callers use `putPrivate`/`getPrivate`; they do not call a service SDK. Browser uploads still go through the authenticated API, with filename, content (a complete PDF without encryption, scripts, attached files or XFA; a complete STEP file; a real PNG or JPEG of 16 to 8,000 pixels a side named for its format), size, reason, role and revision checks. PDF/STEP files are limited to 50 KB (51,200 bytes); pictures and Excel retain their separate limits.
 
 ## Activate Cloudinary
 

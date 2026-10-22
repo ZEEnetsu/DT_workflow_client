@@ -3,11 +3,10 @@ import type { PartRecord } from './state.js'
 export const emptyValue = (value: unknown): boolean => value == null || typeof value === 'string' && !value.trim() || Array.isArray(value) && !value.length
 const equal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
+// Moving back from Received needs a reason; Delayed is worked out from the due day, never stored.
 const deliveryNext: Record<string, string[]> = {
-  'Not ordered': ['Ordered', 'In transit', 'Delayed', 'Delivered'],
-  Ordered: ['In transit', 'Delayed', 'Delivered'],
-  'In transit': ['Delayed', 'Delivered'],
-  Delayed: ['In transit', 'Delivered'],
+  'Not ordered': ['Ordered', 'Received'],
+  Ordered: ['Received'],
 }
 const defaultMessages = [
   'Please quote for this part.',
@@ -20,6 +19,8 @@ export function correction(field: string, before: unknown, after: unknown): bool
   if (field === 'route' && before === 'Unassigned') return false
   // Choosing RFQ or direct ordering is a planning choice; a dropped price is still its own correction.
   if (field === 'vendor.sourcing') return false
+  // PPC's cancellation request is the server's to keep; receiving the parts simply ends it.
+  if (field === 'vendor.cancelRequest') return false
   if (field === 'material.status') {
     const steps = ['Needed', 'Ordered', 'Received']
     return !(steps.indexOf(String(before)) >= 0 && steps.indexOf(String(after)) > steps.indexOf(String(before)))

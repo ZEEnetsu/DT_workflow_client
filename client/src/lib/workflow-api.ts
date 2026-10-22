@@ -13,6 +13,14 @@ export async function workflowState(): Promise<AppState> {
 export async function saveServerParts(sheet: 'Designer' | 'PPC' | 'Quotation', parts: Part[], reason: string) {
   return checked(await fetch('/api/parts/batch', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheet, parts, reason }) })).then((response) => response.json())
 }
+/** PPC asks the Director to cancel a part's chosen vendor or open purchase order. */
+export async function requestCancellation(partId: string, reason: string, revision: number) {
+  return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/cancel-request`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason, revision }) })).then((response) => response.json())
+}
+/** Sends a cancellation email to the vendor again after it failed. */
+export async function retryCancellationEmail(dispatchId: string) {
+  return checked(await fetch(`/api/cancellations/dispatches/${encodeURIComponent(dispatchId)}/retry`, { method: 'POST', credentials: 'same-origin' })).then((response) => response.json())
+}
 export async function uploadServerAttachment(partId: string, type: Attachment['type'], file: File, reason: string, revision: number): Promise<{ attachment: Attachment; revision: number }> {
   const sizeError = attachmentSizeError(type, file)
   if (sizeError) throw new Error(sizeError)

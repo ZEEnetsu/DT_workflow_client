@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { correction, partCorrections } from '../../src/modules/workflow/application/reason-policy.js'
 import { emptyState, type PartRecord } from '../../src/modules/workflow/application/state.js'
 import { multipart, signIn, testApp } from '../support/harness.js'
+import { pdfFixture } from '../support/pdf-fixture.js'
 import { workflowPool } from '../support/workflow-pool.js'
 
 const stored = vi.hoisted(() => vi.fn(async () => 'attachments/new.pdf'))
@@ -15,12 +16,20 @@ describe('conditional reason policy', () => {
   it.each([null, undefined, '', '   ', []])('treats only actual blanks as initial values: %j', (before) => expect(correction('field', before, 'New')).toBe(false))
   it.each([0, false, '0', '—', 'Filled'])('treats saved zero, false and literal dashes as filled: %j', (before) => expect(correction('field', before, '')).toBe(true))
   it.each([['Needed', 'Received', false], ['Ordered', 'Received', false], ['Received', 'Ordered', true]])('classifies material %s → %s', (before, after, expected) => expect(correction('material.status', before, after)).toBe(expected))
-  it.each([['Ordered', 'Delivered', false], ['Ordered', 'Delayed', false], ['In transit', 'Delayed', false], ['Delayed', 'In transit', false], ['Delivered', 'Ordered', true], ['Delivered', 'Delayed', true]])('classifies delivery %s → %s', (before, after, expected) => expect(correction('vendor.deliveryStatus', before, after)).toBe(expected))
+  it.each([['Not ordered', 'Ordered', false], ['Ordered', 'Received', false], ['Received', 'Ordered', true], ['Received', 'Not ordered', true]])('classifies delivery %s → %s', (before, after, expected) => expect(correction('vendor.deliveryStatus', before, after)).toBe(expected))
 
   it('compares quotes independently and requires a reason when removing populated quotes', () => {
     const before = { ...part(), ppc: { route: 'Vendor', vendor } }
     expect(partCorrections(before, { ...before, ppc: { route: 'Vendor', vendor: { ...vendor, quotes: [] } } })).toContain('quote.VEN-001.price')
     expect(correction('vendor.selectedVendorCodes', ['VEN-001'], ['VEN-001', 'VEN-002'])).toBe(false)
+  })
+
+  it('treats a direct order\'s price filled in after its PO as a first entry, and a changed one as a correction', () => {
+    const direct = { ...vendor, sourcing: 'Direct', rfqSentTo: undefined, quotes: [{ vendorCode: 'VEN-001', price: '', expectedDate: '2026-12-01' }] }
+    const sent = { ...part(), ppc: { route: 'Vendor', vendor: direct } }
+    const priced = { ...sent, ppc: { route: 'Vendor', vendor: { ...direct, quotes: [{ ...direct.quotes[0], price: '450' }] } } }
+    expect(partCorrections(sent, priced)).toEqual([])
+    expect(partCorrections(priced, { ...sent, ppc: { route: 'Vendor', vendor: { ...direct, quotes: [{ ...direct.quotes[0], price: '500' }] } } })).toEqual(['quote.VEN-001.price'])
   })
 
   it('enforces correction reasons atomically against stored rows and records reason-free entries', async () => {
@@ -65,19 +74,25 @@ describe('conditional reason policy', () => {
       expect((await save({ route: 'Vendor' }, 'Restart procurement')).statusCode).toBe(200)
       expect(database.getState().parts[0].ppc.material).toBeUndefined()
       const state = database.getState(); state.parts[0].ppc = { route: 'Vendor', vendor }; database.setState(state)
-      expect((await save({ route: 'Vendor', vendor: { ...vendor, deliveryStatus: 'Delivered' } })).statusCode).toBe(200)
-      expect((await save({ route: 'Vendor', vendor })).statusCode).toBe(400)
-      expect((await save({ route: 'Vendor', vendor: { ...vendor, deliveryStatus: 'Nonsense' } }, 'Invalid status')).statusCode).toBe(400)
+      expect((await save({ route: 'Vendor', vendor: { ...vendor, deliveryStatus: 'Received' } })).statusCode).toBe(200)
+      const received = database.getState().parts[0].ppc.vendor as Record<string, unknown>
+      expect((await save({ route: 'Vendor', vendor: received })).statusCode).toBe(200)
+      expect((await save({ route: 'Vendor', vendor: { ...received, deliveryStatus: 'Ordered' } })).statusCode).toBe(400)
+      expect((await save({ route: 'Vendor', vendor: { ...received, deliveryStatus: 'Delayed' } }, 'Delayed is derived')).statusCode).toBe(400)
+      // A reason never takes a sent purchase order back to Not ordered.
+      expect((await save({ route: 'Vendor', vendor: { ...received, deliveryStatus: 'Not ordered' } }, 'Vendor never shipped')).statusCode).toBe(400)
+      expect(database.getState().parts[0].ppc.vendor).toMatchObject({ deliveryStatus: 'Received' })
+      expect((await save({ route: 'Vendor', vendor: { ...received, deliveryStatus: 'Nonsense' } }, 'Invalid status')).statusCode).toBe(400)
     } finally { await app.close() }
   })
 
   it('allows first uploads but rejects same-name replacements before storage without a reason', async () => {
     stored.mockClear()
-    const database = workflowPool({ ...emptyState(), parts: [part()] })
+    const database = workflowPool({ ...emptyState(), machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts: [part()] })
     const { app } = await testApp({ pool: database.pool })
     try {
       const headers = await signIn(app, 'designer')
-      const form = await multipart({}, [{ field: 'file', name: 'plate.pdf', content: Buffer.from('%PDF-test') }])
+      const form = await multipart({}, [{ field: 'file', name: 'plate.pdf', content: pdfFixture(1) }])
       const upload = (revision: number, reason = '') => app.inject({ method: 'POST', url: `/api/parts/part-1/attachments?type=PDF&revision=${revision}&reason=${encodeURIComponent(reason)}`, headers: { ...headers, ...form.headers }, payload: form.payload })
       expect((await upload(0)).statusCode).toBe(200)
       expect(stored).toHaveBeenCalledTimes(1)

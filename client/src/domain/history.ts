@@ -18,9 +18,9 @@ const PART_LABELS: Record<string, string> = {
   material: 'Material', hardening: 'Hardening', surfaceTreatment: 'Surface treatment', drawnBy: 'Drawn by',
   drawing: 'PDF drawing', step: 'STEP file', preview: 'Part preview',
 }
-const STATUS_FIELDS = new Set(['Route', 'Priority', 'Sourcing', 'Delivery status', 'Raw material status'])
+const STATUS_FIELDS = new Set(['Route', 'Priority', 'Sourcing', 'Status', 'Delivery status', 'Raw material status'])
 const VENDOR_FIELDS = new Set(['RFQ vendors', 'RFQ sent to', 'Winning vendor'])
-const DATE_FIELDS = new Set(['Order date', 'Raw material order date', 'Raw material expected date'])
+const DATE_FIELDS = new Set(['Order date', 'Revised date', 'Raw material order date', 'Raw material expected date'])
 const DATETIME_FIELDS = new Set(['RFQ sent', 'Order sent'])
 const MONEY_FIELDS = new Set(['Raw material price'])
 const FILE_FIELDS = new Set(['PDF drawing', 'STEP file', 'Part preview'])
@@ -46,7 +46,7 @@ const longDate = (value: string, withTime: boolean) => {
 function kindOf(field: string): ValueKind {
   if (STATUS_FIELDS.has(field)) return 'status'
   if (VENDOR_FIELDS.has(field)) return 'vendors'
-  if (DATE_FIELDS.has(field) || /^Quote .+ delivery$/.test(field)) return 'date'
+  if (DATE_FIELDS.has(field) || /^Quote .+ delivery$/.test(field) || /^Rework · .+ · (Expected return|Revised date)$/.test(field)) return 'date'
   if (DATETIME_FIELDS.has(field)) return 'datetime'
   if (MONEY_FIELDS.has(field) || /^Quote .+ price$/.test(field)) return 'money'
   if (FILE_FIELDS.has(field)) return 'file'

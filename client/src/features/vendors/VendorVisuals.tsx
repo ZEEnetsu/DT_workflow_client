@@ -44,10 +44,11 @@ export function MachineTiles({ vendor, compact = false }: { vendor: Pick<Vendor,
   </dl>
 }
 
-export type Stage = 'Chosen' | 'Asked' | 'Quoted' | 'Not selected' | 'Won' | 'Ordered' | 'Delivered'
-/** Where a part stands with this vendor, from first being chosen to delivery. */
+export type Stage = 'Chosen' | 'Asked' | 'Quoted' | 'Not selected' | 'Won' | 'Ordered' | 'Delayed' | 'Received' | 'Cancelled'
+/** Where a part stands with this vendor, from first being chosen to receipt, or cancelled by the Director. */
 export function stageOf(part: VendorPartActivity): Stage {
-  if (part.deliveryStatus === 'Delivered') return 'Delivered'
+  if (part.cancelled) return 'Cancelled'
+  if (part.deliveryStage === 'Received' || part.deliveryStage === 'Delayed') return part.deliveryStage
   if (part.orderSentAt) return 'Ordered'
   if (part.winner) return 'Won'
   if (part.otherWinner) return 'Not selected'
@@ -56,21 +57,39 @@ export function stageOf(part: VendorPartActivity): Stage {
   return 'Chosen'
 }
 export const STAGE_TONE: Record<Stage, 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'purple'> = {
-  Chosen: 'neutral', Asked: 'amber', Quoted: 'blue', 'Not selected': 'red', Won: 'purple', Ordered: 'blue', Delivered: 'green',
+  Chosen: 'neutral', Asked: 'amber', Quoted: 'blue', 'Not selected': 'red', Won: 'purple', Ordered: 'blue', Delayed: 'red', Received: 'green', Cancelled: 'red',
 }
 
-/** RFQ → quote → chosen → PO → delivered as five steps, with the date or value of each step on hover. */
+/**
+ * The day under a row's price: when it was received, or while on order its due day (the agreed day struck
+ * through once PPC revised it); before an order, the quote's day.
+ */
+export function OrderDay({ part }: { part: VendorPartActivity }) {
+  if (part.cancelled) return <>cancelled {shortDate(part.archivedAt)}</>
+  if (part.deliveryStage === 'Received' && part.receivedDate) return <>received {shortDate(part.receivedDate)}</>
+  const agreed = part.quote?.expectedDate
+  if (part.deliveryStage !== 'Received' && part.dueDate) return <>
+    {agreed && agreed !== part.dueDate && <><s className={tw('due-struck')} title="Agreed with the vendor">{shortDate(agreed)}</s>{' '}</>}
+    by {shortDate(part.dueDate)}
+  </>
+  return <>{agreed ? `by ${shortDate(agreed)}` : part.quote?.price ? 'unit price' : 'no quote yet'}</>
+}
+
+/** RFQ → quote → chosen → PO → received as five steps, with the date or value of each step on hover. */
 export function PartPipeline({ part }: { part: VendorPartActivity }) {
   const direct = part.sourcing === 'Direct'
-  const delivery = part.deliveryStatus
+  const receipt = part.deliveryStage
   const steps: { label: string; done: boolean; detail: string; failed?: boolean }[] = [
     { label: direct ? 'Direct' : 'RFQ', done: direct || !!part.rfqSentAt, detail: direct ? 'Ordered without quotation' : part.rfqSentAt ? `RFQ sent ${shortDate(part.rfqSentAt)}` : 'RFQ not sent yet' },
-    { label: 'Quote', done: !!part.quote?.price, detail: part.quote?.price ? `${money(part.quote.price)}${part.quote.expectedDate ? ` · by ${shortDate(part.quote.expectedDate)}` : ''}` : 'No price yet' },
+    // A direct order may go without a price (quantities only), so once chosen its price step is settled.
+    { label: direct ? 'Price' : 'Quote', done: !!part.quote?.price || (direct && (part.winner || !!part.orderSentAt)), detail: part.quote?.price ? `${money(part.quote.price)}${part.quote.expectedDate ? ` · by ${shortDate(part.quote.expectedDate)}` : ''}` : direct && (part.winner || part.orderSentAt) ? 'Not on PO (quantities only)' : 'No price yet' },
     { label: part.otherWinner ? 'Not chosen' : 'Chosen', done: part.winner, failed: part.otherWinner, detail: part.winner ? `Chosen${part.winnerChosenAt ? ` ${shortDate(part.winnerChosenAt)}` : ''}` : part.otherWinner ? 'Another vendor was chosen' : 'Not decided' },
     { label: 'PO', done: !!part.orderSentAt, detail: part.orderSentAt ? `${part.poNumber ?? 'PO'} · ${shortDate(part.orderSentAt)}` : 'Not ordered' },
-    { label: delivery && delivery !== 'Ordered' ? delivery : 'Delivered', done: delivery === 'Delivered', failed: delivery === 'Delayed', detail: delivery ? `Delivery: ${delivery}` : 'Not ordered' },
+    part.cancelled
+      ? { label: 'Cancelled', done: false, failed: true, detail: `Cancelled by the Director ${shortDate(part.archivedAt)}` }
+      : { label: receipt === 'Delayed' ? 'Delayed' : 'Received', done: receipt === 'Received', failed: receipt === 'Delayed', detail: receipt === 'Received' ? `Received${part.receivedDate ? ` ${shortDate(part.receivedDate)}` : ''}` : receipt ? `${receipt}${part.dueDate ? ` · due ${shortDate(part.dueDate)}${part.revisedDate ? ' (revised)' : ''}` : ''}` : 'Not ordered' },
   ]
-  const current = steps.findIndex((step) => !step.done)
+  const current = part.cancelled ? -1 : steps.findIndex((step) => !step.done)
   return <ol className={tw('vp-pipeline')} aria-label="Progress with this vendor">
     {steps.map((step, index) => {
       const state = step.failed ? 'failed' : step.done ? 'done' : index === current && !part.otherWinner ? 'current' : 'todo'

@@ -77,6 +77,42 @@ describe('Director vendors', () => {
     expect(close).toHaveBeenCalled()
   })
 
+  it('shows the server message beside each field before sending, and refuses an email another vendor uses', async () => {
+    const fetcher = vi.fn(async () => response({ ...vendor, code: 'VEN-009' }))
+    vi.stubGlobal('fetch', fetcher)
+    const others = [{ ...vendor, code: 'VEN-001', name: 'Apex Precision Works', email: 'quotes@apexprecision.example' }, { ...vendor, code: 'VEN-002', name: 'Old Works', email: 'old@works.example', deletedAt: '2026-10-01' }]
+    await act(async () => root.render(<VendorCreateDialog vendors={others} onCreated={vi.fn()} onClose={vi.fn()} />))
+    // The message a field points to with aria-describedby.
+    const hint = (label: string) => document.getElementById(field(label).getAttribute('aria-describedby') ?? '')?.textContent
+    await type(field('Company name'), 'P')
+    await type(field('Email for RFQs and orders'), ' QUOTES@ApexPrecision.example ')
+    await type(field('Phone'), '98765')
+    await type(field('GST'), '27AAPFU0939F1ZX')
+    await act(async () => field('Job work').click())
+    // Nothing shows until the Director tries to save; then each field says what to fix.
+    expect(field('Company name').getAttribute('aria-invalid')).toBeNull()
+    await submit()
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(host.querySelector('[role=alert]')?.textContent).toBe('Correct the highlighted fields.')
+    expect(hint('Company name')).toBe('Company name needs at least 2 characters.')
+    expect(hint('Email for RFQs and orders')).toBe('This email is already used by Apex Precision Works (VEN-001). Each vendor needs its own email.')
+    expect(hint('Phone')).toBe('Enter a valid phone number (7 to 15 digits).')
+    expect(hint('GST')).toBe('This GST number fails its check character. Check it for typing mistakes.')
+    await flush()
+    expect(document.activeElement).toBe(field('Company name'))
+    // Messages follow the typing; a deleted vendor's email is free again.
+    await type(field('Company name'), 'Precision Works')
+    expect(field('Company name').getAttribute('aria-invalid')).toBeNull()
+    await type(field('Email for RFQs and orders'), '')
+    expect(hint('Email for RFQs and orders')).toBe('Email is required.')
+    await type(field('Email for RFQs and orders'), 'old@works.example')
+    await type(field('Phone'), '+91 98765 43210')
+    await type(field('GST'), '27AAPFU0939F1ZV')
+    expect(host.querySelector('[role=alert]')).toBeNull()
+    await submit()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   it('edits every detail without asking for a reason, asks an older vendor for a type, and sends the revision', async () => {
     const state = { current: { ...vendor } as typeof vendor & Record<string, unknown> }
     const fetcher = routed(state)

@@ -17,11 +17,11 @@ function approved(id: string, partNo: string, quantity: number, counts: VerdictC
   const ordered = counts.ok + counts.rework + counts.reject
   const part: PartRecord = { id, machineCode: '5069', kind: 'MFG', partNo, partName: `Part ${id}`, assemblyName: `Assembly ${partNo.split('-')[1]}`, priority: 'High', quantity,
     material: 'EN8', hardening: '', surfaceTreatment: '', drawnBy: '', revision: 1, drawing: { id: `pdf-${id}`, name: `${id}.pdf`, type: 'PDF', attachedAt: at(0) }, ppc: { route: 'Vendor', vendor: flow(ordered) } }
-  const delivered = applyDelivery(part, { ...part, ppc: { ...part.ppc, vendor: { ...flow(ordered), deliveryStatus: 'Delivered' } } }, PPC, at(1))
+  const delivered = applyDelivery(part, { ...part, ppc: { ...part.ppc, vendor: { ...flow(ordered), deliveryStatus: 'Received' } } }, PPC, at(1))
   const findings = { ...(counts.rework ? { rework: { defects: ['Dimension'], remark: 'Oversize' } } : {}), ...(counts.reject ? { reject: { defects: ['Damage'], remark: 'Cracked' } } : {}) }
   return recordVerdict(delivered.part, delivered.created!.id, { qualityRevision: delivered.part.quality!.revision, counts, findings }, {}, QA, at(2)).part
 }
-/** Model 5069 "Bolt Press", order #1 building BP001–BP003. */
+/** Model 5069 "Bolt Press", order #1 building BP001–3-BP5069. */
 const world = (parts: PartRecord[], extra: Partial<WorkflowState> = {}) => normalizeState({
   ...emptyState(), vendors: [{ code: 'V1', name: 'Apex' }], parts, ...extra,
   machines: [{ code: '5069', name: 'Bolt Press', status: 'Active', serials: [1, 2, 3] }],
@@ -37,20 +37,20 @@ describe('machines of one order building in parallel', () => {
     let state = world([a, b])
     expect(assemblySummary(state, '5069', '001')).toMatchObject({ units: 3, kits: 2, free: 2, started: 0, short: 0, status: 'Ready to build' })
     expect(cells(state)).toEqual([[1, 'Ready to build', false, false], [2, 'Ready to build', false, false], [3, 'Ready to build', false, false]])
-    // The floor picks which machines to build: BP003 first, then BP001.
+    // The floor picks which machines to build: 3-BP5069 first, then 1-BP5069.
     for (const serial of [3, 1]) state = { ...state, assemblyBuilds: changeBuild(state, '5069', '001', serial, { action: 'start', revision: 0 }, ASM, at(10)).assemblyBuilds }
     expect(assemblySummary(state, '5069', '001')).toMatchObject({ kits: 2, free: 0, started: 2, status: 'In build' })
     expect(cells(state)).toEqual([[1, 'In build', false, true], [2, 'Collecting parts', false, false], [3, 'In build', false, true]])
     expect(() => changeBuild(state, '5069', '001', 2, { action: 'start', revision: 0 }, ASM, at(11))).toThrow(/every part approved/)
     expect(() => changeBuild(state, '5069', '001', 4, { action: 'start', revision: 0 }, ASM, at(11))).toThrow(/not part of the order/)
     expect(Object.keys(state.assemblyBuilds!).sort()).toEqual(['5069:001:1', '5069:001:3'])
-    expect(changeBuild(state, '5069', '001', 3, { action: 'complete', revision: 1 }, ASM, at(12)).changes).toEqual([{ field: 'Build · BP003 · 5069-001 Assembly 001', before: 'In build', after: 'Completed' }])
+    expect(changeBuild(state, '5069', '001', 3, { action: 'complete', revision: 1 }, ASM, at(12)).changes).toEqual([{ field: 'Build · 3-BP5069 · 5069-001 Assembly 001', before: 'In build', after: 'Completed' }])
   })
 
   it('holds the machine an issue came out of, and lets the others complete', () => {
     let state = world([a, b])
     for (const serial of [1, 3]) state = { ...state, assemblyBuilds: changeBuild(state, '5069', '001', serial, { action: 'start', revision: 0 }, ASM, at(10)).assemblyBuilds }
-    // BP003 sends one A back; its pieces still count towards its kit, so nothing else changes.
+    // 3-BP5069 sends one A back; its pieces still count towards its kit, so nothing else changes.
     const part = state.parts.find((item) => item.id === 'a')!
     expect(() => raiseIssue(part, { qualityRevision: part.quality!.revision, pieces: 3, remark: 'Burr' }, ASM, at(13), { serial: 3, serialStatus: 'In build' })).toThrow(/between 1 and 2/)
     expect(() => raiseIssue(part, { qualityRevision: part.quality!.revision, pieces: 1, remark: 'Burr' }, ASM, at(13), { serial: 2, serialStatus: 'Not started' })).toThrow(/while it is building/)
@@ -62,7 +62,7 @@ describe('machines of one order building in parallel', () => {
     expect(() => changeBuild(state, '5069', '001', 3, { action: 'complete', revision: 1 }, ASM, at(14))).toThrow(/Resolve the open part issues/)
     state = { ...state, assemblyBuilds: changeBuild(state, '5069', '001', 1, { action: 'complete', revision: 1 }, ASM, at(14)).assemblyBuilds }
 
-    // Quality rejects the piece; the pool still holds a spare A for BP003, so its issue settles.
+    // Quality rejects the piece; the pool still holds a spare A for 3-BP5069, so its issue settles.
     const lot = raised.lot.id
     const rejected = recordVerdict(raised.part, lot, { qualityRevision: raised.part.quality!.revision, counts: { ok: 0, rework: 0, reject: 1 }, findings: { reject: { defects: ['Damage'], remark: 'Cracked' } } }, {}, QA, at(15), { started: 2 }).part
     expect(rejected.quality!.issues[0].resolvedAt).toBe(at(15))
@@ -81,17 +81,17 @@ describe('machines of one order building in parallel', () => {
     })
     const other = approved('c', '5069-002-001', 1, { ok: 3, rework: 0, reject: 0 })
     let state = world([a, b, other])
-    expect(serialProgress(state, '5069').map((item) => [item.name, item.status])).toEqual([['BP001', 'Not started'], ['BP002', 'Not started'], ['BP003', 'Not started']])
+    expect(serialProgress(state, '5069').map((item) => [item.name, item.status])).toEqual([['1-BP5069', 'Not started'], ['2-BP5069', 'Not started'], ['3-BP5069', 'Not started']])
     for (const code of ['001', '002']) {
       state = { ...state, assemblyBuilds: changeBuild(state, '5069', code, 2, { action: 'start', revision: 0 }, ASM, at(21)).assemblyBuilds }
       state = { ...state, assemblyBuilds: changeBuild(state, '5069', code, 2, { action: 'complete', revision: 1 }, ASM, at(22)).assemblyBuilds }
     }
     expect(serialProgress(state, '5069')).toEqual([
-      { serial: 1, name: 'BP001', status: 'Not started', assembled: 0, assemblies: 2 },
-      { serial: 2, name: 'BP002', status: 'Assembled', assembled: 2, assemblies: 2 },
-      { serial: 3, name: 'BP003', status: 'Not started', assembled: 0, assemblies: 2 },
+      { serial: 1, name: '1-BP5069', status: 'Not started', assembled: 0, assemblies: 2 },
+      { serial: 2, name: '2-BP5069', status: 'Assembled', assembled: 2, assemblies: 2 },
+      { serial: 3, name: '3-BP5069', status: 'Not started', assembled: 0, assemblies: 2 },
     ])
-    expect(assemblyView(state, '5069', '002').serials.map((cell) => [cell.name, cell.status])).toEqual([['BP001', 'Ready to build'], ['BP002', 'Completed'], ['BP003', 'Ready to build']])
+    expect(assemblyView(state, '5069', '002').serials.map((cell) => [cell.name, cell.status])).toEqual([['1-BP5069', 'Ready to build'], ['2-BP5069', 'Completed'], ['3-BP5069', 'Ready to build']])
   })
 
   it('takes builds and issues per machine over HTTP; the old route only serves single-machine orders', async () => {
@@ -103,8 +103,8 @@ describe('machines of one order building in parallel', () => {
       expect((await post('/api/assembly/builds/5069/001', { action: 'start', revision: 0 })).statusCode).toBe(409)
       const started = await post('/api/assembly/builds/5069/001/2', { action: 'start', revision: 0 })
       expect(started.statusCode, started.body).toBe(200)
-      expect(started.json().assembly.serials.map((cell: { name: string; status: string }) => [cell.name, cell.status])).toEqual([['BP001', 'Ready to build'], ['BP002', 'In build'], ['BP003', 'Ready to build']])
-      expect(database.getState().audit[0]).toMatchObject({ serial: 2, changes: [{ field: 'Build · BP002 · 5069-001 Assembly 001' }] })
+      expect(started.json().assembly.serials.map((cell: { name: string; status: string }) => [cell.name, cell.status])).toEqual([['1-BP5069', 'Ready to build'], ['2-BP5069', 'In build'], ['3-BP5069', 'Ready to build']])
+      expect(database.getState().audit[0]).toMatchObject({ serial: 2, changes: [{ field: 'Build · 2-BP5069 · 5069-001 Assembly 001' }] })
       const part = database.getState().parts.find((item) => item.id === 'a')!
       const issue = await post('/api/assembly/parts/a/issues', { qualityRevision: part.quality!.revision, pieces: 1, remark: 'Burr', serial: 2 })
       expect(issue.statusCode, issue.body).toBe(200)

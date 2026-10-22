@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeState } from '../../src/modules/workflow/application/models.js'
 import {
-  applyDelivery, applyReorder, assemblyCodeOf, assemblySummary, backfillDelivery, changeBuild, checkVerdict, confirmReturn, pieceLedger, qualityIncoming, qualityLock,
-  qualityStatus, raiseIssue, recordVerdict, setReworkStatus, settledReturnKeys, settleIssues, startReorder, verdictNotices, type PieceLedger, type VerdictCounts,
+  applyDelivery, applyReorder, assemblyCodeOf, assemblySummary, backfillDelivery, changeBuild, checkVerdict, confirmReturn, deliveryStage, effectiveDue, pieceLedger, qualityIncoming, qualityLock,
+  qualityStatus, raiseIssue, recordVerdict, reworkDue, reworkStage, setReworkDates, setReworkStatus, settledReturnKeys, settleIssues, startReorder, verdictNotices, type PieceLedger, type VerdictCounts,
 } from '../../src/modules/workflow/application/quality.js'
 import { emptyState, validatePlanning, type AttachmentRecord, type PartRecord, type VendorFlow, type WorkflowState } from '../../src/modules/workflow/application/state.js'
 
 const PPC = { id: 'u-ppc', name: 'Priya PPC' }, QA = { id: 'u-qa', name: 'Quentin Quality' }, ASM = { id: 'u-asm', name: 'Asha Assembly' }
 const at = (minute: number) => new Date(Date.UTC(2026, 9, 12, 4, minute)).toISOString()
+/** The day PPC expects reworked pieces back. */
+const DUE = '2026-10-20'
 const drawing = { id: 'pdf-1', name: 'plate.pdf', type: 'PDF' as const, attachedAt: '2026-10-01T00:00:00Z' }
 const vendors = [{ code: 'V1', name: 'Apex' }, { code: 'V2', name: 'Blueforge' }]
 const sentFlow = (extra: Partial<VendorFlow> = {}): VendorFlow => ({
@@ -22,7 +24,7 @@ const part = (extra: Partial<PartRecord> = {}): PartRecord => ({
 const flowOf = (item: PartRecord) => item.ppc.vendor as VendorFlow
 const withFlow = (item: PartRecord, changes: Partial<VendorFlow>): PartRecord => ({ ...item, ppc: { ...item.ppc, vendor: { ...flowOf(item), ...changes } } })
 /** A PPC sheet save that moves the delivery status. */
-const deliver = (item: PartRecord, status = 'Delivered', reason = '') => applyDelivery(item, withFlow(item, { deliveryStatus: status }), PPC, at(1), reason)
+const deliver = (item: PartRecord, status: VendorFlow['deliveryStatus'] = 'Received', reason = '') => applyDelivery(item, withFlow(item, { deliveryStatus: status }), PPC, at(1), reason)
 const findingsFor = (counts: VerdictCounts) => ({
   ...(counts.rework ? { rework: { defects: ['Dimension'], remark: 'Bore oversize' } } : {}),
   ...(counts.reject ? { reject: { defects: ['Damage'], remark: 'Cracked flange' } } : {}),
@@ -39,9 +41,9 @@ describe('piece ledger over a full lifecycle', () => {
     let current = part()
     expect(balanced(current)).toMatchObject({ required: 4, originalPending: 4 })
     expect(qualityStatus(current)).toBe('Locked')
-    expect(qualityLock(current)).toEqual({ kind: 'awaiting-delivery', label: 'Awaiting delivery' })
+    expect(qualityLock(current)).toEqual({ kind: 'awaiting-delivery', label: 'Awaiting receipt' })
 
-    // PPC marks it Delivered: one lot of four for Quality.
+    // PPC marks it Received: one lot of four for Quality.
     const delivered = deliver(current)
     current = delivered.part
     expect(delivered.created).toMatchObject({ round: 1, source: 'Delivery', qty: 4, vendorCode: 'V1', poNumber: 'PO-26-00001', orderRef: 'PO-26-00001', deliveredBy: 'Priya PPC' })
@@ -61,13 +63,14 @@ describe('piece ledger over a full lifecycle', () => {
     expect(qualityStatus(current)).toBe('Awaiting PPC')
 
     // PPC confirms: rework goes back to the same vendor and PO, the reject starts a fresh order cycle.
-    const confirmed = confirmReturn(current, lot1, { qualityRevision: current.quality!.revision }, PPC, at(10))
+    const confirmed = confirmReturn(current, lot1, { qualityRevision: current.quality!.revision, expectedDate: DUE }, PPC, at(10))
     current = confirmed.part
     expect(confirmed.reorder).toBe('archived')
-    expect(confirmed.rework).toMatchObject({ qty: 1, vendorCode: 'V1', poNumber: 'PO-26-00001', status: 'At vendor', lotId: lot1 })
+    expect(confirmed.rework).toMatchObject({ qty: 1, vendorCode: 'V1', poNumber: 'PO-26-00001', status: 'At vendor', expectedDate: DUE, lotId: lot1 })
+    expect(confirmed.changes[0]).toEqual({ field: 'Quality return', before: 'Rework 1 · Reject 1 (Round 1)', after: '1 at vendor for rework · expected back 20 Oct · 1 re-ordered' })
     expect(lots(current)[0].finalizedAt).toBe(at(10))
     expect(current.revision).toBe(4)
-    expect(current.ppc.vendorHistory).toMatchObject([{ reason: 'Quality reject', archivedBy: 'Priya PPC', flow: { poNumber: 'PO-26-00001', deliveryStatus: 'Delivered' } }])
+    expect(current.ppc.vendorHistory).toMatchObject([{ reason: 'Quality reject', archivedBy: 'Priya PPC', flow: { poNumber: 'PO-26-00001', deliveryStatus: 'Received' } }])
     expect(flowOf(current)).toMatchObject({ deliveryStatus: 'Not ordered', selectedVendorCodes: [], quotes: [], orderQty: 1, reorder: { lotIds: [lot1], startedBy: 'Priya PPC' } })
     expect(flowOf(current).poNumber).toBeUndefined()
     expect(balanced(current)).toMatchObject({ ok: 2, atVendor: 1, reordered: 1, reworkToConfirm: 0, rejectToConfirm: 0, originalPending: 0 })
@@ -75,12 +78,12 @@ describe('piece ledger over a full lifecycle', () => {
 
     // The rework comes back: a new lot for Quality, same vendor and PO.
     const reworkId = confirmed.rework!.id
-    current = setReworkStatus(current, reworkId, { qualityRevision: current.quality!.revision, status: 'In transit' }, PPC, at(11)).part
+    current = setReworkDates(current, reworkId, { qualityRevision: current.quality!.revision, revisedDate: '2026-10-22' }).part
     balanced(current)
-    const returned = setReworkStatus(current, reworkId, { qualityRevision: current.quality!.revision, status: 'Delivered' }, PPC, at(12))
+    const returned = setReworkStatus(current, reworkId, { qualityRevision: current.quality!.revision, status: 'Received' }, PPC, at(12))
     current = returned.part
     expect(returned.created).toMatchObject({ round: 2, source: 'Rework return', qty: 1, vendorCode: 'V1', poNumber: 'PO-26-00001', reworkId })
-    expect(current.quality?.reworks[0]).toMatchObject({ status: 'Delivered', returnLotId: returned.created!.id })
+    expect(current.quality?.reworks[0]).toMatchObject({ status: 'Received', receivedDate: '2026-10-12', expectedDate: DUE, revisedDate: '2026-10-22', returnLotId: returned.created!.id })
     expect(balanced(current)).toMatchObject({ awaiting: 1, atVendor: 0 })
     current = inspect(current, returned.created!.id, { ok: 1, rework: 0, reject: 0 }).part
     expect(lots(current)[1].finalizedAt).toBeTruthy()
@@ -94,8 +97,8 @@ describe('piece ledger over a full lifecycle', () => {
     expect(raised.issue).toMatchObject({ pieces: 1, raisedBy: 'Asha Assembly', lotId: raised.lot.id })
     expect(balanced(current)).toMatchObject({ ok: 2, awaiting: 1 })
 
-    // The replacement order is placed and delivered.
-    current = withFlow(current, { selectedVendorCodes: ['V2'], rfqSentTo: { V2: '2026-10-12T00:00:00Z' }, rfqSentAt: '2026-10-12T00:00:00Z', quotes: [{ vendorCode: 'V2', price: '90', expectedDate: '2026-10-25' }], winningVendorCode: 'V2', orderSentAt: '2026-10-12T05:00:00Z', poNumber: 'PO-26-00002', deliveryStatus: 'In transit' })
+    // The replacement order is placed and received.
+    current = withFlow(current, { selectedVendorCodes: ['V2'], rfqSentTo: { V2: '2026-10-12T00:00:00Z' }, rfqSentAt: '2026-10-12T00:00:00Z', quotes: [{ vendorCode: 'V2', price: '90', expectedDate: '2026-10-25' }], winningVendorCode: 'V2', orderSentAt: '2026-10-12T05:00:00Z', poNumber: 'PO-26-00002', deliveryStatus: 'Ordered' })
     balanced(current)
     const replacement = deliver(current)
     current = replacement.part
@@ -177,35 +180,35 @@ describe('verdict rules', () => {
     expect(lots(clean.part)[0]).toMatchObject({ finalizedAt: at(5), finalizedBy: 'Quentin Quality' })
     expect(() => inspect(clean.part, lotId, { ok: 4, rework: 0, reject: 0 }, { reason: 'Again' })).toThrow(/already finalized/)
     const returned = inspect(base, lotId, { ok: 3, rework: 1, reject: 0 }).part
-    const confirmed = confirmReturn(returned, lotId, { qualityRevision: returned.quality!.revision }, PPC, at(9)).part
+    const confirmed = confirmReturn(returned, lotId, { qualityRevision: returned.quality!.revision, expectedDate: DUE }, PPC, at(9)).part
     expect(() => inspect(confirmed, lotId, { ok: 4, rework: 0, reject: 0 }, { reason: 'Fixed' })).toThrow(/already finalized/)
-    expect(() => confirmReturn(confirmed, lotId, { qualityRevision: confirmed.quality!.revision }, PPC, at(9))).toThrow(/already confirmed/)
-    expect(() => confirmReturn(base, lotId, { qualityRevision: 1 }, PPC, at(9))).toThrow(/not inspected/)
+    expect(() => confirmReturn(confirmed, lotId, { qualityRevision: confirmed.quality!.revision, expectedDate: DUE }, PPC, at(9))).toThrow(/already confirmed/)
+    expect(() => confirmReturn(base, lotId, { qualityRevision: 1, expectedDate: DUE }, PPC, at(9))).toThrow(/not inspected/)
   })
 })
 
-describe('deliveries from the PPC sheet', () => {
-  it('withdraws an uninspected lot when Delivered is undone, and refuses once Quality inspected it', () => {
+describe('receiving from the PPC sheet', () => {
+  it('withdraws an uninspected lot when Received is undone, and refuses once Quality inspected it', () => {
     const delivered = deliver(part())
-    const undone = deliver(delivered.part, 'In transit', 'Marked by mistake')
+    const undone = deliver(delivered.part, 'Ordered', 'Marked by mistake')
     expect(undone.voided).toMatchObject({ id: delivered.created!.id, voidedBy: 'Priya PPC', voidReason: 'Marked by mistake' })
     expect(balanced(undone.part)).toMatchObject({ awaiting: 0, originalPending: 4 })
     expect(qualityStatus(undone.part)).toBe('Locked')
     expect(undone.part.quality?.revision).toBe(2)
-    // Delivered again: a fresh lot that reuses the first round number.
+    // Received again: a fresh lot that reuses the first round number.
     const again = deliver(undone.part)
     expect(again.created).toMatchObject({ round: 1, qty: 4 })
     const inspected = inspect(again.part, again.created!.id, { ok: 4, rework: 0, reject: 0 }).part
-    expect(() => deliver(inspected, 'Delayed', 'Wrong status')).toThrow(/already inspected these pieces/)
+    expect(() => deliver(inspected, 'Ordered', 'Wrong status')).toThrow(/already inspected these pieces/)
     // Other saves leave quality untouched.
     expect(applyDelivery(inspected, withFlow(inspected, { rfqBody: 'Edited' }), PPC, at(2)).part.quality).toBe(inspected.quality)
   })
 
-  it('creates a lot for parts delivered before inspection tracking, once', () => {
-    const legacy = part({ ppc: { route: 'Vendor', vendor: sentFlow({ deliveryStatus: 'Delivered' }) } })
+  it('creates a lot for parts received before inspection tracking, once', () => {
+    const legacy = part({ ppc: { route: 'Vendor', vendor: sentFlow({ deliveryStatus: 'Received' }) } })
     const filled = backfillDelivery(legacy, { id: 'u', name: 'System' }, at(0))
     expect(lots(filled.part)).toMatchObject([{ source: 'Delivery', qty: 4, deliveredBy: 'System' }])
-    expect(filled.changes[0].field).toBe('Inspection · Lot 1 (Delivery)')
+    expect(filled.changes[0]).toEqual({ field: 'Inspection · Lot 1 (Delivery)', before: '', after: '4 pcs received before inspection tracking' })
     expect(backfillDelivery(filled.part, { id: 'u', name: 'System' }, at(1))).toEqual({ part: filled.part, changes: [] })
     expect(backfillDelivery(part(), { id: 'u', name: 'System' }, at(1)).changes).toEqual([])
   })
@@ -213,25 +216,40 @@ describe('deliveries from the PPC sheet', () => {
   it('labels locked parts by why they are locked', () => {
     expect(qualityLock(part({ ppc: { route: 'Unassigned' } }))).toEqual({ kind: 'not-ordered', label: 'Not ordered yet' })
     expect(qualityLock(part({ ppc: { route: 'Vendor', vendor: sentFlow({ deliveryStatus: 'Not ordered', orderSentAt: undefined, poNumber: undefined }) } }))).toEqual({ kind: 'not-ordered', label: 'Not ordered yet' })
-    for (const status of ['Ordered', 'In transit', 'Delayed']) expect(qualityLock(withFlow(part(), { deliveryStatus: status })).kind).toBe('awaiting-delivery')
+    for (const status of ['Ordered', 'Received'] as const) expect(qualityLock(withFlow(part(), { deliveryStatus: status }))).toEqual({ kind: 'awaiting-delivery', label: 'Awaiting receipt' })
     expect(qualityLock(part({ ppc: { route: 'In-house', material: { status: 'Received' } } }))).toEqual({ kind: 'in-house', label: 'In-house · awaiting machining' })
     expect(balanced(part({ ppc: { route: 'In-house' } }))).toMatchObject({ originalPending: 4 })
   })
 
-  it('tells Quality how far the next pieces are, with the agreed day once the order is out', () => {
+  it('tells Quality how far the next pieces are, with the due day once the order is out', () => {
     expect(qualityIncoming(part({ ppc: { route: 'Unassigned' } }))).toEqual({ stage: 'Not planned' })
     expect(qualityIncoming(part({ ppc: { route: 'In-house' } }))).toEqual({ stage: 'In-house' })
-    const unsent = { orderSentAt: undefined, poNumber: undefined, deliveryStatus: 'Not ordered' }
+    const unsent = { orderSentAt: undefined, poNumber: undefined, deliveryStatus: 'Not ordered' as const }
     expect(qualityIncoming(withFlow(part(), { ...unsent, winningVendorCode: undefined, rfqSentAt: undefined, rfqSentTo: {} }))).toEqual({ stage: 'Needs vendor' })
     expect(qualityIncoming(withFlow(part(), { ...unsent, winningVendorCode: undefined }))).toEqual({ stage: 'RFQ sent' })
     expect(qualityIncoming(withFlow(part(), unsent))).toEqual({ stage: 'PO to send' })
-    for (const status of ['Ordered', 'In transit', 'Delayed']) expect(qualityIncoming(withFlow(part(), { deliveryStatus: status }))).toEqual({ stage: status, due: '2026-10-20' })
+    // Ordered until the end of the due day, Delayed from the next India day; a revised day moves it.
+    expect(qualityIncoming(part(), '2026-10-20')).toEqual({ stage: 'Ordered', due: '2026-10-20' })
+    expect(qualityIncoming(part(), '2026-10-21')).toEqual({ stage: 'Delayed', due: '2026-10-20' })
+    expect(qualityIncoming(withFlow(part(), { revisedDate: '2026-10-28' }), '2026-10-21')).toEqual({ stage: 'Ordered', due: '2026-10-28' })
     // A winner without a usable date still shows the stage.
-    expect(qualityIncoming(withFlow(part(), { quotes: [{ vendorCode: 'V1', price: '100', expectedDate: '' }] }))).toEqual({ stage: 'Ordered' })
-    // Delivered: nothing more is coming, and an in-house part that reached Quality is not "coming" either.
+    expect(qualityIncoming(withFlow(part(), { quotes: [{ vendorCode: 'V1', price: '100', expectedDate: '' }] }), '2026-12-01')).toEqual({ stage: 'Ordered' })
+    // Received: nothing more is coming, and an in-house part that reached Quality is not "coming" either.
     expect(qualityIncoming(deliver(part()).part)).toBeUndefined()
     const inHouse = deliver(part()).part
     expect(qualityIncoming({ ...inHouse, ppc: { route: 'In-house' } })).toBeUndefined()
+  })
+
+  it('works out Delayed from the revised day, else the winning quote, and only for orders not received', () => {
+    const flow = sentFlow()
+    expect(effectiveDue(flow)).toBe('2026-10-20')
+    expect(effectiveDue({ ...flow, revisedDate: '2026-10-27' })).toBe('2026-10-27')
+    expect(effectiveDue({ ...flow, winningVendorCode: undefined })).toBeUndefined()
+    expect(deliveryStage(flow, '2026-10-20')).toBe('Ordered')
+    expect(deliveryStage(flow, '2026-10-21')).toBe('Delayed')
+    expect(deliveryStage({ ...flow, revisedDate: '2026-10-27' }, '2026-10-21')).toBe('Ordered')
+    expect(deliveryStage({ ...flow, deliveryStatus: 'Received' }, '2026-11-30')).toBe('Received')
+    expect(deliveryStage({ ...flow, deliveryStatus: 'Not ordered' }, '2026-11-30')).toBe('Not ordered')
   })
 })
 
@@ -241,7 +259,7 @@ describe('re-orders', () => {
     return { item: inspect(delivered.part, delivered.created!.id, { ok: 2, rework: 0, reject: 2 }).part, lotId: delivered.created!.id }
   }
 
-  it('archives a delivered order and starts a fresh cycle for the rejected pieces plus the backlog', () => {
+  it('archives a received order and starts a fresh cycle for the rejected pieces plus the backlog', () => {
     const { item, lotId } = rejected()
     const withBacklog = { ...item, quality: { ...item.quality!, reorderBacklog: { qty: 1, lotIds: ['older'] } } }
     const result = applyReorder(withBacklog, 2, [lotId], PPC, at(20))
@@ -265,7 +283,7 @@ describe('re-orders', () => {
 
   it('queues rejects in the backlog while a replacement is with the vendor', () => {
     const { item, lotId } = rejected()
-    let current = confirmReturn(item, lotId, { qualityRevision: item.quality!.revision }, PPC, at(20)).part
+    let current = confirmReturn(item, lotId, { qualityRevision: item.quality!.revision, expectedDate: DUE }, PPC, at(20)).part
     current = withFlow(current, { selectedVendorCodes: ['V2'], rfqSentTo: { V2: at(21) }, rfqSentAt: at(21) })
     const queued = applyReorder(current, 1, ['late'], PPC, at(22))
     expect(queued.outcome).toBe('backlog')
@@ -275,23 +293,23 @@ describe('re-orders', () => {
     expect(pieceLedger(queued.part).reordered).toBe(3)
   })
 
-  it('re-orders the backlog once the replacement is delivered, end to end', () => {
+  it('re-orders the backlog once the replacement is received, end to end', () => {
     const delivered = deliver(part())
     const lot1 = delivered.created!.id
     let current = inspect(delivered.part, lot1, { ok: 2, rework: 1, reject: 1 }).part
-    const confirmed = confirmReturn(current, lot1, { qualityRevision: current.quality!.revision }, PPC, at(10))
+    const confirmed = confirmReturn(current, lot1, { qualityRevision: current.quality!.revision, expectedDate: DUE }, PPC, at(10))
     current = confirmed.part
     // The replacement (1 pc) is ordered from V2 and is on its way.
-    current = withFlow(current, { selectedVendorCodes: ['V2'], rfqSentTo: { V2: at(11) }, rfqSentAt: at(11), quotes: [{ vendorCode: 'V2', price: '80', expectedDate: '' }], winningVendorCode: 'V2', orderSentAt: at(12), poNumber: 'PO-26-00009', deliveryStatus: 'In transit' })
+    current = withFlow(current, { selectedVendorCodes: ['V2'], rfqSentTo: { V2: at(11) }, rfqSentAt: at(11), quotes: [{ vendorCode: 'V2', price: '80', expectedDate: '' }], winningVendorCode: 'V2', orderSentAt: at(12), poNumber: 'PO-26-00009', deliveryStatus: 'Ordered' })
     // Meanwhile the rework comes back and is rejected: it waits in the backlog.
-    const back = setReworkStatus(current, confirmed.rework!.id, { qualityRevision: current.quality!.revision, status: 'Delivered' }, PPC, at(13))
+    const back = setReworkStatus(current, confirmed.rework!.id, { qualityRevision: current.quality!.revision, status: 'Received' }, PPC, at(13))
     current = inspect(back.part, back.created!.id, { ok: 0, rework: 0, reject: 1 }).part
-    const queued = confirmReturn(current, back.created!.id, { qualityRevision: current.quality!.revision }, PPC, at(14))
+    const queued = confirmReturn(current, back.created!.id, { qualityRevision: current.quality!.revision, expectedDate: DUE }, PPC, at(14))
     expect(queued.reorder).toBe('backlog')
     current = queued.part
     expect(current.quality?.reorderBacklog).toEqual({ qty: 1, lotIds: [back.created!.id] })
     expect(balanced(current)).toMatchObject({ ok: 2, reordered: 2 })
-    expect(() => startReorder(current, { qualityRevision: current.quality!.revision, revision: current.revision! }, PPC, at(15))).toThrow(/Wait until the current order is delivered/)
+    expect(() => startReorder(current, { qualityRevision: current.quality!.revision, revision: current.revision! }, PPC, at(15))).toThrow(/Wait until the current order is received/)
     // The replacement arrives and passes; the backlog is all that is left.
     const replacement = deliver(current)
     current = inspect(replacement.part, replacement.created!.id, { ok: 1, rework: 0, reject: 0 }).part
@@ -333,7 +351,7 @@ describe('re-orders', () => {
     expect(delivered.created).toMatchObject({ source: 'Delivery', qty: 3 })
     let current = inspect(delivered.part, delivered.created!.id, { ok: 2, rework: 0, reject: 1 }).part
     expect(pieceLedger(current)).toMatchObject({ required: 5, ok: 2, rejectToConfirm: 1, shortfall: 2 })
-    const confirmed = confirmReturn(current, delivered.created!.id, { qualityRevision: current.quality!.revision }, PPC, at(10))
+    const confirmed = confirmReturn(current, delivered.created!.id, { qualityRevision: current.quality!.revision, expectedDate: DUE }, PPC, at(10))
     expect(confirmed.archived).toMatchObject({ flow: { poNumber: 'PO-26-00001', orderQty: 3 } })
     expect(confirmed.changes).toContainEqual({ field: 'Order quantity', before: '3', after: '1' })
     // The 2 pieces the vendor was never asked for stay short until PPC re-orders them.
@@ -370,10 +388,10 @@ describe('PPC confirmation', () => {
     const delivered = deliver(part())
     const lotId = delivered.created!.id
     const inspected = inspect(delivered.part, lotId, { ok: 2, rework: 1, reject: 1 }).part
-    const confirmed = confirmReturn(inspected, lotId, { qualityRevision: inspected.quality!.revision }, PPC, at(10))
+    const confirmed = confirmReturn(inspected, lotId, { qualityRevision: inspected.quality!.revision, expectedDate: DUE }, PPC, at(10))
     expect(confirmed.changes).toEqual([
-      { field: 'Quality return', before: 'Rework 1 · Reject 1 (Round 1)', after: '1 at vendor for rework · 1 re-ordered' },
-      { field: 'Purchase order', before: 'PO-26-00001 · Delivered', after: 'Archived (Quality reject) · new order cycle' },
+      { field: 'Quality return', before: 'Rework 1 · Reject 1 (Round 1)', after: '1 at vendor for rework · expected back 20 Oct · 1 re-ordered' },
+      { field: 'Purchase order', before: 'PO-26-00001 · Received', after: 'Archived (Quality reject) · new order cycle' },
       { field: 'Order quantity', before: '4', after: '1' },
     ])
     expect(confirmed.archived).toMatchObject({ flow: { poNumber: 'PO-26-00001', orderQty: 4 }, archivedBy: 'Priya PPC' })
@@ -385,8 +403,8 @@ describe('PPC confirmation', () => {
     expect(saved.ppc.vendor).toMatchObject({ selectedVendorCodes: ['V2'], orderQty: 1, deliveryStatus: 'Not ordered' })
     // Only rework: the order is untouched.
     const reworkOnly = inspect(delivered.part, lotId, { ok: 3, rework: 1, reject: 0 }).part
-    const atVendor = confirmReturn(reworkOnly, lotId, { qualityRevision: reworkOnly.quality!.revision }, PPC, at(10))
-    expect(atVendor.changes).toEqual([{ field: 'Quality return', before: 'Rework 1 (Round 1)', after: '1 at vendor for rework' }])
+    const atVendor = confirmReturn(reworkOnly, lotId, { qualityRevision: reworkOnly.quality!.revision, expectedDate: DUE }, PPC, at(10))
+    expect(atVendor.changes).toEqual([{ field: 'Quality return', before: 'Rework 1 (Round 1)', after: '1 at vendor for rework · expected back 20 Oct' }])
     expect(atVendor.part.ppc).toBe(reworkOnly.ppc)
     expect(atVendor.part.revision).toBe(reworkOnly.revision)
   })
@@ -395,12 +413,12 @@ describe('PPC confirmation', () => {
     const delivered = deliver(part())
     const lotId = delivered.created!.id
     const clean = inspect(delivered.part, lotId, { ok: 4, rework: 0, reject: 0 }).part
-    expect(() => confirmReturn(clean, lotId, { qualityRevision: clean.quality!.revision }, PPC, at(9))).toThrow(/nothing to confirm/)
+    expect(() => confirmReturn(clean, lotId, { qualityRevision: clean.quality!.revision, expectedDate: DUE }, PPC, at(9))).toThrow(/nothing to confirm/)
     const returned = inspect(delivered.part, lotId, { ok: 3, rework: 0, reject: 1 }).part
-    expect(() => confirmReturn(returned, lotId, { qualityRevision: returned.quality!.revision - 1 }, PPC, at(9))).toThrow(/changed after you opened it/)
-    expect(() => confirmReturn(returned, 'other', { qualityRevision: returned.quality!.revision }, PPC, at(9))).toThrow(/lot not found/)
+    expect(() => confirmReturn(returned, lotId, { qualityRevision: returned.quality!.revision - 1, expectedDate: DUE }, PPC, at(9))).toThrow(/changed after you opened it/)
+    expect(() => confirmReturn(returned, 'other', { qualityRevision: returned.quality!.revision, expectedDate: DUE }, PPC, at(9))).toThrow(/lot not found/)
     const inHouse = { ...returned, ppc: { route: 'In-house' } }
-    expect(() => confirmReturn(inHouse, lotId, { qualityRevision: returned.quality!.revision }, PPC, at(9))).toThrow(/not a vendor part/)
+    expect(() => confirmReturn(inHouse, lotId, { qualityRevision: returned.quality!.revision, expectedDate: DUE }, PPC, at(9))).toThrow(/not a vendor part/)
   })
 
   it('closes the machine\'s returns notices only when nothing is left to confirm', () => {
@@ -410,49 +428,135 @@ describe('PPC confirmation', () => {
     const second = deliver(part({ id: 'p2', partNo: '5069-001-002' }))
     const b = inspect(second.part, second.created!.id, { ok: 3, rework: 1, reject: 0 }).part
     const now = new Date('2026-10-14T06:00:00Z')
-    const doneA = confirmReturn(a, first.created!.id, { qualityRevision: a.quality!.revision }, PPC, now.toISOString()).part
+    const doneA = confirmReturn(a, first.created!.id, { qualityRevision: a.quality!.revision, expectedDate: DUE }, PPC, now.toISOString()).part
     expect(settledReturnKeys(machine([doneA, b]), '5069', now)).toEqual([])
-    const doneB = confirmReturn(b, second.created!.id, { qualityRevision: b.quality!.revision }, PPC, now.toISOString()).part
+    const doneB = confirmReturn(b, second.created!.id, { qualityRevision: b.quality!.revision, expectedDate: DUE }, PPC, now.toISOString()).part
     // The verdicts were given on 12 Oct; PPC confirmed on 14 Oct.
     expect(settledReturnKeys(machine([doneA, doneB]), '5069', now)).toEqual(['quality-return:5069:2026-10-12', 'quality-return:5069:2026-10-14'])
   })
 })
 
 describe('rework tracking', () => {
-  it('moves forward freely, needs a reason to go back, and withdraws an uninspected return', () => {
+  const atVendor = () => {
     const delivered = deliver(part())
     const lotId = delivered.created!.id
     const inspected = inspect(delivered.part, lotId, { ok: 3, rework: 1, reject: 0 }).part
-    const confirmed = confirmReturn(inspected, lotId, { qualityRevision: inspected.quality!.revision }, PPC, at(10))
-    const id = confirmed.rework!.id
-    let current = confirmed.part
-    const move = (status: string, reason?: string) => setReworkStatus(current, id, { qualityRevision: current.quality!.revision, status, reason }, PPC, at(11))
+    const confirmed = confirmReturn(inspected, lotId, { qualityRevision: inspected.quality!.revision, expectedDate: DUE }, PPC, at(10))
+    return { id: confirmed.rework!.id, current: confirmed.part, inspected, lotId }
+  }
+
+  it('needs the day reworked pieces are expected back when PPC confirms them', () => {
+    const { inspected, lotId } = atVendor()
+    const confirm = (expectedDate?: string) => confirmReturn(inspected, lotId, { qualityRevision: inspected.quality!.revision, expectedDate }, PPC, at(10))
+    expect(() => confirm()).toThrow(/expected back/)
+    expect(() => confirm('  ')).toThrow(/expected back/)
+    expect(() => confirm('2026-02-30')).toThrow(/Expected return date is invalid/)
+    // Rejects alone are re-ordered, so they need no return day.
+    const delivered = deliver(part())
+    const rejectOnly = inspect(delivered.part, delivered.created!.id, { ok: 3, rework: 0, reject: 1 }).part
+    expect(confirmReturn(rejectOnly, delivered.created!.id, { qualityRevision: rejectOnly.quality!.revision }, PPC, at(10)).rework).toBeUndefined()
+  })
+
+  it('keeps return days PPC sets or changes out of the past, and leaves a recorded past day alone', () => {
+    const { inspected, lotId, id, current } = atVendor()
+    // The request is made on 21 Oct 2026, India time.
+    const now = new Date('2026-10-21T06:00:00Z')
+    const confirm = (expectedDate: string) => confirmReturn(inspected, lotId, { qualityRevision: inspected.quality!.revision, expectedDate }, PPC, at(10), { dueFrom: now })
+    expect(() => confirm('2026-10-20')).toThrow('Expected return date cannot be in the past.')
+    expect(confirm('2026-10-21').rework).toMatchObject({ expectedDate: '2026-10-21' })
+    // The recorded expected day (20 Oct) has passed: a revised day may still follow, but not a past one.
+    const dates = (input: { expectedDate?: string; revisedDate?: string; reason?: string }) => setReworkDates(current, id, { qualityRevision: current.quality!.revision, ...input }, { dueFrom: now })
+    expect(() => dates({ revisedDate: '2026-10-19' })).toThrow('Revised date cannot be in the past.')
+    expect(dates({ revisedDate: '2026-10-30' }).part.quality?.reworks[0]).toMatchObject({ expectedDate: DUE, revisedDate: '2026-10-30' })
+    expect(() => dates({ expectedDate: '2026-10-19', reason: 'Vendor moved it' })).toThrow('Expected return date cannot be in the past.')
+  })
+
+  it('is Received on the India day PPC marks it, needs a reason to go back, and withdraws an uninspected return', () => {
+    const start = atVendor()
+    const { id } = start
+    let current = start.current
+    const move = (status: string, reason?: string, when = at(11)) => setReworkStatus(current, id, { qualityRevision: current.quality!.revision, status, reason }, PPC, when)
     expect(() => move('At vendor')).toThrow(/already At vendor/)
-    expect(() => move('Lost')).toThrow(/Choose At vendor/)
-    current = move('Delayed').part
-    current = move('In transit').part
-    expect(() => move('At vendor')).toThrow(/Enter a reason/)
-    const back = move('Delivered')
+    expect(() => move('Delayed')).toThrow(/Choose At vendor or Received/)
+    expect(() => move('In transit')).toThrow(/Choose At vendor or Received/)
+    // 20:00 UTC on 12 Oct is 13 Oct in India.
+    const back = move('Received', undefined, '2026-10-12T20:00:00.000Z')
     current = back.part
-    expect(() => move('In transit')).toThrow(/Enter a reason/)
-    const undone = move('In transit', 'Vendor recalled it')
+    expect(current.quality?.reworks[0]).toMatchObject({ status: 'Received', receivedDate: '2026-10-13', expectedDate: DUE, returnLotId: back.created!.id })
+    expect(() => move('At vendor')).toThrow(/Enter a reason/)
+    const undone = move('At vendor', 'Vendor recalled it')
     expect(undone.voided).toMatchObject({ id: back.created!.id, voidReason: 'Vendor recalled it' })
-    expect(undone.part.quality?.reworks[0].returnLotId).toBeUndefined()
+    expect(undone.changes).toEqual([{ field: 'Rework · 1 pc', before: 'Received', after: 'At vendor' }])
+    expect(undone.part.quality?.reworks[0]).not.toHaveProperty('returnLotId')
+    expect(undone.part.quality?.reworks[0]).not.toHaveProperty('receivedDate')
     expect(balanced(undone.part)).toMatchObject({ atVendor: 1, awaiting: 0 })
     current = undone.part
-    const again = move('Delivered')
+    const again = move('Received')
     current = inspect(again.part, again.created!.id, { ok: 1, rework: 0, reject: 0 }).part
-    expect(() => move('Delayed', 'Oops')).toThrow(/already inspected the returned pieces/)
+    expect(() => move('At vendor', 'Oops')).toThrow(/already inspected the returned pieces/)
     expect(qualityStatus(current)).toBe('Approved')
+  })
+
+  it('works out Delayed from the revised day, else the expected day', () => {
+    const batch = { status: 'At vendor' as const, expectedDate: DUE }
+    expect(reworkDue(batch)).toBe(DUE)
+    expect(reworkStage(batch, '2026-10-20')).toBe('At vendor')
+    expect(reworkStage(batch, '2026-10-21')).toBe('Delayed')
+    expect(reworkDue({ ...batch, revisedDate: '2026-10-25' })).toBe('2026-10-25')
+    expect(reworkStage({ ...batch, revisedDate: '2026-10-25' }, '2026-10-21')).toBe('At vendor')
+    expect(reworkStage({ ...batch, status: 'Received' }, '2026-11-30')).toBe('Received')
+    // Rework confirmed before return dates has no due day, so it is never Delayed.
+    expect(reworkStage({ status: 'At vendor' }, '2026-11-30')).toBe('At vendor')
+  })
+
+  it('revises the return day, takes a first expected day without a reason, and needs one to change a recorded day', () => {
+    const start = atVendor()
+    const { id } = start
+    let current = start.current
+    const dates = (input: { expectedDate?: string; revisedDate?: string; reason?: string }, item = current) => setReworkDates(item, id, { qualityRevision: item.quality!.revision, ...input })
+    // The vendor warns of a delay: a first revised day needs no reason, and the expected day stays.
+    const revised = dates({ revisedDate: '2026-10-24' })
+    expect(revised.changes).toEqual([{ field: 'Rework · 1 pc · Revised date', before: '', after: '2026-10-24' }])
+    expect(revised.part.quality?.reworks[0]).toMatchObject({ expectedDate: DUE, revisedDate: '2026-10-24' })
+    expect(revised.part.quality?.revision).toBe(current.quality!.revision + 1)
+    current = revised.part
+    expect(() => dates({ revisedDate: '2026-10-28' })).toThrow(/Enter a reason/)
+    expect(() => dates({ expectedDate: '2026-10-19' })).toThrow(/Enter a reason/)
+    expect(() => dates({ revisedDate: '2026-13-01', reason: 'Typo' })).toThrow(/Revised date is invalid/)
+    expect(() => dates({ expectedDate: '', reason: 'Typo' })).toThrow(/expected back/)
+    expect(() => setReworkDates(current, id, { qualityRevision: current.quality!.revision - 1, revisedDate: '2026-10-28', reason: 'Later' })).toThrow(/changed after you opened it/)
+    expect(() => setReworkDates(current, 'missing', { qualityRevision: current.quality!.revision, revisedDate: '2026-10-28' })).toThrow(/Rework not found/)
+    // The same days change nothing.
+    const same = dates({ revisedDate: '2026-10-24' })
+    expect(same.changes).toEqual([])
+    expect(same.part).toBe(current)
+    // A revised day equal to the expected one clears the revision, which needs a reason too.
+    const cleared = dates({ revisedDate: DUE, reason: 'Vendor kept the date' })
+    expect(cleared.changes).toEqual([{ field: 'Rework · 1 pc · Revised date', before: '2026-10-24', after: '' }])
+    expect(cleared.part.quality?.reworks[0]).not.toHaveProperty('revisedDate')
+    // Rework confirmed before return dates gets its first expected day without a reason.
+    const legacy = { ...current, quality: { ...current.quality!, reworks: current.quality!.reworks.map(({ expectedDate: _expected, revisedDate: _revised, ...batch }) => batch) } }
+    expect(() => dates({ revisedDate: '2026-10-24' }, legacy)).toThrow(/expected back/)
+    const first = dates({ expectedDate: '2026-10-23' }, legacy)
+    expect(first.changes).toEqual([{ field: 'Rework · 1 pc · Expected return', before: '', after: '2026-10-23' }])
+    expect(first.part.quality?.reworks[0]).toMatchObject({ status: 'At vendor', expectedDate: '2026-10-23' })
+    // Once the pieces are back the dates are final.
+    const received = setReworkStatus(current, id, { qualityRevision: current.quality!.revision, status: 'Received' }, PPC, at(12)).part
+    expect(() => dates({ revisedDate: '2026-10-30' }, received)).toThrow(/dates are final/)
   })
 })
 
 describe('planning saves around quality records', () => {
-  it('locks the route once Quality has lots or archived orders', () => {
+  it('locks the route once Quality has lots or re-ordered orders; a cancelled order frees it', () => {
     const delivered = deliver(part()).part
     expect(() => validatePlanning(delivered, { ...delivered, ppc: { route: 'In-house' } }, vendors)).toThrow(/inspection records/)
-    const archived = part({ ppc: { route: 'Vendor', vendor: { ...sentFlow(), orderSentAt: undefined, poNumber: undefined, rfqSentTo: undefined, rfqSentAt: undefined, quotes: [], winningVendorCode: undefined, deliveryStatus: 'Not ordered' }, vendorHistory: [{ flow: sentFlow(), archivedAt: at(0), archivedBy: 'PPC', reason: 'Quality reject' }] } })
-    expect(() => validatePlanning(archived, { ...archived, ppc: { route: 'Unassigned' } }, vendors)).toThrow(/inspection records/)
+    const fresh = { ...sentFlow(), orderSentAt: undefined, poNumber: undefined, rfqSentTo: undefined, rfqSentAt: undefined, quotes: [], winningVendorCode: undefined, deliveryStatus: 'Not ordered' as const }
+    const archived = part({ ppc: { route: 'Vendor', vendor: fresh, vendorHistory: [{ flow: sentFlow(), archivedAt: at(0), archivedBy: 'PPC', reason: 'Quality reject' }] } })
+    expect(() => validatePlanning(archived, { ...archived, ppc: { route: 'Unassigned' } }, vendors)).toThrow(/was re-ordered/)
+    // After the Director cancelled the order, PPC may start over on any route; the cancelled order stays in the history.
+    const cancellation = { id: 'c1', kind: 'PO' as const, vendorCode: 'V1', reason: 'Vendor cannot hold the date', by: 'Director', byId: 'd' }
+    const cancelled = part({ ppc: { route: 'Vendor', vendor: fresh, vendorHistory: [{ flow: sentFlow(), archivedAt: at(0), archivedBy: 'Director', reason: 'Cancelled', cancellation }] } })
+    expect(validatePlanning(cancelled, { ...cancelled, ppc: { route: 'In-house' } }, vendors).ppc).toMatchObject({ route: 'In-house', vendorHistory: [{ reason: 'Cancelled', cancellation }] })
     const plain = part({ ppc: { route: 'Unassigned' } })
     expect(validatePlanning(plain, { ...plain, ppc: { route: 'In-house' } }, vendors).ppc.route).toBe('In-house')
   })
@@ -460,7 +564,7 @@ describe('planning saves around quality records', () => {
   it('keeps archived orders through PPC saves and rejects client-set re-order fields', () => {
     const delivered = deliver(part())
     const inspected = inspect(delivered.part, delivered.created!.id, { ok: 3, rework: 0, reject: 1 }).part
-    const reordered = confirmReturn(inspected, delivered.created!.id, { qualityRevision: inspected.quality!.revision }, PPC, at(10)).part
+    const reordered = confirmReturn(inspected, delivered.created!.id, { qualityRevision: inspected.quality!.revision, expectedDate: DUE }, PPC, at(10)).part
     const history = reordered.ppc.vendorHistory
     const fresh = flowOf(reordered)
     const saved = validatePlanning(reordered, { ...reordered, ppc: { route: 'Vendor', vendor: { ...fresh, selectedVendorCodes: ['V2'] }, vendorHistory: [] } }, vendors)
@@ -507,7 +611,7 @@ describe('assembly issues and readiness', () => {
     expect(() => changeBuild(world, '5069', '001', 1, { action: 'start', revision: 1 }, ASM, at(6))).toThrow(/changed after you opened it/)
     const started = changeBuild(world, '5069', '001', 1, { action: 'start', revision: 0 }, ASM, at(6))
     expect(started.build).toMatchObject({ status: 'In build', startedBy: 'Asha Assembly', revision: 1 })
-    expect(started.changes).toEqual([{ field: 'Build · BP001 · 5069-001 Frame', before: 'Ready to build', after: 'In build' }])
+    expect(started.changes).toEqual([{ field: 'Build · 1-BP5069 · 5069-001 Frame', before: 'Ready to build', after: 'In build' }])
     world = { ...world, assemblyBuilds: started.assemblyBuilds }
 
     // An issue keeps the assembly In build, flagged, and blocks completion.

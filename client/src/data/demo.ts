@@ -1,10 +1,11 @@
 import type { AppState, DemoUser, Machine, Machinist, MaterialFlow, Part, Vendor, VendorFlow } from '../domain/types'
 
+const batch = (code: string, prefix: string) => ({ modelCode: code, orderNo: 1, firstSerial: `1-${prefix}${code}`, serialNames: [`1-${prefix}${code}`], machineCount: 1 })
 export const machines: Machine[] = [
-  { code: '5069', name: 'Bolt Press Machine', status: 'Active' },
-  { code: '5070', name: 'Rotary Indexing Station', status: 'Active' },
-  { code: '5071', name: 'Conveyor Transfer Unit', status: 'Completed' },
-  { code: '5072', name: 'Vision Inspection Cell', status: 'Active' },
+  { code: '5069', name: 'Bolt Press Machine', status: 'Active', ...batch('5069', 'BPM') },
+  { code: '5070', name: 'Rotary Indexing Station', status: 'Active', ...batch('5070', 'RIS') },
+  { code: '5071', name: 'Conveyor Transfer Unit', status: 'Completed', ...batch('5071', 'CTU') },
+  { code: '5072', name: 'Vision Inspection Cell', status: 'Active', ...batch('5072', 'VIC') },
 ]
 
 export const assemblyNumber = (name: string) => ({

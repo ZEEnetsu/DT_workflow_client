@@ -51,7 +51,8 @@ describe('POST /api/mail/rfq', () => {
     const response = await app.inject({ method: 'POST', url: '/api/mail/rfq', ...await multipart({ payload: rfq({ drawing: { name: 'plate.pdf', fileId: 'drive-9' } }) }) })
     expect(response.statusCode).toBe(200)
     expect(drive.files).toHaveLength(0)
-    expect(response.json().results[0]).toMatchObject({ vendorCode: 'VEN-001', ok: false, error: 'Mailbox unavailable' })
+    // The person reads what happened; the provider's own words go to the server log.
+    expect(response.json().results[0]).toMatchObject({ vendorCode: 'VEN-001', ok: false, error: 'The email could not be sent. Try again.' })
     expect(response.json().results[1]).toMatchObject({ vendorCode: 'VEN-002', ok: true })
   })
 

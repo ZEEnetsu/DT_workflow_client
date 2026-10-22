@@ -23,6 +23,10 @@ describe('role permissions (RBAC matrix)', () => {
     expect(ppc).not.toContain('vendors:delete')
     expect(permissionsFor(['director'])).toEqual(expect.arrayContaining(['vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete']))
     expect(permissionsFor(['director'])).not.toContain('machinists:write')
+    // Only the Director cancels vendor orders; PPC sends them and may only ask for a cancellation.
+    expect(permissionsFor(['director'])).toContain('orders:cancel')
+    for (const role of ['admin', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const) expect(permissionsFor([role])).not.toContain('orders:cancel')
+    expect(permissionsFor(['director'])).not.toContain('orders:send')
     expect(ppc).not.toContain('parts.design:write')
     expect(ppc).not.toContain('users:manage')
     expect(ppc).not.toContain('drawings:download')

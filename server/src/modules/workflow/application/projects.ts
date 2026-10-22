@@ -4,6 +4,8 @@ import type pg from 'pg'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { orderKey } from '../../../shared/domain/orders.js'
+import { cleanCode, cleanLine, dueDayIssue, hasHidden, LIMITS, lineIssue, reasonIssue, wholeIssue } from '../../../shared/domain/input-rules.js'
+import { day, email, gstin, line, money, optional, phone, reason, text } from '../../../shared/domain/input-schemas.js'
 import { copiesForOrder, copyModelParts } from './design.js'
 import { MAX_MACHINES, serialNames } from './machine-count.js'
 import { designPartsOf, modelOf, ordersOf, SERIAL_PREFIX, serialLabel, suggestPrefix } from './models.js'
@@ -12,14 +14,37 @@ import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 
 const canonical = (value: unknown) => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item)
-const short = z.string().trim().max(160)
-const date = z.string().refine((value) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value), 'Enter a valid delivery date.')
-const prefix = z.string().trim().transform((value) => value.toUpperCase()).refine((value) => SERIAL_PREFIX.test(value), 'Use 2 to 6 letters or digits for the serial prefix, starting with a letter.')
-/** `code` and `name` are the MODEL's: a project is an order of a model. */
+const MODEL_CODE = /^(?!0000)\d{4}$/
+const MODEL_CODE_ISSUE = 'Model code must be four digits, from 0001 to 9999.'
+/** Field messages name their field; anything else (a malformed request) says where it is. */
+export const issuesText = (error: z.ZodError) => [...new Set(error.issues.map((issue) => issue.code === 'custom' ? issue.message
+  : issue.code === 'unrecognized_keys' ? `Unknown ${issue.keys.length === 1 ? 'field' : 'fields'} in the request: ${issue.keys.map((key) => [...issue.path, key].join('.')).join(', ')}.`
+  : `${issue.path.join('.') || 'Request'}: ${issue.message}`))].join(' ')
+/** A line the Director may leave blank until publishing; once typed it follows the line rules. */
+const blankOr = (label: string, options: { min?: number; max?: number }) => z.string().superRefine((value, context) => {
+  const message = cleanLine(value) || hasHidden(value) ? lineIssue(label, value, options) : undefined
+  if (message) context.addIssue({ code: 'custom', message })
+}).transform(cleanLine)
+/**
+ * Who the order is for: a client (name and a phone or email to publish) or Denso Tech itself. An internal order
+ * keeps no client details; a client order stores no `kind`, as orders saved before internal orders existed.
+ */
+const clientFields = z.object({
+  kind: z.enum(['client', 'internal']).default('client'),
+  name: blankOr('Client name', { min: 2 }).default(''), company: line('Company name').default(''), email: email('Email').default(''),
+  phone: phone('Phone number').default(''), gst: gstin().default(''), address: text('Address').default(''),
+}).strict().transform(({ kind, ...client }) => kind === 'internal' ? { kind: 'internal' as const, name: '', company: '', email: '', phone: '', gst: '', address: '' } : client)
+const prefix = z.string().transform(cleanCode).refine((value) => SERIAL_PREFIX.test(value), 'Use 2 to 6 letters or digits for the serial prefix, starting with a letter.')
+const machineCount = z.number().superRefine((value, context) => { const message = wholeIssue(value, { label: 'Machine count', min: 1, max: MAX_MACHINES }); if (message) context.addIssue({ code: 'custom', message }) })
+/**
+ * `code` and `name` are the MODEL's: a project is an order of a model. The delivery date is checked as a real day
+ * here and as a due day (not past, at most three years ahead) when it is new or changed, so an order saved long
+ * ago keeps saving with its date.
+ */
 export const projectFields = z.object({
-  code: z.string().regex(/^\d{4}$/, 'Model code must contain four digits.'), name: short.min(1),
-  expectedDeliveryDate: date.default(''), estimatedBudget: z.string().trim().max(30).refine((v) => !v || (/^\d+(\.\d{1,2})?$/.test(v) && Number(v) > 0 && Number(v) <= 1e12), 'Enter a positive budget with up to two decimal places.').default(''),
-  client: z.object({ name: short.default(''), company: short.default(''), email: z.union([z.literal(''), z.email()]).default(''), phone: z.string().trim().max(40).refine((v) => !v || /^[+\d][\d\s()+.-]{5,39}$/.test(v), 'Enter a valid phone number.').default(''), gst: z.string().trim().max(15).refine((v) => !v || /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v), 'Enter a valid GST number.').default(''), address: z.string().trim().max(600).default('') }).strict(),
+  code: z.string().refine((value) => MODEL_CODE.test(value), MODEL_CODE_ISSUE), name: line('Model name', { min: 2 }),
+  expectedDeliveryDate: optional(day('Expected delivery date')).default(''), estimatedBudget: optional(money('Estimated budget', LIMITS.budget)).default(''),
+  client: clientFields,
 }).strict()
 /**
  * A new order: of a new model (its code, name and serial prefix; optionally a copy of another model's parts
@@ -29,13 +54,24 @@ export const projectCreate = projectFields.extend({
   publish: z.boolean().optional(),
   modelMode: z.enum(['new', 'existing']).default('new'),
   serialPrefix: prefix.optional(),
-  machineCount: z.number().int().min(1).max(MAX_MACHINES).default(1),
-  copyFrom: z.string().regex(/^\d{4}$/).optional(),
+  machineCount: machineCount.default(1),
+  copyFrom: z.string().refine((value) => MODEL_CODE.test(value), 'Choose the model to copy.').optional(),
 }).strict()
-export const projectEdit = projectFields.extend({ revision: z.number().int().nonnegative(), confirmCodeChange: z.boolean().optional(), serialPrefix: prefix.optional() }).strict()
-export function publishIssues(project: MachineRecord) {
-  return [!project.expectedDeliveryDate && 'Expected delivery date', !project.estimatedBudget && 'Estimated budget', !project.client?.name && 'Client name', !project.client?.company && 'Company name', !project.client?.email && 'Client email', !project.client?.phone && 'Client phone'].filter(Boolean) as string[]
+/** Changing the model code asks for the warning to be confirmed and a reason for the history. */
+export const projectEdit = projectFields.extend({ revision: z.number().int().nonnegative(), confirmCodeChange: z.boolean().optional(), reason: reason('Reason for the code change').optional(), serialPrefix: prefix.optional() }).strict()
+/** A delivery date the Director typed now: today or later, at most about three years ahead. */
+function checkNewDelivery(value: string, before?: string) {
+  const message = value && value !== (before ?? '') ? dueDayIssue(value, 'Expected delivery date') : undefined
+  if (message) throw new DomainError('invalid', message)
 }
+export function publishIssues(project: MachineRecord) {
+  const client = project.client
+  const clientIssues = client?.kind === 'internal' ? [] : [!client?.name && 'Client name', !client?.email && !client?.phone && 'Client phone or email']
+  return [!project.expectedDeliveryDate && 'Expected delivery date', !project.estimatedBudget && 'Estimated budget', ...clientIssues].filter(Boolean) as string[]
+}
+/** All other teams see of an order's client: its company, or that the order is internal. */
+export const clientTag = (order: Pick<MachineRecord, 'client'>): { company?: string; internal?: true } =>
+  order.client?.kind === 'internal' ? { internal: true } : order.client?.company ? { company: order.client.company } : {}
 export function codeLocked(state: WorkflowState, project: MachineRecord) {
   const model = project.modelCode ?? project.code
   return !!project.codeLocked || state.parts.some((part) => part.machineCode === project.code) || !!state.importedFiles[project.code]
@@ -46,13 +82,13 @@ export const prefixLocked = (state: WorkflowState, modelCode: string) => {
   const orders = new Set(ordersOf(state, modelCode).map((order) => order.code))
   return Object.values(state.assemblyBuilds ?? {}).some((build) => orders.has(build.machineCode))
 }
-/** A project as the Director sees it: an order of its model, with its machines' names (BPM001…). */
+/** A project as the Director sees it: an order of its model, with its machines' names (1-BPM5069…). */
 export function viewProject(state: WorkflowState, project: MachineRecord) {
   const model = project.modelCode ? modelOf(state, project.modelCode) : undefined
   const serials = project.serials ?? [1]
   return {
     ...project, revision: project.revision ?? 0, codeLocked: codeLocked(state, project), machineCount: serials.length,
-    ...(model ? { serialPrefix: model.serialPrefix, machineNames: serials.map((serial) => serialLabel(model.serialPrefix, serial)), prefixLocked: prefixLocked(state, model.code), modelOrders: ordersOf(state, model.code).length } : {}),
+    ...(model ? { serialPrefix: model.serialPrefix, machineNames: serials.map((serial) => serialLabel(model.serialPrefix, model.code, serial)), prefixLocked: prefixLocked(state, model.code), modelOrders: ordersOf(state, model.code).length } : {}),
   }
 }
 /** Every model with its orders, for the Director's wizard and list. */
@@ -60,7 +96,7 @@ export function modelsView(state: WorkflowState) {
   return (state.models ?? []).map((model) => ({
     code: model.code, name: model.name, serialPrefix: model.serialPrefix, lastSerial: model.lastSerial, nextOrderNo: model.lastOrderNo + 1,
     prefixLocked: prefixLocked(state, model.code), parts: designPartsOf(state, model.code).length, ...(model.copiedFrom ? { copiedFrom: model.copiedFrom } : {}),
-    orders: ordersOf(state, model.code).map((order) => ({ code: order.code, orderNo: order.orderNo ?? 1, status: order.status, company: order.client?.company ?? '', machines: order.serials?.length ?? 1 })),
+    orders: ordersOf(state, model.code).map((order) => ({ code: order.code, orderNo: order.orderNo ?? 1, status: order.status, company: order.client?.company ?? '', ...clientTag(order), machines: order.serials?.length ?? 1 })),
   }))
 }
 
@@ -78,13 +114,15 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
     let parts = state.parts
     let designParts = state.designParts ?? []
     const extra: { field: string; before: unknown; after: unknown }[] = []
+    let codeReason: string | undefined
     const putModel = (model: ModelRecord, previous = model.code) => { models = [...models.filter((item) => item.code !== previous), model].sort((a, b) => a.code.localeCompare(b.code)) }
     const prefixTaken = (value: string, own?: string) => models.some((model) => model.serialPrefix === value && model.code !== own)
 
     if (action === 'create') {
       const parsed = projectCreate.safeParse(raw)
-      if (!parsed.success) throw new DomainError('invalid', parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
+      if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
       const input = parsed.data
+      checkNewDelivery(input.expectedDeliveryDate)
       let model: ModelRecord
       if (input.modelMode === 'existing') {
         const found = modelOf(state, input.code)
@@ -109,7 +147,7 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
         name: model.name, client: input.client, expectedDeliveryDate: input.expectedDeliveryDate, estimatedBudget: input.estimatedBudget,
         status: 'Draft', revision: 1, createdAt: now, updatedAt: now,
       }
-      extra.push({ field: 'Machines', before: null, after: `${serials.length} (${serialNames(model.serialPrefix, serials)})` })
+      extra.push({ field: 'Machines', before: null, after: `${serials.length} (${serialNames(model.serialPrefix, model.code, serials)})` })
       // The new order starts with its own copy of the model's parts list, ready to plan.
       parts = [...parts, ...copiesForOrder({ ...state, designParts }, next)]
       if (input.publish) {
@@ -120,9 +158,10 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
       }
     } else if (action === 'edit') {
       const parsed = projectEdit.safeParse(raw)
-      if (!parsed.success) throw new DomainError('invalid', parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
+      if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
       const input = parsed.data
       if (input.revision !== (before!.revision ?? 0)) throw new DomainError('conflict', 'Project changed. Reload before saving.')
+      checkNewDelivery(input.expectedDeliveryDate, before!.expectedDeliveryDate)
       const model = modelOf(state, before!.modelCode ?? before!.code)
       if (!model) throw new DomainError('not_found', 'Model not found.')
       let changed: ModelRecord = model
@@ -132,6 +171,8 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
         if (state.machines.some((item) => item.code === input.code) || modelOf(state, input.code)) throw new DomainError('conflict', 'This model code is already in use.')
         if (codeLocked(state, before!)) throw new DomainError('conflict', 'Model code is locked after the first import.')
         if (!input.confirmCodeChange) throw new DomainError('invalid', 'Confirm the model-code warning before saving.')
+        if (!input.reason) throw new DomainError('invalid', reasonIssue('', 'Reason for the code change')!)
+        codeReason = input.reason
         changed = { ...changed, code: input.code }
       }
       if (input.name !== model.name) changed = { ...changed, name: input.name }
@@ -147,6 +188,9 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
         client: input.client, expectedDeliveryDate: input.expectedDeliveryDate, estimatedBudget: input.estimatedBudget,
         revision: (before!.revision ?? 0) + 1, updatedAt: now,
       }
+      // Published orders keep what publishing required.
+      const missing = next.status === 'Active' ? publishIssues(next) : []
+      if (missing.length) throw new DomainError('invalid', `An active order needs: ${missing.join(', ')}.`)
     } else {
       const parsed = z.object({ revision: z.number().int().nonnegative() }).strict().safeParse(raw)
       if (!parsed.success) throw new DomainError('invalid', 'Provide the project revision.')
@@ -161,7 +205,7 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
 
     const changes = [...Object.keys(next).filter((key) => !HIDDEN.includes(key) && canonical(before?.[key as keyof MachineRecord] ?? null) !== canonical(next[key as keyof MachineRecord]))
       .map((field) => ({ field, before: before?.[field as keyof MachineRecord] ?? null, after: field === 'code' ? next.modelCode ?? next.code : next[field as keyof MachineRecord] })), ...extra]
-    const event = { id: randomUUID(), projectId: next.projectId, machineCode: next.code, actor: auth.displayName, role: 'Director', at: now, reason: `Project ${action}`, changes }
+    const event = { id: randomUUID(), projectId: next.projectId, machineCode: next.code, actor: auth.displayName, role: 'Director', at: now, reason: codeReason ? `Model code changed: ${codeReason}` : `Project ${action}`, changes }
     await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, 'Director', event.reason, JSON.stringify({ machineCode: next.code, changes }), event.at])
     const modelCode = next.modelCode ?? next.code
     if (next.status !== before?.status && next.status === 'Active') await notify(client, handoffs.projectPublished(next, auth.displayName, designParts.some((part) => part.modelCode === modelCode)))

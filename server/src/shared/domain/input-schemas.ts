@@ -1,0 +1,25 @@
+import { z } from 'zod'
+import { cleanCode, cleanEmail, cleanLine, cleanText, dayIssue, dueDayIssue, emailIssue, gstinIssue, lineIssue, LIMITS, moneyIssue, phoneIssue, reasonIssue, textIssue } from './input-rules.js'
+
+// Zod forms of the input standard (input-rules.ts): each checks the value as sent and passes it on cleaned.
+
+const checked = (issue: (value: string) => string | undefined, clean: (value: string) => string) =>
+  z.string().superRefine((value, context) => { const message = issue(value); if (message) context.addIssue({ code: 'custom', message }) }).transform(clean)
+
+/** A single-line text field; `min` 1 makes it required. */
+export const line = (label: string, options: { min?: number; max?: number } = {}) => checked((value) => lineIssue(label, value, options), cleanLine)
+/** A multi-line text field. */
+export const text = (label: string, options: { min?: number; max?: number } = {}) => checked((value) => textIssue(label, value, options), cleanText)
+export const reason = (label = 'Reason') => checked((value) => reasonIssue(value, label), cleanLine)
+/** An optional email: '' stays ''. */
+export const email = (label = 'Email') => checked((value) => emailIssue(value, label), cleanEmail)
+export const phone = (label = 'Phone number') => checked((value) => phoneIssue(value, label), cleanLine)
+export const gstin = () => checked(gstinIssue, cleanCode)
+/** A real calendar day, YYYY-MM-DD. */
+export const day = (label = 'Date') => z.string().superRefine((value, context) => { const message = dayIssue(value, label); if (message) context.addIssue({ code: 'custom', message }) })
+/** A day something is due: today (India time) or later, at most about three years ahead. Checked when set. */
+export const dueDay = (label = 'Delivery date') => z.string().superRefine((value, context) => { const message = dueDayIssue(value, label); if (message) context.addIssue({ code: 'custom', message }) })
+/** Rupees as text with up to two decimals, above zero. */
+export const money = (label = 'Price', max: number = LIMITS.unitPrice) => z.string().trim().superRefine((value, context) => { const message = moneyIssue(value, { label, max }); if (message) context.addIssue({ code: 'custom', message }) })
+/** An optional field: '' is allowed and kept as ''. */
+export const optional = <T extends z.ZodType<string, string>>(schema: T) => z.union([z.literal(''), schema])

@@ -1,14 +1,16 @@
 import { DomainError } from '../../../shared/domain/errors.js'
 import { compareOrderKeys, modelCodeOf, orderLabel, parseOrderKey } from '../../../shared/domain/orders.js'
-import type { AttachmentRecord, DesignPart, MachineRecord, ModelRecord, PartRecord, WorkflowState } from './state.js'
+import { dayOf } from '../../notifications/domain/time.js'
+import type { ArchivedOrder, ReworkBatch } from './quality.js'
+import type { AttachmentRecord, DesignPart, MachineRecord, ModelRecord, PartRecord, VendorFlow, WorkflowState } from './state.js'
 
 /** Design fields an order's copy takes from its model part. Files are compared without Drive ids. */
 export const DESIGN_TEXT_FIELDS = ['partNo', 'partName', 'assemblyName', 'priority', 'quantity', 'material', 'hardening', 'surfaceTreatment', 'drawnBy'] as const
 export const DESIGN_FILE_FIELDS = ['drawing', 'step', 'preview'] as const
 
 export const SERIAL_PREFIX = /^[A-Z][A-Z0-9]{1,5}$/
-/** BPM001: the model's prefix and a 3-digit running number (wider past 999). */
-export const serialLabel = (prefix: string, serial: number) => `${prefix}${String(serial).padStart(3, '0')}`
+/** 3-BPM5069: the machine's running number, then the model's prefix and code. Numbers run on across the model's orders. */
+export const serialLabel = (prefix: string, modelCode: string, serial: number) => `${serial}-${prefix}${modelCode}`
 
 /**
  * A prefix from the name's initials (Bolt Press Machine → BPM); a one-word name gives its first three
@@ -66,12 +68,55 @@ export function sameDesign(copy: PartRecord, design: DesignPart) {
 }
 
 /**
+ * Receiving replaced delivery tracking: a Delivered order is Received, dated by the India day of the lot it
+ * handed to Quality; In transit and Delayed are Ordered again (Delayed now follows from the due day), and so is
+ * a sent order once moved back to Not ordered. Archived orders move too. Rework at a vendor follows the same
+ * rules: Delivered is Received on the India day it was marked, In transit is At vendor, and Delayed is At vendor
+ * expected back on the day it was marked, so it stays Delayed. Returns the very same part when nothing changes.
+ */
+export function migrateReceiving(part: PartRecord): PartRecord {
+  const lots = part.quality?.lots ?? []
+  const migrate = (flow: VendorFlow | undefined): VendorFlow | undefined => {
+    const status: string | undefined = flow?.deliveryStatus
+    const unsent = status === 'Not ordered' && !!flow?.orderSentAt
+    if (!flow || (status !== 'Delivered' && status !== 'In transit' && status !== 'Delayed' && !unsent)) return flow
+    if (status !== 'Delivered') return { ...flow, deliveryStatus: 'Ordered' }
+    const orderRef = flow.poNumber ?? flow.orderSentAt
+    const lot = [...lots].reverse().find((item) => !item.voidedAt && (item.source === 'Delivery' || item.source === 'Replacement') && item.orderRef === orderRef)
+    const receivedDate = dayOf(lot?.deliveredAt)
+    return { ...flow, deliveryStatus: 'Received', ...(receivedDate ? { receivedDate } : {}) }
+  }
+  const rework = (batch: ReworkBatch): ReworkBatch => {
+    const status: string = batch.status
+    if (status === 'Delivered') { const receivedDate = dayOf(batch.statusAt); return { ...batch, status: 'Received', ...(receivedDate ? { receivedDate } : {}) } }
+    if (status === 'In transit') return { ...batch, status: 'At vendor' }
+    if (status !== 'Delayed') return batch
+    const expectedDate = batch.expectedDate ?? dayOf(batch.statusAt)
+    return { ...batch, status: 'At vendor', ...(expectedDate ? { expectedDate } : {}) }
+  }
+  const vendor = migrate(part.ppc.vendor as VendorFlow | undefined)
+  const history = Array.isArray(part.ppc.vendorHistory) ? part.ppc.vendorHistory as ArchivedOrder[] : []
+  const archived = history.map((order) => { const flow = migrate(order.flow)!; return flow === order.flow ? order : { ...order, flow } })
+  const historyChanged = archived.some((order, index) => order !== history[index])
+  const batches = part.quality?.reworks ?? []
+  const reworks = batches.map(rework)
+  const reworksChanged = reworks.some((batch, index) => batch !== batches[index])
+  if (vendor === part.ppc.vendor && !historyChanged && !reworksChanged) return part
+  return {
+    ...part,
+    ...(vendor !== part.ppc.vendor || historyChanged ? { ppc: { ...part.ppc, ...(vendor !== part.ppc.vendor ? { vendor } : {}), ...(historyChanged ? { vendorHistory: archived } : {}) } } : {}),
+    ...(reworksChanged ? { quality: { ...part.quality!, reworks } } : {}),
+  }
+}
+
+/**
  * Brings any saved workspace to the current shape. Deterministic and idempotent, and returns the very same
  * object when nothing changes, so it can run on every read and around every write:
  * - every order knows its model and order number, and every model exists (named after its orders, with a
  *   unique serial prefix); an order without serials is one machine;
  * - an order's name mirrors its model's;
- * - every copy follows a model part; copies saved before models existed become the model's parts list.
+ * - every copy follows a model part; copies saved before models existed become the model's parts list;
+ * - vendor orders and rework at a vendor use the receiving statuses (migrateReceiving).
  */
 export function normalizeState(state: WorkflowState): WorkflowState {
   let changed = false
@@ -133,6 +178,10 @@ export function normalizeState(state: WorkflowState): WorkflowState {
     parts = parts.map((part) => { const units = unitsOf.get(part.machineCode) ?? 1; return part.units === units ? part : { ...part, units } })
     changed = true
   }
+
+  // Orders and rework saved with delivery statuses move to receiving.
+  const received = parts.map(migrateReceiving)
+  if (received.some((part, index) => part !== parts[index])) { parts = received; changed = true }
 
   // Builds saved before machines had serials belong to their order's first machine.
   let assemblyBuilds = state.assemblyBuilds

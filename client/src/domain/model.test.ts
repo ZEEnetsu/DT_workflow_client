@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSeedState, defaultMaterialFlow, defaultVendorFlow, demoUsers } from '../data/demo'
-import { commitPart, commitParts, directOrderFlow, orderBlocker, partStatus, recordOrderEmail, recordRfqEmails, requiresReason, sheetHistory, tidyDirect, unsentVendors } from './model'
-import type { AppState, MailResponse, Part } from './types'
+import { cancellable, cancelledEarlier, CHOSEN_VENDOR_LOCK, commitPart, commitParts, directOrderFlow, orderBlocker, orderReadOnly, partStatus, recordOrderEmail, recordRfqEmails, requiresReason, routeLockReason, sheetHistory, tidyDirect, unpricedGroups, unsentVendors, validatePart } from './model'
+import type { AppState, ArchivedOrder, MailResponse, Part } from './types'
 
 const part = (state: AppState, id: string) => state.parts.find((item) => item.id === id)!
 
@@ -17,6 +17,10 @@ function mailReply(codes: string[], at: string, failed: string[] = []): MailResp
     })),
   }
 }
+
+// Delivery days may not be in the past when they are entered: the days in these tests are judged from a fixed today.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-29T06:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
 
 describe('Designer to PPC handoff', () => {
   it('keeps a part out of PPC until its PDF is attached, then records a later Designer correction', () => {
@@ -101,15 +105,18 @@ describe('vendor RFQ and order flow', () => {
     const quotes = [{ vendorCode: 'VEN-001', price: '12500', expectedDate: '' }, { vendorCode: 'VEN-002', price: '11800', expectedDate: '2026-10-08' }]
     const priced = commitPart(state, withVendor({ quotes, winningVendorCode: 'VEN-001' }), demoUsers.ppc, '')
     expect(() => recordOrderEmail(priced, 'mfg-03', demoUsers.ppc, mailReply(['VEN-001'], '2026-09-30T12:00:00.000Z'))).toThrow(/delivery date/i)
-    // Before the order, the winner can change with a reason.
-    const changedWinner = { ...part(priced, 'mfg-03'), ppc: { route: 'Vendor' as const, vendor: { ...part(priced, 'mfg-03').ppc.vendor!, winningVendorCode: 'VEN-002' } } }
-    expect(() => commitPart(priced, changedWinner, demoUsers.ppc, '')).toThrow(/reason/i)
-    const switched = commitPart(priced, changedWinner, demoUsers.ppc, 'Meridian is cheaper')
-    const ordered = recordOrderEmail(switched, 'mfg-03', demoUsers.ppc, mailReply(['VEN-002'], '2026-09-30T12:00:00.000Z'))
+    // The chosen winner stays, even with a reason: only the Director can cancel it. Its date can still be completed.
+    const chosenPart = part(priced, 'mfg-03')
+    const changedWinner = { ...chosenPart, ppc: { route: 'Vendor' as const, vendor: { ...chosenPart.ppc.vendor!, winningVendorCode: 'VEN-002' } } }
+    expect(() => commitPart(priced, changedWinner, demoUsers.ppc, 'Meridian is cheaper')).toThrow(/only the Director can cancel/)
+    expect(() => commitPart(priced, { ...chosenPart, ppc: { route: 'In-house', material: defaultMaterialFlow() } }, demoUsers.ppc, 'Make it in-house')).toThrow(/only the Director can cancel/)
+    const dated = commitPart(priced, { ...chosenPart, ppc: { route: 'Vendor' as const, vendor: { ...chosenPart.ppc.vendor!, quotes: [{ ...quotes[0], expectedDate: '2026-10-09' }, quotes[1]] } } }, demoUsers.ppc, '')
+    // Sent at 01:30 on 1 Oct in India (still 30 Sep in UTC): the order date is the India day.
+    const ordered = recordOrderEmail(dated, 'mfg-03', demoUsers.ppc, mailReply(['VEN-001'], '2026-09-30T20:00:00.000Z'))
     const flow = part(ordered, 'mfg-03').ppc.vendor!
-    expect(flow).toMatchObject({ orderSentAt: '2026-09-30T12:00:00.000Z', orderDate: '2026-09-30', deliveryStatus: 'Ordered' })
-    expect(ordered.emails[0]).toMatchObject({ kind: 'ORDER', vendorCode: 'VEN-002' })
-    const afterOrder = { ...part(ordered, 'mfg-03'), ppc: { route: 'Vendor' as const, vendor: { ...flow, winningVendorCode: 'VEN-001' } } }
+    expect(flow).toMatchObject({ orderSentAt: '2026-09-30T20:00:00.000Z', orderDate: '2026-10-01', deliveryStatus: 'Ordered' })
+    expect(ordered.emails[0]).toMatchObject({ kind: 'ORDER', vendorCode: 'VEN-001' })
+    const afterOrder = { ...part(ordered, 'mfg-03'), ppc: { route: 'Vendor' as const, vendor: { ...flow, winningVendorCode: 'VEN-002' } } }
     expect(() => commitPart(ordered, afterOrder, demoUsers.ppc, 'Change of mind')).toThrow(/winning quotation is final/)
   })
 
@@ -149,14 +156,17 @@ describe('reason only when overwriting', () => {
     expect(() => commitPart(filled, { ...part(filled, 'mfg-08'), drawing: { id: 'other', name: 'plate-rev-b.pdf', type: 'PDF', attachedAt: '2026-09-30T11:00:00.000Z' } }, demoUsers.designer, '')).toThrow(/reason/i)
   })
 
-  it('allows forward jumps and delays but asks for a reason to go back', () => {
+  it('allows forward jumps but asks for a reason to go back', () => {
     expect(requiresReason({ field: 'Raw material status', before: 'Ordered', after: 'Received' })).toBe(false)
     expect(requiresReason({ field: 'Raw material status', before: 'Needed', after: 'Received' })).toBe(false)
     expect(requiresReason({ field: 'Raw material status', before: 'Received', after: 'Ordered' })).toBe(true)
-    expect(requiresReason({ field: 'Delivery status', before: 'Ordered', after: 'In transit' })).toBe(false)
-    expect(requiresReason({ field: 'Delivery status', before: 'Delayed', after: 'Delivered' })).toBe(false)
-    expect(requiresReason({ field: 'Delivery status', before: 'Ordered', after: 'Delayed' })).toBe(false)
-    expect(requiresReason({ field: 'Delivery status', before: 'Ordered', after: 'Delivered' })).toBe(false)
+    expect(requiresReason({ field: 'Status', before: 'Ordered', after: 'Received' })).toBe(false)
+    expect(requiresReason({ field: 'Status', before: 'Not ordered', after: 'Received' })).toBe(false)
+    expect(requiresReason({ field: 'Status', before: 'Received', after: 'Ordered' })).toBe(true)
+    // A revised due date is free the first time; changing or clearing it is a correction.
+    expect(requiresReason({ field: 'Revised date', before: '—', after: '2026-11-10' })).toBe(false)
+    expect(requiresReason({ field: 'Revised date', before: '2026-11-10', after: '2026-11-12' })).toBe(true)
+    expect(requiresReason({ field: 'Revised date', before: '2026-11-10', after: '—' })).toBe(true)
     expect(requiresReason({ field: 'Route', before: 'Unassigned', after: 'Vendor' })).toBe(false)
     expect(requiresReason({ field: 'Route', before: 'Vendor', after: 'In-house' })).toBe(true)
     expect(requiresReason({ field: 'RFQ vendors', before: 'VEN-001', after: 'VEN-001, VEN-002' })).toBe(false)
@@ -241,8 +251,9 @@ describe('quotation sheet vendor slots', () => {
 describe('direct orders', () => {
   const directFlow = (extra = {}) => ({ ...defaultVendorFlow(), sourcing: 'Direct' as const, selectedVendorCodes: ['VEN-002'], ...extra })
 
-  it('makes the one vendor the winner once its price is agreed, and never sends RFQs', () => {
-    expect(tidyDirect(directFlow()).winningVendorCode).toBeUndefined()
+  it('makes the one chosen vendor the winner, priced or not, and never sends RFQs', () => {
+    expect(tidyDirect(directFlow()).winningVendorCode).toBe('VEN-002')
+    expect(tidyDirect(directFlow({ selectedVendorCodes: [], winningVendorCode: 'VEN-002' })).winningVendorCode).toBeUndefined()
     const priced = tidyDirect(directFlow({ quotes: [{ vendorCode: 'VEN-002', price: '520', expectedDate: '2026-11-20' }] }))
     expect(priced.winningVendorCode).toBe('VEN-002')
     expect(unsentVendors(priced)).toEqual([])
@@ -252,18 +263,40 @@ describe('direct orders', () => {
     expect(unsentVendors(rfq)).toEqual(['VEN-001'])
   })
 
-  it('saves a price without an RFQ, then is ready to order once the date is in', () => {
+  it('saves a vendor without an RFQ, then is ready to order once the date is in, with or without a price', () => {
     const state = createSeedState()
     const draft = part(state, 'mfg-03')
-    const direct = { ...draft, ppc: { route: 'Vendor' as const, vendor: directFlow({ quotes: [{ vendorCode: 'VEN-002', price: '520', expectedDate: '' }] }) } }
+    const direct = { ...draft, ppc: { route: 'Vendor' as const, vendor: directFlow() } }
     const saved = part(commitPart(state, direct, demoUsers.ppc, ''), 'mfg-03')
     expect(saved.ppc.vendor).toMatchObject({ sourcing: 'Direct', winningVendorCode: 'VEN-002' })
     expect(partStatus(saved)).toBe('Ready to order')
     expect(orderBlocker(saved)).toBe('Add the delivery date on Get quotation.')
-    const dated = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '520', expectedDate: '2026-11-20' }] } } }
+    const dated = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] } } }
     expect(orderBlocker(dated)).toBeNull()
-    expect(partStatus({ ...draft, ppc: { route: 'Vendor', vendor: directFlow() } })).toBe('Direct order')
-    expect(orderBlocker({ ...draft, ppc: { route: 'Vendor', vendor: directFlow() } })).toBe('Choose the vendor and unit price first.')
+    expect(partStatus({ ...draft, ppc: { route: 'Vendor', vendor: directFlow({ selectedVendorCodes: [] }) } })).toBe('Direct order')
+    expect(orderBlocker({ ...draft, ppc: { route: 'Vendor', vendor: directFlow({ selectedVendorCodes: [] }) } })).toBe('Choose the vendor first.')
+    // An RFQ winner still needs its quoted price.
+    const rfq = part(state, 'mfg-05')
+    expect(orderBlocker({ ...rfq, ppc: { route: 'Vendor', vendor: { ...rfq.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-10-02' }] } } })).toBe('The winning vendor needs a price.')
+  })
+
+  it('names each purchase order that would go without prices, its priced lines included', () => {
+    const state = createSeedState()
+    const order = (id: string, vendor: string, price: string) => ({ ...part(state, id), ppc: { route: 'Vendor' as const, vendor: directOrderFlow(part(state, id).ppc.vendor!, vendor, price, '2026-11-20') } })
+    const groups = unpricedGroups([order('mfg-03', 'VEN-002', '450'), order('mfg-04', 'VEN-002', ''), order('mfg-05', 'VEN-006', '90')])
+    expect(groups.map((group) => [group.vendorCode, group.parts.map((item) => item.id), group.unpriced.map((item) => item.id)])).toEqual([['VEN-002', ['mfg-03', 'mfg-04'], ['mfg-04']]])
+    expect(unpricedGroups([order('mfg-03', 'VEN-002', '450'), part(state, 'mfg-05')])).toEqual([])
+  })
+
+  it("lets PPC fill in a sent direct order's price later; changing it needs a reason, and nothing else may change", () => {
+    const state = createSeedState()
+    const sentFlow = { ...directFlow({ winningVendorCode: 'VEN-002', quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] }), orderSentAt: '2026-10-05T00:00:00.000Z', orderDate: '2026-10-05', deliveryStatus: 'Ordered' as const, poNumber: 'PO-26-00001' }
+    const sent = { ...state, parts: state.parts.map((item) => item.id === 'mfg-03' ? { ...item, ppc: { route: 'Vendor' as const, vendor: sentFlow } } : item) }
+    const withPrice = (price: string, expectedDate = '2026-11-20') => ({ ...part(sent, 'mfg-03'), ppc: { route: 'Vendor' as const, vendor: { ...sentFlow, quotes: [{ vendorCode: 'VEN-002', price, expectedDate }] } } })
+    const filled = commitPart(sent, withPrice('450'), demoUsers.ppc, '')
+    expect(part(filled, 'mfg-03').ppc.vendor).toMatchObject({ poNumber: 'PO-26-00001', quotes: [{ price: '450' }] })
+    expect(() => commitPart(filled, { ...withPrice('500'), revision: part(filled, 'mfg-03').revision }, demoUsers.ppc, '')).toThrow(/Enter a reason/)
+    expect(() => commitPart(sent, withPrice('450', '2026-12-01'), demoUsers.ppc, 'Vendor asked')).toThrow(/final/)
   })
 
   it('orders directly after RFQs without a reason, keeping their record', () => {
@@ -284,5 +317,97 @@ describe('direct orders', () => {
     const state = createSeedState()
     const draft = part(state, 'mfg-03')
     expect(() => commitPart(state, { ...draft, ppc: { route: 'Vendor', vendor: directFlow({ selectedVendorCodes: ['VEN-001', 'VEN-002'] }) } }, demoUsers.ppc, '')).toThrow(/one vendor/)
+  })
+})
+
+describe('chosen vendor lock and cancellations', () => {
+  const lot = { id: 'l1', round: 1, source: 'Delivery' as const, qty: 1, deliveredAt: '2026-10-05T00:00:00.000Z', deliveredBy: 'Rahul Mehta' }
+  const archive = (reason: ArchivedOrder['reason'], vendorCode = 'VEN-001'): ArchivedOrder => ({
+    flow: { ...defaultVendorFlow(), selectedVendorCodes: [vendorCode, 'VEN-002'], winningVendorCode: vendorCode }, archivedAt: '2026-10-08T00:00:00.000Z', archivedBy: 'Director', reason,
+    ...(reason === 'Cancelled' ? { cancellation: { id: 'c1', kind: 'PO' as const, vendorCode, reason: 'Vendor cannot hold the date', by: 'Director', byId: 'd' } } : {}),
+  })
+
+  it('says why the saved route is locked: Quality, a re-order or a chosen vendor; a cancelled order frees it', () => {
+    const state = createSeedState()
+    const fresh = part(state, 'mfg-03')
+    expect(routeLockReason(fresh)).toBeNull()
+    expect(routeLockReason(part(state, 'mfg-05'))).toBe(CHOSEN_VENDOR_LOCK)
+    expect(routeLockReason({ ...fresh, quality: { revision: 1, lots: [lot], reworks: [], issues: [] } })).toMatch(/Quality has inspection records/)
+    expect(routeLockReason({ ...fresh, quality: { revision: 1, lots: [{ ...lot, voidedAt: '2026-10-06T00:00:00.000Z' }], reworks: [], issues: [] } })).toBeNull()
+    expect(routeLockReason({ ...fresh, ppc: { ...fresh.ppc, vendorHistory: [archive('Quality reject')] } })).toMatch(/was re-ordered/)
+    const cancelled = { ...fresh, ppc: { ...fresh.ppc, vendorHistory: [archive('Cancelled')] } }
+    expect(routeLockReason(cancelled)).toBeNull()
+    // After a cancel PPC may start over in-house.
+    const withCancel = { ...state, parts: state.parts.map((item) => item.id === 'mfg-03' ? cancelled : item) }
+    expect(part(commitPart(withCancel, { ...cancelled, ppc: { route: 'In-house', material: defaultMaterialFlow() } }, demoUsers.ppc, 'Machine it in-house'), 'mfg-03').ppc.route).toBe('In-house')
+  })
+
+  it('tags only the vendor the Director cancelled, and lets PPC ask to cancel a chosen vendor or open PO', () => {
+    const state = createSeedState()
+    const cancelled = { ...part(state, 'mfg-03'), ppc: { ...part(state, 'mfg-03').ppc, vendorHistory: [archive('Cancelled'), archive('Quality reject', 'VEN-006')] } }
+    expect([cancelledEarlier(cancelled, 'VEN-001'), cancelledEarlier(cancelled, 'VEN-002'), cancelledEarlier(cancelled, 'VEN-006'), cancelledEarlier(cancelled, '')]).toEqual([true, false, false, false])
+    const chosen = part(state, 'mfg-05')
+    expect([cancellable(part(state, 'mfg-03')), cancellable(chosen)]).toEqual([false, true])
+    expect(cancellable({ ...chosen, ppc: { route: 'Vendor', vendor: { ...chosen.ppc.vendor!, orderSentAt: '2026-10-01T00:00:00.000Z', deliveryStatus: 'Ordered' } } })).toBe(true)
+    expect(cancellable({ ...chosen, ppc: { route: 'Vendor', vendor: { ...chosen.ppc.vendor!, orderSentAt: '2026-10-01T00:00:00.000Z', deliveryStatus: 'Received' } } })).toBe(false)
+  })
+
+  it("keeps a saved direct order's vendor: no swap and no switch back to RFQ", () => {
+    const state = createSeedState()
+    const saved = commitPart(state, { ...part(state, 'mfg-03'), ppc: { route: 'Vendor', vendor: { ...defaultVendorFlow(), sourcing: 'Direct', selectedVendorCodes: ['VEN-002'] } } }, demoUsers.ppc, '')
+    const current = part(saved, 'mfg-03')
+    expect(() => commitPart(saved, { ...current, ppc: { route: 'Vendor', vendor: directOrderFlow(current.ppc.vendor!, 'VEN-006', '', '2026-11-20') } }, demoUsers.ppc, 'Cheaper')).toThrow(/only the Director can cancel/)
+    expect(() => commitPart(saved, { ...current, ppc: { route: 'Vendor', vendor: { ...current.ppc.vendor!, sourcing: undefined } } }, demoUsers.ppc, 'Quote instead')).toThrow(/only the Director can cancel/)
+    expect(part(commitPart(saved, { ...current, ppc: { route: 'Vendor', vendor: directOrderFlow(current.ppc.vendor!, 'VEN-002', '450', '2026-11-20') } }, demoUsers.ppc, ''), 'mfg-03').ppc.vendor).toMatchObject({ winningVendorCode: 'VEN-002', quotes: [{ price: '450' }] })
+  })
+})
+
+describe('PPC cells follow the input standard', () => {
+  const issues = (state: AppState, candidate: Part) => validatePart(state, candidate).map((issue) => [issue.field, issue.message])
+
+  it('marks a new or changed price or delivery day, and leaves values stored earlier alone', () => {
+    const state = createSeedState()
+    const current = part(state, 'mfg-04')
+    const quoted = (price: string, expectedDate: string): Part => ({ ...current, ppc: { route: 'Vendor', vendor: { ...current.ppc.vendor!, quotes: [{ vendorCode: 'VEN-003', price, expectedDate }, current.ppc.vendor!.quotes[1]] } } })
+    expect(issues(state, quoted('abc', '2026-10-08'))).toEqual([['Quote VEN-003 price', 'Enter the unit price as a number with up to two decimals, like 1250.50.']])
+    expect(issues(state, quoted('0', '2026-10-08'))).toEqual([['Quote VEN-003 price', 'Unit price must be more than zero.']])
+    expect(issues(state, quoted('9700.555', '2026-10-08'))).toEqual([['Quote VEN-003 price', 'Enter the unit price as a number with up to two decimals, like 1250.50.']])
+    expect(issues(state, quoted('9700', '2026-09-28'))).toEqual([['Quote VEN-003 delivery', 'Delivery date cannot be in the past.']])
+    expect(issues(state, quoted('9700', '2026-02-30'))).toEqual([['Quote VEN-003 delivery', 'Delivery date must be a real date.']])
+    expect(issues(state, quoted('9700', '2030-01-01'))).toEqual([['Quote VEN-003 delivery', 'Delivery date is more than three years ahead.']])
+    expect(issues(state, quoted('9650.50', '2026-10-12'))).toEqual([])
+    // A past day and a zero price stored earlier do not block another change on the row.
+    const legacy = { ...state, parts: state.parts.map((item) => item.id === current.id ? quoted('0', '2025-01-01') : item) }
+    const stored = part(legacy, 'mfg-04')
+    expect(issues(legacy, { ...stored, ppc: { route: 'Vendor', vendor: { ...stored.ppc.vendor!, selectedVendorCodes: [...stored.ppc.vendor!.selectedVendorCodes, 'VEN-001'] } } })).toEqual([])
+  })
+
+  it('takes a revised day from today, not before the order date', () => {
+    const seed = createSeedState()
+    const winner = part(seed, 'mfg-05')
+    const sent: Part = { ...winner, ppc: { route: 'Vendor', vendor: { ...winner.ppc.vendor!, orderSentAt: '2026-09-29T05:00:00.000Z', orderDate: '2026-09-30', poNumber: 'PO-26-00001', deliveryStatus: 'Ordered' } } }
+    const state = { ...seed, parts: seed.parts.map((item) => item.id === sent.id ? sent : item) }
+    const revised = (revisedDate: string): Part => ({ ...sent, ppc: { route: 'Vendor', vendor: { ...sent.ppc.vendor!, revisedDate } } })
+    expect(issues(state, revised('2026-09-28'))).toEqual([['Revised date', 'Revised date cannot be in the past.']])
+    expect(issues(state, revised('2026-09-29'))).toEqual([['Revised date', 'Revised date cannot be before the order date (2026-09-30).']])
+    expect(issues(state, revised('2026-10-20'))).toEqual([])
+  })
+
+  it('checks raw material as typed: supplier, price, real days, expected not before ordered', () => {
+    const seed = createSeedState()
+    const inHouse: Part = { ...part(seed, 'mfg-04'), ppc: { route: 'In-house', material: defaultMaterialFlow() } }
+    const state = { ...seed, parts: seed.parts.map((item) => item.id === inHouse.id ? inHouse : item) }
+    const planned = (change: Partial<ReturnType<typeof defaultMaterialFlow>>): Part => ({ ...inHouse, ppc: { route: 'In-house', material: { ...defaultMaterialFlow(), ...change } } })
+    expect(issues(state, planned({ supplier: 'Steel‮ Co' }))).toEqual([['Raw material supplier', 'Material supplier contains hidden characters. Retype it.']])
+    expect(issues(state, planned({ price: '-5' }))).toEqual([['Raw material price', 'Enter the material price as a number with up to two decimals, like 1250.50.']])
+    expect(issues(state, planned({ orderDate: '2026-13-01' }))).toEqual([['Raw material order date', 'Material order date must be a real date.']])
+    expect(issues(state, planned({ orderDate: '2026-10-05', expectedDate: '2026-10-02' }))).toEqual([['Raw material expected date', 'Material expected date cannot be before the order date.']])
+    expect(issues(state, planned({ supplier: 'Steel Co', price: '1200', orderDate: '2026-09-20', expectedDate: '2026-10-02' }))).toEqual([])
+  })
+
+  it('makes a completed order read-only', () => {
+    const machines = [{ code: '5069', status: 'Active' as const }, { code: '5071', status: 'Completed' as const }]
+    expect(orderReadOnly(machines, '5071')).toBe('Order completed: its parts are read-only.')
+    expect(orderReadOnly(machines, '5069')).toBeNull()
   })
 })

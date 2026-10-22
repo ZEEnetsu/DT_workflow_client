@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { normalizeState } from '../../src/modules/workflow/application/models.js'
 import { emptyState, type PartRecord, type WorkflowState } from '../../src/modules/workflow/application/state.js'
 import { multipart, signIn, testApp } from '../support/harness.js'
+import { pdfFixture } from '../support/pdf-fixture.js'
 import { workflowPool } from '../support/workflow-pool.js'
 
 vi.mock('../../src/modules/workflow/infrastructure/private-files.js', () => ({ putPrivate: vi.fn(async () => 'attachments/00000000-0000-4000-8000-0000000000aa'), getPrivate: vi.fn() }))
@@ -31,8 +32,8 @@ const world = (): WorkflowState => ({
   ],
 })
 
-async function setup() {
-  const database = workflowPool(world())
+async function setup(initial = world()) {
+  const database = workflowPool(initial)
   const { app } = await testApp({ pool: database.pool })
   const designer = await signIn(app, 'designer')
   const workspace = async () => (await app.inject({ url: '/api/workspace', headers: designer })).json() as { designParts: PartRecord[]; models: unknown[] }
@@ -41,7 +42,13 @@ async function setup() {
     return app.inject({ method: 'POST', url: '/api/parts/batch', headers: designer, payload: { sheet: 'Designer', parts: [{ ...item, ...change }], reason } })
   }
   const partsOf = (designId: string) => Object.fromEntries(database.getState().parts.filter((part) => part.designId === designId).map((part) => [part.machineCode, part]))
-  return { app, database, designer, workspace, save, partsOf }
+  /** One Save all of several model parts. */
+  const saveAll = async (changes: Record<string, Partial<PartRecord>>, reason = 'Design update') => {
+    const { designParts } = await workspace()
+    const parts = Object.entries(changes).map(([id, change]) => ({ ...designParts.find((part) => part.id === id)!, ...change }))
+    return app.inject({ method: 'POST', url: '/api/parts/batch', headers: designer, payload: { sheet: 'Designer', parts, reason } })
+  }
+  return { app, database, designer, workspace, save, saveAll, partsOf }
 }
 
 describe('one live parts list per model', () => {
@@ -94,12 +101,71 @@ describe('one live parts list per model', () => {
   it('replaces a drawing in every open order and drops the old Drive copy', async () => {
     const { app, database, designer } = await setup()
     try {
-      const upload = await multipart({}, [{ field: 'file', name: 'plate-rev-b.pdf', content: Buffer.from('%PDF-1.4 revision B') }])
+      const upload = await multipart({}, [{ field: 'file', name: 'plate-rev-b.pdf', content: pdfFixture(1) }])
       const response = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Revision%20B&revision=1', ...upload, headers: { ...upload.headers, ...designer } })
       expect(response.statusCode, response.body).toBe(200)
       const state = database.getState()
       for (const key of ['5069', '5069-2']) expect(state.parts.find((part) => part.machineCode === key && part.designId === 'a1')?.drawing).toEqual({ id: '00000000-0000-4000-8000-0000000000aa', name: 'plate-rev-b.pdf', type: 'PDF', attachedAt: expect.any(String) })
       expect(state.parts.find((part) => part.id === 'a3')?.drawing?.id).toBe('pdf-1')
+    } finally { await app.close() }
+  })
+
+  it('tells PPC only about the ordered parts each change altered', async () => {
+    const both = world()
+    both.parts = both.parts.map((part) => part.id === 'b1' ? { ...part, ppc: { route: 'Vendor', vendor: rfq } } : part)
+    const { app, database, save } = await setup(both)
+    try {
+      const notices = () => database.getNotifications().filter((notice) => notice.type === 'design-changed').map((notice) => notice.body)
+      expect((await save('a1', { quantity: 3 })).statusCode).toBe(200)
+      expect(notices()).toEqual(['designer user changed 1 part (5069-001-001) after the RFQ or purchase order went out. Check the quantity and drawing with the vendor.'])
+      // A later change to another ordered part names that part alone, not everything changed today.
+      expect((await save('b1', { material: 'EN24' })).statusCode).toBe(200)
+      expect(notices()).toHaveLength(2)
+      expect(notices()[1]).toContain('1 part (5069-001-002)')
+      // The same part changed again the same day refreshes its notice instead of adding one.
+      expect((await save('a1', { quantity: 4 })).statusCode).toBe(200)
+      expect(notices()).toHaveLength(2)
+    } finally { await app.close() }
+  })
+
+  it('keeps one name per assembly number on sheet saves', async () => {
+    const { app, database, saveAll } = await setup()
+    try {
+      const renamed = await saveAll({ a1: { assemblyName: 'Base' } })
+      expect(renamed.statusCode).toBe(400)
+      expect(renamed.json().error).toBe('5069-001-001: Assembly 001 is "Frame" (5069-001-002). Every part of an assembly takes the same name.')
+      // Renaming every part of the assembly in one save is fine.
+      expect((await saveAll({ a1: { assemblyName: 'Base' }, b1: { assemblyName: 'Base' } })).statusCode).toBe(200)
+      const moved = await saveAll({ b1: { partNo: '5069-002-001' } })
+      expect(moved.statusCode).toBe(400)
+      expect(moved.json().error).toBe('5069-002-001: "Base" already uses assembly number 001 (5069-001-001).')
+      expect((await saveAll({ b1: { partNo: '5069-002-001', assemblyName: 'Guard' } })).statusCode).toBe(200)
+      expect(database.getState().designParts!.map((part) => [part.partNo, part.assemblyName])).toEqual([['5069-001-001', 'Base'], ['5069-002-001', 'Guard']])
+    } finally { await app.close() }
+  })
+
+  it('checks and cleans only the fields a sheet save changes', async () => {
+    const legacy = world()
+    legacy.parts = legacy.parts.map((part) => part.id === 'b1' ? { ...part, drawnBy: 'An old note that ran longer than the eighty characters a drawn-by cell takes today' } : part)
+    const { app, database, save } = await setup(legacy)
+    try {
+      for (const [change, error] of [
+        [{ partName: 'x'.repeat(121) }, '5069-001-001: Part name can be at most 120 characters.'],
+        [{ material: 'EN​8' }, '5069-001-001: Material contains hidden characters. Retype it.'],
+        [{ quantity: 100_001 }, '5069-001-001: Quantity must be from 1 to 1,00,000.'],
+        [{ hardening: '***' }, '5069-001-001: Hardening needs letters or digits.'],
+        [{ partNo: '5069-1-1' }, '5069-001-001: Use the 5069-001-001 format (model–assembly–part).'],
+      ] as const) {
+        const response = await save('a1', change)
+        expect(response.statusCode, JSON.stringify(change)).toBe(400)
+        expect(response.json().error).toBe(error)
+      }
+      expect((await save('a1', { partName: 'Plate' }, 'x')).json().error).toBe('Write a short reason in words (at least 4 characters).')
+      expect((await save('a1', { partName: '  Base   plate ' })).statusCode).toBe(200)
+      expect(database.getState().designParts!.find((part) => part.id === 'a1')).toMatchObject({ partName: 'Base plate', revision: 2 })
+      // Spaces alone are no change, and an older stored value never blocks saving another field.
+      expect((await save('a1', { partName: 'Base plate ' })).json().events).toEqual([])
+      expect((await save('b1', { quantity: 6 })).statusCode).toBe(200)
     } finally { await app.close() }
   })
 

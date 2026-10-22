@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { combinedEmail, orderEmail, rfqEmail } from '../../src/modules/procurement/domain/email-templates.js'
+import { combinedEmail, orderEmail, rfqEmail, vendorNoticeEmail } from '../../src/modules/procurement/domain/email-templates.js'
 
 const part = { machineCode: '5069', partNo: '5069-003-001', partName: 'Punch <mounting> block', assemblyName: 'Press head', quantity: 2, material: 'EN24', hardening: '52–56 HRC', surfaceTreatment: '—' }
 const sender = { name: 'Rahul Mehta', role: 'PPC' }
@@ -80,5 +80,70 @@ describe('email templates', () => {
     expect(mail.text).toContain('Unit price: ₹6,250 · Amount: ₹12,500')
     expect(mail.text).toContain('Total quantity: 6')
     expect(mail.text).toContain('Order total: ₹19,862')
+  })
+
+  it('sends a purchase order with any unpriced line as quantities only, with no price anywhere', () => {
+    const line = (partNo: string, price: string, quantity: number) => ({ part: { ...part, partNo, quantity }, links: [pdf], price, expectedDate: '2026-10-28' })
+    const mail = combinedEmail('ORDER', '5069', 'Apex', [line('5069-001-001', '1840.5', 4), line('5069-001-002', '', 2)], sender, 'PO-26-00007')
+    for (const body of [mail.html, mail.text]) {
+      for (const word of ['₹', 'Unit price', 'UNIT PRICE', 'Amount', 'AMOUNT', 'Order total', 'ORDER TOTAL', 'per piece']) expect(body).not.toContain(word)
+    }
+    expect(mail.text).toContain('Total quantity: 6')
+    expect(mail.text).toContain('PO date:')
+    expect(mail.text).toMatch(/Deliver by: 28 October 2026 · Total quantity: 6/)
+    expect(mail.text).toContain('Required delivery: 28 October 2026')
+    expect(mail.text).toContain('Quote PO-26-00007 on your invoice and delivery challan.')
+    expect(mail.html).toContain('TOTAL QUANTITY')
+    // A single-part order without a price reads the same way.
+    const single = orderEmail({ part, vendorName: 'Apex', links: [pdf], sender, order: { poNumber: 'PO-1', expectedDate: '2026-10-08', quantity: 2 } })
+    expect(single.text).not.toContain('₹')
+    expect(single.text).toContain('Total quantity: 2')
+  })
+
+  it('cancels a purchase order with parts and quantities only, quoting the note and never a price, link or reason', () => {
+    const director = { name: 'Asha Rao', role: 'Director' }
+    const lines = [{ partNo: '5069-003-002', partName: 'Guide <pin>', assemblyName: 'Press head', quantity: 4 }, { partNo: '5069-003-001', partName: 'Punch block', assemblyName: 'Press head', quantity: 2 }]
+    const mail = vendorNoticeEmail({ kind: 'CANCEL', machineCode: '5069-2', vendorName: 'Apex & Sons', lines, sender: director, poNumber: 'PO-26-00007', note: 'Hold the "steel" <please>', remaining: 3, date: new Date('2026-10-20T05:00:00Z') })
+    expect(mail.subject).toBe('Order cancelled · PO-26-00007 · stop all work')
+    expect(mail.text).toContain('Please stop all work on these items immediately.')
+    expect(mail.text).toContain('The remaining 3 items on PO-26-00007 stay on order.')
+    expect(mail.text).toContain('Note from Asha Rao: "Hold the "steel" <please>"')
+    expect(mail.html).toContain('Hold the &quot;steel&quot; &lt;please&gt;')
+    expect(mail.html).toContain('Guide &lt;pin&gt;')
+    expect(mail.text.indexOf('5069-003-001')).toBeLessThan(mail.text.indexOf('5069-003-002'))
+    expect(mail.text).toContain('Quantity: 4')
+    expect(mail.text).toContain('Model: 5069 #2')
+    for (const body of [mail.html, mail.text]) for (const word of ['₹', 'Unit price', 'Amount', 'Order total', 'drive.google', 'Drawing (PDF)', 'http://', 'Reason']) expect(body).not.toContain(word)
+    // A whole-order cancellation says nothing about remaining items; without a note there is no quote.
+    const whole = vendorNoticeEmail({ kind: 'CANCEL', machineCode: '5069', vendorName: 'Apex', lines, sender: director, poNumber: 'PO-26-00007' })
+    expect(whole.text).not.toContain('remaining')
+    expect(whole.text).not.toContain('Note from')
+  })
+
+  it('withdraws a quotation request: do not quote, named by the vendor order label', () => {
+    const mail = vendorNoticeEmail({ kind: 'WITHDRAW', machineCode: '5069-2', vendorName: 'Apex', lines: [{ partNo: '5069-003-001', partName: 'Punch block', quantity: 2 }], sender: { name: 'Asha Rao', role: 'Director' }, note: 'Thanks for your time' })
+    expect(mail.subject).toBe('Quotation request withdrawn · Model 5069 #2')
+    expect(mail.text).toContain('Please do not quote for it.')
+    expect(mail.text).toContain('Note from Asha Rao: "Thanks for your time"')
+    expect(mail.html).toContain('src="cid:logo@densotech"')
+    for (const body of [mail.html, mail.text]) for (const word of ['₹', 'Unit price', 'Drawing (PDF)', 'Purchase order']) expect(body).not.toContain(word)
+  })
+  it('heads a purchase order with its one delivery day, or with "See each line" and the day on every line when they differ', () => {
+    const line = (partNo: string, expectedDate: string) => ({ part: { ...part, partNo }, links: [pdf], price: '100', expectedDate })
+    const same = combinedEmail('ORDER', '5069', 'Apex', [line('5069-001-001', '2026-11-12'), line('5069-001-002', '2026-11-12')], sender, 'PO-26-00001')
+    expect(same.text).toMatch(/Deliver by: 12 November 2026 · Order total/)
+    expect(same.html).not.toContain('Deliver by 12 November 2026')
+    const mixed = combinedEmail('ORDER', '5069', 'Apex', [line('5069-001-001', '2026-11-21'), line('5069-001-002', '2026-11-12')], sender, 'PO-26-00002')
+    expect(mixed.text).toMatch(/Deliver by: See each line · Order total/)
+    for (const date of ['12 November 2026', '21 November 2026']) {
+      expect(mixed.text).toContain(`Required delivery: ${date}`)
+      expect(mixed.html).toContain(`Deliver by ${date}`)
+    }
+  })
+
+  it("names the part in a one-part combined email's subject, as a row's own send did", () => {
+    const one = [{ part, links: [pdf], price: '100', expectedDate: '2026-11-12' }]
+    expect(combinedEmail('RFQ', '5069', 'Apex', one, sender).subject).toBe('Request for quotation · 5069-003-001 · Punch <mounting> block')
+    expect(combinedEmail('ORDER', '5069-2', 'Apex', one, sender, 'PO-26-00003').subject).toBe('Purchase order PO-26-00003 · 5069-003-001 · Punch <mounting> block')
   })
 })

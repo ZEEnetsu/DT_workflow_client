@@ -9,6 +9,7 @@ import { initials, StatusBadge, type RecordEvent } from './ui'
 type Tone = 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'purple'
 const TONES: Record<string, Tone> = {
   Unassigned: 'neutral', 'In-house': 'green', Vendor: 'purple', RFQ: 'blue', 'Direct order': 'purple',
+  // Delivered and In transit stay for history saved before receiving.
   'Not ordered': 'amber', Ordered: 'blue', 'In transit': 'blue', Delayed: 'red', Delivered: 'green',
   Needed: 'amber', Received: 'green', Urgent: 'red', High: 'amber', Normal: 'neutral',
 }

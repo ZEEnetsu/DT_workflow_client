@@ -1,4 +1,5 @@
 import { tw } from '../../shared/styles/classes'
+import { cleanLine } from '../../domain/input-rules'
 import type { Attachment, Part, Priority } from '../../domain/types'
 import { PriorityBadge } from '../../shared/components/ui'
 import type { SheetColumn } from '../../shared/sheet/useSheet'
@@ -8,10 +9,11 @@ const mfgOnly = (part: Part) => part.kind === 'MFG'
 const everyPart = () => true
 
 type TextKey = 'partNo' | 'partName' | 'assemblyName' | 'material' | 'hardening' | 'surfaceTreatment' | 'drawnBy'
+/** Text is kept as the server stores it (spaces collapsed), so spacing alone is never an edit. */
 const text = (key: TextKey, field: string, label: string, extra: Partial<SheetColumn> = {}): SheetColumn => ({
   key, field, label, kind: 'text',
   get: (part) => part[key],
-  set: (part, value) => ({ ...part, [key]: String(value) }),
+  set: (part, value) => ({ ...part, [key]: cleanLine(String(value)) }),
   ...extra,
 })
 

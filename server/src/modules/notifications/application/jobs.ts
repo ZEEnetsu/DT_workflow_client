@@ -1,6 +1,8 @@
 import type pg from 'pg'
 import type { Mailer } from '../../procurement/application/ports.js'
+import type { MailDeps } from '../../procurement/application/send-mail.js'
 import { logoImage, referencedImages } from '../../procurement/infrastructure/email-images.js'
+import { retryNoticeDispatches, STALE_PREPARED_MS } from '../../workflow/application/cancel-mail.js'
 import { readState } from '../../workflow/application/state.js'
 import { digestEmail, type DigestItem } from '../domain/digest-email.js'
 import { NOTIFY_ROLES } from '../domain/notice.js'
@@ -14,6 +16,8 @@ export interface NotificationJobConfig {
   publicUrl: string
   /** Test switch shared with vendor mail: every digest goes here instead. */
   redirectTo?: string
+  /** Vendor mail; when set, failed cancellation emails are retried automatically a few times. */
+  vendorMail?: Pick<MailDeps, 'mailer' | 'mode' | 'redirectTo'>
 }
 
 const JOB_LOCK = 'denso-notifications'
@@ -27,11 +31,13 @@ export async function runNotificationJobs(pool: pg.Pool, mailer: Mailer, config:
     const lock = await client.query<{ locked: boolean }>('select pg_try_advisory_lock(hashtext($1)) as locked', [JOB_LOCK])
     if (!lock.rows[0]?.locked) return { skipped: true as const }
     try {
+      // Retry first, so a cancellation email that now goes out raises no reminder.
+      const notices = config.vendorMail ? await retryNoticeDispatches(pool, config.vendorMail, now) : undefined
       const reminders = await syncReminders(client, now)
       const digests = istHour(now) >= config.digestHour ? await sendDigests(client, mailer, config, now) : { sent: 0, failed: 0 }
       await client.query("delete from notifications where created_at < $1 and (kind='update' or resolved_at is not null)", [new Date(now.getTime() - RETENTION_DAYS * 86_400_000)])
       await client.query('delete from notification_digests where day < $1', [istDay(new Date(now.getTime() - RETENTION_DAYS * 86_400_000))])
-      return { skipped: false as const, ...reminders, digests }
+      return { skipped: false as const, ...reminders, digests, ...(notices ? { notices } : {}) }
     } finally {
       await client.query('select pg_advisory_unlock(hashtext($1))', [JOB_LOCK])
     }
@@ -44,8 +50,10 @@ async function syncReminders(client: pg.PoolClient, now: Date) {
   // Read open reminders before the workflow, so a reminder raised meanwhile is never resolved from stale data.
   const open = await client.query<{ id: string; role: string; dedupe_key: string; title: string; body: string; severity: string }>("select id, role, dedupe_key, title, body, severity from notifications where kind='reminder' and resolved_at is null")
   const { state } = await readState(client)
-  const failed = await client.query<{ id: string; machine_code: string; kind: 'RFQ' | 'ORDER'; status: string; po_number: string | null; vendor_name: string | null; parts: number }>("select id, machine_code, kind, status, po_number, data->'recipient'->>'name' as vendor_name, jsonb_array_length(data->'lines') as parts from workflow_mail_dispatches where status in ('failed','uncertain')")
-  const dispatches: DispatchInfo[] = failed.rows.map((row) => ({ id: row.id, machineCode: row.machine_code, kind: row.kind, status: row.status, poNumber: row.po_number ?? undefined, vendorName: row.vendor_name ?? 'vendor', parts: Number(row.parts) }))
+  // A cancellation email still 'prepared' long after its cancellation was never attempted (the server stopped): it counts
+  // as failed. RFQ/PO batches keep stale snapshots 'prepared' on purpose until a new Send all pending supersedes them.
+  const failed = await client.query<{ id: string; machine_code: string; kind: DispatchInfo['kind']; status: string; po_number: string | null; vendor_name: string | null; parts: number }>("select id, machine_code, kind, status, po_number, data->'recipient'->>'name' as vendor_name, jsonb_array_length(data->'lines') as parts from workflow_mail_dispatches where status in ('failed','uncertain') or (status='prepared' and kind in ('CANCEL','WITHDRAW') and created_at < $1)", [new Date(now.getTime() - STALE_PREPARED_MS)])
+  const dispatches: DispatchInfo[] = failed.rows.map((row) => ({ id: row.id, machineCode: row.machine_code, kind: row.kind, status: row.status === 'prepared' ? 'failed' : row.status, poNumber: row.po_number ?? undefined, vendorName: row.vendor_name ?? 'vendor', parts: Number(row.parts) }))
   const wanted = openReminders(state, dispatches, now)
 
   const key = (role: string, dedupeKey: string) => `${role}\u0000${dedupeKey}`

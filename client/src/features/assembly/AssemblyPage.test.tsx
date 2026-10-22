@@ -27,26 +27,30 @@ const assembly = (machineCode: string, code: string, name: string, status: Assem
   kit: { parts: parts.length, pieces: parts.reduce((sum, item) => sum + item.required, 0), ok: parts.reduce((sum, item) => sum + Math.min(item.okCount, item.required), 0) }, ...extra,
 })
 
-// Order 5069 builds BP001 and BP002. Base frame is still collecting (pieces to inspect, not delivered, an in-house part
-// with no drawing); Head has two kits: BP001 is building it and BP002 may start; Clamp: BP001 sent 2 pieces back, BP002 waits.
-// Order 5070 builds RS001: Rotary base in build, Rotary arm completed.
+// Order 5069 builds 1-BP5069 and 2-BP5069. Base frame is still collecting (pieces to inspect, not received, an in-house part
+// with no drawing); Head has two kits: 1-BP5069 is building it and 2-BP5069 may start; Clamp: 1-BP5069 sent 2 pieces back, 2-BP5069 waits.
+// Order 5070 builds 1-RS5070: Rotary base in build, Rotary arm completed.
 const board: AssemblyBoard = {
-  machines: [{ code: '5069', name: 'Bolt Press', serials: [{ serial: 1, name: 'BP001' }, { serial: 2, name: 'BP002' }] }, { code: '5070', name: 'Rotary Station', serials: [{ serial: 1, name: 'RS001' }] }],
+  // Newest batch first, as the server sends them.
+  machines: [
+    { code: '5069', name: 'Bolt Press', status: 'Active', modelCode: '5069', orderNo: 1, firstSerial: '1-BP5069', serialNames: ['1-BP5069', '2-BP5069'], machineCount: 2, since: '2026-10-02T00:00:00Z', serials: [{ serial: 1, name: '1-BP5069' }, { serial: 2, name: '2-BP5069' }] },
+    { code: '5070', name: 'Rotary Station', status: 'Active', modelCode: '5070', orderNo: 1, firstSerial: '1-RS5070', serialNames: ['1-RS5070'], machineCount: 1, since: '2026-10-01T00:00:00Z', company: 'Bajaj', serials: [{ serial: 1, name: '1-RS5070' }] },
+  ],
   assemblies: [
     assembly('5069', '001', 'Base frame', 'Collecting parts', [
       part('p1', '5069-001-001', { okCount: 6, pending: [{ label: 'Awaiting inspection', pieces: 2 }] }),
       // A field the board never sends; the page must not show it even if it arrived.
-      { ...part('p2', '5069-001-002', { quantity: 2, okCount: 0, stamps: [], pending: [{ label: 'Not delivered yet', pieces: 4 }] }), vendorName: 'Apex Precision Works', poNumber: 'PO-26-00002' } as AssemblyBoardPart,
+      { ...part('p2', '5069-001-002', { quantity: 2, okCount: 0, stamps: [], pending: [{ label: 'Not received yet', pieces: 4 }] }), vendorName: 'Apex Precision Works', poNumber: 'PO-26-00002' } as AssemblyBoardPart,
       part('p3', '5069-001-003', { quantity: 1, okCount: 0, stamps: [], preview: undefined, drawing: undefined, pending: [{ label: 'In-house', pieces: 2 }] }),
-    ], [cell(1, 'BP001', 'Collecting parts'), cell(2, 'BP002', 'Collecting parts')]),
+    ], [cell(1, '1-BP5069', 'Collecting parts'), cell(2, '2-BP5069', 'Collecting parts')]),
     assembly('5069', '002', 'Head', 'In build', [part('p4', '5069-002-001')],
-      [cell(1, 'BP001', 'In build', { canComplete: true }), cell(2, 'BP002', 'Ready to build')], { kits: 2, free: 1 }),
+      [cell(1, '1-BP5069', 'In build', { canComplete: true }), cell(2, '2-BP5069', 'Ready to build')], { kits: 2, free: 1 }),
     assembly('5069', '003', 'Clamp', 'In build', [part('p5', '5069-003-001', {
-      quantity: 3, okCount: 2, qualityRevision: 4, pending: [{ label: 'Issue raised', pieces: 2 }, { label: 'Not delivered yet', pieces: 2 }],
+      quantity: 3, okCount: 2, qualityRevision: 4, pending: [{ label: 'Issue raised', pieces: 2 }, { label: 'Not received yet', pieces: 2 }],
       openIssues: [{ id: 'i1', pieces: 2, remark: 'Thread damaged', raisedAt: at, raisedBy: 'Assembly Lead', serial: 1 }],
-    })], [cell(1, 'BP001', 'In build', { issue: true }), cell(2, 'BP002', 'Collecting parts')], { issue: true, kits: 1 }),
-    assembly('5070', '001', 'Rotary base', 'In build', [part('p6', '5070-001-001', { quantity: 2, required: 2, okCount: 2 })], [cell(1, 'RS001', 'In build', { canComplete: true })], { kits: 1 }),
-    assembly('5070', '002', 'Rotary arm', 'Completed', [part('p7', '5070-002-001', { quantity: 1, required: 1, okCount: 1 })], [cell(1, 'RS001', 'Completed')], { kits: 1 }),
+    })], [cell(1, '1-BP5069', 'In build', { issue: true }), cell(2, '2-BP5069', 'Collecting parts')], { issue: true, kits: 1 }),
+    assembly('5070', '001', 'Rotary base', 'In build', [part('p6', '5070-001-001', { quantity: 2, required: 2, okCount: 2 })], [cell(1, '1-RS5070', 'In build', { canComplete: true })], { kits: 1 }),
+    assembly('5070', '002', 'Rotary arm', 'Completed', [part('p7', '5070-002-001', { quantity: 1, required: 1, okCount: 1 })], [cell(1, '1-RS5070', 'Completed')], { kits: 1 }),
   ],
 }
 
@@ -92,27 +96,27 @@ const type = async (control: HTMLInputElement | HTMLTextAreaElement, value: stri
 }
 const submit = () => click(dialog()!.querySelector('button[type="submit"]'))
 const chooseOrder = async (name: string) => {
-  await click(host.querySelector('[aria-label^="Order:"]'))
-  await click([...document.querySelectorAll('[role="dialog"][aria-label="Choose an order"] button')].find((item) => item.textContent?.includes(name)))
+  await click(host.querySelector('[aria-label^="Batch:"]'))
+  await click([...document.querySelectorAll('[role="dialog"][aria-label="Choose a batch"] button')].find((item) => item.textContent?.includes(name)))
 }
 
 describe('Assembly build matrix', () => {
   it('shows one order at a time: its machines across, its assemblies down, KPIs counting machine builds', async () => {
     await render()
-    expect(host.querySelector('[aria-label^="Order:"]')?.getAttribute('aria-label')).toBe('Order: 5069 · #1 · Bolt Press. Change order')
-    expect([...host.querySelectorAll('thead th')].map((item) => item.textContent)).toEqual(['Assembly', 'Kits', 'BP0010/3 built', 'BP0020/3 built'])
+    expect(host.querySelector('[aria-label^="Batch:"]')?.getAttribute('aria-label')).toBe('Batch: 1-BP5069 │ 5069 │ Bolt Press ×2. Change batch')
+    expect([...host.querySelectorAll('thead th')].map((item) => item.textContent)).toEqual(['Assembly', 'Kits', '1-BP50690/3 built', '2-BP50690/3 built'])
     expect([cellsOf('Base frame'), cellsOf('Head'), cellsOf('Clamp')]).toEqual([['collecting', 'collecting'], ['building', 'ready'], ['building!', 'collecting']])
     expect([kpi('Collecting parts'), kpi('Ready to build'), kpi('In build'), kpi('Completed'), kpi('Open issues')]).toEqual(['3', '1', '2', '0', '1'])
     expect(row('Head')!.textContent).toContain('2 of 2 kits · 1 free')
     expect(row('Clamp')!.textContent).toContain('Issue · 2 pcs back with Quality')
     expect(row('Clamp')!.textContent).toContain('Open issue · 2 pcs back with Quality')
     // Every kit bar colour is explained, the dotted quantity-changed pieces included.
-    expect([...host.querySelectorAll('[aria-label="Piece colours"] li')].map((item) => item.textContent)).toEqual(['OK', 'Awaiting inspection', 'Issue raised', 'In rework', 'Rejected · awaiting PPC', 'Re-ordered', 'Not delivered', 'In-house', 'Quantity changed'])
+    expect([...host.querySelectorAll('[aria-label="Piece colours"] li')].map((item) => item.textContent)).toEqual(['OK', 'Awaiting inspection', 'Issue raised', 'In rework', 'Rejected · awaiting PPC', 'Re-ordered', 'Not received', 'In-house', 'Quantity changed'])
 
     // The other order, remembered on this device.
     await chooseOrder('Rotary Station')
     expect([...host.querySelectorAll('tbody tr')].map((item) => item.querySelector('strong')?.textContent)).toEqual(['Rotary base', 'Rotary arm'])
-    expect([...host.querySelectorAll('thead th')].map((item) => item.textContent)).toEqual(['Assembly', 'Kits', 'RS0011/2 built'])
+    expect([...host.querySelectorAll('thead th')].map((item) => item.textContent)).toEqual(['Assembly', 'Kits', '1-RS50701/2 built'])
     expect(row('Rotary arm')!.textContent).toContain('Assembly Lead · 14 Oct')
     expect(localStorage.getItem('dt.assembly.order.v1')).toBe('5070')
 
@@ -128,18 +132,18 @@ describe('Assembly build matrix', () => {
       expect(url).toBe('/api/assembly/builds/5069/002/2')
       expect(body).toEqual({ action: 'start', revision: 0 })
       const head = board.assemblies[1]
-      return response({ assembly: { ...head, status: 'In build', free: 0, serials: [head.serials[0], cell(2, 'BP002', 'In build', { canComplete: true })] } })
+      return response({ assembly: { ...head, status: 'In build', free: 0, serials: [head.serials[0], cell(2, '2-BP5069', 'In build', { canComplete: true })] } })
     })
     const starts = [...host.querySelectorAll('button')].filter((item) => item.textContent?.trim() === 'Start')
-    expect(starts.map((item) => item.getAttribute('aria-label'))).toEqual(['Start BP002 · 5069-002 Head'])
+    expect(starts.map((item) => item.getAttribute('aria-label'))).toEqual(['Start 2-BP5069 · 5069-002 Head'])
     await click(starts[0])
-    expect(dialog()!.textContent).toContain('START BUILD · BP002')
-    expect(dialog()!.textContent).toContain('BP002 starts building Head under your name, using one free kit.')
+    expect(dialog()!.textContent).toContain('START BUILD · 2-BP5069')
+    expect(dialog()!.textContent).toContain('2-BP5069 starts building Head under your name, using one free kit.')
     await submit()
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
     expect(dialog()).toBeNull()
     expect(cellsOf('Head')).toEqual(['building', 'building'])
-    expect(host.textContent).toContain('Build started · BP002 · 5069-002 Head')
+    expect(host.textContent).toContain('Build started · 2-BP5069 · 5069-002 Head')
   })
 
   it('keeps Complete disabled with its reason while the machine holds an issue, and completes one that can', async () => {
@@ -147,23 +151,23 @@ describe('Assembly build matrix', () => {
       expect(url).toBe('/api/assembly/builds/5069/002/1')
       expect(body).toEqual({ action: 'complete', revision: 1 })
       const head = board.assemblies[1]
-      return response({ assembly: { ...head, serials: [cell(1, 'BP001', 'Completed'), head.serials[1]] } })
+      return response({ assembly: { ...head, serials: [cell(1, '1-BP5069', 'Completed'), head.serials[1]] } })
     })
-    const blocked = button('Complete BP001 · 5069-003 Clamp') as HTMLButtonElement
+    const blocked = button('Complete 1-BP5069 · 5069-003 Clamp') as HTMLButtonElement
     expect(blocked.disabled).toBe(true)
     expect(blocked.title).toBe('Open issue · 2 pcs back with Quality')
-    const ready = button('Complete BP001 · 5069-002 Head') as HTMLButtonElement
+    const ready = button('Complete 1-BP5069 · 5069-002 Head') as HTMLButtonElement
     expect(ready.disabled).toBe(false)
     await click(ready)
-    expect(dialog()!.textContent).toContain('Head is marked built on BP001. Issues can no longer be raised from it.')
+    expect(dialog()!.textContent).toContain('Head is marked built on 1-BP5069. Issues can no longer be raised from it.')
     await submit()
     expect(cellsOf('Head')).toEqual(['done', 'ready'])
-    expect(button('Complete BP001 · 5069-002 Head')).toBeUndefined()
+    expect(button('Complete 1-BP5069 · 5069-002 Head')).toBeUndefined()
   })
 
   it('shows a refused build change in the confirm and reloads the board', async () => {
     const fetcher = await render(() => response({ error: 'Assembly 002 changed after you opened it. Refresh the board.' }, 409))
-    await click(button('Start BP002 · 5069-002 Head'))
+    await click(button('Start 2-BP5069 · 5069-002 Head'))
     await submit()
     expect(dialog()!.querySelector('[role="alert"]')?.textContent).toBe('Assembly 002 changed after you opened it. Refresh the board.')
     expect(fetcher.mock.calls.filter(([url]) => url === '/api/assembly/board')).toHaveLength(2)
@@ -173,12 +177,12 @@ describe('Assembly build matrix', () => {
     let loads = 0
     const fetcher = await render(() => response({ error: 'This project is not active, so its assemblies can no longer change.' }, 409),
       () => ++loads === 1 ? board : { machines: [board.machines[1]], assemblies: board.assemblies.filter((item) => item.machineCode !== '5069') })
-    await click(button('Complete BP001 · 5069-002 Head'))
+    await click(button('Complete 1-BP5069 · 5069-002 Head'))
     await submit()
     expect(dialog()).toBeNull()
     expect(host.querySelector('[role="alert"]')?.textContent).toBe('Assembly 5069-002 · This project is not active, so its assemblies can no longer change.')
     // The board falls back to the order still active.
-    expect(host.querySelector('[aria-label^="Order:"]')?.getAttribute('aria-label')).toBe('Order: 5070 · #1 · Rotary Station. Change order')
+    expect(host.querySelector('[aria-label^="Batch:"]')?.getAttribute('aria-label')).toBe('Batch: 1-RS5070 │ 5070 │ Rotary Station ×1. Change batch')
     const loaded = () => fetcher.mock.calls.filter(([url]) => url === '/api/assembly/board').length
     const before = loaded()
     await act(async () => { window.dispatchEvent(new Event('focus')) })
@@ -201,7 +205,7 @@ describe('Kit drawer', () => {
     await render()
     await click(button('Open kit 5069-001 Base frame'))
     const panel = drawer()!
-    expect(panel.querySelector('[aria-label="Machines"]')?.textContent).toBe('BP001CollectingBP002Collecting')
+    expect(panel.querySelector('[aria-label="Machines"]')?.textContent).toBe('1-BP5069Collecting2-BP5069Collecting')
     expect(panel.textContent).toContain('6 of 14 OK')
     expect(panel.textContent).toContain('EN8· 45 HRC· Black oxide')
     expect(panel.querySelector('[aria-label="6 of 8 OK, 4 per machine"]')?.textContent).toBe('6/8OK · 4/machine')
@@ -231,14 +235,14 @@ describe('Kit drawer', () => {
       expect(url).toBe('/api/assembly/parts/p4/issues')
       const head = board.assemblies[1]
       const next = { ...head.parts[0], okCount: 7, qualityRevision: 2, pending: [{ label: 'Issue raised' as const, pieces: 1 }], openIssues: [{ id: 'i2', pieces: 1, remark: String(body.remark), raisedAt: at, raisedBy: 'Assembly Lead', serial: 1 }] }
-      return response({ assembly: { ...head, issue: true, serials: [cell(1, 'BP001', 'In build', { issue: true }), head.serials[1]], parts: [next] } })
+      return response({ assembly: { ...head, issue: true, serials: [cell(1, '1-BP5069', 'In build', { issue: true }), head.serials[1]], parts: [next] } })
     })
     await click(button('Open kit 5069-002 Head'))
     await click(button('Raise issue', drawer()!))
     const form = dialog()!
-    // BP001 is building Head and holds 4 pieces; the pool not yet built has all 8 OK pieces.
-    expect([...form.querySelectorAll('[role="radiogroup"] label')].map((item) => item.textContent)).toEqual(['BP001up to 4', 'Kit poolup to 8'])
-    expect(form.textContent).toContain('BP001 stays In build with an issue flag')
+    // 1-BP5069 is building Head and holds 4 pieces; the pool not yet built has all 8 OK pieces.
+    expect([...form.querySelectorAll('[role="radiogroup"] label')].map((item) => item.textContent)).toEqual(['1-BP5069up to 4', 'Kit poolup to 8'])
+    expect(form.textContent).toContain('1-BP5069 stays In build with an issue flag')
     const count = form.querySelector<HTMLInputElement>('input[type="number"]')!
     const send = button('Raise issue', form) as HTMLButtonElement
     expect(form.textContent).toContain('Describe the issue.')
@@ -252,15 +256,15 @@ describe('Kit drawer', () => {
     const [, init] = fetcher.mock.calls.find(([, call]) => call?.method === 'POST')!
     expect(JSON.parse(String(init!.body))).toEqual({ qualityRevision: 1, pieces: 1, remark: 'Bore scored', serial: 1 })
     expect(dialog()).toBeNull()
-    expect(drawer()!.textContent).toContain('1 pc of 5069-002-001 sent back to Quality from BP001.')
-    expect(drawer()!.querySelector('[aria-label="Open issues"]')?.textContent).toContain('BP001 · 5069-002-001 · 1 pc')
+    expect(drawer()!.textContent).toContain('1 pc of 5069-002-001 sent back to Quality from 1-BP5069.')
+    expect(drawer()!.querySelector('[aria-label="Open issues"]')?.textContent).toContain('1-BP5069 · 5069-002-001 · 1 pc')
   })
 })
 
 describe('assembly domain', () => {
   it('sums pending pieces, names the kits and says why a machine cannot complete', () => {
     const [base, head, clamp] = board.assemblies
-    expect(pendingTotals(base.parts)).toEqual([{ label: 'Awaiting inspection', pieces: 2 }, { label: 'In-house', pieces: 2 }, { label: 'Not delivered yet', pieces: 4 }])
+    expect(pendingTotals(base.parts)).toEqual([{ label: 'Awaiting inspection', pieces: 2 }, { label: 'In-house', pieces: 2 }, { label: 'Not received yet', pieces: 4 }])
     expect(kitSegments(base.parts).map((segment) => [segment.key, segment.count])).toEqual([['ok', 6], ['awaiting', 2], ['inHouse', 2], ['notDelivered', 4]])
     expect(kitsText(head)).toBe('2 of 2 kits · 1 free')
     expect(kitsText({ kits: 0, units: 1, free: 0 })).toBe('0 of 1 kit')
@@ -273,12 +277,12 @@ describe('assembly domain', () => {
 
   it('offers a machine as an issue source only while it builds, and the pool only while a machine has yet to start', () => {
     const [, head, clamp] = board.assemblies
-    expect(issueSources(head, head.parts[0])).toEqual([{ serial: 1, label: 'BP001', max: 4 }, { label: 'Kit pool', max: 8 }])
-    // BP001 already sent 2 of its 3 Clamp pieces back.
-    expect(issueSources(clamp, clamp.parts[0])).toEqual([{ serial: 1, label: 'BP001', max: 1 }, { label: 'Kit pool', max: 2 }])
+    expect(issueSources(head, head.parts[0])).toEqual([{ serial: 1, label: '1-BP5069', max: 4 }, { label: 'Kit pool', max: 8 }])
+    // 1-BP5069 already sent 2 of its 3 Clamp pieces back.
+    expect(issueSources(clamp, clamp.parts[0])).toEqual([{ serial: 1, label: '1-BP5069', max: 1 }, { label: 'Kit pool', max: 2 }])
     const building = { ...head, serials: head.serials.map((item) => ({ ...item, status: 'In build' as const })) }
-    expect(issueSources(building, head.parts[0]).map((source) => source.label)).toEqual(['BP001', 'BP002'])
-    // Clamp's 2 pieces not delivered yet are short too while its issue is open.
+    expect(issueSources(building, head.parts[0]).map((source) => source.label)).toEqual(['1-BP5069', '2-BP5069'])
+    // Clamp's 2 pieces not received yet are short too while its issue is open.
     expect(issuePiecesText(clamp.parts)).toBe('2 pcs back with Quality · 2 pcs not OK yet')
   })
 })

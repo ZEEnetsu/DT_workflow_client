@@ -7,6 +7,22 @@ import type { DriveStore, InlineImage, Mailer, StoredFile } from './ports.js'
 /** A request the caller got wrong (HTTP 400), as opposed to a Google or disk failure. */
 export const invalidRequest = (message: string) => new DomainError('invalid', message)
 
+/**
+ * What a person sees when a step of sending fails: never a provider's raw reply or a server path. The details
+ * go to the server log instead.
+ */
+export const MAIL_FAILURE = {
+  store: 'Could not store the drawing for the email. Try again.',
+  share: 'Could not share the drawings with the vendor. Try again.',
+  rejected: "The mail service refused this email. Check the vendor's email address, then try again.",
+  send: 'The email could not be sent. Try again.',
+} as const
+/** Logs a mail failure for the server's operators; quiet under the test runner. */
+export function logMailFailure(context: string, error: unknown) {
+  if (process.env.VITEST) return
+  console.error(`Mail: ${context}:`, error instanceof Error ? error.stack ?? error.message : error)
+}
+
 const text = z.string().trim().min(1)
 const partSchema = z.object({
   machineCode: text,
@@ -28,7 +44,8 @@ const baseSchema = z.object({
 export const rfqSchema = baseSchema.extend({ recipients: z.array(recipientSchema).min(1).max(5) })
 export const orderSchema = baseSchema.extend({
   recipient: recipientSchema,
-  order: z.object({ poNumber: text, price: text, expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), quantity: z.number().int().positive() }),
+  // Without a price the purchase order lists quantities only.
+  order: z.object({ poNumber: text, price: z.string().trim().optional(), expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), quantity: z.number().int().positive() }),
 })
 export type RfqInput = z.infer<typeof rfqSchema>
 export type OrderInput = z.infer<typeof orderSchema>
@@ -94,7 +111,8 @@ export async function storeDrawings(deps: MailDeps, files: RfqInput['files'], up
     try {
       return await deps.drive.ensureFile({ name, mimeType, fileId, buffer })
     } catch (error) {
-      throw new DomainError('upstream', `Could not store ${name}: ${error instanceof Error ? error.message : String(error)}`)
+      logMailFailure(`storing ${name}`, error)
+      throw new DomainError('upstream', mimeType === 'application/pdf' ? MAIL_FAILURE.store : 'Could not store the 3D model for the email. Try again.')
     }
   }
   const drawing = await store(files.drawing.name, 'application/pdf', files.drawing.fileId, uploads.drawing)
@@ -111,13 +129,16 @@ async function deliver(deps: MailDeps, recipient: Recipient, fileIds: string[], 
   const to = deps.redirectTo ?? recipient.email
   const subject = deps.redirectTo ? `[TEST for ${recipient.email}] ${content.subject}` : content.subject
   const base = { vendorCode: recipient.vendorCode, to, sentAt: new Date().toISOString(), subject, text: content.text }
+  let step: 'share' | 'send' = 'share'
   try {
     let invited = false
     for (const fileId of fileIds) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
+    step = 'send'
     const { messageId } = await deps.mailer.send({ to, subject, html: content.html, text: content.text, images: referencedImages(content.html, images) })
     return { ...base, ok: true, messageId, invited, sentAt: new Date().toISOString() }
   } catch (error) {
-    return { ...base, ok: false, error: error instanceof Error ? error.message : String(error) }
+    logMailFailure(`${step === 'share' ? 'sharing drawings with' : 'sending to'} ${recipient.vendorCode}`, error)
+    return { ...base, ok: false, error: MAIL_FAILURE[step] }
   }
 }
 

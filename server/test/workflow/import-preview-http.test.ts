@@ -66,7 +66,8 @@ describe('HTTP workbook preview and commit', () => {
     expect(preview.statusCode).toBe(200)
     expect(preview.json().id).toBeTruthy()
     expect(database.getBatch()?.rows).toHaveLength(preview.json().summary.add)
-    expect(database.getBatch()?.preview).toHaveLength(preview.json().summary.add)
+    expect(database.getBatch()?.preview).toMatchObject({ rows: expect.any(Array), designRevision: expect.stringMatching(/^[0-9a-f]{64}$/) })
+    expect((database.getBatch()?.preview as { rows: unknown[] }).rows).toHaveLength(preview.json().summary.add)
 
     expect(preview.json().requiresReason).toBe(false)
     const commit = await app.inject({ method: 'POST', url: `/api/imports/${preview.json().id}/commit`, headers: designer, payload: {} })
@@ -114,10 +115,13 @@ describe('HTTP workbook preview and commit', () => {
       expect((await commit(overwrite.id)).statusCode).toBe(400)
       expect(database.getState().parts[0].partName).toBe('Base plate')
       expect((await commit(overwrite.id, 'Match drawing')).statusCode).toBe(200)
+      // A preview goes stale once this model's parts list changes.
       const old = await preview(workbook('Corrected plate', '50 HRC'))
-      const newer = await preview(workbook('Corrected plate', '50 HRC'))
-      expect((await commit(newer.id)).statusCode).toBe(200)
-      expect((await commit(old.id)).statusCode).toBe(409)
+      const newer = await preview(workbook('Corrected plate', '55 HRC'))
+      expect((await commit(newer.id, 'Harder steel for wear')).statusCode).toBe(200)
+      const stale = await commit(old.id)
+      expect(stale.statusCode).toBe(409)
+      expect(stale.json().error).toBe('Parts of this model changed after the preview. Upload the workbook again.')
     } finally { await app.close() }
   })
 
@@ -197,5 +201,82 @@ describe('HTTP workbook preview and commit', () => {
     expect(save.statusCode, save.body).toBe(200)
     expect(database.getState().parts[0].preview?.id).toBe(previews[0])
     expect(database.getState().parts[0].ppc.route).toBe('In-house')
+  })
+
+  /** A one-sheet STD workbook of the given rows. */
+  const stdBook = (rows: unknown[][]) => {
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Part no.', 'Part name', 'Assembly name', 'Priority', 'Quantity', 'Material'], ...rows]), 'STD')
+    return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+  }
+  async function importer() {
+    const database = importPool()
+    const { app } = await testApp({ pool: database.pool })
+    const headers = await signIn(app, 'designer')
+    const preview = async (buffer: Buffer) => {
+      const form = await multipart({}, [{ field: 'file', name: 'parts.xlsx', content: buffer }])
+      return app.inject({ method: 'POST', url: '/api/models/5069/imports/preview?kind=STD', headers: { ...headers, ...form.headers }, payload: form.payload })
+    }
+    const commit = (id: string, payload: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: `/api/imports/${id}/commit`, headers, payload })
+    return { app, database, headers, preview, commit }
+  }
+
+  it('keeps a preview valid through writes that leave this model\'s parts alone', async () => {
+    const { app, headers, preview, commit } = await importer()
+    try {
+      const reviewed = await preview(stdBook([['5069-001-001', 'Bolt', 'Frame', 'High', 4, 'Steel']]))
+      expect(reviewed.statusCode, reviewed.body).toBe(200)
+      // Another model gains a part meanwhile: the workspace changed, this model's parts list did not.
+      const other = await app.inject({ method: 'POST', url: '/api/models/5070/parts', headers, payload: { kind: 'STD', partNo: '5070-001-001', partName: 'Bolt', assemblyName: 'Frame', priority: 'High', quantity: 4, material: 'Steel', hardening: '', surfaceTreatment: '', drawnBy: '' } })
+      expect(other.statusCode, other.body).toBe(200)
+      const committed = await commit(reviewed.json().id)
+      expect(committed.statusCode, committed.body).toBe(200)
+      expect(committed.json().addedOrUpdated).toBe(1)
+    } finally { await app.close() }
+  })
+
+  it('re-checks the reason and the published order when the preview is committed', async () => {
+    const { app, database, preview, commit } = await importer()
+    try {
+      expect((await commit((await preview(stdBook([['5069-001-001', 'Bolt', 'Frame', 'High', 4, 'Steel']]))).json().id)).statusCode).toBe(200)
+      const overwrite = (await preview(stdBook([['5069-001-001', 'Hex bolt', 'Frame', 'High', 4, 'Steel']]))).json()
+      expect(overwrite.requiresReason).toBe(true)
+      expect((await commit(overwrite.id, { reason: 'x' })).json().error).toBe('Write a short reason in words (at least 4 characters).')
+      expect((await commit(overwrite.id, { reason: 'Match the drawing', note: 'extra' })).statusCode).toBe(400)
+      // The order went back to Draft after the preview: nothing is imported.
+      for (const machine of database.getState().machines) if (machine.code === '5069') machine.status = 'Draft'
+      const unpublished = await commit(overwrite.id, { reason: 'Match the drawing' })
+      expect(unpublished.statusCode).toBe(404)
+      expect(unpublished.json().error).toBe('Publish the project before importing its parts.')
+      expect(database.getState().designParts!.find((part) => part.partNo === '5069-001-001')?.partName).toBe('Bolt')
+    } finally { await app.close() }
+  })
+
+  it('reports assembly names that clash within the workbook or with saved parts, and accepts a whole-assembly rename', async () => {
+    const { app, preview, commit } = await importer()
+    try {
+      expect((await commit((await preview(stdBook([['5069-001-001', 'Bolt', 'Frame', 'High', 4, 'Steel']]))).json().id)).statusCode).toBe(200)
+      const clash = (await preview(stdBook([['5069-001-002', 'Pin', 'Base', 'High', 1, 'Steel'], ['5069-002-001', 'Nut', ' frame ', 'High', 1, 'Steel']]))).json()
+      expect(clash.id).toBeNull()
+      expect(clash.issues).toEqual([
+        { row: 2, column: 'Assembly name', message: 'Assembly 001 is "Frame" (5069-001-001). Every part of an assembly takes the same name.' },
+        { row: 3, column: 'Part no.', message: '"Frame" already uses assembly number 001 (5069-001-001).' },
+      ])
+      const renamed = (await preview(stdBook([['5069-001-001', 'Bolt', 'Base frame', 'High', 4, 'Steel'], ['5069-001-002', 'Pin', 'Base frame', 'High', 1, 'Steel']]))).json()
+      expect(renamed.issues).toEqual([])
+    } finally { await app.close() }
+  })
+
+  it('refuses an unreadable workbook with one friendly message, and unknown query keys', async () => {
+    const { app, headers, preview } = await importer()
+    try {
+      const response = await preview(Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(100, 9)]))
+      expect(response.statusCode).toBe(400)
+      expect(response.json().error).toBe('This file is not a readable Excel workbook (.xlsx).')
+      const form = await multipart({}, [{ field: 'file', name: 'parts.xlsx', content: stdBook([['5069-001-001', 'Bolt', 'Frame', 'High', 4, 'Steel']]) }])
+      const extra = await app.inject({ method: 'POST', url: '/api/models/5069/imports/preview?kind=STD&sheet=2', headers: { ...headers, ...form.headers }, payload: form.payload })
+      expect(extra.statusCode).toBe(400)
+      expect(extra.json().error).toContain('Unrecognized key')
+    } finally { await app.close() }
   })
 })

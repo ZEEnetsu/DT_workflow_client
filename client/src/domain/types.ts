@@ -5,16 +5,32 @@ export type PartKind = 'MFG' | 'STD'
 export type Priority = 'Urgent' | 'High' | 'Normal'
 export type Route = 'Unassigned' | 'In-house' | 'Vendor'
 export type MaterialStatus = 'Needed' | 'Ordered' | 'Received'
-export type DeliveryStatus = 'Not ordered' | 'Ordered' | 'In transit' | 'Delayed' | 'Delivered'
+/** Ordered is set when the purchase order is sent; PPC marks Received. Delayed is derived (domain/receiving.ts). */
+export type DeliveryStatus = 'Not ordered' | 'Ordered' | 'Received'
 export type MachineStatus = 'Active' | 'Completed'
 
-/** An order of a model (`code` 5069, 5069-2…); `company` is the client's company, the only client detail other teams see. */
+/**
+ * An order of a model (`code` 5069, 5069-2…) as a batch of machines (3-BPM5069 – 5-BPM5069). `company`, or `internal`
+ * for an order built for Denso Tech's own use, is the only client detail other teams see. The Designer's model list
+ * carries code, name and status only.
+ */
 export interface Machine {
   code: string
   name: string
   status: MachineStatus
+  modelCode?: string
+  orderNo?: number
+  firstSerial?: string
+  /** Every machine of the batch, in serial order. */
+  serialNames?: string[]
+  machineCount?: number
+  /** Published (or created) at: the newest batches lead every picker. */
+  since?: string
   company?: string
+  internal?: boolean
 }
+/** One batch as every picker lists it: an order and its machines. */
+export type Batch = Machine
 
 export interface Attachment {
   id: string
@@ -49,12 +65,19 @@ export interface VendorFlow {
   winnerChosenAt?: string
   orderSentAt?: string
   poNumber?: string
+  /** Server-owned: the India day the purchase order was sent. */
   orderDate: string
   deliveryStatus: DeliveryStatus
+  /** Server-owned: the India day PPC marked the order Received; cleared when it moves back. */
+  receivedDate?: string
+  /** PPC's revised expected day after the vendor warned of a delay; the winning quote keeps the agreed day. */
+  revisedDate?: string
   /** Server-owned: pieces this order covers when it is not the full required quantity (a re-order). */
   orderQty?: number
   /** Server-owned: set on a fresh order for pieces Quality rejected. */
   reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
+  /** Server-owned: PPC asked the Director to cancel this chosen vendor or open PO; cleared on cancel or dismiss, dropped once Received. */
+  cancelRequest?: { at: string; by: string; byId: string; reason: string }
 }
 
 export interface MaterialFlow {
@@ -70,7 +93,7 @@ export interface PpcFlow {
   route: Route
   vendor?: VendorFlow
   material?: MaterialFlow
-  /** Server-owned: earlier orders closed by a re-order, kept for history. */
+  /** Server-owned: earlier orders closed by a re-order or a Director cancellation, kept for history. */
   vendorHistory?: ArchivedOrder[]
 }
 
@@ -78,12 +101,20 @@ export interface ArchivedOrder {
   flow: VendorFlow
   archivedAt: string
   archivedBy: string
-  reason: 'Quality reject' | 'Shortfall'
+  reason: 'Quality reject' | 'Shortfall' | 'Cancelled'
+  cancellation?: Cancellation
 }
+
+/**
+ * The Director's cancellation of a sent purchase order ('PO'), a chosen vendor before its order went out ('Winner')
+ * or one vendor's open RFQ ('RFQ'). `reason` is internal; `note` was added to the vendor's email.
+ */
+export interface Cancellation { id: string; kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string; reason: string; note?: string; by: string; byId: string; email?: { dispatchId: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' } }
 
 export type DefectCategory = 'Dimension' | 'Surface finish' | 'Hardening' | 'Material' | 'Damage' | 'Missing feature' | 'Other'
 export type LotSource = 'Delivery' | 'Replacement' | 'Rework return' | 'Assembly issue'
-export type ReturnStatus = 'At vendor' | 'In transit' | 'Delayed' | 'Delivered'
+/** PPC marks reworked pieces Received; Delayed is worked out from the day they are due back (receiving.ts reworkStage). */
+export type ReturnStatus = 'At vendor' | 'Received'
 
 /** Why pieces were sent to rework or rejected; photos are IMAGE attachments. */
 export interface Finding {
@@ -136,6 +167,12 @@ export interface ReworkBatch {
   returnLotId?: string
   confirmedAt: string
   confirmedBy: string
+  /** The day (YYYY-MM-DD) PPC expects the pieces back; rework confirmed before return dates may lack it. */
+  expectedDate?: string
+  /** PPC's revised day after the vendor warned of a delay; the expected day stays as agreed. */
+  revisedDate?: string
+  /** Server-set: the India day PPC marked the pieces Received. */
+  receivedDate?: string
 }
 
 export interface AssemblyIssue {
@@ -282,7 +319,8 @@ export interface EmailLog {
   partIds?: string[]
   poNumber?: string
   vendorCode: string
-  kind: 'RFQ' | 'ORDER'
+  /** CANCEL and WITHDRAW are the Director's cancellation notices: parts and quantities only. */
+  kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW'
   subject: string
   body: string
   attachmentNames: string[]
@@ -395,10 +433,10 @@ export interface QualityLock {
 }
 
 /** Where the part's next pieces are before they reach Quality. */
-export type IncomingStage = 'Not planned' | 'Needs vendor' | 'RFQ sent' | 'PO to send' | 'Ordered' | 'In transit' | 'Delayed' | 'In-house'
+export type IncomingStage = 'Not planned' | 'Needs vendor' | 'RFQ sent' | 'PO to send' | 'Ordered' | 'Delayed' | 'In-house'
 export interface QualityIncoming {
   stage: IncomingStage
-  /** The agreed delivery day (YYYY-MM-DD), once the purchase order went out. */
+  /** The day the pieces are due (YYYY-MM-DD), once the purchase order went out. */
   due?: string
 }
 
@@ -456,8 +494,8 @@ export interface QualityBoardPart {
 }
 
 export interface QualityBoard {
-  /** Active orders only, with the client's company. */
-  machines: { code: string; name: string; company?: string }[]
+  /** Active orders only, as batches, newest first. */
+  machines: Batch[]
   /** MFG parts with a drawing, sorted by machine, assembly and part number. */
   parts: QualityBoardPart[]
   defects: DefectCategory[]
@@ -483,7 +521,7 @@ export interface VerdictPayload {
 
 /** Collecting parts and Ready to build are derived from the kit; In build and Completed are stored builds. */
 export type AssemblyStatus = 'Collecting parts' | 'Ready to build' | 'In build' | 'Completed'
-export type AssemblyPendingLabel = 'Not delivered yet' | 'In-house' | 'Awaiting inspection' | 'In rework' | 'Rejected · awaiting PPC' | 'Re-ordered' | 'Issue raised' | 'Quantity changed'
+export type AssemblyPendingLabel = 'Not received yet' | 'In-house' | 'Awaiting inspection' | 'In rework' | 'Rejected · awaiting PPC' | 'Re-ordered' | 'Issue raised' | 'Quantity changed'
 
 /** Pieces of a part that are not OK yet, and why. */
 export interface AssemblyPending {
@@ -570,7 +608,7 @@ export interface AssemblyBoardAssembly {
 
 export interface AssemblyBoard {
   /** Active orders only, each with its machines. */
-  machines: { code: string; name: string; company?: string; serials: { serial: number; name: string }[] }[]
+  machines: (Batch & { serials: { serial: number; name: string }[] })[]
   /** Sorted by order, then assembly code. */
   assemblies: AssemblyBoardAssembly[]
 }

@@ -3,7 +3,7 @@ import type { WorkflowState } from '../../src/modules/workflow/application/state
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))) : item)) as T
 
-/** Strict query double with transaction rollback and the same shared advisory lock as PostgreSQL. */
+/** Strict query double with transaction rollback and advisory locks keyed like PostgreSQL's (one queue per key). */
 export function workflowPool(initial: WorkflowState) {
   let state = copy(initial)
   let version = 0
@@ -11,30 +11,31 @@ export function workflowPool(initial: WorkflowState) {
   let dispatches = new Map<string, Record<string, unknown>>()
   const events: unknown[][] = []
   const notifications: Record<string, unknown>[] = []
-  let tail = Promise.resolve()
-  const lock = async () => {
-    const previous = tail
+  const tails = new Map<string, Promise<void>>()
+  const lock = async (key: string) => {
+    const previous = tails.get(key) ?? Promise.resolve()
     let unlock!: () => void
-    tail = new Promise<void>((resolve) => { unlock = resolve })
+    tails.set(key, new Promise<void>((resolve) => { unlock = resolve }))
     await previous
     return unlock
   }
   const connect = async () => {
+    // Session locks by key, and the transaction's lock; a session lock on the same key makes the transaction lock re-entrant.
+    const sessionLocks = new Map<string, () => void>()
     let unlock: (() => void) | undefined
-    let sessionLock = false
     let transaction = false
     let backup: { state: WorkflowState; version: number; batches: typeof batches; dispatches: typeof dispatches; eventCount: number; notices: typeof notifications } | undefined
     const snapshot = () => { backup = { state: copy(state), version, batches: new Map([...batches].map(([id, value]) => [id, copy(value)])), dispatches: new Map([...dispatches].map(([id, value]) => [id, copy(value)])), eventCount: events.length, notices: copy(notifications) } }
     const query = async (sql: string, values: unknown[] = []) => {
       const rows = (value: unknown[]) => ({ rows: copy(value), rowCount: value.length })
-      if (sql.startsWith('select pg_advisory_unlock')) { unlock?.(); unlock = undefined; sessionLock = false; return rows([]) }
-      if (sql.startsWith('select pg_advisory_lock')) { unlock = await lock(); sessionLock = true; return rows([]) }
-      if (sql.startsWith('select pg_advisory_xact_lock')) { if (!sessionLock) unlock = await lock(); snapshot(); return rows([]) }
-      if (sql === 'begin') { transaction = true; if (sessionLock) snapshot(); return rows([]) }
+      if (sql.startsWith('select pg_advisory_unlock')) { sessionLocks.get(String(values[0]))?.(); sessionLocks.delete(String(values[0])); return rows([]) }
+      if (sql.startsWith('select pg_advisory_lock')) { sessionLocks.set(String(values[0]), await lock(String(values[0]))); return rows([]) }
+      if (sql.startsWith('select pg_advisory_xact_lock')) { if (!sessionLocks.has(String(values[0]))) unlock = await lock(String(values[0])); snapshot(); return rows([]) }
+      if (sql === 'begin') { transaction = true; if (sessionLocks.size) snapshot(); return rows([]) }
       if (sql === 'commit' || sql === 'rollback') {
         if (sql === 'rollback' && backup) { state = backup.state; version = backup.version; batches = backup.batches; dispatches = backup.dispatches; events.splice(backup.eventCount); notifications.splice(0, notifications.length, ...backup.notices) }
         transaction = false; backup = undefined
-        if (!sessionLock) { unlock?.(); unlock = undefined }
+        unlock?.(); unlock = undefined
         return rows([])
       }
       if (sql.startsWith('select data, version from workflow_state')) return rows([{ data: state, version }])
@@ -78,7 +79,7 @@ export function workflowPool(initial: WorkflowState) {
       }
       throw new Error(`Unexpected SQL: ${sql}`)
     }
-    return { query, release: () => { if (transaction || unlock) throw new Error('Connection released with an active transaction/lock') } }
+    return { query, release: () => { if (transaction || unlock || sessionLocks.size) throw new Error('Connection released with an active transaction/lock') } }
   }
   const pool = { connect, query: async (sql: string, values: unknown[] = []) => { const client = await connect(); try { return await client.query(sql, values) } finally { client.release() } } } as unknown as pg.Pool
   return { pool, getState: () => copy(state), getDispatches: () => [...dispatches.values()].map(copy), getEvents: () => copy(events), getNotifications: () => copy(notifications), setState: (next: WorkflowState) => { state = copy(next) } }

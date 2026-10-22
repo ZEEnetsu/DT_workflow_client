@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
-import { partNumberPattern } from '../../../shared/domain/orders.js'
+import { cleanLine, dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, reasonIssue, textIssue } from '../../../shared/domain/input-rules.js'
+import { orderLabel, partNumberPattern } from '../../../shared/domain/orders.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
@@ -35,7 +36,7 @@ export interface PartRecord {
  */
 export interface ModelRecord {
   code: string; name: string
-  /** Serials are the prefix plus a 3-digit number: BPM001. Unique across models. */
+  /** Serials read as the running number, the prefix and the model code: 1-BPM5069. Prefixes are unique across models. */
   serialPrefix: string
   /** Highest serial and order number handed out; numbers are never reused. */
   lastSerial: number; lastOrderNo: number
@@ -67,10 +68,11 @@ export const FILE_FIELDS = ['drawing', 'step', 'preview'] as const
 export interface MachineRecord {
   projectId?: string; code: string; name: string; status: 'Draft' | 'Active' | 'Completed'; revision?: number
   modelCode?: string; orderNo?: number
-  /** Model-level serial numbers of the machines this order builds (1 → BPM001). */
+  /** Model-level serial numbers of the machines this order builds (1 → 1-BPM5069). */
   serials?: number[]
   expectedDeliveryDate?: string; estimatedBudget?: string; codeLocked?: boolean
-  client?: { name: string; company: string; email: string; phone: string; gst: string; address: string }
+  /** `kind` is stored only for an internal order (built for Denso Tech's own use), whose client fields stay blank. */
+  client?: { kind?: 'internal'; name: string; company: string; email: string; phone: string; gst: string; address: string }
   createdAt?: string; updatedAt?: string; publishedAt?: string; completedAt?: string
 }
 /** A person PPC can assign in-house work to. Removed machinists stay on record for history. */
@@ -93,6 +95,18 @@ export interface WorkflowState {
 }
 /** Deleted vendors stay in the directory so names and history still resolve. */
 export const vendorActive = (vendor: Record<string, unknown> | undefined) => !!vendor && !vendor.deletedAt
+
+/**
+ * PPC plans, emails and orders only on a published order that is still open: a Draft is not published yet
+ * and a Completed order is closed, so their parts are read-only.
+ */
+export function assertOrderActive(state: Pick<WorkflowState, 'machines'>, machineCode: string): MachineRecord {
+  const order = state.machines.find((machine) => machine.code === machineCode)
+  if (!order) throw new DomainError('not_found', 'Order not found.')
+  if (order.status === 'Draft') throw new DomainError('conflict', `Order ${orderLabel(machineCode)} is not published yet, so its parts cannot be planned, sent or ordered.`)
+  if (order.status === 'Completed') throw new DomainError('conflict', `Order ${orderLabel(machineCode)} is completed, so its parts can no longer be planned, sent or ordered.`)
+  return order
+}
 export const demoMachines = [
   { code: '5069', name: 'Bolt Press Machine', status: 'Active' as const },
   { code: '5070', name: 'Rotary Indexing Station', status: 'Active' as const },
@@ -137,6 +151,24 @@ export async function withWorkflowLock<T>(pool: pg.Pool, run: (client: pg.PoolCl
     try { await client.query('select pg_advisory_unlock(hashtext($1))', [WORKFLOW_LOCK]) }
     finally { client.release() }
   }
+}
+
+/**
+ * A short transaction under the workflow lock for writers of their own rows (mail dispatches) that may also
+ * update the state row directly (allocatePoNumber); the lock is released at commit.
+ */
+export async function withWorkflowTransaction<T>(pool: pg.Pool, run: (client: pg.PoolClient) => Promise<T>, connection?: pg.PoolClient): Promise<T> {
+  const client = connection ?? await pool.connect()
+  try {
+    await client.query('begin')
+    await client.query('select pg_advisory_xact_lock(hashtext($1))', [WORKFLOW_LOCK])
+    const result = await run(client)
+    await client.query('commit')
+    return result
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally { if (!connection) client.release() }
 }
 
 const indiaYear = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' })
@@ -195,10 +227,17 @@ const canonical = (value: unknown) => JSON.stringify(value, (_, item) => item &&
 const same = (a: unknown, b: unknown) => canonical(a) === canonical(b)
 const fieldChanges = (before: PartRecord, after: PartRecord) => Object.keys(before).filter((key) => key !== 'revision' && !same(before[key as keyof PartRecord], after[key as keyof PartRecord])).map((field) => ({ field, before: JSON.stringify(before[field as keyof PartRecord] ?? null), after: JSON.stringify(after[field as keyof PartRecord] ?? null) }))
 
+/** Ordered is set when the purchase order is sent; PPC marks Received. Delayed is derived (quality.ts deliveryStage). */
+export const DELIVERY_STATUSES = ['Not ordered', 'Ordered', 'Received'] as const
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number]
 export interface VendorFlow {
   selectedVendorCodes: string[]; rfqSubject: string; rfqBody: string; rfqSentAt?: string
   rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]
-  winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string; poNumber?: string
+  winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: DeliveryStatus; poNumber?: string
+  /** Server-owned: the India day PPC marked the order Received; cleared when it moves back. */
+  receivedDate?: string
+  /** PPC's revised expected day (YYYY-MM-DD) after the vendor warned of a delay; the winning quote keeps the agreed day. */
+  revisedDate?: string
   /** Server-set when the winner changes; drives the "order not sent" reminder. */
   winnerChosenAt?: string
   /** 'Direct' orders one vendor at an agreed price without RFQs; absent means the RFQ flow. */
@@ -207,15 +246,30 @@ export interface VendorFlow {
   orderQty?: number
   /** Server-owned: set on a fresh order cycle that replaces rejected pieces. */
   reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
+  /** Server-owned: PPC asked the Director to cancel this chosen vendor or open PO; cleared on cancel or dismiss, dropped once Received. */
+  cancelRequest?: { at: string; by: string; byId: string; reason: string }
 }
 export interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
 /** Shape of PartRecord.ppc. `vendorHistory` is server-owned and survives every sheet save. */
 export interface PpcFlow { route: 'Unassigned' | 'In-house' | 'Vendor'; vendor?: VendorFlow; material?: MaterialFlow; vendorHistory?: ArchivedOrder[] }
-/** Keys of the vendor flow only the server sets: mail actions, and Quality re-orders. */
-const SERVER_FLOW_KEYS = ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber'] as const
+/** Keys of the vendor flow only the server sets: mail actions, the receiving day, PPC's cancellation request, and Quality re-orders. */
+const SERVER_FLOW_KEYS = ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber', 'receivedDate', 'cancelRequest'] as const
 const QUALITY_FLOW_KEYS = ['orderQty', 'reorder'] as const
 export const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
 const defaultMaterial = (): MaterialFlow => ({ supplier: '', price: '', orderDate: '', expectedDate: '', status: 'Needed', assignedMachinist: '' })
+
+/** Once a vendor is chosen (an RFQ winner or a direct order's vendor), PPC keeps it; only the Director cancels. */
+export const CHOSEN_VENDOR_LOCK = 'Chosen vendor — only the Director can cancel.'
+/**
+ * Why PPC can no longer change the part's route, or null; the client's routeLockReason says the same.
+ * An order the Director cancelled frees the route, so PPC may start over in-house.
+ */
+export function routeLockReason(part: PartRecord): string | null {
+  if (hasLiveLots(part)) return 'Quality has inspection records for this part, so the route can no longer change.'
+  if (vendorHistoryOf(part).some((order) => order.reason !== 'Cancelled')) return 'An earlier order of this part was re-ordered, so the route can no longer change.'
+  const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
+  return flow?.winningVendorCode || flow?.orderSentAt ? CHOSEN_VENDOR_LOCK : null
+}
 
 /**
  * `machinists` is the roster; when given, a newly assigned Mechanist must be an active member.
@@ -227,12 +281,31 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
   return history.length ? { ...result, ppc: { ...result.ppc, vendorHistory: history } } : result
 }
 
+// What a sheet save may carry, so nothing unknown is stored. A key not listed is still accepted when it is
+// stored unchanged on the part, so records written by earlier versions stay saveable.
+const PPC_KEYS = ['route', 'vendor', 'material', 'vendorHistory']
+const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'reorder', 'cancelRequest']
+const QUOTE_KEYS = ['vendorCode', 'price', 'expectedDate']
+const MATERIAL_KEYS = ['supplier', 'price', 'orderDate', 'expectedDate', 'status', 'assignedMachinist']
+const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+function onlyKnownKeys(partNo: string, value: Record<string, unknown>, allowed: readonly string[], stored?: unknown) {
+  const unknown = Object.keys(value).find((key) => !allowed.includes(key) && !same(value[key], record(stored)?.[key]))
+  if (unknown) throw new DomainError('invalid', `${partNo}: "${unknown}" is not a field of the PPC sheet.`)
+}
+/** Throws the input standard's message for one part, naming the part. */
+const check = (partNo: string, message: string | undefined) => { if (message) throw new DomainError('invalid', `${partNo}: ${message}`) }
+const optionalText = (value: unknown) => value === undefined || value === null ? '' : value
+const isText = (value: unknown): value is string => typeof value === 'string'
+
 function planning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[]): PartRecord {
-  const route = proposed.ppc?.route
+  const submittedPpc = record(proposed.ppc)
+  if (!submittedPpc) throw new DomainError('invalid', `${before.partNo}: the PPC details are missing.`)
+  onlyKnownKeys(before.partNo, submittedPpc, PPC_KEYS, before.ppc)
+  const route = submittedPpc.route
   if (!['Unassigned', 'In-house', 'Vendor'].includes(String(route))) throw new DomainError('invalid', 'Choose Unassigned, In-house, or Vendor.')
   if (before.ppc.route !== route) {
-    if (hasLiveLots(before) || vendorHistoryOf(before).length) throw new DomainError('conflict', `Quality has inspection records for ${before.partNo}, so the route can no longer change.`)
-    if ((before.ppc.vendor as VendorFlow | undefined)?.orderSentAt) throw new DomainError('conflict', 'The purchase order was sent, so the route can no longer change.')
+    const lock = routeLockReason(before)
+    if (lock) throw new DomainError('conflict', `${before.partNo}: ${lock}`)
     const ppc = route === 'Vendor' ? { route, vendor: defaultVendor() } : route === 'In-house' ? { route, material: defaultMaterial() } : { route: 'Unassigned' }
     const candidate = route === 'Vendor' ? { route, vendor: proposed.ppc.vendor ?? defaultVendor() } : route === 'In-house' ? { route, material: proposed.ppc.material ?? defaultMaterial() } : ppc
     // Validate against a clean route so old actions are cleared but newly entered fields survive.
@@ -240,12 +313,22 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
   }
   if (route === 'Vendor') {
     const old = before.ppc.vendor as VendorFlow | undefined
-    const submitted = proposed.ppc.vendor as VendorFlow | undefined
+    const submitted = record(proposed.ppc.vendor) as VendorFlow | undefined
     if (!submitted || !Array.isArray(submitted.selectedVendorCodes) || !Array.isArray(submitted.quotes)) throw new DomainError('invalid', 'Vendor route details are missing.')
+    onlyKnownKeys(before.partNo, submitted as unknown as Record<string, unknown>, VENDOR_KEYS, old)
+    if (!submitted.selectedVendorCodes.every((code) => isText(code) && code.length <= 40)) throw new DomainError('invalid', 'Choose vendors from the directory.')
+    for (const [field, label, max] of [['rfqSubject', 'RFQ subject', 200], ['rfqBody', 'RFQ message', 2000]] as const) {
+      const value = optionalText(submitted[field])
+      if (!isText(value)) throw new DomainError('invalid', `${before.partNo}: ${label} must be text.`)
+      if (!same(value, optionalText(old?.[field]))) check(before.partNo, field === 'rfqSubject' ? lineIssue(label, value, { max }) : textIssue(label, value, { max }))
+    }
     const sourcing = submitted.sourcing ?? 'RFQ'
     if (sourcing !== 'RFQ' && sourcing !== 'Direct') throw new DomainError('invalid', 'Choose RFQ or Direct order.')
     const previous = old?.sourcing ?? 'RFQ'
     if (sourcing !== previous && old?.orderSentAt) throw new DomainError('forbidden', 'The sent purchase order is final.')
+    // The chosen vendor stays until the Director cancels it; its price and date may still be completed before the PO.
+    const chosen = old?.winningVendorCode
+    if (chosen && sourcing !== previous) throw new DomainError('forbidden', `${before.partNo}: ${CHOSEN_VENDOR_LOCK}`)
     const direct = sourcing === 'Direct'
     // A direct order may follow RFQs (their record stays). Going back to quotations drops the agreed price
     // and brings back every vendor who already had the RFQ.
@@ -261,41 +344,95 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     const added = codes.filter((code) => !old?.selectedVendorCodes?.includes(code))
     if (added.some((code) => !vendorActive(vendors.find((vendor) => vendor.code === code)))) throw new DomainError('invalid', 'This vendor was deleted. Choose an active vendor.')
     if (!direct && asked.some((code) => !codes.includes(code))) throw new DomainError('invalid', 'A vendor who received the RFQ cannot be removed from this route.')
-    for (const key of SERVER_FLOW_KEYS) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server mail action.`)
+    if (flow.winningVendorCode !== undefined && !isText(flow.winningVendorCode)) throw new DomainError('invalid', 'Choose the winning vendor from the RFQ recipients.')
+    for (const key of SERVER_FLOW_KEYS) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server.`)
     for (const key of QUALITY_FLOW_KEYS) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by Quality returns.`)
-    if (old?.orderSentAt && (!same(flow.quotes, old.quotes) || flow.winningVendorCode !== old.winningVendorCode)) throw new DomainError('forbidden', 'The sent purchase order is final.')
+    // Prices and dates are checked as the input standard says when they are new or changed; a value stored
+    // earlier is kept as it is, so an old record never makes the part unsaveable.
+    const quoted = new Set<string>()
+    const quotes = flow.quotes.map((raw) => {
+      const quote = record(raw)
+      if (!quote || !isText(quote.vendorCode) || !isText(optionalText(quote.price)) || !isText(optionalText(quote.expectedDate))) throw new DomainError('invalid', `${before.partNo}: a quotation is incomplete.`)
+      const stored = old?.quotes?.find((item) => item.vendorCode === quote.vendorCode)
+      onlyKnownKeys(before.partNo, quote, QUOTE_KEYS, stored)
+      if (quoted.has(quote.vendorCode)) throw new DomainError('invalid', `${before.partNo}: a vendor has one quotation.`)
+      quoted.add(quote.vendorCode)
+      if (stored && same(quote, stored)) return stored
+      const price = String(optionalText(quote.price)).trim(), expectedDate = String(optionalText(quote.expectedDate)).trim()
+      if (price && price !== (stored?.price ?? '').trim()) check(before.partNo, moneyIssue(price, { label: 'Unit price' }))
+      if (expectedDate && expectedDate !== (stored?.expectedDate ?? '').trim()) check(before.partNo, dueDayIssue(expectedDate, 'Delivery date'))
+      return { ...quote, vendorCode: quote.vendorCode, price, expectedDate } as VendorFlow['quotes'][number]
+    })
+    flow.quotes = quotes
+    // After a direct order is sent, its unit price may still be filled in (or corrected, with a reason); it is internal and never re-sent.
+    const terms = (items: VendorFlow['quotes']) => direct ? items.map((quote) => quote.vendorCode === old?.winningVendorCode ? { ...quote, price: '' } : quote) : items
+    if (old?.orderSentAt && (!same(terms(flow.quotes), terms(old.quotes)) || flow.winningVendorCode !== old.winningVendorCode)) throw new DomainError('forbidden', 'The sent purchase order is final.')
     for (const quote of flow.quotes) {
       if (!codes.includes(quote.vendorCode)) throw new DomainError('invalid', direct ? 'A direct-order price belongs to the chosen vendor.' : 'A quotation needs a vendor who received the RFQ.')
       if (!direct && !flow.rfqSentTo?.[quote.vendorCode]) throw new DomainError('invalid', 'A quotation needs a vendor who received the RFQ.')
-      if (quote.price && (!Number.isFinite(Number(quote.price)) || Number(quote.price) < 0)) throw new DomainError('invalid', 'Quotation price must be non-negative.')
-      if (quote.expectedDate && !/^\d{4}-\d{2}-\d{2}$/.test(quote.expectedDate)) throw new DomainError('invalid', 'Quotation delivery date is invalid.')
     }
-    // A direct order's vendor wins as soon as its price is agreed; the server decides, not the client.
-    if (direct && !old?.orderSentAt) flow.winningVendorCode = codes[0] && flow.quotes.some((quote) => quote.vendorCode === codes[0] && quote.price) ? codes[0] : undefined
-    if (flow.winningVendorCode && (!codes.includes(flow.winningVendorCode) || !flow.quotes.some((quote) => quote.vendorCode === flow.winningVendorCode && quote.price))) throw new DomainError('invalid', 'The winning vendor needs a recorded price.')
+    // A direct order's vendor wins as soon as it is chosen, priced or not; the server decides, not the client.
+    if (direct && !old?.orderSentAt) flow.winningVendorCode = codes[0] || undefined
+    if (chosen && (flow.winningVendorCode !== chosen || !codes.includes(chosen))) throw new DomainError('forbidden', `${before.partNo}: ${CHOSEN_VENDOR_LOCK}`)
+    if (flow.winningVendorCode && (!codes.includes(flow.winningVendorCode) || (!direct && !flow.quotes.some((quote) => quote.vendorCode === flow.winningVendorCode && quote.price)))) throw new DomainError('invalid', 'The winning vendor needs a recorded price.')
+    if (!DELIVERY_STATUSES.includes(flow.deliveryStatus)) throw new DomainError('invalid', 'Invalid delivery status.')
     if (!old?.orderSentAt && flow.deliveryStatus !== 'Not ordered') throw new DomainError('invalid', 'Delivery tracking begins after the order is sent.')
-    if (!['Not ordered', 'Ordered', 'In transit', 'Delayed', 'Delivered'].includes(flow.deliveryStatus)) throw new DomainError('invalid', 'Invalid delivery status.')
-    const { winnerChosenAt: _submitted, winningVendorCode, sourcing: _sourcing, ...vendor } = flow
+    if (old?.orderSentAt && flow.deliveryStatus === 'Not ordered') throw new DomainError('invalid', 'A sent purchase order is Ordered or Received.')
+    // The vendor's revised day belongs to a sent order; once the parts are received it no longer changes.
+    if (flow.revisedDate !== undefined && flow.revisedDate !== null && !isText(flow.revisedDate)) throw new DomainError('invalid', 'Revised date must be a real date.')
+    const revisedDate = flow.revisedDate?.trim() || undefined
+    if (revisedDate !== (old?.revisedDate || undefined)) {
+      if (revisedDate) check(before.partNo, dayIssue(revisedDate, 'Revised date'))
+      if (!old?.orderSentAt) throw new DomainError('invalid', 'A revised date follows a sent purchase order.')
+      if (old.deliveryStatus === 'Received' && flow.deliveryStatus === 'Received') throw new DomainError('forbidden', 'The parts were received, so the date is final.')
+      if (revisedDate) {
+        check(before.partNo, dueDayIssue(revisedDate, 'Revised date'))
+        if (old.orderDate && revisedDate < old.orderDate) check(before.partNo, `Revised date cannot be before the order date (${old.orderDate}).`)
+      }
+    }
+    // Received is stamped with the India day PPC records it; moving back clears it.
+    const receivedDate = flow.deliveryStatus !== 'Received' ? undefined : old?.deliveryStatus === 'Received' ? old.receivedDate : istDay(new Date())
+    // A request to cancel an order ends once its parts are received.
+    const cancelRequest = flow.deliveryStatus === 'Received' ? undefined : old?.cancelRequest
+    const { winnerChosenAt: _submitted, winningVendorCode, sourcing: _sourcing, revisedDate: _revised, receivedDate: _received, cancelRequest: _request, ...vendor } = flow
     const chosenAt = !winningVendorCode ? undefined : winningVendorCode === old?.winningVendorCode ? old?.winnerChosenAt : new Date().toISOString()
-    return { ...proposed, ppc: { route, vendor: { ...vendor, selectedVendorCodes: codes, ...(winningVendorCode ? { winningVendorCode } : {}), ...(direct ? { sourcing } : {}), ...(chosenAt ? { winnerChosenAt: chosenAt } : {}) } } }
+    return { ...proposed, ppc: { route, vendor: { ...vendor, selectedVendorCodes: codes, ...(winningVendorCode ? { winningVendorCode } : {}), ...(direct ? { sourcing } : {}), ...(chosenAt ? { winnerChosenAt: chosenAt } : {}), ...(revisedDate ? { revisedDate } : {}), ...(receivedDate ? { receivedDate } : {}), ...(cancelRequest ? { cancelRequest } : {}) } } }
   }
   if (route === 'In-house') {
-    const material = proposed.ppc.material as MaterialFlow | undefined
+    const material = record(proposed.ppc.material) as MaterialFlow | undefined
     if (!material || !['Needed', 'Ordered', 'Received'].includes(material.status)) throw new DomainError('invalid', 'Invalid raw-material status.')
-    if (material.assignedMachinist && material.status !== 'Received') throw new DomainError('invalid', 'Receive raw material before assigning a Mechanist.')
-    const previous = (before.ppc.material as MaterialFlow | undefined)?.assignedMachinist
-    if (machinists && material.assignedMachinist && material.assignedMachinist !== previous && !machinists.some((person) => !person.removedAt && person.name === material.assignedMachinist)) throw new DomainError('invalid', 'Choose a Mechanist from the machinist roster.')
-    if (material.price && (!Number.isFinite(Number(material.price)) || Number(material.price) < 0)) throw new DomainError('invalid', 'Raw-material price must be non-negative.')
-    for (const date of [material.orderDate, material.expectedDate]) if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new DomainError('invalid', 'Raw-material date is invalid.')
-    return { ...proposed, ppc: { route, material } }
+    const stored = before.ppc.material as MaterialFlow | undefined
+    onlyKnownKeys(before.partNo, material as unknown as Record<string, unknown>, MATERIAL_KEYS, stored)
+    const text = (key: Exclude<keyof MaterialFlow, 'status'>) => {
+      const value = optionalText(material[key])
+      if (!isText(value)) throw new DomainError('invalid', `${before.partNo}: raw-material details must be text.`)
+      return { value, changed: !same(value, optionalText(stored?.[key])) }
+    }
+    const supplier = text('supplier'), price = text('price'), orderDate = text('orderDate'), expectedDate = text('expectedDate'), assigned = text('assignedMachinist')
+    if (assigned.value && material.status !== 'Received') throw new DomainError('invalid', 'Receive raw material before assigning a Mechanist.')
+    const previous = stored?.assignedMachinist
+    if (machinists && assigned.value && assigned.value !== previous && !machinists.some((person) => !person.removedAt && person.name === assigned.value)) throw new DomainError('invalid', 'Choose a Mechanist from the machinist roster.')
+    if (supplier.changed) check(before.partNo, lineIssue('Material supplier', supplier.value, { max: LIMITS.name }))
+    if (price.changed && price.value.trim()) check(before.partNo, moneyIssue(price.value, { label: 'Material price' }))
+    if (orderDate.changed && orderDate.value.trim()) check(before.partNo, dayIssue(orderDate.value.trim(), 'Material order date'))
+    if (expectedDate.changed && expectedDate.value.trim()) {
+      check(before.partNo, dueDayIssue(expectedDate.value.trim(), 'Material expected date'))
+      if (orderDate.value.trim() && expectedDate.value.trim() < orderDate.value.trim()) check(before.partNo, 'Material expected date cannot be before the order date.')
+    }
+    const cleaned: MaterialFlow = {
+      ...material,
+      supplier: supplier.changed ? cleanLine(supplier.value) : supplier.value,
+      price: price.value.trim(), orderDate: orderDate.value.trim(), expectedDate: expectedDate.value.trim(), status: material.status, assignedMachinist: assigned.value,
+    }
+    return { ...proposed, ppc: { route, material: cleaned } }
   }
   return { ...proposed, ppc: { route: 'Unassigned' } }
 }
 
 /**
- * Quality's "parts delivered" notice for one machine and IST day lists the parts with pieces delivered
- * today that are still delivered; each change refreshes it, and withdrawing the last one closes it.
- * Pieces Assembly sent back are not deliveries: they have their own "assembly issue" notice.
+ * Quality's "parts received" notice for one machine and IST day lists the parts with pieces received
+ * today that are still received; each change refreshes it, and withdrawing the last one closes it.
+ * Pieces Assembly sent back are not receipts: they have their own "assembly issue" notice.
  */
 export async function syncDeliveredNotice(client: pg.PoolClient, state: WorkflowState, machineCode: string, now = new Date()) {
   const machine = state.machines.find((item) => item.code === machineCode && item.status === 'Active')
@@ -307,10 +444,35 @@ export async function syncDeliveredNotice(client: pg.PoolClient, state: Workflow
   else await resolveNotices(client, notice.dedupeKey!)
 }
 
-/** PPC and quotation sheet saves on an order's parts; the Designer saves model parts (design.ts saveDesignParts). */
+/** Vendor-flow fields the quotation sheet owns (quotations:write); every other PPC field is planning (parts.planning:write). */
+const QUOTE_TERMS = ['sourcing', 'selectedVendorCodes', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'rfqSubject', 'rfqBody'] as const
+function changedAreas(before: PartRecord, after: PartRecord) {
+  const terms = (part: PartRecord) => part.ppc.route === 'Vendor' ? Object.fromEntries(QUOTE_TERMS.map((key) => [key, record(part.ppc.vendor)?.[key]])) : {}
+  const rest = (part: PartRecord) => ({ ...part.ppc, vendor: part.ppc.vendor && Object.fromEntries(Object.entries(part.ppc.vendor).filter(([key]) => !(QUOTE_TERMS as readonly string[]).includes(key))) })
+  return { quotation: before.ppc.route === after.ppc.route && !same(terms(before), terms(after)), planning: !same(rest(before), rest(after)) }
+}
+
+/** Parts in a vendor email being handed to the mail service right now (or whose send was cut off): their terms wait for its outcome. */
+async function partsBeingSent(client: pg.PoolClient) {
+  const ids = new Set<string>()
+  for (const kind of ['RFQ', 'ORDER']) {
+    const { rows } = await client.query<{ status: string; data: { lines?: { partId: string }[] } }>("select * from workflow_mail_dispatches where kind=$1 and status in ('sending')", [kind])
+    for (const row of rows) if (row.status === 'sending') for (const line of row.data.lines ?? []) ids.add(line.partId)
+  }
+  return ids
+}
+
+/**
+ * PPC and quotation sheet saves on an order's parts; the Designer saves model parts (design.ts saveDesignParts).
+ * Only an Active order's parts change. Vendors, quotations and the winner need quotations:write; the route,
+ * raw material and receiving need parts.planning:write.
+ */
 export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet: 'PPC' | 'Quotation'; parts: PartRecord[]; reason: string }) {
-  if (!auth.permissions.includes('parts.planning:write')) throw new DomainError('forbidden', 'Missing permission: parts.planning:write.')
-  const reason = input.reason.trim()
+  const permission = input.sheet === 'Quotation' ? 'quotations:write' : 'parts.planning:write'
+  if (!auth.permissions.includes(permission)) throw new DomainError('forbidden', `Missing permission: ${permission}.`)
+  // A reason is checked whenever one is given, and stored cleaned.
+  if (input.reason.trim()) { const problem = reasonIssue(input.reason); if (problem) throw new DomainError('invalid', problem) }
+  const reason = cleanLine(input.reason)
   if (!input.parts.length || input.parts.length > 500) throw new DomainError('invalid', 'Save between 1 and 500 parts.')
   return withLockedState(pool, async (state, _, client) => {
     const parts = [...state.parts]
@@ -319,19 +481,21 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
     const batchId = randomUUID()
     // Machines where a save handed pieces to Quality or withdrew them.
     const deliveries = new Set<string>()
+    let sending: Set<string> | undefined
     for (const proposed of input.parts) {
       const index = parts.findIndex((part) => part.id === proposed.id)
       if (index < 0) throw new DomainError('not_found', `Part ${proposed.id} no longer exists.`)
       const before = parts[index]
       if ((proposed.revision ?? 0) !== (before.revision ?? 0)) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
       if (proposed.id !== before.id || proposed.machineCode !== before.machineCode || proposed.kind !== before.kind) throw new DomainError('invalid', 'A part cannot move between machines or lists.')
+      assertOrderActive(state, before.machineCode)
       // A view-only user round-trips public metadata; hidden Drive IDs remain server-owned.
       const visible = withoutPdfDownloads(before, auth)
       if (DESIGN_FIELDS.some((field) => !same(proposed[field], visible[field]) && !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'PPC cannot edit Designer fields.')
       if (before.kind !== 'MFG' || !before.drawing) throw new DomainError('forbidden', 'PPC can update only MFG parts with drawings.')
       const planning = { ...before, ppc: structuredClone(proposed.ppc) }
-      if (!auth.permissions.includes('drawings:download') && before.ppc.route === 'Vendor' && planning.ppc.route === 'Vendor') {
-        const stored = before.ppc.vendor as VendorFlow | undefined, submitted = planning.ppc.vendor as VendorFlow | undefined
+      if (!auth.permissions.includes('drawings:download') && before.ppc.route === 'Vendor' && planning.ppc?.route === 'Vendor') {
+        const stored = before.ppc.vendor as VendorFlow | undefined, submitted = record(planning.ppc.vendor) as VendorFlow | undefined
         // Saving an unrelated cell must not replace hidden links in custom RFQ wording.
         for (const field of ['rfqBody', 'rfqSubject'] as const) if (stored && submitted && same(submitted[field], withoutPdfDownloads(stored[field], auth))) submitted[field] = stored[field]
       }
@@ -339,10 +503,17 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       validatePart(candidate, parts, proposed.id)
       const changes = fieldChanges(before, candidate)
       if (!changes.length) continue
+      const areas = changedAreas(before, candidate)
+      for (const [changed, needed] of [[areas.quotation, 'quotations:write'], [areas.planning, 'parts.planning:write']] as const) {
+        if (changed && !auth.permissions.includes(needed)) throw new DomainError('forbidden', `Missing permission: ${needed}.`)
+      }
+      // A sheet save never changes terms an email is carrying to a vendor at this moment.
+      sending ??= await partsBeingSent(client)
+      if (sending.has(before.id)) throw new DomainError('conflict', `An email with ${before.partNo} is being sent, or its delivery is uncertain. Wait for the result, or settle it after checking the sending mailbox, then save again.`)
       const corrections = partCorrections(before, candidate)
       if (corrections.length && !reason) throw new DomainError('invalid', `Enter a reason before correcting ${corrections[0]} on ${before.partNo}.`)
       const at = new Date().toISOString()
-      // Delivered hands the pieces to Quality as a lot; undoing it withdraws an uninspected lot.
+      // Received hands the pieces to Quality as a lot; undoing it withdraws an uninspected lot.
       const delivery = applyDelivery(before, candidate, { id: auth.userId, name: auth.displayName }, at, reason)
       if (delivery.created || delivery.voided) deliveries.add(before.machineCode)
       const after = { ...delivery.part, revision: (before.revision ?? 0) + 1 }

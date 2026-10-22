@@ -1,0 +1,53 @@
+import { dayLabel, istToday, validDay } from './days'
+import type { DeliveryStatus, ReturnStatus, ReworkBatch, VendorFlow } from './types'
+
+// Receiving a vendor order, as the server works it out: PPC marks it Received; one not received by the
+// end of its due day is Delayed from the next India day. Delayed is never stored.
+
+/** Where a vendor order stands: the stored status, with Delayed worked out from the due day. */
+export type DeliveryStage = DeliveryStatus | 'Delayed'
+
+type ReceiptFlow = Pick<VendorFlow, 'deliveryStatus' | 'revisedDate' | 'quotes' | 'winningVendorCode'>
+
+/** The day agreed with the vendor: the winning quote's delivery date. */
+export const agreedDue = (flow: Pick<VendorFlow, 'quotes' | 'winningVendorCode'>) =>
+  validDay(flow.quotes.find((quote) => quote.vendorCode === flow.winningVendorCode)?.expectedDate)
+
+/** The day the order is due: PPC's revised day once the vendor warned of a delay, else the agreed day. */
+export const effectiveDue = (flow: Omit<ReceiptFlow, 'deliveryStatus'>) => validDay(flow.revisedDate) ?? agreedDue(flow)
+
+const withYear = (day: string) => `${dayLabel(day)} ${day.slice(0, 4)}`
+/**
+ * The days an order's lines are due, earliest to latest, and how they read: "12 Nov" for one day, "12–21 Nov"
+ * within a month, "28 Oct – 3 Nov" across months, "28 Dec 2026 – 3 Jan 2027" across years. Undefined when no
+ * line has a due day.
+ */
+export function dueRange(flows: Omit<ReceiptFlow, 'deliveryStatus'>[]) {
+  const days = flows.map(effectiveDue).filter((day): day is string => !!day).sort()
+  if (!days.length) return undefined
+  const from = days[0], to = days[days.length - 1]
+  const label = from === to ? dayLabel(from) : from.slice(0, 7) === to.slice(0, 7) ? `${Number(from.slice(8))}–${dayLabel(to)}`
+    : from.slice(0, 4) === to.slice(0, 4) ? `${dayLabel(from)} – ${dayLabel(to)}` : `${withYear(from)} – ${withYear(to)}`
+  return { from, to, label }
+}
+
+export function deliveryStage(flow: ReceiptFlow, today = istToday()): DeliveryStage {
+  if (flow.deliveryStatus !== 'Ordered') return flow.deliveryStatus
+  const due = effectiveDue(flow)
+  return due && today > due ? 'Delayed' : 'Ordered'
+}
+
+// Rework at a vendor follows the same rules: PPC marks it Received, and it is Delayed from the India day
+// after the day it is due back.
+
+export type ReturnStage = ReturnStatus | 'Delayed'
+type ReworkDates = Pick<ReworkBatch, 'expectedDate' | 'revisedDate'>
+
+/** The day reworked pieces are due back: PPC's revised day once the vendor warned of a delay, else the expected day. */
+export const reworkDue = (batch: ReworkDates) => validDay(batch.revisedDate) ?? validDay(batch.expectedDate)
+
+export function reworkStage(batch: ReworkDates & Pick<ReworkBatch, 'status'>, today = istToday()): ReturnStage {
+  if (batch.status === 'Received') return 'Received'
+  const due = reworkDue(batch)
+  return due && today > due ? 'Delayed' : 'At vendor'
+}

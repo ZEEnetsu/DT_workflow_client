@@ -78,7 +78,7 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('Quality inspection')
     expect(page).toContain('aria-label="Loading quality board"')
     expect(page).not.toContain('Loading workspace')
-    expect(page).not.toContain('Select order')
+    expect(page).not.toContain('Change batch')
     expect(page).not.toContain('href="/designer"')
     expect(renderRoute('/quality', profile)).toContain('Access denied')
     expect(page).not.toContain('title="Assembly"')
@@ -92,7 +92,7 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('aria-label="Loading assembly board"')
     expect(page).not.toContain('aria-label="Empty workspace"')
     expect(page).not.toContain('Loading workspace')
-    expect(page).not.toContain('Select order')
+    expect(page).not.toContain('Change batch')
     expect(page).not.toContain('href="/quality"')
     expect(page).not.toContain('href="/designer"')
     // The role alone opens nothing: the page and its link follow the permission.
@@ -111,12 +111,12 @@ describe('role routes and visible controls', () => {
     expect(designer).toContain('Upload PDF for 5069-001-003')
     expect(designer).toContain('Upload STEP for 5069-001-001')
     expect(designer).toContain('5069-001')
-    expect(designer).toContain('Select order')
+    expect(designer).toContain('Change batch')
     expect(ppc).toContain('View PDF')
-    // Planning routes parts; delivery tracking moved to Deliveries.
+    // Planning routes parts; receiving vendor orders is on Receiving.
     expect(ppc).toContain('>Next step</th>')
     expect(ppc).not.toContain('Vendor unit price')
-    expect(renderRoute('/ppc/deliveries')).toContain('Delivery status')
+    expect(renderRoute('/ppc/receiving')).toContain('>Receiving date</th>')
     expect(ppc).not.toContain('Upload MFG list')
     expect(ppc).not.toContain('STEP file</th>')
     expect(ppc).not.toContain('Hardening</th>')
@@ -185,7 +185,7 @@ describe('role routes and visible controls', () => {
     expect(flat).not.toContain('aria-controls="ppc-nav"')
     expect(flat).not.toContain('>WORKSPACES<')
     expect([...flat.matchAll(/role="group" aria-label="([^"]+)"/g)].map((match) => match[1])).toEqual(['Plan', 'Source', 'Receive', 'Quality', 'Directory'])
-    const order = ['/ppc"', '/ppc/quotations"', '/ppc/orders"', '/ppc/deliveries"', '/ppc/machining"', '/ppc/quality-returns"', '/ppc/vendors"', '/ppc/machinists"'].map((href) => flat.indexOf(`href="${href}`))
+    const order = ['/ppc"', '/ppc/quotations"', '/ppc/orders"', '/ppc/receiving"', '/ppc/machining"', '/ppc/quality-returns"', '/ppc/vendors"', '/ppc/machinists"'].map((href) => flat.indexOf(`href="${href}`))
     expect(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1]))).toBe(true)
     // Breadcrumb: Workspace › PPC › Source › Get quotation.
     expect(flat).toMatch(/<span>PPC<\/span>.*<span>Source<\/span>.*<strong aria-current="page">Get quotation<\/strong>/)
@@ -199,25 +199,32 @@ describe('role routes and visible controls', () => {
     expect([...grouped.matchAll(/role="group" aria-label="([^"]+)"/g)].map((match) => match[1])).toEqual(['Plan', 'Source', 'Receive', 'Directory'])
   })
 
-  it('tracks sent purchase orders on Deliveries, grouped by PO, and flags late ones in the menu', () => {
+  it('tracks sent purchase orders on Receiving, grouped by PO, and flags delayed ones in the menu', () => {
     const seed = createSeedState()
-    const sent = (id: string, expectedDate: string, deliveryStatus: 'Ordered' | 'In transit' | 'Delivered') => (part: AppState['parts'][number]) => part.id === id
+    const sent = (id: string, expectedDate: string, deliveryStatus: 'Ordered' | 'Received') => (part: AppState['parts'][number]) => part.id === id
       ? { ...part, ppc: { route: 'Vendor' as const, vendor: { ...defaultVendorFlow(), sourcing: 'Direct' as const, selectedVendorCodes: ['VEN-002'], quotes: [{ vendorCode: 'VEN-002', price: '5200', expectedDate }], winningVendorCode: 'VEN-002', orderSentAt: '2026-10-01T05:00:00.000Z', poNumber: 'PO-26-00011', orderDate: '2026-10-01', deliveryStatus } } }
       : part
-    const state = { ...seed, parts: seed.parts.map(sent('mfg-05', '2026-10-05', 'In transit')).map(sent('mfg-04', '2099-01-20', 'Ordered')) }
-    const page = renderRoute('/ppc/deliveries?part=mfg-05', profile, state)
+    const state = { ...seed, parts: seed.parts.map(sent('mfg-05', '2026-10-05', 'Ordered')).map(sent('mfg-04', '2099-01-20', 'Ordered')) }
+    const page = renderRoute('/ppc/receiving?part=mfg-05', profile, state)
     expect(page).toContain('PPC / RECEIVE / 5069')
     expect(page).toContain('PO-26-00011')
     expect(page).toContain('Meridian Toolcraft')
-    expect(page).toContain('0 of 2 delivered')
+    expect(page).toContain('0 of 2 received')
     expect(page).toMatch(/d late</)
+    // Order Date, Due Date, Status, Receiving Date: the order date is read-only, the due date and status are sheet cells.
+    expect(page).toMatch(/>Order date<\/th>.*>Due date<\/th>.*>Status<\/th>.*>Receiving date<\/th>/)
+    expect(page).toContain('1 Oct')
+    expect(page).not.toContain('data-cell="mfg-05::vendor.orderDate"')
+    expect(page).toContain('data-cell="mfg-05::vendor.revisedDate"')
     expect(page).toContain('data-cell="mfg-05::vendor.deliveryStatus"')
+    // Past its due day and not received: Delayed.
+    expect(page).toMatch(/>Delayed<\/span>/)
     // The linked part is highlighted.
     expect(page).toMatch(/data-selected="true" data-part-row="mfg-05"/)
-    // One part is past its agreed day: the Deliveries count is red.
-    const link = page.slice(page.indexOf('href="/ppc/deliveries"'), page.indexOf('</a>', page.indexOf('href="/ppc/deliveries"')))
-    expect(link).toMatch(/bg-\[#d9445a\][^"]*">1<\/span>$/)
-    expect(renderRoute('/ppc/deliveries')).toContain('No purchase orders sent on this machine yet.')
+    // One part is past its due day: the Receiving count is red.
+    const link = page.slice(page.indexOf('href="/ppc/receiving"'), page.indexOf('</a>', page.indexOf('href="/ppc/receiving"')))
+    expect(link).toMatch(/Receiving<\/span><span class="[^"]*bg-\[#d9445a\][^"]*">1<\/span>$/)
+    expect(renderRoute('/ppc/receiving')).toContain('No purchase orders sent on this machine yet.')
   })
 
   it('groups PPC pages under one sidebar menu and adds the quotation sheet', () => {
@@ -264,7 +271,7 @@ describe('PPC quality returns', () => {
   const ledger = { required: 2, ok: 1, awaiting: 0, reworkToConfirm: 0, rejectToConfirm: 1, atVendor: 0, reordered: 0, originalPending: 0, shortfall: 0 }
   const lot = (id: string, extra: Partial<InspectionLot> = {}): InspectionLot => ({ id, round: 1, source: 'Delivery', qty: 2, deliveredAt: at, deliveredBy: 'Rahul Mehta', verdict: { counts: { ok: 1, rework: 0, reject: 1 }, findings: { reject: { defects: ['Dimension'], remark: 'Oversize', photos: [] } }, at, by: 'Quality Lead', byId: 'q' }, ...extra })
   const quality = (lots: InspectionLot[], extra: Partial<PartQuality> = {}): PartQuality => ({ revision: 1, lots, reworks: [], issues: [], ledger, ...extra })
-  const delivered = { ...defaultVendorFlow(), sourcing: 'Direct' as const, selectedVendorCodes: ['VEN-001'], quotes: [{ vendorCode: 'VEN-001', price: '500', expectedDate: '2026-10-10' }], winningVendorCode: 'VEN-001', orderSentAt: at, poNumber: 'PO-26-00002', orderDate: '2026-10-14', deliveryStatus: 'Delivered' as const }
+  const delivered = { ...defaultVendorFlow(), sourcing: 'Direct' as const, selectedVendorCodes: ['VEN-001'], quotes: [{ vendorCode: 'VEN-001', price: '500', expectedDate: '2026-10-10' }], winningVendorCode: 'VEN-001', orderSentAt: at, poNumber: 'PO-26-00002', orderDate: '2026-10-14', deliveryStatus: 'Received' as const }
   // 5069-003-002 waits for PPC, 5070's part has a re-order PPC can start, 5069-003-001 is being re-ordered (1 of 2),
   // and the completed project's return does not count.
   const withReturns = (): AppState => {
@@ -284,8 +291,8 @@ describe('PPC quality returns', () => {
     expect(navLink(page)).toMatch(/>2<\/span>$/)
     expect(page).toContain('<strong aria-current="page">Quality returns</strong>')
     // The page covers every active machine, so the machine picker is not shown there.
-    expect(page).not.toContain('aria-label="Select order"')
-    expect(renderRoute('/ppc', ppc, withReturns())).toContain('aria-label="Select order"')
+    expect(page).not.toContain('Change batch"')
+    expect(renderRoute('/ppc', ppc, withReturns())).toContain('Change batch"')
     // Without the permission there is no link and the page is closed.
     expect(renderRoute('/ppc', profile, withReturns())).not.toContain('href="/ppc/quality-returns"')
     expect(renderRoute('/ppc/quality-returns', profile, withReturns())).toContain('Access denied')
@@ -299,22 +306,23 @@ describe('PPC quality returns', () => {
     expect(planning).toContain('>Quality</th>')
     expect(planning).toContain('OK 1/2')
     expect(planning).toContain('To confirm 1')
-    // Inspected pieces or an archived order fix the route; the cell says why.
-    expect(planning.match(/title="Quality has inspection records for this part, so the route can no longer change\."/g)).toHaveLength(2)
+    // Inspected pieces or a re-ordered order fix the route; the cell says why.
+    expect(planning.match(/title="Quality has inspection records for this part, so the route can no longer change\."/g)).toHaveLength(1)
+    expect(planning.match(/title="An earlier order of this part was re-ordered, so the route can no longer change\."/g)).toHaveLength(1)
   })
 
   it('shows a confirmed rework on Production planning: status, next step and Quality chip follow the return', () => {
     const state = createSeedState()
     const confirmed = lot('l1', { finalizedAt: at, verdict: { counts: { ok: 1, rework: 1, reject: 0 }, findings: { rework: { defects: ['Dimension'], remark: 'Burr', photos: [] } }, at, by: 'Quality Lead', byId: 'q' } })
-    const inTransit = { ...state, parts: state.parts.map((part) => part.id === 'mfg-05' ? { ...part, ppc: { route: 'Vendor' as const, vendor: delivered },
-      quality: quality([confirmed], { reworks: [{ id: 'r1', lotId: 'l1', qty: 1, status: 'In transit', statusAt: at, confirmedAt: at, confirmedBy: 'Rahul Mehta' }], ledger: { ...ledger, rejectToConfirm: 0, atVendor: 1 } }) } : part) }
-    const planning = renderRoute('/ppc', ppc, inTransit)
+    const late = { ...state, parts: state.parts.map((part) => part.id === 'mfg-05' ? { ...part, ppc: { route: 'Vendor' as const, vendor: delivered },
+      quality: quality([confirmed], { reworks: [{ id: 'r1', lotId: 'l1', qty: 1, status: 'At vendor', statusAt: at, expectedDate: '2026-01-05', confirmedAt: at, confirmedBy: 'Rahul Mehta' }], ledger: { ...ledger, rejectToConfirm: 0, atVendor: 1 } }) } : part) }
+    const planning = renderRoute('/ppc', ppc, late)
     const row = planning.slice(planning.indexOf('5069-003-002'), planning.indexOf('</tr>', planning.indexOf('5069-003-002')))
-    // The order itself was delivered, but the part is not done: one piece is back at the vendor, on its way.
-    expect(row).toContain('Rework · In transit</span>')
+    // The order itself was received, but the part is not done: one piece is back at the vendor, past the day it was due back.
+    expect(row).toContain('Rework · Delayed</span>')
     expect(row).toContain('href="/ppc/quality-returns?tab=rework&amp;q=5069-003-002"')
-    expect(row).toContain('Rework 1 · In transit')
-    expect(row).not.toContain('>Delivered</span>')
+    expect(row).toContain('Rework 1 · Delayed')
+    expect(row).not.toContain('>Received</span>')
   })
 
   it('folds each PPC stage, opening the stage of the current page and summing what waits in a folded one', () => {
@@ -326,7 +334,7 @@ describe('PPC quality returns', () => {
     expect(toggle('plan')?.[2]).toMatch(/aria-label="\d+ waiting"/)
     expect(page).toMatch(/id="ppc-stage-plan" class="[^"]*" data-open="false" inert=""/)
     expect(page).toMatch(/id="ppc-stage-quality" class="[^"]*" data-open="true"/)
-    for (const href of ['/ppc', '/ppc/quotations', '/ppc/orders', '/ppc/deliveries', '/ppc/machining', '/ppc/quality-returns', '/ppc/vendors']) expect(page).toContain(`href="${href}"`)
+    for (const href of ['/ppc', '/ppc/quotations', '/ppc/orders', '/ppc/receiving', '/ppc/machining', '/ppc/quality-returns', '/ppc/vendors']) expect(page).toContain(`href="${href}"`)
   })
 
   it('sums up inspection and earlier orders in the Production planning row panel', () => {
@@ -351,10 +359,10 @@ describe('PPC quality returns', () => {
     const first = panel(quality([lot('l9', { verdict: undefined })], { ledger: { ...ledger, ok: 0, rejectToConfirm: 0, awaiting: 2 } }))
     expect(first).toContain('2 pcs waiting for inspection')
     expect(first).not.toContain('href="/ppc/quality-returns?')
-    // A delivered rework return stays on the Rework tab until Quality inspects it.
+    // A received rework return stays on the Rework tab until Quality inspects it.
     const reworked = lot('l8', { finalizedAt: at, verdict: { counts: { ok: 1, rework: 1, reject: 0 }, findings: { rework: { defects: ['Surface finish'], remark: 'Burr', photos: [] } }, at, by: 'Quality Lead', byId: 'q' } })
     const back = panel(quality([reworked, lot('l9', { round: 2, source: 'Rework return', qty: 1, verdict: undefined })], {
-      reworks: [{ id: 'r1', lotId: 'l8', qty: 1, status: 'Delivered', statusAt: at, returnLotId: 'l9', confirmedAt: at, confirmedBy: 'Rahul Mehta' }],
+      reworks: [{ id: 'r1', lotId: 'l8', qty: 1, status: 'Received', statusAt: at, receivedDate: at.slice(0, 10), returnLotId: 'l9', confirmedAt: at, confirmedBy: 'Rahul Mehta' }],
       ledger: { ...ledger, rejectToConfirm: 0, awaiting: 1 },
     }))
     expect(back).toContain('1 pc waiting for inspection')
@@ -391,9 +399,26 @@ describe('models and their orders', () => {
     expect(designer).toContain('(model list)')
     expect(designer).not.toContain('No open orders on this model')
     const ppc = renderRoute('/ppc', profile, withModels())
-    expect(ppc).toContain('aria-label="Select order"')
-    expect(ppc).toContain('MODEL 5069 · ORDER #1')
+    // PPC picks a batch: one line of first serial │ model │ name ×machines, on the picker and in the sidebar.
+    expect(ppc).toContain('aria-label="Batch: 1-BPM5069 │ 5069 │ Bolt Press Machine ×1. Change batch"')
+    expect(ppc).toContain('<span>BATCH</span><strong title="1-BPM5069 │ 5069 │ Bolt Press Machine ×1">1-BPM5069 │ 5069 │ Bolt Press Machine ×1</strong>')
     expect(ppc).not.toContain('(model list)')
+  })
+
+  it('opens "View all batches" for planning, Quality and Assembly accounts, without the picker', () => {
+    const ppc = renderRoute('/batches?back=%2Fppc%2Forders')
+    expect(ppc).toContain('All batches')
+    expect(ppc).toContain('<strong aria-current="page">Batches</strong>')
+    expect(ppc).toContain('href="/ppc/orders"')
+    expect(ppc).not.toContain('Change batch"')
+    const quality: Profile = { user: { ...profile.user, roles: ['quality'] }, permissions: ['quality:read', 'quality:inspect', 'drawings:read'], workspaces: [{ key: 'quality', label: 'Quality', path: '/quality' }], comingSoon: [] }
+    const page = renderRoute('/batches?back=https%3A%2F%2Fevil.example', quality, { ...createSeedState(), parts: [] })
+    expect(page).toContain('All batches')
+    // Only an in-app path is a way back.
+    expect(page).not.toContain('evil.example')
+    expect(page).toContain('href="/quality"')
+    const director: Profile = { ...quality, permissions: ['projects:read'], workspaces: [{ key: 'director', label: 'Director', path: '/director' }] }
+    expect(renderRoute('/batches', director)).toContain('Access denied')
   })
 
   it('tells the Designer that changes to a model without open orders reach future orders only', () => {

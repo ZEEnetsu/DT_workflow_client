@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto'
 import { orderLabel } from '../../../shared/domain/orders.js'
 import { partList, plural, type Notice } from './notice.js'
 
 /** An order of a model (`code` is the order key: 5069, 5069-2), or with `model` the model itself. */
 interface Machine { code: string; name: string; model?: boolean }
+/** A short, fixed-length key part for a list of any length. */
+const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16)
 const label = (machine: Machine) => machine.model ? `Model ${machine.code} · ${machine.name}` : `${orderLabel(machine.code)} · ${machine.name}`
 
 /** Hand-offs: something one role did that is now another role's work. */
@@ -54,10 +57,10 @@ export const handoffs = {
     title: `Purchase order ${poNumber ? `${poNumber} ` : ''}sent to ${vendorName}`, body: `${label(machine)}: ${plural(parts, 'part')} ordered by ${actor}.`,
   }),
 
-  /** One notice per machine per day for Quality; each delivery refreshes the list and marks it unread again. */
+  /** One notice per machine per day for Quality; each receipt refreshes the list and marks it unread again. */
   partsDelivered: (machine: Machine, partNos: string[], day: string): Notice => ({
     role: 'quality', kind: 'update', type: 'parts-delivered', severity: 'info', link: '/quality', machineCode: machine.code, dedupeKey: `parts-delivered:${machine.code}:${day}`,
-    title: `Parts delivered on ${label(machine)}`, body: `${partList(partNos)} delivered today and ready for inspection.`,
+    title: `Parts received on ${label(machine)}`, body: `${partList(partNos)} received today and ready for inspection.`,
   }),
 
   /** Rework or reject pieces that PPC must confirm; refreshed per machine per day. */
@@ -85,20 +88,56 @@ export const handoffs = {
     title: `Assembly raised an issue on ${label(machine)}`, body: `${actor} sent pieces of ${partList(partNos)} back for inspection.`,
   }),
 
-  /** The Designer changed parts whose RFQ or purchase order already went out; one notice per order and day. */
+  /**
+   * The Designer changed parts whose RFQ or purchase order already went out. The notice lists that change's parts;
+   * the same parts changed again on the same day refresh it rather than adding another.
+   */
   orderedPartsChanged: (machine: Machine, partNos: string[], actor: string, day: string): Notice => ({
-    role: 'ppc', kind: 'update', type: 'design-changed', severity: 'warning', link: '/ppc', machineCode: machine.code, dedupeKey: `design-changed:${machine.code}:${day}`,
+    role: 'ppc', kind: 'update', type: 'design-changed', severity: 'warning', link: '/ppc', machineCode: machine.code, dedupeKey: `design-changed:${machine.code}:${day}:${digest([...new Set(partNos)].sort().join(','))}`,
     title: `Design changed on ordered parts of ${label(machine)}`, body: `${actor} changed ${partList(partNos)} after the RFQ or purchase order went out. Check the quantity and drawing with the vendor.`,
+  }),
+
+  /**
+   * PPC asks the Director to cancel a chosen vendor or an open purchase order. Open while the request stands
+   * and the line can still be cancelled: the reminder job rebuilds it and resolves it after that.
+   */
+  cancelRequested: (machine: Machine, line: { partId: string; partNo: string; vendorName: string; poNumber?: string }, request: { by: string; reason: string }): Notice => ({
+    role: 'director', kind: 'reminder', type: 'cancel-requested', severity: 'warning', link: `/director/projects/${machine.code}?line=${line.partId}`, machineCode: machine.code, dedupeKey: `cancel-requested:${line.partId}`,
+    title: `Cancellation requested: ${line.partNo} from ${line.vendorName}`,
+    body: `${label(machine)}${line.poNumber ? ` · ${line.poNumber}` : ''}. ${request.by} asks: ${request.reason}`,
   }),
 
   /** The Director changed how many machines an order builds: PPC's quantities follow, Assembly gets or loses columns. */
   machinesChanged: (machine: Machine, before: number, after: number, shortParts: number, actor: string): Notice[] => (['ppc', 'assembly'] as const).map((role) => ({
-    role, kind: 'update', type: 'machines-changed', severity: role === 'ppc' && shortParts > 0 ? 'warning' : 'info', link: role === 'ppc' ? '/ppc/deliveries' : '/assembly', machineCode: machine.code,
+    role, kind: 'update', type: 'machines-changed', severity: role === 'ppc' && shortParts > 0 ? 'warning' : 'info', link: role === 'ppc' ? '/ppc/receiving' : '/assembly', machineCode: machine.code,
     title: `${label(machine)} now builds ${plural(after, 'machine')}`,
     body: role === 'ppc'
-      ? `${actor} changed the order from ${before} to ${after}. Required quantities follow${shortParts ? `; ${plural(shortParts, 'part')} already ordered ${shortParts === 1 ? 'is' : 'are'} short and need${shortParts === 1 ? 's' : ''} a re-order after delivery` : ''}.`
+      ? `${actor} changed the order from ${before} to ${after}. Required quantities follow${shortParts ? `; ${plural(shortParts, 'part')} already ordered ${shortParts === 1 ? 'is' : 'are'} short and need${shortParts === 1 ? 's' : ''} a re-order once received` : ''}.`
       : `${actor} changed the order from ${before} to ${after} machines.`,
   })),
+
+  /**
+   * The Director cancelled vendor work: a purchase order ('PO'), a chosen vendor ('Winner') or one vendor's RFQ ('RFQ').
+   * PPC re-sources and reads the internal reason; Quality and Assembly only learn the parts come later
+   * (no PO number or price, and Assembly not the vendor either).
+   */
+  orderCancelled: (machine: Machine, cancel: { kind: 'PO' | 'Winner' | 'RFQ'; vendorName: string; poNumber?: string; partNos: string[]; reason: string; actor: string }): Notice[] => {
+    const parts = partList(cancel.partNos)
+    const what = cancel.kind === 'PO' ? `Purchase order ${cancel.poNumber ? `${cancel.poNumber} ` : ''}to ${cancel.vendorName} cancelled` : cancel.kind === 'Winner' ? `${cancel.vendorName} no longer chosen` : `RFQ to ${cancel.vendorName} withdrawn`
+    const next = cancel.kind === 'RFQ' ? 'Other quotations continue.' : 'Start a fresh RFQ, direct order or in-house route.'
+    const later = cancel.kind === 'RFQ' ? 'one quotation request was withdrawn; sourcing continues' : 'their vendor order was cancelled and PPC sources them again, so expect them later'
+    return [
+      { role: 'ppc', kind: 'update', type: 'order-cancelled', severity: 'warning', link: '/ppc/quotations', machineCode: machine.code, title: `${what} on ${label(machine)}`, body: `${cancel.actor} cancelled ${parts}. Reason: ${cancel.reason}. ${next}` },
+      { role: 'quality', kind: 'update', type: 'order-cancelled', severity: 'info', link: '/quality', machineCode: machine.code, title: `Vendor order changed on ${label(machine)}`, body: `${parts} from ${cancel.vendorName}: ${later}.` },
+      { role: 'assembly', kind: 'update', type: 'order-cancelled', severity: 'info', link: '/assembly', machineCode: machine.code, title: `Vendor order changed on ${label(machine)}`, body: `${parts}: ${later}.` },
+    ]
+  },
+
+  /** The Director kept the order PPC asked to cancel. */
+  cancelRequestDeclined: (machine: Machine, partNo: string, actor: string): Notice => ({
+    role: 'ppc', kind: 'update', type: 'cancel-request-declined', severity: 'info', link: '/ppc/orders', machineCode: machine.code,
+    title: 'Cancellation request declined', body: `${label(machine)}: ${actor} kept the vendor order for ${partNo}.`,
+  }),
 
   /** A single-part send leaves no dispatch record to retry, so the failure is reported once. */
   sendFailed: (kind: 'RFQ' | 'ORDER', machineCode: string, partNo: string, vendors: string[], error: string): Notice => ({

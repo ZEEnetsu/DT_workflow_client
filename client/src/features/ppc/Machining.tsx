@@ -5,7 +5,7 @@ import { demoUsers } from "../../data/demo";
 import { istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
 import { assemblyLabel, orderLabel } from "../../domain/orders";
-import { partStatus, requiredPieces } from "../../domain/model";
+import { orderReadOnly, partStatus, requiredPieces } from "../../domain/model";
 import { inMachiningTab, isMachiningRow, MACHINING_TAB_LABEL, MACHINING_TABS, machiningState, ppcParts, type MachiningTab } from "../../domain/ppc-stages";
 import type { Part } from "../../domain/types";
 import { useListFilters, type FilterField } from "../../shared/components/Filters";
@@ -17,7 +17,8 @@ import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
 import { useSheet } from "../../shared/sheet/useSheet";
 import { tw } from "../../shared/styles/classes";
 import { useDemo } from "../../state/store";
-import { ppcColumns } from "./columns";
+import { lockedColumns, ppcColumns } from "./columns";
+import { ReasonHint } from "./ReasonHint";
 import { QualityCell } from "./QualityCell";
 import { DueChip, QueueTabs } from "./stage-ui";
 
@@ -52,7 +53,9 @@ export function MachiningPage() {
   const counts = Object.fromEntries(MACHINING_TABS.map((key) => [key, base.filter((part) => inMachiningTab(stateOf(part), key)).length])) as Record<MachiningTab, number>;
   const groups = groupPartsByAssembly(base.filter((part) => inMachiningTab(stateOf(part), tab)));
 
-  const columns = useMemo(() => ppcColumns(state.machinists ?? []), [state.machinists]);
+  // A completed order's machining is read-only.
+  const closed = orderReadOnly(state.machines, machineCode);
+  const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed), [state.machinists, closed]);
   const materialColumns = useMemo(() => columns.filter((column) => column.key.startsWith("material.")), [columns]);
   const sheet = useSheet({ sheet: "PPC", user: demoUsers.ppc, rows: groups.flatMap((group) => group.parts), columns: materialColumns, allColumns: columns });
   const all = rows.map(stateOf);
@@ -81,7 +84,7 @@ export function MachiningPage() {
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, supplier or machinist" />}
         filters={filters}
         actions={<button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button>}
-        meta={<SelectionHint sheet={sheet}><span><b>{groups.reduce((sum, group) => sum + group.parts.length, 0)}</b> of {rows.length} parts · {groups.length} {groups.length === 1 ? "assembly" : "assemblies"}</span></SelectionHint>}
+        meta={<><SelectionHint sheet={sheet}><span><b>{groups.reduce((sum, group) => sum + group.parts.length, 0)}</b> of {rows.length} parts · {groups.length} {groups.length === 1 ? "assembly" : "assemblies"}</span></SelectionHint>{closed && <StatusBadge tone="neutral">{closed}</StatusBadge>}</>}
       />
       <ScrollableTable>
         <table className={tw("data-table machining-table")} {...sheet.tableProps}>
@@ -118,6 +121,7 @@ export function MachiningPage() {
           ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(""); filters.clear(); setTab("all"); }}>Show all</button></>
           : <>No in-house parts on this machine. Route parts in-house on <Link className={tw("text-link")} to="/ppc">Production planning</Link>.</>}</div>}
       </ScrollableTable>
+      <ReasonHint sheet={sheet} />
       <SheetFooter sheet={sheet} />
     </section>
     {history && <SheetHistoryPanel sheet="PPC" onJump={(partId, field) => { setSearch(""); filters.clear(); setTab("all"); sheet.revealCell(partId, field); }} onClose={() => setHistory(false)} />}

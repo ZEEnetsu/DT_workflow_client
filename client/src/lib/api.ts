@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import type { BatchMailResponse, BatchMailResult, DemoUser, MailResponse, Part, Vendor } from '../domain/types'
+import type { BatchMailResponse, BatchMailResult } from '../domain/types'
 
 export interface MailStatus {
-  state: 'loading' | 'ready' | 'offline'
+  /** 'forbidden': the server answered, but this account may not email vendors. */
+  state: 'loading' | 'ready' | 'offline' | 'forbidden'
   mode?: 'google' | 'preview' | 'simulated'
   redirectTo?: string | null
   /** The Gmail account that actually sends (the account that approved the server's Google token). */
@@ -12,25 +13,39 @@ export interface MailStatus {
 
 const OFFLINE = 'The mail server is not running. Start it with `pnpm dev` in the project folder.'
 
-async function post(path: string, partId: string): Promise<MailResponse> {
+/**
+ * A row's Send goes through the same protected dispatch as Send all pending, so it answers the same way;
+ * `poNumber` is the purchase order that carries the part.
+ */
+export type RowMailResponse = BatchMailResponse & { poNumber?: string }
+
+async function post(path: string, partId: string, requestId: string): Promise<RowMailResponse> {
   let response: Response
   try {
-    response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partId }) })
+    response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partId, requestId }), signal: AbortSignal.timeout(60_000) })
   } catch {
     throw new Error(OFFLINE)
   }
   const body = await response.json().catch(() => null)
   if (!response.ok) throw new Error(body?.error ?? (response.status >= 500 ? OFFLINE : `Mail request failed (${response.status}).`))
-  return body as MailResponse
+  return body as RowMailResponse
 }
 
-export async function sendRfqMail(part: Part, _vendors: Vendor[], _sender: DemoUser): Promise<MailResponse> {
-  return post('/api/mail/rfq', part.id)
+/** `requestId` stays the same when the same send is retried after a lost reply, so the server never sends twice. */
+export async function sendRfqMail(partId: string, requestId: string): Promise<RowMailResponse> {
+  return post('/api/mail/rfq', partId, requestId)
 }
 
 // The server numbers the purchase order and reads price and delivery from the saved quotation.
-export async function sendOrderMail(part: Part): Promise<MailResponse> {
-  return post('/api/mail/order', part.id)
+export async function sendOrderMail(partId: string, requestId: string): Promise<RowMailResponse> {
+  return post('/api/mail/order', partId, requestId)
+}
+
+/** How the server delivered, for the message after a send: nothing while sending normally. */
+export function deliveryNote(response: { mode: BatchMailResponse['mode']; redirectedTo?: string | null }): string {
+  if (response.mode === 'simulated') return ' (simulated: no email left the server)'
+  if (response.mode === 'preview') return ' (preview: saved in server/outbox, not delivered)'
+  return response.redirectedTo ? ` (test: delivered to ${response.redirectedTo}, not the vendors)` : ''
 }
 
 /** `onlyPartIds` sends just those parts (a direct bulk order); otherwise every ready part on the machine. */
@@ -57,8 +72,13 @@ export function useMailStatus(): MailStatus {
     let live = true
     let retry: number | undefined
     const check = () => fetch('/api/mail/status')
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error('offline')))
-      .then((body) => { if (live) setStatus({ state: 'ready', mode: body.mode, redirectTo: body.redirectTo, account: body.account, fromAddress: body.fromAddress }) })
+      .then((response) => {
+        if (response.ok) return response.json()
+        // The server is up but this account may not send mail: nothing to wait for.
+        if (response.status === 401 || response.status === 403) { if (live) setStatus({ state: 'forbidden' }); return null }
+        return Promise.reject(new Error('offline'))
+      })
+      .then((body) => { if (live && body) setStatus({ state: 'ready', mode: body.mode, redirectTo: body.redirectTo, account: body.account, fromAddress: body.fromAddress }) })
       .catch(() => {
         if (!live) return
         setStatus({ state: 'offline' })
@@ -71,10 +91,12 @@ export function useMailStatus(): MailStatus {
 }
 
 export const MAIL_OFFLINE_REASON = 'Mail server offline: run `pnpm dev` in the project folder'
+export const MAIL_FORBIDDEN_REASON = "You can't send mail: your account may not email vendors"
 
 /** Why a send button is disabled, or undefined when it can send. Checked in order of what to fix first. */
 export function sendBlocker(status: MailStatus, ...checks: [blocked: boolean, reason: string][]): string | undefined {
   if (status.state === 'offline') return MAIL_OFFLINE_REASON
+  if (status.state === 'forbidden') return MAIL_FORBIDDEN_REASON
   if (status.state === 'loading') return 'Checking the mail server…'
   return checks.find(([blocked]) => blocked)?.[1]
 }
@@ -82,6 +104,7 @@ export function sendBlocker(status: MailStatus, ...checks: [blocked: boolean, re
 /** A short badge when emails would not reach vendors as usual; nothing while sending normally. */
 export function mailNotice(status: MailStatus): { tone: 'red' | 'amber'; text: string } | null {
   if (status.state === 'offline') return { tone: 'red', text: MAIL_OFFLINE_REASON }
+  if (status.state === 'forbidden') return { tone: 'amber', text: "You can't send mail" }
   if (status.state !== 'ready') return null
   if (status.mode === 'simulated') return { tone: 'amber', text: 'Simulated sends: nothing is delivered' }
   if (status.mode === 'preview') return { tone: 'amber', text: 'Preview mode: emails are not delivered' }

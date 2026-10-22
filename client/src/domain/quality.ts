@@ -1,5 +1,7 @@
 import { dayLabel, daysBetween, istToday, validDay } from './days'
+import { deliveryStage, reworkStage } from './receiving'
 import type { DefectCategory, IncomingStage, InspectionLot, Part, PieceLedger, QualityBoard, QualityBoardLot, QualityBoardPart, QualityIncoming, QualityLock, QualityPartStatus, QualityVerdictView, ReturnStatus, ReworkBatch, VendorFlow } from './types'
+import type { Batch } from './types'
 
 // Labels and tones for the Quality board. The piece ledger and part status come from the server; this file only maps them.
 
@@ -20,7 +22,7 @@ export const VERDICT_LABEL: Record<VerdictKey, string> = { ok: 'OK', rework: 'Re
 export const VERDICT_TONE: Record<VerdictKey, QualityTone> = { ok: 'green', rework: 'amber', reject: 'red' }
 
 const LOCK_LABELS: Record<QualityLock['kind'], string> = {
-  'not-ordered': 'Not ordered yet', 'awaiting-delivery': 'Awaiting delivery', 'in-house': 'In-house · awaiting machining',
+  'not-ordered': 'Not ordered yet', 'awaiting-delivery': 'Awaiting receipt', 'in-house': 'In-house · awaiting machining',
 }
 export const isLocked = (part: Pick<QualityBoardPart, 'status'>) => part.status === 'Locked'
 export const lockLabel = (part: Pick<QualityBoardPart, 'lock'>) => part.lock ? part.lock.label || LOCK_LABELS[part.lock.kind] : 'Locked'
@@ -32,7 +34,7 @@ export const isEditable = (lot: QualityBoardLot) => !!lot.verdict && !lot.finali
 
 /** Ledger buckets as the board shows them: rework and reject include pieces already sent back or re-ordered. */
 export type SegmentKey = 'ok' | 'awaiting' | 'rework' | 'reject' | 'pending'
-export const SEGMENT_LABEL: Record<SegmentKey, string> = { ok: 'OK', awaiting: 'To inspect', rework: 'Rework', reject: 'Reject', pending: 'Not delivered' }
+export const SEGMENT_LABEL: Record<SegmentKey, string> = { ok: 'OK', awaiting: 'To inspect', rework: 'Rework', reject: 'Reject', pending: 'Not received' }
 export function ledgerSegments(ledger: PieceLedger): { key: SegmentKey; count: number }[] {
   return [
     { key: 'ok', count: ledger.ok },
@@ -62,7 +64,7 @@ export function sumSegments(parts: readonly Pick<QualityBoardPart, 'ledger'>[]) 
 /** A queue tab per piece bucket, so a bar segment and its tab are the same thing. */
 export type QualityTab = 'all' | SegmentKey
 export const QUALITY_TABS: readonly QualityTab[] = ['all', 'awaiting', 'rework', 'reject', 'pending', 'ok']
-export const TAB_LABEL: Record<QualityTab, string> = { all: 'All parts', awaiting: 'To inspect', rework: 'Rework', reject: 'Reject', pending: 'Not delivered', ok: 'Done' }
+export const TAB_LABEL: Record<QualityTab, string> = { all: 'All parts', awaiting: 'To inspect', rework: 'Rework', reject: 'Reject', pending: 'Not received', ok: 'Done' }
 const segmentCount = (part: Pick<QualityBoardPart, 'ledger'>, key: SegmentKey) => ledgerSegments(part.ledger).find((segment) => segment.key === key)?.count ?? 0
 /** To inspect follows the server's status; Done means every required piece is OK; the rest hold pieces in that bucket. A part can be in several. */
 export function inTab(part: Pick<QualityBoardPart, 'status' | 'ledger'>, tab: QualityTab) {
@@ -72,11 +74,11 @@ export function inTab(part: Pick<QualityBoardPart, 'status' | 'ledger'>, tab: Qu
   return segmentCount(part, tab) > 0
 }
 
-export interface MachineSummary {
-  code: string; name: string; company?: string; parts: number; toInspect: number; totals: Record<SegmentKey, number>
+export type MachineSummary = Batch & {
+  parts: number; toInspect: number; totals: Record<SegmentKey, number>
   ok: number; required: number; percent: number
 }
-/** One rail entry per active machine, in the server's order. */
+/** One entry per active batch, in the server's order (newest first). */
 export function machineSummaries(machines: QualityBoard['machines'], parts: readonly QualityBoardPart[]): MachineSummary[] {
   return machines.map((machine) => {
     const mine = parts.filter((part) => part.machineCode === machine.code)
@@ -88,7 +90,7 @@ const PRIORITY_RANK: Record<QualityBoardPart['priority'], number> = { Urgent: 0,
 const oldestOpenLot = (part: QualityBoardPart) => Math.min(...openLots(part).map((lot) => Date.parse(lot.deliveredAt) || Number.MAX_SAFE_INTEGER))
 /**
  * Parts with a lot waiting, in the order Quality should take them: the given machine first, then Urgent
- * before High before Normal, then the oldest delivery, then sheet order.
+ * before High before Normal, then the oldest lot, then sheet order.
  */
 export function inspectQueue(parts: readonly QualityBoardPart[], near: { machineCode?: string; exclude?: string } = {}): QualityBoardPart[] {
   const order = new Map(parts.map((part, index) => [part.id, index]))
@@ -99,17 +101,17 @@ export function inspectQueue(parts: readonly QualityBoardPart[], near: { machine
     || order.get(a.id)! - order.get(b.id)!)
 }
 
-/** Today's YYYY-MM-DD in India time, as the server counts delivery days. */
+/** Today's YYYY-MM-DD in India time, as the server counts due days. */
 export { istToday }
 
 const STAGE_TEXT: Record<IncomingStage, string> = {
   'Not planned': 'Not planned yet', 'Needs vendor': 'Needs vendor', 'RFQ sent': 'RFQ sent', 'PO to send': 'PO to send',
-  Ordered: 'Ordered', 'In transit': 'In transit', Delayed: 'Delayed', 'In-house': 'In-house · machining',
+  Ordered: 'Ordered', Delayed: 'Delayed', 'In-house': 'In-house · machining',
 }
-/** "In transit · due 22 Oct", "Ordered · 2d late" (red), "Delayed · due today": where the next pieces are and when they are due. */
+/** "Ordered · due 22 Oct", "Ordered · due today" (amber), "Delayed · 2d late" (red): where the next pieces are and when they are due. */
 export function arrivalLabel(incoming: QualityIncoming, today: string): { label: string; tone: QualityTone } {
   const text = STAGE_TEXT[incoming.stage]
-  const shipping = incoming.stage === 'Ordered' || incoming.stage === 'In transit' || incoming.stage === 'Delayed'
+  const shipping = incoming.stage === 'Ordered' || incoming.stage === 'Delayed'
   if (!shipping) return { label: text, tone: 'neutral' }
   const due = validDay(incoming.due)
   const days = due ? daysBetween(today, due) : undefined
@@ -213,10 +215,10 @@ export type ReturnTab = 'confirm' | 'rework' | 'reorder' | 'closed'
 export const RETURN_TABS: readonly ReturnTab[] = ['confirm', 'rework', 'reorder', 'closed']
 export const RETURN_TAB_LABEL: Record<ReturnTab, string> = { confirm: 'To confirm', rework: 'Rework at vendor', reorder: 'Re-orders', closed: 'Closed' }
 
-/** Rework stepper stage: In transit and Delayed are one stage, so moving between them needs no reason. */
-export const returnStage = (status: ReturnStatus) => status === 'At vendor' ? 0 : status === 'Delivered' ? 2 : 1
-/** An earlier stage, or anything away from Delivered, needs a reason (the server checks the same). */
-export const isBackward = (from: ReturnStatus, to: ReturnStatus) => returnStage(to) < returnStage(from)
+/** The rework stepper: At vendor, then Received. Delayed is not a step: it is At vendor past the day due back. */
+export const RETURN_STEPS: readonly ReturnStatus[] = ['At vendor', 'Received']
+/** Moving back from Received needs a reason (the server checks the same). */
+export const isBackward = (from: ReturnStatus, to: ReturnStatus) => RETURN_STEPS.indexOf(to) < RETURN_STEPS.indexOf(from)
 
 const liveLots = (part: Pick<Part, 'quality'>) => (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt)
 const vendorFlow = (part: Part) => part.ppc.route === 'Vendor' ? part.ppc.vendor : undefined
@@ -229,36 +231,37 @@ export const awaitsConfirm = (lot: InspectionLot) => !lot.voidedAt && !!lot.verd
 
 /** Rework stays open until Quality has inspected what came back. */
 const reworkOpen = (part: Part, batch: ReworkBatch) => {
-  if (batch.status !== 'Delivered') return true
+  if (batch.status !== 'Received') return true
   const back = liveLots(part).find((lot) => lot.id === batch.returnLotId)
   return !!back && !back.verdict
 }
-/** The lot a delivered replacement order handed to Quality. */
+/** The lot a received replacement order handed to Quality. */
 const replacementLot = (part: Part, flow: VendorFlow) => liveLots(part).find((lot) => lot.source === 'Replacement' && lot.orderRef === (flow.poNumber ?? flow.orderSentAt))
-/** A replacement order stays open until Quality has inspected the pieces it delivered. */
+/** A replacement order stays open until Quality has inspected the pieces it brought. */
 const replacementOpen = (part: Part, flow?: VendorFlow): flow is VendorFlow => {
   if (!flow?.reorder) return false
-  if (flow.deliveryStatus !== 'Delivered') return true
+  if (flow.deliveryStatus !== 'Received') return true
   const lot = replacementLot(part, flow)
   return !!lot && !lot.verdict
 }
 
 /**
- * Pieces PPC can re-order now: the backlog plus any shortfall, once the current order is delivered or
+ * Pieces PPC can re-order now: the backlog plus any shortfall, once the current order is received or
  * is a replacement nothing was sent for yet (the server refuses anything else).
  */
 export function startableReorder(part: Part): number {
   const flow = vendorFlow(part)
   if (!flow || !part.quality) return 0
   const qty = (part.quality.reorderBacklog?.qty ?? 0) + Math.max(0, part.quality.ledger?.shortfall ?? 0)
-  return qty > 0 && (flow.deliveryStatus === 'Delivered' || (!!flow.reorder && nothingSent(flow))) ? qty : 0
+  return qty > 0 && (flow.deliveryStatus === 'Received' || (!!flow.reorder && nothingSent(flow))) ? qty : 0
 }
 
-/** Where a replacement order stands on the ladder Needs vendor, RFQ sent, PO sent, Delivered, and the page that moves it on. */
-export const REORDER_STEPS = ['Needs vendor', 'RFQ sent', 'PO sent', 'Delivered'] as const
-export function reorderProgress(flow: VendorFlow): { step: number; label: string; tone: QualityTone; next: 'quotation' | 'order' | 'deliveries' | null } {
-  if (flow.deliveryStatus === 'Delivered') return { step: 3, label: 'Delivered · with Quality', tone: 'green', next: null }
-  if (flow.orderSentAt) return { step: 2, label: `${flow.deliveryStatus === 'Ordered' ? 'PO sent' : flow.deliveryStatus} · ${flow.poNumber ?? 'order sent'}`, tone: flow.deliveryStatus === 'Delayed' ? 'red' : 'blue', next: 'deliveries' }
+/** Where a replacement order stands on the ladder Needs vendor, RFQ sent, PO sent, Received, and the page that moves it on. */
+export const REORDER_STEPS = ['Needs vendor', 'RFQ sent', 'PO sent', 'Received'] as const
+export function reorderProgress(flow: VendorFlow, today = istToday()): { step: number; label: string; tone: QualityTone; next: 'quotation' | 'order' | 'receiving' | null } {
+  if (flow.deliveryStatus === 'Received') return { step: 3, label: 'Received · with Quality', tone: 'green', next: null }
+  const delayed = deliveryStage(flow, today) === 'Delayed'
+  if (flow.orderSentAt) return { step: 2, label: `${delayed ? 'Delayed' : 'PO sent'} · ${flow.poNumber ?? 'order sent'}`, tone: delayed ? 'red' : 'blue', next: 'receiving' }
   if (flow.winningVendorCode) return { step: 1, label: flow.sourcing === 'Direct' ? 'Direct order · PO to send' : 'Winner chosen · PO to send', tone: 'purple', next: 'order' }
   if (flow.rfqSentAt || Object.keys(flow.rfqSentTo ?? {}).length) return { step: 1, label: 'RFQ sent · awaiting prices', tone: 'blue', next: 'quotation' }
   return { step: 0, label: flow.selectedVendorCodes.some(Boolean) && flow.sourcing !== 'Direct' ? 'Vendors chosen · RFQ to send' : 'Needs vendor', tone: 'amber', next: 'quotation' }
@@ -283,9 +286,9 @@ export type ReturnItem = ConfirmItem | ReworkItem | ReorderItem | ClosedItem
 
 /**
  * PPC's return work across the given parts: verdicts to confirm, rework batches at the vendor, open
- * re-orders, and confirmed returns whose follow-ups are all done (closed).
+ * re-orders, and confirmed returns whose follow-ups are all done (closed). `today` (India) tells delayed rework.
  */
-export function returnBoard(parts: readonly Part[]): { confirm: ConfirmItem[]; rework: ReworkItem[]; reorder: ReorderItem[]; closed: ClosedItem[] } {
+export function returnBoard(parts: readonly Part[], today = istToday()): { confirm: ConfirmItem[]; rework: ReworkItem[]; reorder: ReorderItem[]; closed: ClosedItem[] } {
   const confirm: ConfirmItem[] = [], rework: ReworkItem[] = [], reorder: ReorderItem[] = [], closed: ClosedItem[] = []
   for (const part of parts) {
     const quality = part.quality
@@ -318,7 +321,8 @@ export function returnBoard(parts: readonly Part[]): { confirm: ConfirmItem[]; r
   // Oldest work first, with a delayed rework and a re-order PPC can start now ahead; history newest first.
   const time = (value?: string) => (value ? Date.parse(value) : 0) || 0
   confirm.sort((a, b) => time(a.lot.verdict?.at) - time(b.lot.verdict?.at))
-  rework.sort((a, b) => Number(b.batch.status === 'Delayed') - Number(a.batch.status === 'Delayed') || time(a.batch.confirmedAt) - time(b.batch.confirmedAt))
+  const delayed = (item: ReworkItem) => Number(reworkStage(item.batch, today) === 'Delayed')
+  rework.sort((a, b) => delayed(b) - delayed(a) || time(a.batch.confirmedAt) - time(b.batch.confirmedAt))
   reorder.sort((a, b) => Number(b.startable > 0) - Number(a.startable > 0) || a.part.partNo.localeCompare(b.part.partNo))
   closed.sort((a, b) => time(b.lot.finalizedAt) - time(a.lot.finalizedAt))
   return { confirm, rework, reorder, closed }
@@ -332,9 +336,9 @@ export function returnsBadge(parts: readonly Part[]) {
 export interface ReturnProgress {
   /** The Quality returns tab that lists it. */
   tab: ReturnTab
-  /** For a status cell: "Rework · In transit". */
+  /** For a status cell: "Rework · Delayed". */
   status: string
-  /** For the Quality chips: "Rework 1 · In transit". */
+  /** For the Quality chips: "Rework 1 · Delayed". */
   chip: string
   tone: QualityTone
 }
@@ -342,8 +346,8 @@ export interface ReturnProgress {
  * Where the part's open Quality return stands, as Quality returns shows it: a verdict to confirm first,
  * then rework (a delayed batch first), then a re-order. Undefined when nothing is open.
  */
-export function returnProgress(part: Part): ReturnProgress | undefined {
-  const board = returnBoard([part])
+export function returnProgress(part: Part, today = istToday()): ReturnProgress | undefined {
+  const board = returnBoard([part], today)
   if (board.confirm.length) {
     const back = board.confirm.reduce((sum, item) => sum + returnedPieces(item.lot), 0)
     return { tab: 'confirm', status: 'Return to confirm', chip: `To confirm ${back}`, tone: 'purple' }
@@ -351,22 +355,23 @@ export function returnProgress(part: Part): ReturnProgress | undefined {
   const rework = board.rework[0]
   if (rework) {
     const qty = board.rework.reduce((sum, item) => sum + item.batch.qty, 0)
-    if (rework.batch.status === 'Delivered') return { tab: 'rework', status: 'Rework back · to inspect', chip: `Rework ${qty} · back`, tone: 'blue' }
-    return { tab: 'rework', status: `Rework · ${rework.batch.status}`, chip: `Rework ${qty} · ${rework.batch.status}`, tone: rework.batch.status === 'Delayed' ? 'red' : 'amber' }
+    const stage = reworkStage(rework.batch, today)
+    if (stage === 'Received') return { tab: 'rework', status: 'Rework back · to inspect', chip: `Rework ${qty} · back`, tone: 'blue' }
+    return { tab: 'rework', status: `Rework · ${stage}`, chip: `Rework ${qty} · ${stage}`, tone: stage === 'Delayed' ? 'red' : 'amber' }
   }
   const reorder = board.reorder[0]
   if (!reorder) return undefined
   if (reorder.flow) {
-    const progress = reorderProgress(reorder.flow)
+    const progress = reorderProgress(reorder.flow, today)
     return { tab: 'reorder', status: `Re-order · ${progress.label}`, chip: `Re-order · ${progress.label}`, tone: progress.tone }
   }
-  const text = reorder.startable > 0 ? 'Re-order · ready to start' : 'Re-order · waiting for delivery'
+  const text = reorder.startable > 0 ? 'Re-order · ready to start' : 'Re-order · waiting for receipt'
   return { tab: 'reorder', status: text, chip: text, tone: 'red' }
 }
 
 /**
  * What confirming a lot does, in plain words, before PPC confirms. Follows the server's re-order rule:
- * a delivered order starts a new order cycle, an unsent replacement grows, otherwise the pieces wait.
+ * a received order starts a new order cycle, an unsent replacement grows, otherwise the pieces wait.
  */
 export function confirmOutcome(part: Part, lot: InspectionLot, vendorName: (code?: string) => string): { kind: 'rework' | 'reject'; text: string }[] {
   const { rework, reject } = lot.verdict?.counts ?? { rework: 0, reject: 0 }
@@ -376,11 +381,11 @@ export function confirmOutcome(part: Part, lot: InspectionLot, vendorName: (code
     const flow = vendorFlow(part)
     const backlog = part.quality?.reorderBacklog?.qty ?? 0
     const waiting = backlog ? `, together with ${pieces(backlog)} already waiting` : ''
-    const text = flow?.deliveryStatus === 'Delivered'
+    const text = flow?.deliveryStatus === 'Received'
       ? `${pieces(reject)} ${verb(reject, 'is', 'are')} re-ordered${waiting}: the part returns to Get quotation for a new RFQ or direct order with a new PO.`
       : flow?.reorder && nothingSent(flow)
         ? `${pieces(reject)} ${verb(reject, 'is', 'are')} added to the open re-order, which then covers ${pieces((flow.orderQty ?? 0) + reject + backlog)}.`
-        : `${pieces(reject)} ${verb(reject, 'waits', 'wait')} to be re-ordered until the current order${flow?.poNumber ? ` ${flow.poNumber}` : ''} is delivered.`
+        : `${pieces(reject)} ${verb(reject, 'waits', 'wait')} to be re-ordered until the current order${flow?.poNumber ? ` ${flow.poNumber}` : ''} is received.`
     lines.push({ kind: 'reject', text })
   }
   return lines

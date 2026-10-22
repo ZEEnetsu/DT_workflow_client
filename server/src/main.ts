@@ -41,7 +41,7 @@ const sweep = identity ? setInterval(() => identity.purgeExpiredSessions().catch
 sweep?.unref()
 
 // Reminders open and resolve every 15 minutes; the same run sends each day's digests from the configured hour.
-const notifyJobs = () => runNotificationJobs(database!.pool, mail.mailer, { digestHour: config.notifications.digestHour, publicUrl: config.publicUrl, redirectTo: config.mail.redirectTo })
+const notifyJobs = () => runNotificationJobs(database!.pool, mail.mailer, { digestHour: config.notifications.digestHour, publicUrl: config.publicUrl, redirectTo: config.mail.redirectTo, vendorMail: mail })
   .catch((error) => console.error(`Notification job failed: ${error instanceof Error ? error.message : error}`))
 const reminders = database && accounts === 'on' && config.notifications.enabled ? setInterval(notifyJobs, 15 * 60_000) : undefined
 reminders?.unref()

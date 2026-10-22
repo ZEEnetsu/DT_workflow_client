@@ -17,6 +17,9 @@ export function dayOf(value: unknown): string | undefined {
   return Number.isNaN(at.getTime()) ? undefined : istDay(at)
 }
 
+/** A real calendar day written as YYYY-MM-DD (not 2026-02-30). */
+export const isDay = (value: string) => dayOf(value) === value && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
+
 /** Whole days from `from` to `to` (both YYYY-MM-DD); negative when `to` is earlier. */
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 

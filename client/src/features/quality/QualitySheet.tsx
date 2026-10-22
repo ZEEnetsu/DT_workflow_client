@@ -22,7 +22,7 @@ const rowState = (part: QualityBoardPart): RowState =>
 function Arrival({ part, today }: { part: QualityBoardPart; today: string }) {
   if (!part.incoming) return <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{lockLabel(part)}</span>
   const { label, tone } = arrivalLabel(part.incoming, today)
-  const Icon = part.incoming.stage === 'Ordered' || part.incoming.stage === 'In transit' || part.incoming.stage === 'Delayed' ? Truck : Clock
+  const Icon = part.incoming.stage === 'Ordered' || part.incoming.stage === 'Delayed' ? Truck : Clock
   return <span className={tw(`q-arrival status-${tone}`)}><Icon size={12} aria-hidden="true" />{label}</span>
 }
 
@@ -49,7 +49,7 @@ function VendorLine({ part, state, today }: { part: QualityBoardPart; state: Row
   const name = part.vendorName ?? (part.incoming?.stage === 'In-house' ? 'In-house' : '')
   const latest = part.lots.at(-1)
   const next = state !== 'locked' && part.incoming ? arrivalLabel(part.incoming, today) : undefined
-  const when = next ? <span className={tw(next.tone === 'red' ? 'q-late' : '')}>next {next.label.charAt(0).toLowerCase()}{next.label.slice(1)}</span> : latest && state !== 'locked' ? `delivered ${stampDay(latest.deliveredAt)}` : null
+  const when = next ? <span className={tw(next.tone === 'red' ? 'q-late' : '')}>next {next.label.charAt(0).toLowerCase()}{next.label.slice(1)}</span> : latest && state !== 'locked' ? `received ${stampDay(latest.deliveredAt)}` : null
   if (!name && !when) return null
   return <small className={tw('q-vendor')} title={part.vendorName}>{name}{name && when && ' · '}{when}</small>
 }

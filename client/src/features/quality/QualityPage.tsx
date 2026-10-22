@@ -17,6 +17,7 @@ import { MachineSwitcher } from './MachineSwitcher'
 import { assemblyKey, machineKey, QualitySheet } from './QualitySheet'
 import { assemblyLabel } from '../../domain/orders'
 import { useQualityView, type Density } from './useQualityView'
+import { usePickedBatch } from '../../shared/hooks/usePickedBatch'
 
 const qualityFilterFields = (parts: readonly QualityBoardPart[]): FilterField<QualityBoardPart>[] => {
   const assemblies = new Map(parts.map((part) => [`${part.machineCode}:${part.assemblyCode}`, `${assemblyLabel(part.machineCode, part.assemblyCode)} · ${part.assemblyName}`]))
@@ -55,6 +56,8 @@ export function QualityPage() {
   const [busy, setBusy] = useState(false)
   const board = useLiveQuery(getQualityBoard, { busy })
   const [view, setView] = useQualityView(profile?.user.id)
+  // A batch picked on "View all batches" comes back here.
+  usePickedBatch((code) => setView({ machine: code }))
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<{ id: string; byNext: boolean } | null>(null)
   // Folds made while searching or filtering last until the search or filters change.
@@ -76,7 +79,7 @@ export function QualityPage() {
   useEffect(() => { setNarrowFolds({}) }, [signature])
 
   const summaries = useMemo(() => machineSummaries(machines, parts), [machines, parts])
-  const allSummary: MachineSummary = { code: 'all', name: 'All orders', parts: parts.length, toInspect: parts.filter((part) => part.status === 'To inspect').length, totals: sumSegments(parts), ...okProgress(parts) }
+  const allSummary: MachineSummary = { code: 'all', name: 'All orders', status: 'Active', parts: parts.length, toInspect: parts.filter((part) => part.status === 'To inspect').length, totals: sumSegments(parts), ...okProgress(parts) }
   // Matches per machine across every machine, so the machine list shows where the search hits.
   let machineMatches: Map<string, number> | undefined
   if (narrowed) {

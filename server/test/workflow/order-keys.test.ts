@@ -49,7 +49,8 @@ describe('a later order of a model', () => {
     try {
       const headers = await signIn(app, 'ppc')
       const workspace = (await app.inject({ url: '/api/workspace', headers })).json() as WorkflowState
-      expect(workspace.machines.map((machine) => machine.code)).toEqual(['5069', '5069-2'])
+      // Newest batch first: without dates, the higher order number leads.
+      expect(workspace.machines.map((machine) => machine.code)).toEqual(['5069-2', '5069'])
       const part = workspace.parts.find((item) => item.id === 'second')!
       const response = await app.inject({ method: 'POST', url: '/api/parts/batch', headers, payload: { sheet: 'PPC', reason: '', parts: [{ ...part, ppc: { route: 'In-house', material: { supplier: '', price: '', orderDate: '', expectedDate: '', status: 'Needed', assignedMachinist: '' } } }] } })
       expect(response.statusCode).toBe(200)
@@ -64,8 +65,8 @@ describe('a later order of a model', () => {
     const { app } = await testApp({ pool: database.pool })
     try {
       const board = (await app.inject({ url: '/api/assembly/board', headers: await signIn(app, 'assembly') })).json() as { machines: { code: string }[]; assemblies: { machineCode: string; code: string }[] }
-      expect(board.machines.map((machine) => machine.code)).toEqual(['5069', '5069-2'])
-      expect(board.assemblies.map((assembly) => `${assembly.machineCode}:${assembly.code}`)).toEqual(['5069:001', '5069-2:001'])
+      expect(board.machines.map((machine) => machine.code)).toEqual(['5069-2', '5069'])
+      expect(board.assemblies.map((assembly) => `${assembly.machineCode}:${assembly.code}`)).toEqual(['5069-2:001', '5069:001'])
     } finally { await app.close() }
   })
 })

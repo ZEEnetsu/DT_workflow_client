@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PpcNav } from './ppc-nav'
 
-const counts = { plan: 2, quotations: 1, orders: 1, deliveries: 2, machining: 3, returns: 0 }
+const counts = { plan: 2, quotations: 1, orders: 1, receiving: 2, machining: 3, returns: 0 }
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -22,13 +22,13 @@ const items = (stage: string) => host.querySelector<HTMLElement>(`#ppc-stage-${s
 
 describe('PPC stage groups', () => {
   it('opens the current stage, folds the rest with their summed counts, and remembers what is opened by hand', async () => {
-    await render('/ppc/deliveries')
+    await render('/ppc/receiving')
     expect(toggle('receive').getAttribute('aria-expanded')).toBe('true')
     expect(toggle('source').getAttribute('aria-expanded')).toBe('false')
     // Folded Source: 1 RFQ + 1 PO waiting; its links are out of reach until it opens.
     expect(toggle('source').querySelector('[aria-label="2 waiting"]')).not.toBeNull()
     expect(items('source').hasAttribute('inert')).toBe(true)
-    // Late deliveries stay red even on the open stage's own link; folded, a stage with an alert turns its badge red.
+    // Delayed orders stay red even on the open stage's own link; folded, a stage with an alert turns its badge red.
     await act(async () => toggle('receive').click())
     expect(toggle('receive').querySelector('[aria-label="5 waiting"]')?.className).toContain('bg-[#d9445a]')
 

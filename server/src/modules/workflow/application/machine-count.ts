@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { reasonIssue, wholeIssue } from '../../../shared/domain/input-rules.js'
+import { reason } from '../../../shared/domain/input-schemas.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
@@ -10,14 +12,20 @@ import { assemblyCodesOf, buildsOf, serialProgress, vendorFlowOf } from './quali
 import { withLockedState, type MachineRecord, type WorkflowState } from './state.js'
 
 export const MAX_MACHINES = 99
-const countPayload = z.object({ count: z.number().int().min(1).max(MAX_MACHINES), revision: z.number().int().nonnegative(), confirm: z.boolean().optional() }).strict()
+const countIssue = (count: unknown) => wholeIssue(count, { label: 'Machine count', min: 1, max: MAX_MACHINES })
+/** An active order's change is confirmed and explained: PPC and Assembly read the reason in the history. */
+const countPayload = z.object({
+  count: z.number().superRefine((value, context) => { const message = countIssue(value); if (message) context.addIssue({ code: 'custom', message }) }),
+  revision: z.number().int().nonnegative(), confirm: z.boolean().optional(), reason: reason('Reason for the change').optional(),
+}).strict()
 
-/** "BPM001–BPM003" for a run of serials, else the names one by one. */
-export function serialNames(prefix: string, serials: readonly number[]) {
+/** "1-BPM5069 – 3-BPM5069" for a run of serials, else the names one by one. */
+export function serialNames(prefix: string, modelCode: string, serials: readonly number[]) {
   if (!serials.length) return ''
   const sorted = [...serials].sort((a, b) => a - b)
   const contiguous = sorted.every((serial, index) => index === 0 || serial === sorted[index - 1] + 1)
-  return contiguous && sorted.length > 2 ? `${serialLabel(prefix, sorted[0])}–${serialLabel(prefix, sorted.at(-1)!)}` : sorted.map((serial) => serialLabel(prefix, serial)).join(', ')
+  const label = (serial: number) => serialLabel(prefix, modelCode, serial)
+  return contiguous && sorted.length > 2 ? `${label(sorted[0])} – ${label(sorted.at(-1)!)}` : sorted.map(label).join(', ')
 }
 
 function orderOf(state: WorkflowState, key: string) {
@@ -44,7 +52,8 @@ export interface MachineCountImpact {
 
 /** What changing an order to `count` machines would do, before anything is saved. */
 export function machineCountImpact(state: WorkflowState, key: string, count: number): MachineCountImpact {
-  if (!Number.isInteger(count) || count < 1 || count > MAX_MACHINES) throw new DomainError('invalid', `Choose 1 to ${MAX_MACHINES} machines.`)
+  const issue = countIssue(count)
+  if (issue) throw new DomainError('invalid', issue)
   const { order, model, serials } = orderOf(state, key)
   const started = startedOn(state, order)
   const added = count > serials.length ? Array.from({ length: count - serials.length }, (_, index) => model.lastSerial + index + 1) : []
@@ -53,7 +62,7 @@ export function machineCountImpact(state: WorkflowState, key: string, count: num
   const removed = removable.slice(0, removing)
   const building = serials.filter((serial) => started.has(serial))
   const blocked = removing > removable.length
-    ? `${serialNames(model.serialPrefix, building)} ${building.length === 1 ? 'has' : 'have'} started building, so the order needs at least ${building.length} ${building.length === 1 ? 'machine' : 'machines'}.`
+    ? `${serialNames(model.serialPrefix, model.code, building)} ${building.length === 1 ? 'has' : 'have'} started building, so the order needs at least ${building.length} ${building.length === 1 ? 'machine' : 'machines'}.`
     : undefined
   const parts = state.parts.filter((part) => part.machineCode === key && part.kind === 'MFG').flatMap((part) => {
     const flow = vendorFlowOf(part)
@@ -64,7 +73,7 @@ export function machineCountImpact(state: WorkflowState, key: string, count: num
   }).sort((a, b) => a.partNo.localeCompare(b.partNo))
   return {
     from: serials.length, to: count,
-    added: added.map((serial) => serialLabel(model.serialPrefix, serial)), removed: removed.map((serial) => serialLabel(model.serialPrefix, serial)),
+    added: added.map((serial) => serialLabel(model.serialPrefix, model.code, serial)), removed: removed.map((serial) => serialLabel(model.serialPrefix, model.code, serial)),
     ...(blocked ? { blocked } : {}), parts,
   }
 }
@@ -79,12 +88,12 @@ export function machinesView(state: WorkflowState, key: string) {
  * The Director changes how many machines an order builds. More machines take the model's next serial
  * numbers; fewer remove the highest-numbered machines that have not started building. Required pieces
  * follow at once: orders not yet sent grow or shrink, sent ones show what is short or spare. An active order
- * needs the change confirmed, and no RFQ or purchase order email of the order may be pending.
+ * needs the change confirmed with a reason, and no RFQ or purchase order email of the order may be pending.
  */
 export async function changeMachineCount(pool: pg.Pool, auth: AuthContext, key: string, raw: unknown) {
   const parsed = countPayload.safeParse(raw)
-  if (!parsed.success) throw new DomainError('invalid', `Choose 1 to ${MAX_MACHINES} machines.`)
-  const { count, revision, confirm } = parsed.data
+  if (!parsed.success) throw new DomainError('invalid', parsed.error.issues.find((item) => item.code === 'custom')?.message ?? 'Send the machine count and the order revision.')
+  const { count, revision, confirm, reason: why } = parsed.data
   return withLockedState(pool, async (state, _, client) => {
     const { order, model, serials } = orderOf(state, key)
     if (order.status === 'Completed') throw new DomainError('conflict', 'A completed order keeps its machines.')
@@ -93,19 +102,20 @@ export async function changeMachineCount(pool: pg.Pool, auth: AuthContext, key: 
     if (impact.blocked) throw new DomainError('conflict', impact.blocked)
     if (count === serials.length) return { state, result: { order, impact } }
     if (order.status === 'Active' && !confirm) throw new DomainError('invalid', 'Confirm the change to the number of machines.')
+    if (order.status === 'Active' && !why) throw new DomainError('invalid', reasonIssue('', 'Reason for the change')!)
     for (const kind of ['RFQ', 'ORDER'] as const) {
       const { rows } = await client.query<{ status: string }>("select * from workflow_mail_dispatches where machine_code=$1 and kind=$2 and status in ('prepared','failed','sending','uncertain') order by created_at", [key, kind])
       if (rows.length) throw new DomainError('conflict', `${kind === 'RFQ' ? 'An RFQ' : 'A purchase order'} email of this order is waiting to be sent or checked. Settle it on the PPC pages before changing the number of machines.`)
     }
     const added = count > serials.length ? Array.from({ length: count - serials.length }, (_, index) => model.lastSerial + index + 1) : []
-    const removed = new Set(serials.filter((serial) => impact.removed.includes(serialLabel(model.serialPrefix, serial))))
+    const removed = new Set(serials.filter((serial) => impact.removed.includes(serialLabel(model.serialPrefix, model.code, serial))))
     const nextSerials = [...serials.filter((serial) => !removed.has(serial)), ...added]
     const at = new Date().toISOString()
     const next: MachineRecord = { ...order, serials: nextSerials, revision: (order.revision ?? 0) + 1, updatedAt: at }
     const models = (state.models ?? []).map((item) => item.code === model.code && added.length ? { ...item, lastSerial: model.lastSerial + added.length } : item)
-    const changes = [{ field: 'Machines', before: `${serials.length} (${serialNames(model.serialPrefix, serials)})`, after: `${nextSerials.length} (${serialNames(model.serialPrefix, nextSerials)})` }]
-    const event = { id: randomUUID(), projectId: order.projectId, machineCode: key, actor: auth.displayName, role: 'Director', at, reason: '', changes }
-    await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, 'Director', '', JSON.stringify({ machineCode: key, changes }), at])
+    const changes = [{ field: 'Machines', before: `${serials.length} (${serialNames(model.serialPrefix, model.code, serials)})`, after: `${nextSerials.length} (${serialNames(model.serialPrefix, model.code, nextSerials)})` }]
+    const event = { id: randomUUID(), projectId: order.projectId, machineCode: key, actor: auth.displayName, role: 'Director', at, reason: why || 'Machines changed', changes }
+    await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, 'Director', event.reason, JSON.stringify({ machineCode: key, changes }), at])
     if (order.status === 'Active') await notify(client, handoffs.machinesChanged(next, serials.length, nextSerials.length, impact.parts.filter((part) => part.short > 0).length, auth.displayName))
     const updated: WorkflowState = { ...state, models, machines: state.machines.map((item) => item.code === key ? next : item), audit: [event, ...state.audit] }
     return { state: updated, result: { order: next, impact } }

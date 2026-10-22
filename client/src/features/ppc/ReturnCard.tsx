@@ -1,12 +1,15 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ArrowUpRight, CheckCheck, ChevronRight, Factory, Hourglass, PackageCheck, ReceiptText, RotateCcw, ScanSearch, Send, Stamp, Truck, Undo2, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, CalendarClock, CalendarPlus, CheckCheck, ChevronRight, Factory, Hourglass, PackageCheck, ReceiptText, RotateCcw, ScanSearch, Send, Stamp, Truck, Undo2, Wrench, type LucideIcon } from 'lucide-react'
+import { dayLabel, daysBetween, validDay } from '../../domain/days'
 import { orderQuantity, requiredPieces } from '../../domain/model'
-import { isBackward, pcs, pieces, REORDER_STEPS, reorderProgress, returnStage, VERDICT_KEYS, VERDICT_LABEL, type ClosedItem, type ConfirmItem, type ReorderItem, type ReworkItem } from '../../domain/quality'
-import type { InspectionLot, LotSource, Part, ReturnStatus, Verdict } from '../../domain/types'
+import { isBackward, pcs, pieces, REORDER_STEPS, reorderProgress, RETURN_STEPS, VERDICT_KEYS, VERDICT_LABEL, type ClosedItem, type ConfirmItem, type ReorderItem, type ReworkItem } from '../../domain/quality'
+import { reworkDue, reworkStage } from '../../domain/receiving'
+import type { InspectionLot, LotSource, Part, ReturnStatus, ReworkBatch, Verdict } from '../../domain/types'
 import { BusyIcon, PartPreview, shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { FindingView } from '../quality/InspectionDrawer'
+import { DueChip } from './stage-ui'
 
 export type Photo = { name: string; url: string }
 const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'Rework return': 'amber', 'Assembly issue': 'red' }
@@ -20,6 +23,8 @@ export interface CardContext {
   onPhoto: (photo: Photo) => void
   /** Switches to the part's machine before a PPC page opens; false when the user kept unsaved sheet edits. */
   onOpen: (machineCode: string) => boolean
+  /** Today in India (YYYY-MM-DD): rework and orders past their due day are Delayed. */
+  today: string
 }
 
 /** Picture, part number and name, machine and assembly; `aside` holds the card's piece count. */
@@ -73,44 +78,67 @@ export function ConfirmCard({ item, ctx, onConfirm }: { item: ConfirmItem; ctx: 
       <Findings lot={lot} ctx={ctx} />
     </div>
     <footer className={tw('qr-foot')}>
-      <span className={tw('qr-foot-note')}>Delivered <b>{shortDate(lot.deliveredAt)}</b></span>
+      <span className={tw('qr-foot-note')}>Received <b>{shortDate(lot.deliveredAt)}</b></span>
       <button type="button" className={tw('qr-action')} disabled={!!ctx.busyKey} onClick={onConfirm}><CheckCheck size={16} aria-hidden="true" />Confirm verdict</button>
     </footer>
   </article>
 }
 
-const REWORK_STAGES: { statuses: ReturnStatus[]; icon: LucideIcon }[] = [
-  { statuses: ['At vendor'], icon: Factory },
-  { statuses: ['In transit', 'Delayed'], icon: Truck },
-  { statuses: ['Delivered'], icon: PackageCheck },
-]
+const REWORK_ICONS: Record<ReturnStatus, LucideIcon> = { 'At vendor': Factory, Received: PackageCheck }
 
-/** Reworked pieces at their vendor: a stepper PPC moves along; moving back asks for a reason. */
-export function ReworkCard({ item, ctx, onMove }: { item: ReworkItem; ctx: CardContext; onMove: (status: ReturnStatus) => void }) {
+/** The day the pieces are expected back (struck once revised), the revised day, how it stands today, and the day they came. */
+function ReturnDates({ batch, today }: { batch: ReworkBatch; today: string }) {
+  const expected = validDay(batch.expectedDate), revised = validDay(batch.revisedDate), due = reworkDue(batch), received = validDay(batch.receivedDate)
+  const late = reworkStage(batch, today) === 'Delayed'
+  const chip = due && batch.status !== 'Received' ? <DueChip days={daysBetween(today, due)} /> : null
+  return <dl className={tw('qr-dates')} aria-label="Return dates">
+    <div data-late={late && !revised}>
+      <dt>Expected back</dt>
+      <dd>{expected
+        ? revised ? <s className={tw('due-struck')} title="Agreed with the vendor">{dayLabel(expected)}</s> : <><span className="tabular-nums">{dayLabel(expected)}</span>{chip}</>
+        : <span className={tw('muted-cell')}>Not set</span>}</dd>
+    </div>
+    {revised && <div data-late={late}><dt>Revised</dt><dd><span className="tabular-nums">{dayLabel(revised)}</span>{chip}</dd></div>}
+    {batch.status === 'Received' && <div><dt>Received</dt><dd><span className="tabular-nums">{received ? dayLabel(received) : shortDate(batch.statusAt)}</span></dd></div>}
+  </dl>
+}
+
+/**
+ * Reworked pieces at their vendor: a two-step stepper (At vendor, Received) PPC moves along, Delayed once
+ * past the day they are due back; moving back asks for a reason. PPC sets or revises the return day here.
+ */
+export function ReworkCard({ item, ctx, onMove, onDates }: { item: ReworkItem; ctx: CardContext; onMove: (status: ReturnStatus) => void; onDates: () => void }) {
   const { part, batch, lot, returnLot } = item
-  const stage = returnStage(batch.status)
+  const stage = reworkStage(batch, ctx.today)
+  const step = RETURN_STEPS.indexOf(batch.status)
+  const late = stage === 'Delayed'
   const busy = ctx.busyKey === item.key
-  return <article className={tw('qr-card')} data-kind="rework" aria-label={`${part.partNo} rework ${batch.status}`}>
+  return <article className={tw('qr-card')} data-kind="rework" aria-label={`${part.partNo} rework ${stage}`}>
     <PartHead part={part} ctx={ctx} tag={<StatusBadge tone="amber">Rework{lot ? ` · from round ${lot.round}` : ''}</StatusBadge>} aside={<Pieces count={batch.qty} />} />
     <div className={tw('qr-body')}>
       <VendorLine code={batch.vendorCode} poNumber={batch.poNumber} ctx={ctx} />
-      <ol className={tw('qr-steps')} aria-label="Rework status">{REWORK_STAGES.map(({ statuses, icon: Icon }, index) =>
-        <li key={statuses[0]} data-state={index < stage ? 'done' : index === stage ? 'current' : 'todo'} data-late={index === stage && batch.status === 'Delayed'}>
-          <span className={tw('qr-step-node')} aria-hidden="true">{busy && index === stage ? <BusyIcon busy icon={Icon} /> : <Icon size={16} />}</span>
-          <span className={tw('qr-step-btns')}>{statuses.map((status) => {
-            if (status === batch.status) return <span key={status} className={tw('qr-step-now')} aria-current="step" data-late={status === 'Delayed'}>{status}</span>
-            const back = isBackward(batch.status, status)
-            return <button key={status} type="button" className={tw('qr-step-btn')} data-back={back} disabled={!!ctx.busyKey} aria-label={`${back ? 'Move back to' : 'Mark'} ${status}`} title={back ? `Move back to ${status} · needs a reason` : `Mark ${pcs(batch.qty)} ${status}`} onClick={() => onMove(status)}>
+      <ol className={tw('qr-steps')} aria-label="Rework status">{RETURN_STEPS.map((status, index) => {
+        const Icon = REWORK_ICONS[status]
+        const current = status === batch.status
+        const back = isBackward(batch.status, status)
+        return <li key={status} data-state={index < step ? 'done' : current ? 'current' : 'todo'} data-late={current && late}>
+          <span className={tw('qr-step-node')} aria-hidden="true">{busy && current ? <BusyIcon busy icon={Icon} /> : <Icon size={16} />}</span>
+          <span className={tw('qr-step-btns')}>{current
+            ? <span className={tw('qr-step-now')} aria-current="step" data-late={late}>{late ? 'Delayed' : status}</span>
+            : <button type="button" className={tw('qr-step-btn')} data-back={back} disabled={!!ctx.busyKey} aria-label={`${back ? 'Move back to' : 'Mark'} ${status}`} title={back ? `Move back to ${status} · needs a reason` : `Mark ${pcs(batch.qty)} ${status}`} onClick={() => onMove(status)}>
               {back && <Undo2 size={13} aria-hidden="true" />}{status}
-            </button>
-          })}</span>
-        </li>)}
-      </ol>
-      {batch.status === 'Delivered' && returnLot && <p className={tw('qr-note')}><ScanSearch size={15} aria-hidden="true" /><span>Back with Quality as <b>round {returnLot.round}</b> · awaiting inspection</span></p>}
+            </button>}</span>
+        </li>
+      })}</ol>
+      <ReturnDates batch={batch} today={ctx.today} />
+      {batch.status === 'Received' && returnLot && <p className={tw('qr-note')}><ScanSearch size={15} aria-hidden="true" /><span>Back with Quality as <b>round {returnLot.round}</b> · awaiting inspection</span></p>}
       {lot && <Findings lot={lot} ctx={ctx} only="rework" />}
     </div>
     <footer className={tw('qr-foot')}>
       <span className={tw('qr-foot-note')}>{batch.status} since <b>{shortDate(batch.statusAt)}</b> · confirmed by <b>{batch.confirmedBy}</b></span>
+      {batch.status !== 'Received' && (validDay(batch.expectedDate)
+        ? <button type="button" className={tw('qr-soft-action')} disabled={!!ctx.busyKey} onClick={onDates}><CalendarClock size={15} aria-hidden="true" />Revise date</button>
+        : <button type="button" className={tw('qr-action')} disabled={!!ctx.busyKey} onClick={onDates}><CalendarPlus size={16} aria-hidden="true" />Set expected return date</button>)}
     </footer>
   </article>
 }
@@ -120,7 +148,7 @@ const REORDER_ICONS: LucideIcon[] = [Truck, ReceiptText, Send, PackageCheck]
 /** A replacement order for rejected pieces (or pieces short of the quantity), and the backlog waiting for one. */
 export function ReorderCard({ item, ctx, onStart }: { item: ReorderItem; ctx: CardContext; onStart: () => void }) {
   const { part, flow, backlog, startable, qty, lots } = item
-  const progress = flow && reorderProgress(flow)
+  const progress = flow && reorderProgress(flow, ctx.today)
   const short = startable - backlog
   return <article className={tw('qr-card')} data-kind="reorder" aria-label={`${part.partNo} re-order`}>
     <PartHead part={part} ctx={ctx} tag={<StatusBadge tone="red">Re-order</StatusBadge>} aside={<Pieces count={qty} />} />
@@ -129,14 +157,14 @@ export function ReorderCard({ item, ctx, onStart }: { item: ReorderItem; ctx: Ca
         <VendorLine code={flow.winningVendorCode} poNumber={flow.poNumber} ctx={ctx} />
         <ol className={tw('qr-steps')} aria-label="Re-order progress">{REORDER_STEPS.map((label, index) => {
           const Icon = REORDER_ICONS[index]
-          return <li key={label} data-state={index < progress.step ? 'done' : index === progress.step ? 'current' : 'todo'} data-late={index === progress.step && flow.deliveryStatus === 'Delayed'} aria-current={index === progress.step ? 'step' : undefined}>
+          return <li key={label} data-state={index < progress.step ? 'done' : index === progress.step ? 'current' : 'todo'} data-late={index === progress.step && progress.tone === 'red'} aria-current={index === progress.step ? 'step' : undefined}>
             <span className={tw('qr-step-node')} aria-hidden="true"><Icon size={16} /></span>
             <span className={tw('qr-step-label')}>{label}</span>
           </li>
         })}</ol>
         {progress.label !== REORDER_STEPS[progress.step] && <span className={tw('qr-badge-row')}><StatusBadge tone={progress.tone}>{progress.label} · {pcs(orderQuantity(part))}</StatusBadge></span>}
       </>}
-      {backlog > 0 && <p className={tw('qr-note')}><Hourglass size={15} aria-hidden="true" /><span><b>{pieces(backlog)}</b> {startable ? 'waiting to be re-ordered' : `waiting until ${flow?.poNumber ?? 'the current order'} is delivered`}</span></p>}
+      {backlog > 0 && <p className={tw('qr-note')}><Hourglass size={15} aria-hidden="true" /><span><b>{pieces(backlog)}</b> {startable ? 'waiting to be re-ordered' : `waiting until ${flow?.poNumber ?? 'the current order'} is received`}</span></p>}
       {short > 0 && <p className={tw('qr-note')}><Hourglass size={15} aria-hidden="true" /><span><b>{pieces(short)}</b> short of the {requiredPieces(part)} required</span></p>}
       {lots.map((lot) => lot.verdict?.findings.reject && <div key={lot.id} className={tw('qr-finding-group')}>
         <p className={tw('qr-round')}>Round {lot.round} · {pieces(lot.verdict.counts.reject)} rejected{lot.poNumber ? ` on ${lot.poNumber}` : ''}</p>
@@ -146,7 +174,7 @@ export function ReorderCard({ item, ctx, onStart }: { item: ReorderItem; ctx: Ca
     <footer className={tw('qr-foot')}>
       <PageLink to="/ppc/quotations" part={part} ctx={ctx} icon={ReceiptText} next={progress?.next === 'quotation'}>Get quotation</PageLink>
       <PageLink to="/ppc/orders" part={part} ctx={ctx} icon={PackageCheck} next={progress?.next === 'order'}>Purchase orders</PageLink>
-      {progress?.next === 'deliveries' && <PageLink to={`/ppc/deliveries?part=${encodeURIComponent(part.id)}`} part={part} ctx={ctx} icon={Truck} next>Deliveries</PageLink>}
+      {progress?.next === 'receiving' && <PageLink to={`/ppc/receiving?part=${encodeURIComponent(part.id)}`} part={part} ctx={ctx} icon={Truck} next>Receiving</PageLink>}
       {startable > 0 && <button type="button" className={`${tw('qr-action')} ml-auto`} disabled={!!ctx.busyKey} onClick={onStart}><BusyIcon busy={ctx.busyKey === item.key} icon={RotateCcw} />Start re-order ({startable})</button>}
     </footer>
   </article>

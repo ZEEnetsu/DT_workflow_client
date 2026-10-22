@@ -46,8 +46,8 @@ describe('Director assembly readiness', () => {
     expect(counts).toContain('1with issue')
     const rows = [...host.querySelectorAll('li[data-issue]')]
     expect(rows.map((item) => item.querySelector('small')?.textContent)).toEqual(['5069-001', '5069-002', '5069-003'])
-    expect(rows[0].textContent).toContain('3 OK2 Awaiting inspection1 In rework1 Rejected · awaiting PPC1 Re-ordered1 Not delivered')
-    expect(rows[0].querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('OK 3, Awaiting inspection 2, In rework 1, Rejected · awaiting PPC 1, Re-ordered 1, Not delivered 1')
+    expect(rows[0].textContent).toContain('3 OK2 Awaiting inspection1 In rework1 Rejected · awaiting PPC1 Re-ordered1 Not received')
+    expect(rows[0].querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('OK 3, Awaiting inspection 2, In rework 1, Rejected · awaiting PPC 1, Re-ordered 1, Not received 1')
     expect(rows[1].textContent).toContain('Ready')
     expect(rows[2].getAttribute('data-issue')).toBe('true')
     expect(rows[2].textContent).toContain('Issue')

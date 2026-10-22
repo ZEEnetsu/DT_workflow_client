@@ -30,7 +30,7 @@ export function readProjectDraft(key: string, storage = browserStorage(), now = 
     const count = Number(fields.machineCount)
     return { step: draft.step, savedAt: draft.savedAt, fields: {
       code: fields.code, name: fields.name, expectedDeliveryDate: fields.expectedDeliveryDate, estimatedBudget: fields.estimatedBudget,
-      client: { name: fields.client.name, company: fields.client.company, email: fields.client.email,
+      client: { ...(fields.client.kind === 'internal' ? { kind: 'internal' as const } : {}), name: fields.client.name, company: fields.client.company, email: fields.client.email,
         phone: fields.client.phone, gst: fields.client.gst, address: fields.client.address },
       modelMode: ['new', 'existing', 'copy'].includes(fields.modelMode) ? fields.modelMode : 'new',
       serialPrefix: typeof fields.serialPrefix === 'string' ? fields.serialPrefix.slice(0, 6) : '',

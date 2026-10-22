@@ -6,14 +6,14 @@ import { tw } from "../../shared/styles/classes";
 
 /**
  * Read-only inspection chips from the server ledger, two at most: OK progress, then where an open
- * return stands ("Rework 1 · In transit", "Re-order · RFQ sent") or else the next open item.
+ * return stands ("Rework 1 · Delayed", "Re-order · RFQ sent") or else the next open item.
  */
 export function QualityCell({ part }: { part: Part }) {
   const ledger = part.quality?.ledger;
   if (!ledger) {
     const short = orderShort(part);
     return short > 0
-      ? <span className={tw("qr-sheet-chips")} title="The order now needs more pieces than the purchase order asked for; re-order them once it is delivered."><StatusBadge tone="amber">Short {short} · re-order after delivery</StatusBadge></span>
+      ? <span className={tw("qr-sheet-chips")} title="The order now needs more pieces than the purchase order asked for; re-order them once it is received."><StatusBadge tone="amber">Short {short} · re-order once received</StatusBadge></span>
       : <span className={tw("muted-cell")}>—</span>;
   }
   const chips = qualityChips(ledger);

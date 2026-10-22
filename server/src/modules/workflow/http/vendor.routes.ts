@@ -5,14 +5,23 @@ import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
-import { readState, vendorActive, withLockedState, type PartRecord, type WorkflowState } from '../application/state.js'
-import { orderQuantity, requiredPieces, type ArchivedOrder, vendorHistoryOf } from '../application/quality.js'
+import { readState, vendorActive, withLockedState, type PartRecord, type VendorFlow, type WorkflowState } from '../application/state.js'
+import { deliveryStage, effectiveDue, orderQuantity, requiredPieces, type ArchivedOrder, vendorHistoryOf } from '../application/quality.js'
+import { istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from '../application/pdf-access.js'
-import { historyValue, phone, vendorAttributes } from '../application/vendor-fields.js'
+import { historyValue, vendorAttributes } from '../application/vendor-fields.js'
+import { cleanEmail, cleanLine, emailIssue, hasHidden, LIMITS, phoneIssue } from '../../../shared/domain/input-rules.js'
+import { gstin, line, phone, text } from '../../../shared/domain/input-schemas.js'
 
+/** A field the form cannot send blank, checked like its optional form once filled in. */
+const required = (label: string, issue: (value: string) => string | undefined, clean: (value: string) => string) => z.string()
+  .superRefine((value, context) => { const message = clean(value) || hasHidden(value) ? issue(value) : `${label} is required.`; if (message) context.addIssue({ code: 'custom', message }) })
+  .transform(clean)
+// Vendors receive RFQs and purchase orders by email, so every vendor has one.
 const details = {
-  name: z.string().trim().min(1).max(160), email: z.email().max(254), phone,
-  gstNumber: z.string().trim().max(40).default(''), city: z.string().trim().max(120).default(''), address: z.string().trim().max(500).default(''),
+  name: line('Company name', { min: 2 }), email: required('Email', (value) => emailIssue(value), cleanEmail),
+  phone: required('Phone number', (value) => phoneIssue(value), cleanLine),
+  gstNumber: gstin().default(''), city: line('City', { max: LIMITS.shortText }).default(''), address: text('Address').default(''),
   ...vendorAttributes,
 }
 const FIELDS = Object.keys(details) as (keyof typeof details)[]
@@ -26,7 +35,7 @@ const same = (before: unknown, after: unknown) => (blank(before) && blank(after)
 const createPayload = z.object(details).strict()
 // Every detail is editable without a reason; the history records who changed what and when.
 // Older records may have no phone, so an edit may keep it blank.
-const editPayload = z.object({ ...details, phone: z.union([phone, z.literal('')]), revision: z.number().int().nonnegative() }).strict()
+const editPayload = z.object({ ...details, phone: phone(), revision: z.number().int().nonnegative() }).strict()
 const deletePayload = z.object({ revision: z.number().int().nonnegative() }).strict()
 
 type Change = { field: string; before: unknown; after: unknown }
@@ -44,6 +53,13 @@ function openParts(state: WorkflowState, code: string) {
   })
 }
 
+/** Each active vendor has its own email (compared ignoring case); a deleted vendor's email may be reused. */
+function emailTaken(state: WorkflowState, email: string, own?: string) {
+  const wanted = email.trim().toLowerCase()
+  const other = state.vendors.find((vendor) => vendor.code !== own && vendorActive(vendor) && String(vendor.email ?? '').trim().toLowerCase() === wanted)
+  return other ? `This email is already used by ${String(other.name)} (${String(other.code)}). Each vendor needs its own email.` : undefined
+}
+
 function vendorAt(state: WorkflowState, code: string, revision: number) {
   const index = state.vendors.findIndex((vendor) => vendor.code === code)
   if (index < 0) throw new DomainError('not_found', 'Vendor not found.')
@@ -56,15 +72,18 @@ function vendorAt(state: WorkflowState, code: string, revision: number) {
 interface QuoteFlow {
   sourcing?: 'RFQ' | 'Direct'; selectedVendorCodes?: string[]; rfqSentTo?: Record<string, string>
   quotes?: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; winnerChosenAt?: string
-  poNumber?: string; orderSentAt?: string; deliveryStatus?: string; orderQty?: number
+  poNumber?: string; orderSentAt?: string; deliveryStatus?: string; revisedDate?: string; receivedDate?: string; orderQty?: number
 }
 
 /**
  * One row of a vendor's activity on one order of a part. `key` is unique per row: the part ID for
  * its current order, `partId:poNumber` for an order a re-order archived (`partId:archivedAt` when
- * this vendor did not win it, so a competitor's PO number is never shown).
+ * this vendor did not win it, so a competitor's PO number is never shown). A sent order carries its
+ * receiving stage on `today` (Ordered, Delayed or Received), its due day (PPC's revised day when there is
+ * one) and the day it was received. `cancelled` marks the vendor whose order or RFQ the Director cancelled;
+ * the other vendors of that archived order read as not selected.
  */
-function activity(code: string, part: PartRecord, machineName: string, flow: QuoteFlow, quantity: number, archived?: ArchivedOrder) {
+function activity(code: string, part: PartRecord, machineName: string, flow: QuoteFlow, quantity: number, today: string, archived?: ArchivedOrder) {
   const quote = flow.quotes?.find((item) => item.vendorCode === code)
   const won = flow.winningVendorCode === code
   if (!flow.selectedVendorCodes?.includes(code) && !flow.rfqSentTo?.[code] && !quote && !won) return []
@@ -75,26 +94,28 @@ function activity(code: string, part: PartRecord, machineName: string, flow: Quo
     ...(flow.rfqSentTo?.[code] ? { rfqSentAt: flow.rfqSentTo[code] } : {}),
     ...(quote && (quote.price || quote.expectedDate) ? { quote: { price: quote.price, expectedDate: quote.expectedDate } } : {}),
     winner: won, otherWinner: !!flow.winningVendorCode && !won,
-    ...(won ? { winnerChosenAt: flow.winnerChosenAt, poNumber: flow.poNumber, orderSentAt: flow.orderSentAt, deliveryStatus: flow.orderSentAt ? flow.deliveryStatus : undefined } : {}),
-    ...(archived ? { archived: true, archivedAt: archived.archivedAt, archiveReason: archived.reason } : {}),
+    ...(won ? { winnerChosenAt: flow.winnerChosenAt, poNumber: flow.poNumber, orderSentAt: flow.orderSentAt } : {}),
+    ...(won && flow.orderSentAt ? { deliveryStage: deliveryStage(flow as VendorFlow, today), dueDate: effectiveDue(flow), revisedDate: flow.revisedDate, receivedDate: flow.receivedDate } : {}),
+    ...(archived ? { archived: true, archivedAt: archived.archivedAt, archiveReason: archived.reason, ...(archived.cancellation?.vendorCode === code ? { cancelled: true } : {}) } : {}),
   }]
 }
 
 /**
  * Everything one vendor did across the published projects, one row per order of a part: asked,
- * quoted, chosen, ordered and delivered. Orders a Quality re-order replaced stay in the history with
+ * quoted, chosen, ordered and received. Orders a Quality re-order replaced stay in the history with
  * the quantity they covered. Only this vendor's quote is shown, never its competitors'.
  */
-export function vendorProfile(state: WorkflowState, code: string) {
+export function vendorProfile(state: WorkflowState, code: string, today = istDay(new Date())) {
   const vendor = state.vendors.find((item) => item.code === code)
   if (!vendor) throw new DomainError('not_found', 'Vendor not found.')
   const machines = new Map(state.machines.filter((machine) => machine.status !== 'Draft').map((machine) => [machine.code, machine]))
   const parts = state.parts.flatMap((part) => {
     const machine = machines.get(part.machineCode)
     const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as QuoteFlow | undefined : undefined
-    if (!machine || !flow) return []
-    const earlier = vendorHistoryOf(part).flatMap((order) => activity(code, part, machine.name, order.flow, order.flow.orderQty ?? requiredPieces(part), order))
-    return [...earlier, ...activity(code, part, machine.name, flow, orderQuantity(part))]
+    if (!machine) return []
+    // Archived orders stay on the vendor's record whatever route the part took after them (In-house after a cancel).
+    const earlier = vendorHistoryOf(part).flatMap((order) => activity(code, part, machine.name, order.flow, order.flow.orderQty ?? requiredPieces(part), today, order))
+    return [...earlier, ...(flow ? activity(code, part, machine.name, flow, orderQuantity(part), today) : [])]
   }).sort((a, b) => String(b.orderSentAt ?? b.rfqSentAt ?? '').localeCompare(String(a.orderSentAt ?? a.rfqSentAt ?? '')))
   // The rendered HTML is for the vendor's inbox; the page shows the structured record.
   const emails = state.emails.filter((email) => email.vendorCode === code).map(({ html: _html, ...email }) => email)
@@ -123,6 +144,8 @@ export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, {
     const parsed = createPayload.safeParse(request.body)
     if (!parsed.success) throw new DomainError('invalid', parsed.error.issues[0]?.message ?? 'Invalid vendor.')
     return withLockedState(pool, async (state, _, client) => {
+      const taken = emailTaken(state, parsed.data.email)
+      if (taken) throw new DomainError('conflict', taken)
       // Deleted vendors keep their codes, so a code is never handed out twice.
       const largest = Math.max(0, ...state.vendors.map((vendor) => /^VEN-\d+$/.test(String(vendor.code)) ? Number(String(vendor.code).slice(4)) : 0))
       const code = `VEN-${String(largest + 1).padStart(3, '0')}`
@@ -140,6 +163,9 @@ export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, {
     const { revision, ...next } = parsed.data
     return withLockedState(pool, async (state, _, client) => {
       const { index, vendor: before } = vendorAt(state, code, revision)
+      // Checked when the email changes, so vendors that shared one before this rule can still be edited.
+      const taken = next.email.toLowerCase() !== String(before.email ?? '').trim().toLowerCase() ? emailTaken(state, next.email, code) : undefined
+      if (taken) throw new DomainError('conflict', taken)
       const changes = FIELDS.filter((field) => !same(before[field], next[field])).map((field) => ({ field, before: historyValue(before[field]), after: historyValue(next[field]) }))
       if (!changes.length) return { state, result: { ...before, revision } }
       const vendor = { ...before, ...next, revision: revision + 1 }

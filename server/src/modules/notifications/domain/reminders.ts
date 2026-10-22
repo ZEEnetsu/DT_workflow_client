@@ -1,5 +1,7 @@
 import { orderLabel } from '../../../shared/domain/orders.js'
 import { normalizeState } from '../../workflow/application/models.js'
+import { cancelRequestNotice } from '../../workflow/application/cancel-request.js'
+import { effectiveDue } from '../../workflow/application/quality.js'
 import type { MachineRecord, WorkflowState } from '../../workflow/application/state.js'
 import { partList, plural, type Notice, type NotifyRole, type Severity } from './notice.js'
 import { dayLabel, dayOf, daysBetween, istDay } from './time.js'
@@ -16,30 +18,44 @@ export const THRESHOLDS = {
   projectDueSoon: 3,
   /** Designer work still open this long after the project was published. */
   designAfterPublish: 3,
-  /** A delivered lot still without a Quality verdict. */
+  /** A received lot still without a Quality verdict. */
   inspectAfterDelivery: 1,
 }
 
 interface VendorFlow {
   sourcing?: 'RFQ' | 'Direct'; rfqSentTo?: Record<string, string>; quotes?: { vendorCode: string; price?: string; expectedDate?: string }[]
-  winningVendorCode?: string; winnerChosenAt?: string; orderSentAt?: string; deliveryStatus?: string
+  winningVendorCode?: string; winnerChosenAt?: string; orderSentAt?: string; deliveryStatus?: string; revisedDate?: string
 }
 interface MaterialFlow { status?: string; expectedDate?: string }
 
-/** A combined RFQ or order email that failed, or whose delivery is uncertain. */
+/** A combined RFQ or order email, or a cancellation notice to a vendor, that failed or whose delivery is uncertain. */
 export interface DispatchInfo {
-  id: string; machineCode: string; kind: 'RFQ' | 'ORDER'; vendorName: string; status: string; parts: number; poNumber?: string
+  id: string; machineCode: string; kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW'; vendorName: string; status: string; parts: number; poNumber?: string
 }
 
-export function dispatchReminder(dispatch: DispatchInfo): Notice {
-  const document = dispatch.kind === 'RFQ' ? 'RFQ' : `Purchase order${dispatch.poNumber ? ` ${dispatch.poNumber}` : ''}`
+/**
+ * PPC retries RFQ and order emails with Send all pending. A cancellation notice already took effect, so the
+ * Director (on the order page) and PPC (on Receiving) both hear that the vendor was not told yet.
+ */
+export function dispatchReminder(dispatch: DispatchInfo): Notice[] {
   const uncertain = dispatch.status !== 'failed'
-  return {
-    role: 'ppc', kind: 'reminder', type: 'mail-failed', severity: 'danger', machineCode: dispatch.machineCode, dedupeKey: `mail:${dispatch.id}`,
+  const base = { kind: 'reminder', type: 'mail-failed', severity: 'danger', machineCode: dispatch.machineCode, dedupeKey: `mail:${dispatch.id}` } as const
+  if (dispatch.kind === 'CANCEL' || dispatch.kind === 'WITHDRAW') {
+    const document = dispatch.kind === 'CANCEL' ? `Cancellation email${dispatch.poNumber ? ` for ${dispatch.poNumber}` : ''}` : 'RFQ withdrawal email'
+    const title = uncertain ? `Check the mailbox: ${document} to ${dispatch.vendorName} may not have gone out` : `${document} to ${dispatch.vendorName} not sent`
+    const facts = `${orderLabel(dispatch.machineCode)} · ${plural(dispatch.parts, 'part')}. The cancellation took effect; the vendor has not been told yet.`
+    return [
+      { ...base, role: 'director', title, link: `/director/projects/${dispatch.machineCode}`, body: `${facts} ${uncertain ? 'Check the Sent folder, then record the result under Vendor orders.' : 'Retry under Vendor orders.'}` },
+      { ...base, role: 'ppc', title, link: '/ppc/receiving', body: `${facts} ${uncertain ? 'The Director checks the sending mailbox before it is resent.' : 'Retry from the Cancelled tab.'}` },
+    ]
+  }
+  const document = dispatch.kind === 'RFQ' ? 'RFQ' : `Purchase order${dispatch.poNumber ? ` ${dispatch.poNumber}` : ''}`
+  return [{
+    ...base, role: 'ppc',
     title: uncertain ? `Check the mailbox: ${document} to ${dispatch.vendorName} may not have gone out` : `${document} email to ${dispatch.vendorName} failed`,
     body: `${orderLabel(dispatch.machineCode)} · ${plural(dispatch.parts, 'part')}. ${uncertain ? 'Check the Sent folder before resending.' : `Retry with Send all pending ${dispatch.kind === 'RFQ' ? 'RFQs' : 'orders'}.`}`,
     link: dispatch.kind === 'RFQ' ? '/ppc/quotations' : '/ppc/orders',
-  }
+  }]
 }
 
 interface Group { role: NotifyRole; type: string; severity: Severity; link: string; machine: MachineRecord; partNos: string[]; day: string; render: (parts: string, day: string) => { title: string; body: string } }
@@ -60,6 +76,8 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
   for (const event of state.audit) if (typeof event.partId === 'string' && typeof event.at === 'string' && !lastChange.has(event.partId)) lastChange.set(event.partId, event.at)
 
   const groups = new Map<string, Group>()
+  // PPC's cancellation requests wait for the Director while the line can still be cancelled.
+  const requests: Notice[] = []
   const add = (key: string, partNo: string, day: string, group: Omit<Group, 'partNos' | 'day'>) => {
     const existing = groups.get(key)
     if (existing) { existing.partNos.push(partNo); if (day < existing.day) existing.day = day }
@@ -74,12 +92,14 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
       const waited = age(lot.deliveredAt)
       if (waited !== undefined && waited >= THRESHOLDS.inspectAfterDelivery) add(`inspect-overdue:${machine.code}`, part.partNo, dayOf(lot.deliveredAt)!, {
         role: 'quality', type: 'inspect-overdue', severity: 'warning', link: '/quality', machine,
-        render: (parts, day) => ({ title: 'Inspection overdue', body: `${label(machine)}: ${parts} delivered ${dayLabel(day)} and not yet inspected.` }),
+        render: (parts, day) => ({ title: 'Inspection overdue', body: `${label(machine)}: ${parts} received ${dayLabel(day)} and not yet inspected.` }),
       })
     }
     if (part.ppc.route === 'Vendor') {
       const flow = part.ppc.vendor as VendorFlow | undefined
       if (!flow) continue
+      const request = cancelRequestNotice(state, part)
+      if (request) requests.push(request)
       // A direct order no longer waits for quotes, even if RFQs went out earlier.
       if (!flow.winningVendorCode && !flow.orderSentAt && flow.sourcing !== 'Direct') {
         for (const [code, sentAt] of Object.entries(flow.rfqSentTo ?? {})) {
@@ -101,13 +121,14 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
           render: (parts, day) => ({ title: 'Purchase orders waiting to be sent', body: `${label(machine)}: ${parts} have a chosen vendor since ${dayLabel(day)} but no order sent.` }),
         })
       }
-      if (flow.orderSentAt && flow.winningVendorCode && flow.deliveryStatus !== 'Delivered') {
-        const expected = flow.quotes?.find((quote) => quote.vendorCode === flow.winningVendorCode)?.expectedDate
+      // Due on PPC's revised day once the vendor warned of a delay, else the winning quote's day.
+      if (flow.orderSentAt && flow.winningVendorCode && flow.deliveryStatus !== 'Received') {
+        const expected = effectiveDue(flow)
         const late = age(expected)
         const vendor = vendorName(flow.winningVendorCode)
-        if (late !== undefined && late >= THRESHOLDS.lateDelivery) add(`delivery-late:${machine.code}:${flow.winningVendorCode}`, part.partNo, dayOf(expected)!, {
-          role: 'ppc', type: 'delivery-late', severity: 'danger', link: '/ppc/deliveries', machine,
-          render: (parts, day) => ({ title: `Delivery overdue from ${vendor}`, body: `${label(machine)}: ${parts} due ${dayLabel(day)} and not yet delivered.` }),
+        if (late !== undefined && late >= THRESHOLDS.lateDelivery) add(`delivery-late:${machine.code}:${flow.winningVendorCode}`, part.partNo, expected!, {
+          role: 'ppc', type: 'delivery-late', severity: 'danger', link: '/ppc/receiving', machine,
+          render: (parts, day) => ({ title: `Delivery overdue from ${vendor}`, body: `${label(machine)}: ${parts} due ${dayLabel(day)} and not yet received.` }),
         })
       }
     } else if (part.ppc.route === 'In-house') {
@@ -124,6 +145,7 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
     role: group.role, kind: 'reminder', type: group.type, severity: group.severity, link: group.link, machineCode: group.machine.code, dedupeKey,
     ...group.render(partList(group.partNos), group.day),
   }))
+  reminders.push(...requests)
 
   // The Designer works on each model's one parts list: one reminder per model, from its first active order.
   for (const model of state.models ?? []) {
@@ -161,6 +183,6 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
     }
   }
 
-  for (const dispatch of dispatches) if (['failed', 'uncertain'].includes(dispatch.status)) reminders.push(dispatchReminder(dispatch))
+  for (const dispatch of dispatches) if (['failed', 'uncertain'].includes(dispatch.status)) reminders.push(...dispatchReminder(dispatch))
   return reminders
 }

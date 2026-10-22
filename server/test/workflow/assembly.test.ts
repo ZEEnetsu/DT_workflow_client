@@ -29,12 +29,12 @@ const storedFindings = (counts: VerdictCounts) => Object.fromEntries(Object.entr
 const inspect = (item: PartRecord, lotId: string, counts: VerdictCounts, minute = 5) =>
   recordVerdict(item, lotId, { qualityRevision: item.quality?.revision ?? 0, counts, findings: findingsFor(counts) }, {}, QA, at(minute)).part
 const delivered = (item: PartRecord) => {
-  const result = applyDelivery(item, { ...item, ppc: { ...item.ppc, vendor: { ...item.ppc.vendor as VendorFlow, deliveryStatus: 'Delivered' } } }, PPC, at(1))
+  const result = applyDelivery(item, { ...item, ppc: { ...item.ppc, vendor: { ...item.ppc.vendor as VendorFlow, deliveryStatus: 'Received' } } }, PPC, at(1))
   return { part: result.part, lotId: result.created!.id }
 }
 /** A vendor part with every piece approved. */
 const approved = (id: string, partNo: string, quantity = 1) => { const { part, lotId } = delivered(mfg(id, partNo, { quantity })); return inspect(part, lotId, { ok: quantity, rework: 0, reject: 0 }) }
-/** An upgraded workspace, as every read sees it: model 5069 with order #1 building machine BP001. */
+/** An upgraded workspace, as every read sees it: model 5069 with order #1 building machine 1-BP5069. */
 const world = (parts: PartRecord[], extra: Partial<WorkflowState> = {}): WorkflowState => normalizeState({ ...emptyState(), machines: [{ code: '5069', name: 'Bolt Press', status: 'Active' }], vendors: [{ code: 'V1', name: 'Apex' }], parts, ...extra })
 const issueOn = (item: PartRecord, pieces: number, remark = 'Thread damaged', options: AssemblyIssueOptions = {}) =>
   raiseIssue(item, { qualityRevision: item.quality?.revision ?? 0, pieces, remark }, ASM, at(20), options)
@@ -54,7 +54,7 @@ describe('assembly status derivation', () => {
     expect(view.parts.map((item) => [item.partNo, item.okCount, item.pending])).toEqual([
       ['5069-001-001', 2, []],
       ['5069-001-002', 0, [{ label: 'In-house', pieces: 1 }]],
-      ['5069-001-003', 0, [{ label: 'Not delivered yet', pieces: 1 }]],
+      ['5069-001-003', 0, [{ label: 'Not received yet', pieces: 1 }]],
     ])
     // A part without a drawing has no viewable preview or drawing.
     expect(view.parts[2].preview).toBeUndefined()
@@ -68,10 +68,10 @@ describe('assembly status derivation', () => {
     const partly = inspect(b.part, b.lotId, { ok: 2, rework: 1, reject: 0 })
     expect(assemblySummary(world([a, partly]), '5069', '001')).toMatchObject({ status: 'Collecting parts', piecesOk: 4, pieces: 5 })
     expect(assemblyBoardPart(partly).pending).toEqual([{ label: 'In rework', pieces: 1 }])
-    const confirmed = confirmReturn(partly, b.lotId, { qualityRevision: partly.quality!.revision }, PPC, at(6))
+    const confirmed = confirmReturn(partly, b.lotId, { qualityRevision: partly.quality!.revision, expectedDate: '2026-10-20' }, PPC, at(6))
     expect(assemblyBoardPart(confirmed.part).pending).toEqual([{ label: 'In rework', pieces: 1 }])
     // The reworked piece comes back as a new lot; its approval is the last one the assembly waited for.
-    const returned = setReworkStatus(confirmed.part, confirmed.rework!.id, { qualityRevision: confirmed.part.quality!.revision, status: 'Delivered' }, PPC, at(7))
+    const returned = setReworkStatus(confirmed.part, confirmed.rework!.id, { qualityRevision: confirmed.part.quality!.revision, status: 'Received' }, PPC, at(7))
     expect(assemblyBoardPart(returned.part).pending).toEqual([{ label: 'Awaiting inspection', pieces: 1 }])
     expect(assemblySummary(world([a, returned.part]), '5069', '001').status).toBe('Collecting parts')
     const done = inspect(returned.part, returned.created!.id, { ok: 1, rework: 0, reject: 0 }, 8)
@@ -88,14 +88,14 @@ describe('builds', () => {
     expect(() => changeBuild(state, '5069', '001', 1, { action: 'start', revision: 1 }, ASM, at(9))).toThrow(/changed after you opened it/)
     expect(() => changeBuild(state, '5069', '002', 1, { action: 'start', revision: 0 }, ASM, at(9))).toThrow(/Assembly not found/)
     const started = changeBuild(state, '5069', '001', 1, { action: 'start', revision: 0 }, ASM, at(9))
-    expect(started.changes).toEqual([{ field: 'Build · BP001 · 5069-001 Frame', before: 'Ready to build', after: 'In build' }])
+    expect(started.changes).toEqual([{ field: 'Build · 1-BP5069 · 5069-001 Frame', before: 'Ready to build', after: 'In build' }])
     state = { ...state, assemblyBuilds: started.assemblyBuilds }
-    expect(assemblyView(state, '5069', '001')).toMatchObject({ key: '5069:001', status: 'In build', issue: false, serials: [{ serial: 1, name: 'BP001', status: 'In build', canComplete: true, revision: 1, build: { status: 'In build', startedAt: at(9), startedBy: 'Asha Assembly' } }] })
+    expect(assemblyView(state, '5069', '001')).toMatchObject({ key: '5069:001', status: 'In build', issue: false, serials: [{ serial: 1, name: '1-BP5069', status: 'In build', canComplete: true, revision: 1, build: { status: 'In build', startedAt: at(9), startedBy: 'Asha Assembly' } }] })
     expect(assemblyView(state, '5069', '001').serials[0].build).not.toHaveProperty('completedAt')
     expect(() => changeBuild(state, '5069', '001', 1, { action: 'start', revision: 1 }, ASM, at(10))).toThrow(/every part approved/)
     expect(() => changeBuild(state, '5069', '001', 1, { action: 'complete', revision: 0 }, ASM, at(10))).toThrow(/changed after you opened it/)
     const completed = changeBuild(state, '5069', '001', 1, { action: 'complete', revision: 1 }, ASM, at(11))
-    expect(completed.changes).toEqual([{ field: 'Build · BP001 · 5069-001 Frame', before: 'In build', after: 'Completed' }])
+    expect(completed.changes).toEqual([{ field: 'Build · 1-BP5069 · 5069-001 Frame', before: 'In build', after: 'Completed' }])
     state = { ...state, assemblyBuilds: completed.assemblyBuilds }
     expect(assemblyView(state, '5069', '001')).toMatchObject({ status: 'Completed', issue: false, serials: [{ status: 'Completed', revision: 2, build: { status: 'Completed', startedBy: 'Asha Assembly', completedAt: at(11), completedBy: 'Asha Assembly' } }] })
   })
@@ -202,8 +202,8 @@ describe('board and Director projections', () => {
     vendors: [{ code: 'V1', name: 'Apex' }],
     parts: [
       mfg('b', '5069-001-002', { quantity: 2, preview: picture }),
-      mfg('a', '5069-001-001', { quantity: 3, ppc: { route: 'Vendor', vendor: sentFlow({ deliveryStatus: 'Delivered' }) }, quality: quality({ ok: 1, rework: 1, reject: 1 }, 3) }),
-      mfg('g', '5069-002-001', { ppc: { route: 'Vendor', vendor: sentFlow({ deliveryStatus: 'Delivered' }) } }),
+      mfg('a', '5069-001-001', { quantity: 3, ppc: { route: 'Vendor', vendor: sentFlow({ deliveryStatus: 'Received' }) }, quality: quality({ ok: 1, rework: 1, reject: 1 }, 3) }),
+      mfg('g', '5069-002-001', { ppc: { route: 'Vendor', vendor: sentFlow({ deliveryStatus: 'Received' }) } }),
       mfg('c', '5069-002-002', { ppc: { route: 'In-house' } }),
       mfg('s', '5069-003-001', { kind: 'STD', drawing: undefined, ppc: { route: 'Unassigned' } }),
       mfg('f', '5071-001-001'),
@@ -211,18 +211,22 @@ describe('board and Director projections', () => {
     ],
   })
 
-  it('lists active machines and their assemblies in order, with parts by part number', () => {
+  it('lists active machines as batches, newest first, and their assemblies in order, with parts by part number', () => {
     const board = assemblyBoard(state())
-    expect(board.machines).toEqual([{ code: '5069', name: 'Bolt Press', serials: [{ serial: 1, name: 'BP001' }] }, { code: '5070', name: 'Rotary', serials: [{ serial: 1, name: 'ROT001' }] }])
+    // Neither order has a date, so the higher model code leads.
+    expect(board.machines).toMatchObject([
+      { code: '5070', name: 'Rotary', firstSerial: '1-ROT5070', machineCount: 1, serials: [{ serial: 1, name: '1-ROT5070' }] },
+      { code: '5069', name: 'Bolt Press', firstSerial: '1-BP5069', machineCount: 1, serials: [{ serial: 1, name: '1-BP5069' }] },
+    ])
     expect(board.assemblies.map((item) => [item.key, item.status, item.parts.map((part) => part.partNo)])).toEqual([
       ['5069:001', 'Collecting parts', ['5069-001-001', '5069-001-002']],
       ['5069:002', 'Collecting parts', ['5069-002-001', '5069-002-002']],
     ])
     const [first, second] = board.assemblies
     expect(first.parts[0].pending).toEqual([{ label: 'In rework', pieces: 1 }, { label: 'Rejected · awaiting PPC', pieces: 1 }])
-    expect(first.parts[1]).toMatchObject({ preview: { id: picture.id, name: 'plate.png', type: 'IMAGE', attachedAt: picture.attachedAt }, drawing: { id: 'pdf-1' }, pending: [{ label: 'Not delivered yet', pieces: 2 }] })
+    expect(first.parts[1]).toMatchObject({ preview: { id: picture.id, name: 'plate.png', type: 'IMAGE', attachedAt: picture.attachedAt }, drawing: { id: 'pdf-1' }, pending: [{ label: 'Not received yet', pieces: 2 }] })
     expect(first.parts[1].drawing).toEqual({ id: 'pdf-1', name: 'plate.pdf', type: 'PDF', attachedAt: pdf.attachedAt })
-    // A part delivered before inspection tracking counts as awaiting inspection, not as missing pieces.
+    // A part received before inspection tracking counts as awaiting inspection, not as missing pieces.
     expect(second.parts.map((part) => part.pending)).toEqual([[{ label: 'Awaiting inspection', pieces: 1 }], [{ label: 'In-house', pieces: 1 }]])
     expect(JSON.stringify(board)).not.toMatch(/PO-26|Apex|preview-drive|byId|"price"|Bore oversize/)
   })
@@ -235,7 +239,7 @@ describe('board and Director projections', () => {
     ] })
     expect(projectAssemblies(current, current.machines.find((item) => item.code === '5071')!).assemblies.map((item) => item.code)).toEqual(['001'])
     expect(projectAssemblies(current, current.machines.find((item) => item.code === '5072')!)).toEqual({ assemblies: [] })
-    // Pieces short after the Designer raised a quantity count as not delivered.
+    // Pieces short after the Designer raised a quantity count as not received.
     const raised = { ...current, parts: current.parts.map((part) => part.id === 'a' ? { ...part, quantity: 4 } : part) }
     expect(projectAssemblies(raised, raised.machines.find((item) => item.code === '5069')!).assemblies[0]).toMatchObject({ pieces: 6, notDelivered: 3 })
   })
@@ -249,7 +253,7 @@ const drawing = (n: number) => ({ id: `00000000-0000-4000-8000-0000000010${Strin
 const flow = (extra: Partial<VendorFlow> = {}): VendorFlow => ({
   selectedVendorCodes: ['V1'], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', rfqSentAt: '2026-10-01T00:00:00Z',
   rfqSentTo: { V1: '2026-10-01T00:00:00Z' }, quotes: [{ vendorCode: 'V1', price: '4321.75', expectedDate: '2026-10-20' }], winningVendorCode: 'V1',
-  orderSentAt: '2026-10-02T00:00:00Z', orderDate: '2026-10-02', poNumber: 'PO-26-00001', deliveryStatus: 'In transit', ...extra,
+  orderSentAt: '2026-10-02T00:00:00Z', orderDate: '2026-10-02', poNumber: 'PO-26-00001', deliveryStatus: 'Ordered', ...extra,
 })
 const part = (id: string, partNo: string, extra: Partial<PartRecord> = {}): PartRecord => ({
   id, machineCode: partNo.slice(0, 4), kind: 'MFG', partNo, partName: `Part ${id}`, assemblyName: `Assembly ${partNo.split('-')[1]}`, priority: 'High', quantity: 1,
@@ -269,14 +273,14 @@ const initial = (): WorkflowState => ({
   vendors: [{ code: 'V1', name: 'Apex Precision', email: 'quotes@apex.example', phone: '', gstNumber: '', city: 'Pune', address: '' }],
   parts: [
     part('a', '5069-001-001', { quantity: 2, ppc: { route: 'Vendor', vendor: flow() }, preview: { id: '00000000-0000-4000-8000-000000000001.png', name: '5069-001-001.png', type: 'IMAGE', attachedAt: '2026-10-01T00:00:00Z' } }),
-    part('b', '5069-001-002', { ppc: { route: 'Vendor', vendor: flow({ poNumber: 'PO-26-00002', deliveryStatus: 'Delivered' }) }, quality: lotQuality('b-lot', 'PO-26-00002', { ok: 1, rework: 0, reject: 0 }, true) }),
+    part('b', '5069-001-002', { ppc: { route: 'Vendor', vendor: flow({ poNumber: 'PO-26-00002', deliveryStatus: 'Received' }) }, quality: lotQuality('b-lot', 'PO-26-00002', { ok: 1, rework: 0, reject: 0 }, true) }),
     part('s', '5069-001-003', { kind: 'STD', drawing: undefined }),
     part('c', '5069-002-001', { ppc: { route: 'In-house', material: { supplier: 'Steel Co', price: '500', orderDate: '', expectedDate: '', status: 'Received', assignedMachinist: 'Ravi Kumar' } } }),
     part('d', '5069-002-002', { drawing: undefined, preview: { id: '00000000-0000-4000-8000-000000000002.png', name: 'd.png', type: 'IMAGE', attachedAt: '2026-10-01T00:00:00Z' } }),
-    part('g', '5069-003-001', { ppc: { route: 'Vendor', vendor: flow({ poNumber: 'PO-26-00003', deliveryStatus: 'Delivered' }) } }),
-    part('r', '5069-003-002', { quantity: 3, ppc: { route: 'Vendor', vendor: flow({ poNumber: 'PO-26-00004', deliveryStatus: 'Delivered' }) }, quality: lotQuality('r-lot', 'PO-26-00004', { ok: 1, rework: 1, reject: 1 }, false) }),
+    part('g', '5069-003-001', { ppc: { route: 'Vendor', vendor: flow({ poNumber: 'PO-26-00003', deliveryStatus: 'Received' }) } }),
+    part('r', '5069-003-002', { quantity: 3, ppc: { route: 'Vendor', vendor: flow({ poNumber: 'PO-26-00004', deliveryStatus: 'Received' }) }, quality: lotQuality('r-lot', 'PO-26-00004', { ok: 1, rework: 1, reject: 1 }, false) }),
     part('p', '5069-004-001', { ppc: { route: 'Vendor', vendor: flow({ poNumber: 'PO-26-00005' }) } }),
-    part('f', '5071-001-001', { ppc: { route: 'Vendor', vendor: flow({ deliveryStatus: 'Delivered' }) } }),
+    part('f', '5071-001-001', { ppc: { route: 'Vendor', vendor: flow({ deliveryStatus: 'Received' }) } }),
     part('x', '5072-001-001'),
   ],
 })
@@ -305,11 +309,11 @@ async function setup(extra: Partial<WorkflowState> = {}) {
     const form = await multipart({ payload: JSON.stringify(payload) })
     return app.inject({ method: 'POST', url: `/api/quality/parts/${partId}/lots/${lotId}/verdict`, payload: form.payload, headers: { ...form.headers, ...headers.quality } })
   }
-  /** PPC marks a vendor part Delivered through the sheet, as the browser does. */
+  /** PPC marks a vendor part Received through the sheet, as the browser does. */
   const deliver = async (id: string) => {
     const workspace = (await app.inject({ method: 'GET', url: '/api/workspace', headers: headers.ppc })).json()
     const item = workspace.parts.find((entry: PartRecord) => entry.id === id)
-    item.ppc.vendor.deliveryStatus = 'Delivered'
+    item.ppc.vendor.deliveryStatus = 'Received'
     const saved = await app.inject({ method: 'POST', url: '/api/parts/batch', headers: headers.ppc, payload: { sheet: 'PPC', parts: [item], reason: '' } })
     expect(saved.statusCode).toBe(200)
   }
@@ -346,7 +350,7 @@ describe('Assembly HTTP API', () => {
     const response = await board()
     expect(response.statusCode).toBe(200)
     const data = response.json()
-    expect(data.machines).toEqual([{ code: '5069', name: 'Bolt Press', serials: [{ serial: 1, name: 'BP001' }] }])
+    expect(data.machines).toEqual([{ code: '5069', name: 'Bolt Press', status: 'Active', modelCode: '5069', orderNo: 1, firstSerial: '1-BP5069', serialNames: ['1-BP5069'], machineCount: 1, serials: [{ serial: 1, name: '1-BP5069' }] }])
     expect(data.assemblies.map((item: { key: string; status: string; issue: boolean; serials: { revision: number }[]; kit: unknown }) => [item.key, item.status, item.issue, item.serials[0].revision, item.kit])).toEqual([
       ['5069:001', 'Collecting parts', false, 0, { parts: 2, pieces: 3, ok: 1 }],
       ['5069:002', 'Collecting parts', false, 0, { parts: 2, pieces: 2, ok: 0 }],
@@ -361,10 +365,10 @@ describe('Assembly HTTP API', () => {
     expect(first.parts.map((item: { partNo: string }) => item.partNo)).toEqual(['5069-001-001', '5069-001-002'])
     const [a, b] = first.parts
     expect(Object.keys(a).sort()).toEqual(['drawing', 'hardening', 'id', 'material', 'okCount', 'openIssues', 'partName', 'partNo', 'pending', 'preview', 'priority', 'quantity', 'qualityRevision', 'required', 'stamps', 'surfaceTreatment'].sort())
-    expect(a).toMatchObject({ id: 'a', partName: 'Part a', quantity: 2, okCount: 0, priority: 'High', material: 'EN8', hardening: '45 HRC', surfaceTreatment: 'Black oxide', qualityRevision: 0, stamps: [], openIssues: [], pending: [{ label: 'Not delivered yet', pieces: 2 }] })
+    expect(a).toMatchObject({ id: 'a', partName: 'Part a', quantity: 2, okCount: 0, priority: 'High', material: 'EN8', hardening: '45 HRC', surfaceTreatment: 'Black oxide', qualityRevision: 0, stamps: [], openIssues: [], pending: [{ label: 'Not received yet', pieces: 2 }] })
     expect(Object.keys(a.drawing).sort()).toEqual(['attachedAt', 'id', 'name', 'type'])
     expect(b).toMatchObject({ okCount: 1, qualityRevision: 1, stamps: [{ by: 'quality user', at: '2026-10-05T06:00:00Z', ok: 1 }], pending: [] })
-    expect(second.parts.map((item: { pending: unknown }) => item.pending)).toEqual([[{ label: 'In-house', pieces: 1 }], [{ label: 'Not delivered yet', pieces: 1 }]])
+    expect(second.parts.map((item: { pending: unknown }) => item.pending)).toEqual([[{ label: 'In-house', pieces: 1 }], [{ label: 'Not received yet', pieces: 1 }]])
     expect(second.parts[1].preview).toBeUndefined()
     expect(third.parts.map((item: { pending: unknown }) => item.pending)).toEqual([[{ label: 'Awaiting inspection', pieces: 1 }], [{ label: 'In rework', pieces: 1 }, { label: 'Rejected · awaiting PPC', pieces: 1 }]])
 
@@ -392,7 +396,7 @@ describe('Assembly HTTP API', () => {
     expect(database.getNotifications()).toHaveLength(notices)
     const startEvent = database.getEvents().at(-1)!
     expect(startEvent.slice(1, 6)).toEqual([null, expect.any(String), 'assembly user', 'Assembly', ''])
-    expect(JSON.parse(String(startEvent[6]))).toEqual([{ field: 'Build · BP001 · 5069-001 Assembly 001', before: 'Ready to build', after: 'In build' }])
+    expect(JSON.parse(String(startEvent[6]))).toEqual([{ field: 'Build · 1-BP5069 · 5069-001 Assembly 001', before: 'Ready to build', after: 'In build' }])
     expect(database.getState().audit[0]).toMatchObject({ role: 'Assembly', partId: null, actor: 'assembly user', machineCode: '5069', assemblyCode: '001', serial: 1 })
     expect(database.getState().assemblyBuilds?.['5069:001:1']).toMatchObject({ serial: 1, status: 'In build', revision: 1, startedBy: 'assembly user' })
     expect((await build('5069', '001', { action: 'start', revision: 1 })).statusCode).toBe(409)
@@ -439,7 +443,7 @@ describe('Assembly HTTP API', () => {
     const completed = await build('5069', '001', { action: 'complete', revision: 1 })
     expect(completed.statusCode).toBe(200)
     expect(completed.json().assembly).toMatchObject({ status: 'Completed', issue: false, serials: [{ revision: 2, build: { status: 'Completed', startedBy: 'assembly user', completedBy: 'assembly user', completedAt: expect.any(String) } }] })
-    expect(JSON.parse(String(database.getEvents().at(-1)![6]))).toEqual([{ field: 'Build · BP001 · 5069-001 Assembly 001', before: 'In build', after: 'Completed' }])
+    expect(JSON.parse(String(database.getEvents().at(-1)![6]))).toEqual([{ field: 'Build · 1-BP5069 · 5069-001 Assembly 001', before: 'In build', after: 'Completed' }])
     const current = (await assembly('5069:001')).parts[0]
     const late = await issue('a', { qualityRevision: current.qualityRevision, pieces: 1, remark: 'Late' })
     expect(late.statusCode).toBe(409); expect(late.json().error).toMatch(/completed/)
@@ -476,16 +480,16 @@ describe('Assembly HTTP API', () => {
       '5069:002': { machineCode: '5069', assemblyCode: '002', status: 'In build', ...started, revision: 1 },
       '5069:004': { machineCode: '5069', assemblyCode: '004', status: 'Completed', ...started, completedAt: '2026-10-07T05:00:00Z', completedBy: 'assembly user', revision: 2 },
     } })
-    const out = await design('c', { partNo: '5069-005-001' })
+    const out = await design('c', { partNo: '5069-005-001', assemblyName: 'Assembly 005' })
     expect(out.statusCode).toBe(409)
     expect(out.json().error).toBe('5069 · #1: Assembly 002 is in build, so 5069-002-001 cannot move to another assembly.')
-    const into = await design('g', { partNo: '5069-004-002' })
+    const into = await design('g', { partNo: '5069-004-002', assemblyName: 'Assembly 004' })
     expect(into.statusCode).toBe(409)
     expect(into.json().error).toBe('5069 · #1: Assembly 004 is completed, so 5069-003-001 cannot move into it.')
     // A new number within the assembly, a move between assemblies that never started, and STD parts are fine.
     expect((await design('c', { partNo: '5069-002-005' })).statusCode).toBe(200)
-    expect((await design('g', { partNo: '5069-005-001' })).statusCode).toBe(200)
-    expect((await design('s', { partNo: '5069-002-009' })).statusCode).toBe(200)
+    expect((await design('g', { partNo: '5069-005-001', assemblyName: 'Assembly 005' })).statusCode).toBe(200)
+    expect((await design('s', { partNo: '5069-002-009', assemblyName: 'Assembly 002' })).statusCode).toBe(200)
     // Builds saved before machines had serials belong to the order's first machine.
     expect(Object.keys(database.getState().assemblyBuilds!).sort()).toEqual(['5069:002:1', '5069:004:1'])
     expect(await assembly('5069:002')).toMatchObject({ status: 'In build', serials: [{ serial: 1, revision: 1 }], parts: [{ partNo: '5069-002-002' }, { partNo: '5069-002-005' }] })
@@ -508,12 +512,12 @@ describe('Assembly HTTP API', () => {
     expect((await board()).json().assemblies.every((item: { serials: { revision: number }[] }) => item.serials.every((cell) => cell.revision === 0))).toBe(true)
   })
 
-  it('does not list pieces Assembly sent back as a delivery in Quality\'s delivered notice', async () => {
+  it('does not list pieces Assembly sent back as a delivery in Quality\'s received notice', async () => {
     const { database, assembly, issue, deliver } = await setup()
     const b = (await assembly('5069:001')).parts[1]
     expect((await issue('b', { qualityRevision: b.qualityRevision, pieces: 1, remark: 'Wrong finish' })).statusCode).toBe(200)
     await deliver('p')
-    expect(database.getNotifications().filter((notice) => notice.type === 'parts-delivered').map((notice) => notice.body)).toEqual(['1 part (5069-004-001) delivered today and ready for inspection.'])
+    expect(database.getNotifications().filter((notice) => notice.type === 'parts-delivered').map((notice) => notice.body)).toEqual(['1 part (5069-004-001) received today and ready for inspection.'])
     expect(database.getNotifications().filter((notice) => notice.type === 'assembly-issue').map((notice) => notice.body)).toEqual(['assembly user sent pieces of 1 part (5069-001-002) back for inspection.'])
   })
 })

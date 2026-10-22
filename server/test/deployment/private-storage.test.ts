@@ -25,7 +25,7 @@ vi.mock('cloudinary', async () => {
 const config = { cloudName: 'test-cloud', apiKey: 'test-api-key', apiSecret: 'private-test-secret', prefix: 'denso-test' }
 const legacyKey = 'attachments/00000000-0000-4000-8000-000000000001'
 const key = `${legacyKey}.pdf`
-const bytes = Buffer.from('%PDF-1.4 private original')
+const bytes = Buffer.from('%PDF-1.4 private original\n%%EOF\n')
 let roots: string[] = []
 async function temporaryRoot() { const root = await mkdtemp(path.join(tmpdir(), 'denso-storage-')); roots.push(root); return root }
 

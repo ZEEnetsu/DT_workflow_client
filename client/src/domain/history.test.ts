@@ -43,6 +43,11 @@ describe('readable history', () => {
     // Mail events: older ones stored vendor codes (even as an array), newer ones are already words.
     expect(rows([{ field: 'RFQ sent to', before: null as never, after: ['VEN-001', 'VEN-002'] as never }])[0].after).toBe('Apex Precision Works, Meridian Toolcraft')
     expect(rows([{ field: 'Order sent', before: null as never, after: 'PO-26-00004 · Apex Precision Works' }])[0].after).toBe('PO-26-00004 · Apex Precision Works')
+    // Rework return days read as dates.
+    expect(rows([{ field: 'Rework · 2 pcs · Revised date', before: '2026-11-20', after: '2026-11-25' }, { field: 'Rework · 1 pc · Expected return', before: '', after: '2026-11-20' }])).toEqual([
+      { field: 'Rework · 2 pcs · Revised date', label: 'Rework · 2 pcs · Revised date', before: '20 Nov 2026', after: '25 Nov 2026', kind: 'date' },
+      { field: 'Rework · 1 pc · Expected return', label: 'Rework · 1 pc · Expected return', before: '—', after: '20 Nov 2026', kind: 'date' },
+    ])
     expect(parseStored('5069-001-001')).toBe('5069-001-001')
     expect(parseStored('12 mm plate')).toBe('12 mm plate')
   })

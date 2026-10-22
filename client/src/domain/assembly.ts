@@ -16,12 +16,12 @@ export const WITH_ISSUE = 'With issue'
 
 /** Kit bar buckets: OK first, then the pieces closest to coming back. */
 export type KitSegment = 'ok' | 'awaiting' | 'issue' | 'rework' | 'rejected' | 'reordered' | 'inHouse' | 'notDelivered' | 'changed'
-export const PENDING_ORDER: readonly AssemblyPendingLabel[] = ['Awaiting inspection', 'Issue raised', 'In rework', 'Rejected · awaiting PPC', 'Re-ordered', 'In-house', 'Not delivered yet', 'Quantity changed']
+export const PENDING_ORDER: readonly AssemblyPendingLabel[] = ['Awaiting inspection', 'Issue raised', 'In rework', 'Rejected · awaiting PPC', 'Re-ordered', 'In-house', 'Not received yet', 'Quantity changed']
 export const PENDING_SEGMENT: Record<AssemblyPendingLabel, KitSegment> = {
-  'Awaiting inspection': 'awaiting', 'Issue raised': 'issue', 'In rework': 'rework', 'Rejected · awaiting PPC': 'rejected', 'Re-ordered': 'reordered', 'In-house': 'inHouse', 'Not delivered yet': 'notDelivered', 'Quantity changed': 'changed',
+  'Awaiting inspection': 'awaiting', 'Issue raised': 'issue', 'In rework': 'rework', 'Rejected · awaiting PPC': 'rejected', 'Re-ordered': 'reordered', 'In-house': 'inHouse', 'Not received yet': 'notDelivered', 'Quantity changed': 'changed',
 }
 export const PENDING_TONE: Record<AssemblyPendingLabel, QualityTone> = {
-  'Awaiting inspection': 'blue', 'Issue raised': 'red', 'In rework': 'amber', 'Rejected · awaiting PPC': 'red', 'Re-ordered': 'purple', 'In-house': 'neutral', 'Not delivered yet': 'neutral', 'Quantity changed': 'neutral',
+  'Awaiting inspection': 'blue', 'Issue raised': 'red', 'In rework': 'amber', 'Rejected · awaiting PPC': 'red', 'Re-ordered': 'purple', 'In-house': 'neutral', 'Not received yet': 'neutral', 'Quantity changed': 'neutral',
 }
 /** "2 In rework"; in-house pieces are simply "In-house". */
 export const pendingText = (pending: AssemblyPending) => pending.label === 'In-house' ? 'In-house' : `${pending.pieces} ${pending.label}`
@@ -51,7 +51,7 @@ export const readinessSegments = (row: Pick<ProjectAssembly, 'ok' | 'awaiting' |
   { key: 'rework', label: 'In rework', count: row.rework },
   { key: 'rejected', label: 'Rejected · awaiting PPC', count: row.rejected },
   { key: 'reordered', label: 'Re-ordered', count: row.reordered },
-  { key: 'notDelivered', label: 'Not delivered', count: row.notDelivered },
+  { key: 'notDelivered', label: 'Not received', count: row.notDelivered },
 ]
 
 export const openIssuesOf = (assembly: Pick<AssemblyBoardAssembly, 'parts'>) => assembly.parts.flatMap((part) => part.openIssues)

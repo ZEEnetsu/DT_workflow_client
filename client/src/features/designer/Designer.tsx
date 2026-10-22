@@ -20,6 +20,7 @@ import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters } from '../../shared/components/Filters'
 import { ImportReview, type ImportPhase } from './ImportReview'
 import { AddPartDialog } from './AddPartDialog'
+import { designSheetIssues } from './design-sheet-rules'
 
 type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
 
@@ -62,7 +63,7 @@ export function DesignerPage() {
   const mfg = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG')
   const groups = groupPartsByAssembly(visible)
   const columns = kind === 'STD' ? stdColumns : designerColumns
-  const sheet = useSheet({ sheet: 'Designer', user: demoUsers.designer, rows: groups.flatMap((group) => group.parts), columns, allColumns: designerColumns })
+  const sheet = useSheet({ sheet: 'Designer', user: demoUsers.designer, rows: groups.flatMap((group) => group.parts), columns, allColumns: designerColumns, validate: designSheetIssues })
   const [partNoColumn, previewColumn, ...dataColumns] = columns
   // Part no., Preview, the merged list's Type, the data columns, then Action.
   const columnCount = columns.length + (kind === 'MERGED' ? 1 : 0) + 1

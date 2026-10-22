@@ -74,4 +74,27 @@ describe('Add part', () => {
     expect(field('Part number')!.value).toBe('5069-001-006')
     expect(field('Part name')!.value).toBe('Guide pin')
   })
+
+  it('shows the import rules next to each field and posts nothing while one fails', async () => {
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => init?.method === 'POST' ? response({ part: {} }) : response(assemblies))
+    vi.stubGlobal('fetch', fetcher)
+    await act(async () => root.render(<AddPartDialog machineCode="5069" kind="MFG" onClose={() => undefined} onCreated={() => undefined} />))
+    await flush()
+    const messages = () => [...host.querySelectorAll('[role=alert]')].map((item) => item.textContent)
+    const submit = async () => { await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
+    // Nothing shows before typing; pressing Add part shows what is missing.
+    expect(messages()).toEqual([])
+    await submit()
+    expect(messages()).toEqual(['Part name is required.', 'Material is required.'])
+    await type(field('Part name')!, 'x'.repeat(121))
+    await type(field('Quantity')!, '2.5')
+    await type(field('Material')!, 'EN​24')
+    await type(field('Hardening')!, '***')
+    expect(messages()).toEqual(['Part name can be at most 120 characters.', 'Quantity must be a whole number.', 'Material contains hidden characters. Retype it.', 'Hardening needs letters or digits.'])
+    expect(field('Part name')!.getAttribute('aria-invalid')).toBe('true')
+    await type(field('Quantity')!, '100001')
+    expect(messages()).toContain('Quantity must be from 1 to 1,00,000.')
+    await submit()
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  })
 })
