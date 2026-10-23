@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { issuesText } from '../../../shared/domain/input-schemas.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { orderEmail, rfqEmail, type EmailContent, type FileLink } from '../domain/email-templates.js'
 import { logoImage, partImage, referencedImages } from '../infrastructure/email-images.js'
@@ -99,7 +100,7 @@ export function parsePayload<T>(schema: z.ZodType<T>, raw: unknown): T {
     throw invalidRequest('The payload field must be JSON.')
   }
   const parsed = schema.safeParse(value)
-  if (!parsed.success) throw invalidRequest(parsed.error.issues.map((issue) => `${issue.path.join('.') || 'payload'}: ${issue.message}`).join('; '))
+  if (!parsed.success) throw invalidRequest(issuesText(parsed.error))
   return parsed.data
 }
 

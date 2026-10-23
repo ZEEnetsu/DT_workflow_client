@@ -5,7 +5,7 @@ import type { AuthContext } from '../../identity/application/identity-service.js
 import { DomainError } from '../../../shared/domain/errors.js'
 import { orderKey } from '../../../shared/domain/orders.js'
 import { cleanCode, cleanLine, dueDayIssue, hasHidden, LIMITS, lineIssue, reasonIssue, wholeIssue } from '../../../shared/domain/input-rules.js'
-import { day, email, gstin, line, money, optional, phone, reason, text } from '../../../shared/domain/input-schemas.js'
+import { day, email, gstin, issuesText, line, money, optional, phone, reason, text } from '../../../shared/domain/input-schemas.js'
 import { copiesForOrder, copyModelParts } from './design.js'
 import { MAX_MACHINES, serialNames } from './machine-count.js'
 import { designPartsOf, modelOf, ordersOf, SERIAL_PREFIX, serialLabel, suggestPrefix } from './models.js'
@@ -16,10 +16,7 @@ import { handoffs } from '../../notifications/domain/handoffs.js'
 const canonical = (value: unknown) => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item)
 const MODEL_CODE = /^(?!0000)\d{4}$/
 const MODEL_CODE_ISSUE = 'Model code must be four digits, from 0001 to 9999.'
-/** Field messages name their field; anything else (a malformed request) says where it is. */
-export const issuesText = (error: z.ZodError) => [...new Set(error.issues.map((issue) => issue.code === 'custom' ? issue.message
-  : issue.code === 'unrecognized_keys' ? `Unknown ${issue.keys.length === 1 ? 'field' : 'fields'} in the request: ${issue.keys.map((key) => [...issue.path, key].join('.')).join(', ')}.`
-  : `${issue.path.join('.') || 'Request'}: ${issue.message}`))].join(' ')
+export { issuesText }
 /** A line the Director may leave blank until publishing; once typed it follows the line rules. */
 const blankOr = (label: string, options: { min?: number; max?: number }) => z.string().superRefine((value, context) => {
   const message = cleanLine(value) || hasHidden(value) ? lineIssue(label, value, options) : undefined

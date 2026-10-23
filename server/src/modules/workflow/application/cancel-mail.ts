@@ -3,10 +3,11 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { dispatchReminder } from '../../notifications/domain/reminders.js'
-import type { MailDeps } from '../../procurement/application/send-mail.js'
+import { emailIssue } from '../../../shared/domain/input-rules.js'
+import { logMailFailure, MAIL_FAILURE, type MailDeps } from '../../procurement/application/send-mail.js'
 import { vendorNoticeEmail, type EmailContent, type NoticeKind } from '../../procurement/domain/email-templates.js'
 import { logoImage, referencedImages } from '../../procurement/infrastructure/email-images.js'
-import { knownRejection } from './batch-mail.js'
+import { knownRejection, withDispatchLock } from './batch-mail.js'
 import { cancellableFlow, withEmailStatus, type CancelKind } from './cancellation.js'
 import { orderQuantity, orderRefOf, vendorFlowOf } from './quality.js'
 import { withLockedState, withWorkflowLock, type WorkflowState } from './state.js'
@@ -34,8 +35,7 @@ export interface NoticeDispatch { id: string; machine_code: string; kind: Notice
 export interface NoticeResult { dispatchId: string; status: string; to?: string; sentAt?: string; messageId?: string; error?: string }
 type NoticeMail = Pick<MailDeps, 'mailer' | 'mode' | 'redirectTo'>
 
-const validEmail = (value: unknown): value is string => typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-const message = (error: unknown) => error instanceof Error ? error.message : String(error)
+const validEmail = (value: unknown): value is string => typeof value === 'string' && !!value && !emailIssue(value)
 const resultOf = (dispatch: NoticeDispatch): NoticeResult => ({ dispatchId: dispatch.id, status: dispatch.status, ...(dispatch.outcome?.to ? { to: dispatch.outcome.to } : {}), ...(dispatch.outcome?.sentAt ? { sentAt: dispatch.outcome.sentAt } : {}), ...(dispatch.outcome?.messageId ? { messageId: dispatch.outcome.messageId } : {}), ...(dispatch.outcome?.error ? { error: dispatch.outcome.error } : {}) })
 
 /**
@@ -83,7 +83,7 @@ async function loadNotice(client: pg.PoolClient, id: string) {
 }
 
 /** Writes the outcome: the dispatch row, the archived entries' email status, and on success the email record. */
-async function settle(pool: pg.Pool, client: pg.PoolClient, dispatch: NoticeDispatch, status: 'sent' | 'failed' | 'uncertain', outcome: NoticeOutcome, mode?: MailDeps['mode'], redirectTo?: string) {
+async function settle(pool: pg.Pool, client: pg.PoolClient | undefined, dispatch: NoticeDispatch, status: 'sent' | 'failed' | 'uncertain', outcome: NoticeOutcome, mode?: MailDeps['mode'], redirectTo?: string) {
   await withLockedState(pool, async (state, _, transaction) => {
     await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [dispatch.id, status, JSON.stringify(outcome)])
     const ids = new Set(dispatch.data.lines.map((line) => line.partId))
@@ -106,37 +106,40 @@ async function settle(pool: pg.Pool, client: pg.PoolClient, dispatch: NoticeDisp
 }
 
 /**
- * Sends (or retries) one notice under the workflow lock. It proceeds only from 'prepared' or 'failed' and writes
- * 'sending' before handing the message to the mailer, so concurrent retries and a lost provider response never
- * mail the vendor twice. A 4xx rejection is 'failed' (safe to retry); any other error is 'uncertain' until a
- * mailbox review.
+ * Sends (or retries) one notice under its own per-email lock, never the workflow lock, so other work goes on while
+ * the mail service answers. It claims the email by moving it from 'prepared' or 'failed' to 'sending' before handing
+ * it to the mailer, so concurrent retries and a lost provider response never mail the vendor twice. A 4xx rejection
+ * is 'failed' (safe to retry); any other error is 'uncertain' until a mailbox review. People see a plain message;
+ * the provider's own text goes to the server log.
  */
 export async function sendNoticeDispatch(pool: pg.Pool, deps: NoticeMail, id: string): Promise<NoticeResult> {
-  return withWorkflowLock(pool, async (client) => {
+  return withDispatchLock(pool, id, async (client) => {
     const dispatch = await loadNotice(client, id)
     if (!['prepared', 'failed'].includes(dispatch.status)) return resultOf(dispatch)
     const attempts = (dispatch.outcome?.attempts ?? 0) + 1
     const { recipient, content } = dispatch.data
     if (!validEmail(recipient.email)) {
       const outcome = { attempts, error: `${recipient.name} has no valid email address in the vendor directory.` }
-      await settle(pool, client, dispatch, 'failed', outcome)
+      await settle(pool, undefined, dispatch, 'failed', outcome)
       return resultOf({ ...dispatch, status: 'failed', outcome })
     }
     const to = deps.redirectTo ?? recipient.email
     const mail = { ...content, subject: deps.redirectTo ? `[TEST for ${recipient.email}] ${content.subject}` : content.subject }
-    await client.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [id, 'sending', JSON.stringify({ attempts, to, mode: deps.mode })])
+    const claimed = await client.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1 and status in ($4,$5)', [id, 'sending', JSON.stringify({ attempts, to, mode: deps.mode }), 'prepared', 'failed'])
+    if (!claimed.rowCount) return resultOf(await loadNotice(client, id))
     let messageId: string
     try {
       ({ messageId } = await deps.mailer.send({ to, ...mail, images: referencedImages(mail.html, [logoImage()]) }))
     } catch (error) {
+      logMailFailure(`sending ${dispatch.kind} notice ${id}`, error)
       const status = knownRejection(error) ? 'failed' : 'uncertain'
-      const outcome = { attempts, to, mode: deps.mode, error: status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : message(error) }
-      await settle(pool, client, dispatch, status, outcome)
+      const outcome = { attempts, to, mode: deps.mode, error: status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : MAIL_FAILURE.rejected }
+      await settle(pool, undefined, dispatch, status, outcome)
       return resultOf({ ...dispatch, status, outcome })
     }
     // If this write fails after the provider accepted the message, the durable 'sending' prevents a duplicate.
     const outcome = { attempts, to, mode: deps.mode, sentAt: new Date().toISOString(), messageId }
-    await settle(pool, client, { ...dispatch, data: { ...dispatch.data, content: mail } }, 'sent', outcome, deps.mode, deps.redirectTo)
+    await settle(pool, undefined, { ...dispatch, data: { ...dispatch.data, content: mail } }, 'sent', outcome, deps.mode, deps.redirectTo)
     return resultOf({ ...dispatch, status: 'sent', outcome })
   })
 }

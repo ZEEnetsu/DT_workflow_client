@@ -150,7 +150,7 @@ export function QuotationPage() {
               <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
               {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
-              <td><StatusBadge tone={stageTone[current]}>{current === 'Awaiting prices' ? `${pricedCount(part)} of ${flow.selectedVendorCodes.length} priced` : current}</StatusBadge></td>
+              <td>{closed && current !== 'Ordered' ? <StatusBadge tone="neutral">Not ordered</StatusBadge> : <StatusBadge tone={stageTone[current]}>{current === 'Awaiting prices' ? `${pricedCount(part)} of ${flow.selectedVendorCodes.length} priced` : current}</StatusBadge>}</td>
               <td>{closed && !flow.orderSentAt && !flow.rfqSentAt
                 ? <span className={tw("muted-cell")}>Order completed</span>
                 : isDirect(flow)

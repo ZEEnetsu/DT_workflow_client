@@ -11,7 +11,7 @@ import { istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from '../application/pdf-access.js'
 import { historyValue, vendorAttributes } from '../application/vendor-fields.js'
 import { cleanEmail, cleanLine, emailIssue, hasHidden, LIMITS, phoneIssue } from '../../../shared/domain/input-rules.js'
-import { gstin, line, phone, text } from '../../../shared/domain/input-schemas.js'
+import { gstin, issuesText, line, phone, text } from '../../../shared/domain/input-schemas.js'
 
 /** A field the form cannot send blank, checked like its optional form once filled in. */
 const required = (label: string, issue: (value: string) => string | undefined, clean: (value: string) => string) => z.string()
@@ -142,7 +142,7 @@ export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, {
   app.post('/vendors', { preHandler: requirePermission('vendors:create') }, async (request) => {
     const auth = requireAuth(request)
     const parsed = createPayload.safeParse(request.body)
-    if (!parsed.success) throw new DomainError('invalid', parsed.error.issues[0]?.message ?? 'Invalid vendor.')
+    if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
     return withLockedState(pool, async (state, _, client) => {
       const taken = emailTaken(state, parsed.data.email)
       if (taken) throw new DomainError('conflict', taken)
@@ -159,7 +159,7 @@ export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, {
     const auth = requireAuth(request)
     const { code } = request.params as { code: string }
     const parsed = editPayload.safeParse(request.body)
-    if (!parsed.success) throw new DomainError('invalid', parsed.error.issues[0]?.message ?? 'Invalid vendor details.')
+    if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
     const { revision, ...next } = parsed.data
     return withLockedState(pool, async (state, _, client) => {
       const { index, vendor: before } = vendorAt(state, code, revision)

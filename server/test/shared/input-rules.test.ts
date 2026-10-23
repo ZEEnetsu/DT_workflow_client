@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { cleanEmail, cleanLine, cleanText, dayIssue, dueDayIssue, emailIssue, fileNameIssue, gstinIssue, lineIssue, moneyIssue, phoneIssue, reasonIssue, textIssue, wholeIssue } from '../../src/shared/domain/input-rules.js'
-import { line, money, optional, reason } from '../../src/shared/domain/input-schemas.js'
+import { z } from 'zod'
+import { issuesText, line, money, optional, reason } from '../../src/shared/domain/input-schemas.js'
 
 describe('input rules', () => {
   it('is the same file the client checks with', () => {
@@ -75,5 +76,12 @@ describe('input rules', () => {
     expect(reason().safeParse('x').success).toBe(false)
     expect(optional(money()).parse('')).toBe('')
     expect(money().safeParse('12.345').success).toBe(false)
+  })
+
+  it('words a refused request body plainly, keeping messages a schema wrote', () => {
+    const schema = z.object({ revision: z.number(), kind: z.enum(['PO', 'RFQ']), types: z.array(z.string()).min(1, 'Choose at least one vendor type.'), name: line('Name', { min: 1 }) }).strict()
+    const text = issuesText(schema.safeParse({ revision: 'x', kind: 'po', types: [], name: ' ', extra: 1 }).error!)
+    for (const part of ['revision is missing or has the wrong type.', 'kind must be one of: PO, RFQ.', 'Choose at least one vendor type.', 'Name is required.', 'Unknown field in the request: extra.']) expect(text).toContain(part)
+    expect(text).not.toMatch(/Invalid input|expected number/)
   })
 })

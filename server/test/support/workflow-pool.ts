@@ -60,9 +60,11 @@ export function workflowPool(initial: WorkflowState) {
       }
       if (sql.startsWith('update workflow_mail_dispatches')) {
         const row = dispatches.get(String(values[0]))!
+        // A claim ("… and status in ($4,$5)") changes the row only from one of those statuses, as in PostgreSQL.
+        if (sql.includes('and status in (') && !values.slice(3).includes(row.status)) return { rows: [], rowCount: 0 }
         if (sql.includes('set data=')) row.data = JSON.parse(String(values[1]))
         else { row.status = values[1]; if (sql.includes('outcome=')) row.outcome = values[2] == null ? null : JSON.parse(String(values[2])) }
-        return rows([])
+        return { rows: [], rowCount: 1 }
       }
       // Notices: an open (unresolved) role + key pair is unique, as with the partial index in PostgreSQL.
       if (sql.startsWith('insert into notifications')) {

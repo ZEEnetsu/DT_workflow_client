@@ -62,6 +62,19 @@ describe('one live parts list per model', () => {
     } finally { await app.close() }
   })
 
+  it('matches a priority without regard to case and refuses unknown fields in a sheet save', async () => {
+    const { app, designer, workspace, save } = await setup()
+    try {
+      const response = await save('a1', { priority: 'urgent' as PartRecord['priority'] })
+      expect(response.statusCode, response.body).toBe(200)
+      const item = (await workspace()).designParts.find((part) => part.id === 'a1')!
+      expect(item.priority).toBe('Urgent')
+      const refused = await app.inject({ method: 'POST', url: '/api/parts/batch', headers: designer, payload: { sheet: 'Designer', parts: [item], reason: 'Design update', extra: true } })
+      expect(refused.statusCode).toBe(400)
+      expect(refused.json().error).toBe('Invalid sheet save: Unknown field in the request: extra.')
+    } finally { await app.close() }
+  })
+
   it('carries a Designer change to every open order and leaves the completed order as built', async () => {
     const { app, database, save, partsOf } = await setup()
     try {

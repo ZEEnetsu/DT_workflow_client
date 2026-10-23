@@ -337,8 +337,8 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
       ? { ...submitted, quotes: [], winningVendorCode: undefined, selectedVendorCodes: [...new Set([...asked, ...submitted.selectedVendorCodes.filter(Boolean)])] }
       : submitted
     const codes = flow.selectedVendorCodes.filter(Boolean)
-    if (codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', 'Choose no more than five distinct vendors.')
-    if (direct && codes.length > 1) throw new DomainError('invalid', 'A direct order uses one vendor.')
+    if (codes.length > 5 || new Set(codes).size !== codes.length) throw new DomainError('invalid', `${before.partNo}: choose no more than five distinct vendors.`)
+    if (direct && codes.length > 1) throw new DomainError('invalid', `${before.partNo}: a direct order uses one vendor.`)
     if (codes.some((code) => !vendors.some((vendor) => vendor.code === code))) throw new DomainError('invalid', 'Choose vendors from the directory.')
     // Vendors already on the part may since have been deleted; only newly chosen ones must be active.
     const added = codes.filter((code) => !old?.selectedVendorCodes?.includes(code))

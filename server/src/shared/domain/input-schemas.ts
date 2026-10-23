@@ -23,3 +23,24 @@ export const dueDay = (label = 'Delivery date') => z.string().superRefine((value
 export const money = (label = 'Price', max: number = LIMITS.unitPrice) => z.string().trim().superRefine((value, context) => { const message = moneyIssue(value, { label, max }); if (message) context.addIssue({ code: 'custom', message }) })
 /** An optional field: '' is allowed and kept as ''. */
 export const optional = <T extends z.ZodType<string, string>>(schema: T) => z.union([z.literal(''), schema])
+
+/**
+ * A refused request body as people read it: our own field messages as written, everything else named by its field
+ * in plain words (never the validator's wording such as "Invalid input: expected number, received string").
+ */
+export function issuesText(error: z.ZodError): string {
+  return [...new Set(error.issues.map((issue) => {
+    const field = issue.path.join('.') || 'The request'
+    // A message a schema wrote for its field ("Choose at least one vendor type.") is kept; zod's own are reworded.
+    if (issue.code === 'custom' || !/^(Invalid|Too (big|small)|Unrecognized|Expected|Required)\b/.test(issue.message)) return issue.message
+    switch (issue.code) {
+      case 'unrecognized_keys': return `Unknown ${issue.keys.length === 1 ? 'field' : 'fields'} in the request: ${issue.keys.map((key) => [...issue.path, key].join('.')).join(', ')}.`
+      case 'invalid_value': return `${field} must be one of: ${issue.values.map(String).join(', ')}.`
+      case 'too_big': return issue.origin === 'string' ? `${field} can be at most ${issue.maximum} characters.` : issue.origin === 'array' ? `${field} can have at most ${issue.maximum} items.` : `${field} can be at most ${issue.maximum}.`
+      case 'too_small': return issue.origin === 'string' ? (Number(issue.minimum) <= 1 ? `${field} is required.` : `${field} needs at least ${issue.minimum} characters.`) : issue.origin === 'array' ? `${field} needs at least ${issue.minimum} ${Number(issue.minimum) === 1 ? 'item' : 'items'}.` : `${field} must be at least ${issue.minimum}.`
+      case 'invalid_format': return `${field} is not in the right format.`
+      case 'invalid_type': return `${field} is missing or has the wrong type.`
+      default: return `${field} is not valid.`
+    }
+  }))].join(' ')
+}

@@ -117,7 +117,8 @@ export function OrderPage() {
             const busy = sending[part.id] === 'order'
             const rowBlocker = sendBlocker(mail, [!!blocker, blocker ?? ''], [busy || mailBusy, 'Sending emails…'])
             const direct = !closed && canOrderDirectly(part)
-            const status = orderState(part)
+            // A completed order takes no more orders, so a chosen vendor there is not 'ready'.
+            const state = orderState(part), status = closed && state === 'Ready to order' ? 'Not ordered' : state
             return <tr className={tw("part-row")} key={part.id}>
               <td className={tw("sticky-col sticky-body")}><span className="inline-flex items-center gap-2">{direct
                 ? <input type="checkbox" className="accent-accent" aria-label={`Tick ${part.partNo} for a direct order`} checked={selected.has(part.id)} onChange={() => toggle(part.id)} />

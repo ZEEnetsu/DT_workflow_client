@@ -539,9 +539,9 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
     try {
       const saveReason = reasonItems.length ? reason.trim() : ''
       // The Designer's files upload one by one before the text save. Everything is checked first, so a bad file
-      // or reason never leaves a save half done.
+      // or reason never leaves a save half done; every sheet's reason follows the same rule as the server's.
       const uploads = pendingUploads(pendingRows, allColumns)
-      const problem = (sheet === 'Designer' && saveReason ? reasonIssue(saveReason) : undefined) ?? await firstUploadIssue(uploads)
+      const problem = (saveReason ? reasonIssue(saveReason) : undefined) ?? await firstUploadIssue(uploads)
       if (problem) { notify('error', problem); return }
       const { parts: candidates, saved, error } = await uploadAll(pendingRows.map((item) => item.candidate), uploads, allColumns, (item, part) => uploadServerAttachment(part.id, item.type, item.file, saveReason, part.revision ?? 0))
       if (error) {

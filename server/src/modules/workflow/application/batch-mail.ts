@@ -258,7 +258,7 @@ function staleReason(state: WorkflowState, dispatch: Dispatch, batch: Pick<Batch
  * reply) waits here and then reports the first one's outcome. This per-email lock, unlike the workflow lock,
  * may be held while the drawings upload and the mail service answers.
  */
-async function withDispatchLock<T>(pool: pg.Pool, id: string, run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+export async function withDispatchLock<T>(pool: pg.Pool, id: string, run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect()
   const key = `denso-mail-dispatch:${id}`
   try {

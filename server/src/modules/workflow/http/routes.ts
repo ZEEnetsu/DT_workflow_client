@@ -5,7 +5,8 @@ import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import type pg from 'pg'
 import * as XLSX from 'xlsx'
 import { z } from 'zod'
-import { assemblyConflicts } from '../../../shared/domain/design-rules.js'
+import { assemblyConflicts, priorityOf } from '../../../shared/domain/design-rules.js'
+import { issuesText } from '../../../shared/domain/input-schemas.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { FILE_EXTENSIONS } from '../../../shared/domain/file-checks.js'
 import { fileNameIssue } from '../../../shared/domain/input-rules.js'
@@ -41,7 +42,8 @@ const legacyAttachment = z.object({ id: z.string().max(120), name: z.string().ma
 const legacyPart = z.object({
   id: z.string().min(1).max(120), machineCode: z.string().regex(ORDER_KEY), kind: z.enum(['MFG', 'STD']),
   partNo: z.string().max(40), partName: z.string().max(250), assemblyName: z.string().max(250),
-  priority: z.enum(['Urgent', 'High', 'Normal']), quantity: z.number().int().positive().max(1_000_000),
+  // Priority is matched without regard to case and stored as written in the template, as in the import.
+  priority: z.preprocess((value) => typeof value === 'string' ? priorityOf(value) ?? value : value, z.enum(['Urgent', 'High', 'Normal'])), quantity: z.number().int().positive().max(1_000_000),
   material: z.string().max(250), hardening: z.string().max(250), surfaceTreatment: z.string().max(250), drawnBy: z.string().max(250),
   drawing: legacyAttachment.optional(), step: legacyAttachment.optional(), preview: legacyAttachment.optional(), ppc: z.record(z.string(), z.unknown()), revision: z.number().int().nonnegative().optional(),
 })
@@ -68,7 +70,7 @@ const fileOf = (part: PartRecord, id: string) => [part.drawing, part.step, part.
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 /** History shows file names for file fields rather than stored attachment records. */
 const historyValue = (field: string, value: unknown) => ['drawing', 'step', 'preview'].includes(field) ? (value as AttachmentRecord | undefined)?.name ?? null : value
-const batchSavePayload = z.object({ sheet: z.enum(['Designer', 'PPC', 'Quotation']), parts: z.array(legacyPart).min(1).max(500), reason: z.string().trim().max(1000).default('') })
+const batchSavePayload = z.object({ sheet: z.enum(['Designer', 'PPC', 'Quotation']), parts: z.array(legacyPart).min(1).max(500), reason: z.string().trim().max(1000).default('') }).strict()
 const cancelRequestPayload = z.object({ reason: z.string().max(2000), revision: z.number().int().nonnegative() }).strict()
 /** PPC sees inspection progress with its server-computed piece ledger; the Designer never sees quality data. */
 const withLedger = ppcPartView
@@ -127,7 +129,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
   app.post('/parts/batch', async (request) => {
     const auth = requireAuth(request)
     const parsed = batchSavePayload.safeParse(request.body)
-    if (!parsed.success) throw new DomainError('invalid', `Invalid sheet save: ${parsed.error.issues[0]?.message ?? 'unknown issue'}`)
+    if (!parsed.success) throw new DomainError('invalid', `Invalid sheet save: ${issuesText(parsed.error)}`)
     const { sheet, reason } = parsed.data
     const parts = parsed.data.parts as PartRecord[]
     // The Designer edits the model's parts list; PPC edits one order's copies.
@@ -139,7 +141,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
   // PPC can't change a chosen vendor; it asks the Director to cancel it.
   app.post('/parts/:id/cancel-request', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const parsed = cancelRequestPayload.safeParse(request.body)
-    if (!parsed.success) throw new DomainError('invalid', parsed.error.issues[0]?.message ?? 'Invalid cancellation request.')
+    if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
     return requestCancellation(pool, requireAuth(request), (request.params as { id: string }).id, parsed.data)
   })
 
@@ -316,7 +318,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const conflicts = assemblyConflicts(parsed.rows.map(({ part }) => part), existing.filter((part) => !listed.has(part.partNo)))
     for (const { row, part } of parsed.rows) {
       const conflict = conflicts.get(part)
-      if (conflict) issues.push({ row, column: conflict.key === 'assemblyName' ? 'Assembly name' : 'Part no.', message: conflict.message })
+      // A row whose part number is already refused gets no second, confusing assembly message.
+      if (conflict && !parsed.issues.some((issue) => issue.row === row && issue.column === 'Part no.')) issues.push({ row, column: conflict.key === 'assemblyName' ? 'Assembly name' : 'Part no.', message: conflict.message })
     }
     const matches = parsed.rows.map(({ part }) => existing.find((item) => item.partNo === part.partNo))
     const preview = parsed.rows.map(({ row, part, picture }, index) => {

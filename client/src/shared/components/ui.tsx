@@ -11,7 +11,8 @@ import { PdfViewer } from './PdfViewer'
 export function money(value: string | number | undefined) {
   if (value === undefined || value === '') return '—'
   const amount = Number(value)
-  return Number.isFinite(amount) ? `₹${amount.toLocaleString('en-IN')}` : '—'
+  // Paise always show two digits (₹1,250.50, not ₹1,250.5); whole rupees show none.
+  return Number.isFinite(amount) ? `₹${amount.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 })}` : '—'
 }
 
 export function shortDate(value?: string) {

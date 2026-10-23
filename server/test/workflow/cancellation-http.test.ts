@@ -182,7 +182,7 @@ describe('Director cancellation over HTTP', () => {
     test.mailer.reject = true
     const response = await test.cancel({ kind: 'PO', vendorCode: 'V1', lines: test.lines('p1', 'p2'), reason: 'Order moved in-house' })
     expect(response.statusCode, response.body).toBe(200)
-    expect(response.json().email).toMatchObject({ status: 'failed', error: 'Recipient mailbox full' })
+    expect(response.json().email).toMatchObject({ status: 'failed', error: "The mail service refused this email. Check the vendor's email address, then try again." })
     // The cancellation took effect anyway.
     let state = test.database.getState()
     expect(flow(state, 'p1')).toEqual(defaultVendor())
