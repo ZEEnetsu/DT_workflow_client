@@ -1,4 +1,4 @@
-import { dayLabel, istToday, validDay } from './days'
+import { dayLabel, daysBetween, istToday, validDay } from './days'
 import type { DeliveryStatus, ReturnStatus, ReworkBatch, VendorFlow } from './types'
 
 // Receiving a vendor order, as the server works it out: PPC marks it Received; one not received by the
@@ -35,6 +35,21 @@ export function deliveryStage(flow: ReceiptFlow, today = istToday()): DeliverySt
   if (flow.deliveryStatus !== 'Ordered') return flow.deliveryStatus
   const due = effectiveDue(flow)
   return due && today > due ? 'Delayed' : 'Ordered'
+}
+
+/**
+ * Days an order ran past its due day: up to the day it was received, or up to today while it is still out.
+ * 0 is received on time; undefined before the order, without a due day, or while an open order is not late yet.
+ */
+export function deliveryDelay(flow: ReceiptFlow & Pick<VendorFlow, 'receivedDate'>, today = istToday()): number | undefined {
+  const due = effectiveDue(flow)
+  if (!due || flow.deliveryStatus === 'Not ordered') return undefined
+  if (flow.deliveryStatus === 'Received') {
+    const received = validDay(flow.receivedDate)
+    return received ? Math.max(0, daysBetween(due, received)) : undefined
+  }
+  const late = daysBetween(due, today)
+  return late > 0 ? late : undefined
 }
 
 // Rework at a vendor follows the same rules: PPC marks it Received, and it is Delayed from the India day

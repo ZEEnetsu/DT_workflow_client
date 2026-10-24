@@ -104,14 +104,19 @@ export function HistoryTimeline({ entries, scroll = true }: { entries: TimelineE
   return scroll ? <div className={tw('tl-scroll')}>{timeline}</div> : timeline
 }
 
-/** Everything saved on one part, newest first, in plain words. */
-export function PartHistory({ state, part }: { state: AppState; part: Part }) {
-  const entries = activityForPart(state, part.id)
-    .map((event) => ({ ...event, rows: readableChanges(event, state).map((change) => ({ key: change.field, change })) }))
-    .filter((entry) => entry.rows.length)
+/** One part's saves that changed something, newest first, each as plain-word rows. */
+export const partHistoryEntries = (state: AppState, part: Part) => activityForPart(state, part.id)
+  .map((event) => ({ ...event, rows: readableChanges(event, state).map((change) => ({ key: change.field, change })) }))
+  .filter((entry) => entry.rows.length)
+
+/** Everything saved on one part, newest first, in plain words; `bare` leaves out the heading (a tab names it). */
+export function PartHistory({ state, part, bare = false }: { state: AppState; part: Part; bare?: boolean }) {
+  const entries = partHistoryEntries(state, part)
+  const timeline = entries.length ? <HistoryTimeline entries={entries} /> : <div className={tw('empty-history')}><Clock3 size={18} /> No changes recorded yet. The first saved edit will appear here.</div>
+  if (bare) return timeline
   return <div className={tw('history-block')}>
     <div className={tw('section-label')}><History size={15} /> Change history <span className={tw('count-chip')}>{entries.length}</span></div>
-    {entries.length ? <HistoryTimeline entries={entries} /> : <div className={tw('empty-history')}><Clock3 size={18} /> No changes recorded yet. The first saved edit will appear here.</div>}
+    {timeline}
   </div>
 }
 

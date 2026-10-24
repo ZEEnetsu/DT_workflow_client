@@ -15,11 +15,17 @@ const flush = async () => { await act(async () => { await new Promise((resolve) 
 const settle = async () => { for (let turn = 0; turn < 10; turn += 1) await flush() }
 const pdf = (name: string, content = '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n') => new File([content], name, { type: 'application/pdf' })
 let host: HTMLDivElement, root: Root
+// jsdom has no modal dialogs; the save review opens as one.
+const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(async () => {
+  await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals()
+  if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+})
 
 function Notice() {
   const { notice } = useDemo()
@@ -33,8 +39,10 @@ const pick = async (partNo: string, file: File) => {
   await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
   await settle()
 }
+/** Save in the sheet header, then Save changes in the review dialog. */
 const saveAll = async () => {
-  await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('Save all'))!.click())
+  await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent?.trim().startsWith('Save ('))!.click())
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('dialog[aria-labelledby="save-sheet-title"] button')].find((button) => button.textContent?.includes('Save changes'))!.click())
   await settle()
 }
 
@@ -59,7 +67,7 @@ describe('Designer Save all', () => {
     const [first] = waitingForPdf()
     await pick(first, pdf('plate.pdf', 'Hello, not a drawing'))
     expect(host.textContent).toContain('This file is not a PDF. Export the drawing as a PDF, then upload it.')
-    expect(host.textContent).not.toContain('Save all')
+    expect(host.querySelector('[aria-label="Unsaved sheet changes"]')).toBeNull()
   })
 
   it('keeps the files stored before a failed upload, reloads, and says what was saved', async () => {
@@ -69,7 +77,7 @@ describe('Designer Save all', () => {
     const [first, second] = waitingForPdf()
     await pick(first, pdf('first.pdf'))
     await pick(second, pdf('second.pdf'))
-    expect(host.textContent).toContain('2 cells edited')
+    expect(host.textContent).toContain('2 unsaved')
     const reloads = () => fetcher.mock.calls.filter(([url]) => url === '/api/workspace').length
     const loaded = reloads()
     await saveAll()
@@ -80,7 +88,7 @@ describe('Designer Save all', () => {
     expect(calls).not.toContain('/api/parts/batch')
     expect(host.querySelector('#notice')!.textContent).toBe(`The part changed after you opened it. Refresh the list. Saved: Drawing PDF for ${first}. Your other edits are still pending.`)
     // Only the file that failed is still waiting to be saved.
-    expect(host.textContent).toContain('1 cell edited')
+    expect(host.textContent).toContain('1 unsaved')
     expect(host.querySelector(`[title="second.pdf"]`)).not.toBeNull()
     expect(host.querySelector(`[title="first.pdf"]`)).toBeNull()
   })
@@ -94,6 +102,6 @@ describe('Designer Save all', () => {
     expect(calls.lastIndexOf('/api/workspace')).toBeGreaterThan(calls.indexOf('/api/parts/batch'))
     expect(host.querySelector('#notice')!.textContent).toBe(`Parts changed meanwhile. Refresh the list. Saved: Drawing PDF for ${first}. Your other edits are still pending.`)
     // The stored file is no longer pending, so a retry does not upload it again.
-    expect(host.textContent).not.toContain('Save all')
+    expect(host.querySelector('[aria-label="Unsaved sheet changes"]')).toBeNull()
   })
 })

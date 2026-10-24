@@ -1,6 +1,6 @@
 import { tw } from '../../shared/styles/classes'
 import type { Part, Vendor, VendorFlow } from '../../domain/types'
-import { money, shortDate, StatusBadge } from '../../shared/components/ui'
+import { DirectOrderBadge, money, shortDate, StatusBadge } from '../../shared/components/ui'
 import type { SheetColumn } from '../../shared/sheet/useSheet'
 import { vendorPickerOrder } from '../../domain/vendor-fields'
 import { cancelledEarlier, CHOSEN_VENDOR_LOCK, chosenVendor, isDirect, tidyDirect } from '../../domain/model'
@@ -74,7 +74,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
       const asked = Object.keys(flow.rfqSentTo ?? {})
       return withVendor(part, { sourcing: undefined, quotes: [], winningVendorCode: undefined, selectedVendorCodes: [...new Set([...asked, ...flow.selectedVendorCodes.filter(Boolean)])] })
     },
-    display: (part) => direct(part) ? <StatusBadge tone="purple">Direct order</StatusBadge> : <span>RFQ</span>,
+    display: (part) => direct(part) ? <DirectOrderBadge /> : <span>RFQ</span>,
   }
 
   const vendorColumn = (slot: number): SheetColumn => ({

@@ -20,7 +20,7 @@ import { useUnpricedConfirm } from './UnpricedConfirm'
 import { VendorInfoButton } from './VendorDetails'
 import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
-import { AttachmentButton, BusyIcon, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { AttachmentButton, BusyIcon, DirectOrderBadge, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type OrderState = 'Not ordered' | 'Ready to order' | 'Ordered' | 'Delayed' | 'Received'
 const ORDER_STATES: OrderState[] = ['Not ordered', 'Ready to order', 'Ordered', 'Delayed', 'Received']
@@ -134,7 +134,7 @@ export function OrderPage() {
                 : <span className={tw("muted-cell")}>{flow.rfqSentAt ? 'Quotation in progress' : 'Not chosen'}</span>}</td>
               <td className={tw("number-col")}>{quote?.price ? money(quote.price) : <span className={tw("muted-cell")}>—</span>}</td>
               <td>{effectiveDue(flow) ? dueDisplay(flow) : <span className={tw("muted-cell")}>{flow.winningVendorCode ? 'Add on Get quotation' : '—'}</span>}</td>
-              <td><span className="inline-flex flex-wrap items-center gap-1">{isDirect(flow) && <StatusBadge tone="purple">Direct order</StatusBadge>}<StatusBadge tone={stateTone(status)}>{status}</StatusBadge></span></td>
+              <td><span className="inline-flex flex-wrap items-center gap-1">{isDirect(flow) && <DirectOrderBadge />}<StatusBadge tone={stateTone(status)}>{status}</StatusBadge></span></td>
               <td>{flow.orderSentAt
                 ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
                 : closed ? <span className={tw("muted-cell")}>Order completed</span>

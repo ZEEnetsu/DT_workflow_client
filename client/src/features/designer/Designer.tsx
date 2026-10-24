@@ -8,7 +8,8 @@ import { assemblyLabel, modelCodeOf } from '../../domain/orders'
 import { InlineFileCell } from './InlineFileCell'
 import { designerColumns, stdColumns } from './columns'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from '../../shared/sheet/SheetParts'
+import { SelectionHint, SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
+import { SheetSaveActions } from '../../shared/sheet/SheetSave'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
 import { useSheet } from '../../shared/sheet/useSheet'
 import { useDemo } from '../../state/store'
@@ -105,6 +106,7 @@ export function DesignerPage() {
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
         actions={<>
+          <SheetSaveActions sheet={sheet} />
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={panel?.kind === 'history'} onClick={() => setPanel(panel?.kind === 'history' ? null : { kind: 'history' })}><History size={16} /> Sheet history</button>
           {kind !== 'MERGED' && <a className={tw("button button-secondary toolbar-button")} href={`/api/imports/templates/${kind}`}>Download {kind} template</a>}
           {kind !== 'MERGED' && <details className="relative z-20">
@@ -143,7 +145,6 @@ export function DesignerPage() {
         </table>
         {!visible.length && <div className={tw("empty-table")}>{list.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : `No ${kind === 'MERGED' ? '' : `${kind} `}parts yet.`}</div>}
       </ScrollableTable>
-      <SheetFooter sheet={sheet} />
     </section>
     <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
     {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}

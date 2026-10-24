@@ -1,7 +1,7 @@
 import { tw } from '../styles/classes'
 import { cloneElement, isValidElement, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Download, FileText, LoaderCircle, Paperclip, Search, X, type LucideIcon } from 'lucide-react'
+import { Download, FileText, LoaderCircle, Paperclip, Search, X, Zap, type LucideIcon } from 'lucide-react'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
 import type { Attachment, Change, Part, Priority, Vendor } from '../../domain/types'
 import type { VendorCategory } from '../../domain/vendor-fields'
@@ -41,6 +41,11 @@ export function PriorityBadge({ priority }: { priority: Priority }) {
 
 export function StatusBadge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'purple' }) {
   return <span className={tw(`status-pill status-${tone}`)}>{children}</span>
+}
+
+/** A part ordered from one vendor without quotations: the lightning mark the Purchase orders page uses. */
+export function DirectOrderBadge({ label = 'Direct order' }: { label?: string }) {
+  return <span className={`${tw('status-pill status-purple')} gap-1`}><Zap size={11} aria-hidden="true" />{label}</span>
 }
 
 const VENDOR_TYPE_TONES: Record<VendorCategory, 'blue' | 'purple' | 'neutral' | 'green'> = { 'Job work': 'blue', 'Other job work': 'purple', 'Raw material': 'neutral', Hardware: 'green' }

@@ -13,13 +13,13 @@ import { useListFilters, type FilterField } from '../../shared/components/Filter
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { ReorderBadge } from './ReorderBadge'
 import { useUnpricedConfirm } from './UnpricedConfirm'
-import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from '../../shared/sheet/SheetParts'
+import { SelectionHint, SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
+import { SheetSaveActions } from '../../shared/sheet/SheetSave'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
 import { useSheet } from '../../shared/sheet/useSheet'
 import { useDemo } from '../../state/store'
 import { isQuoteField, quoteColumns, VENDOR_SLOTS } from './quoteColumns'
 import { lockedColumns } from './columns'
-import { ReasonHint } from './ReasonHint'
 import type { Part, Vendor } from '../../domain/types'
 import { AttachmentButton, BusyIcon, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
@@ -114,6 +114,7 @@ export function QuotationPage() {
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
         actions={<>
+          <SheetSaveActions sheet={sheet} />
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History size={16} /> Sheet history</button>
           {closed ? <StatusBadge tone="neutral">{closed}</StatusBadge> : <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('rfq')}><BusyIcon busy={batchSending === 'rfq'} icon={Send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>}
         </>}
@@ -167,8 +168,6 @@ export function QuotationPage() {
         </table>
         {!visible.length && <div className={tw("empty-table")}>{vendorParts.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'No vendor-route parts yet.'}</div>}
       </ScrollableTable>
-      <ReasonHint sheet={sheet} />
-      <SheetFooter sheet={sheet} />
     </section>
     {showHistory && <SheetHistoryPanel sheet="PPC" fields={isQuoteField} onJump={jumpToCell} onClose={() => setShowHistory(false)} />}
     {unpricedConfirm.dialog}

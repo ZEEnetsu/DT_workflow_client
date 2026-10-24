@@ -28,6 +28,12 @@ export function DueChip({ days }: { days: number }) {
   return <StatusBadge tone={tone}>{dueText(days)}</StatusBadge>;
 }
 
+/** How late an order came or still is: "3 days late" (red), "On time" (green), or a dash while nothing is late. */
+export function DelayBadge({ days }: { days?: number }) {
+  if (days === undefined) return <span className={tw("muted-cell")}>—</span>;
+  return days ? <StatusBadge tone="red">{days} {days === 1 ? "day" : "days"} late</StatusBadge> : <StatusBadge tone="green">On time</StatusBadge>;
+}
+
 /** An agreed day with its chip, e.g. "22 Oct" + "2d late"; once done, the day alone. */
 export function DueDay({ day, days, done }: { day?: string; days?: number; done?: boolean }) {
   if (!day || days === undefined) return <span className={tw("muted-cell")}>No date</span>;

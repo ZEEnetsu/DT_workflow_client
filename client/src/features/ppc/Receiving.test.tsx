@@ -29,13 +29,19 @@ function seed(): AppState {
 }
 
 let host: HTMLDivElement, root: Root
+// jsdom has no modal dialogs; the save review and the cancellation request open as one.
+const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   // jsdom has no CSS.escape; the sheet engine uses it to find cells.
   if (!globalThis.CSS?.escape) Object.assign(globalThis, { CSS: { ...globalThis.CSS, escape: (value: string) => value.replace(/["\\]/g, '\\$&') } })
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals() })
+afterEach(async () => {
+  await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals()
+  if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+})
 
 async function render(page: ReactNode, path = '/ppc/receiving') {
   const state = seed()
@@ -51,6 +57,12 @@ async function choose(cell: string, option: string) {
   await act(async () => item!.click())
 }
 const footers = () => [...document.querySelectorAll('[aria-label="Unsaved sheet changes"]')].map((footer) => footer.textContent ?? '')
+/** Opens the save review from the first sheet header's Save button. */
+async function reviewSave() {
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Unsaved sheet changes"] button')].find((button) => button.textContent?.trim().startsWith('Save ('))!.click())
+  return document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="save-sheet-title"]')!
+}
+const dialogButton = (dialog: Element, label: string) => [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes(label))!
 const tab = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent?.startsWith(label))!
 const row = (id: string) => host.querySelector<HTMLTableRowElement>(`[data-part-row="${id}"]`)
 const cells = (id: string) => [...row(id)!.querySelectorAll('td')].map((cell) => cell.textContent?.trim())
@@ -81,8 +93,9 @@ describe('Receiving', () => {
     await choose('mfg-05::vendor.deliveryStatus', 'Received')
     // A forward step needs no reason, and both pages show the one pending cell.
     expect(footers()).toHaveLength(2)
-    for (const footer of footers()) expect(footer).toContain('1 cell edited')
-    expect(footers()[0]).toContain('initial entry or workflow progress')
+    for (const footer of footers()) expect(footer).toContain('1 unsaved')
+    const dialog = await reviewSave()
+    expect(dialog.textContent).toContain('No reason needed')
   })
 
   it('shows Order date, Due date, Status and Receiving date, and works out Delayed from the due day', async () => {
@@ -116,21 +129,24 @@ describe('Receiving', () => {
     expect(due.textContent).toContain(dayLabel(inDays(100)))
     expect(host.querySelector('[data-cell="mfg-03::vendor.deliveryStatus"]')?.textContent).toBe('Ordered')
     // The first revised date needs no reason.
-    expect(footers()[0]).toContain('1 cell edited')
-    expect(footers()[0]).toContain('initial entry or workflow progress')
+    expect(footers()[0]).toContain('1 unsaved')
+    expect((await reviewSave()).textContent).toContain('No reason needed')
   })
 
   it('asks for a reason to move a received part back', async () => {
     await render(<ReceivingPage />)
     await act(async () => tab('Received').click())
     await choose('mfg-04::vendor.deliveryStatus', 'Ordered')
-    expect(footers()[0]).toContain('reason required')
-    const reason = document.querySelector<HTMLInputElement>('input[aria-label="Reason for changes"]')!
-    // The batch reason is checked as the server will: words, not "x".
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(reason, 'x'); reason.dispatchEvent(new Event('input', { bubbles: true })) })
-    expect(host.textContent).toContain('Write a short reason in words (at least 4 characters).')
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(reason, 'Marked received by mistake'); reason.dispatchEvent(new Event('input', { bubbles: true })) })
-    expect(host.textContent).not.toContain('Write a short reason')
+    const dialog = await reviewSave()
+    expect(dialog.textContent).toContain('Overwrite')
+    const reason = dialog.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reason for changes"]')!
+    const write = async (text: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, text); reason.dispatchEvent(new Event('input', { bubbles: true })) }) }
+    // The batch reason is checked as the server will: words, not "x"; the message shows once Save is pressed.
+    await write('x')
+    await act(async () => dialogButton(dialog, 'Save changes').click())
+    expect(dialog.textContent).toContain('Write a short reason in words (at least 4 characters).')
+    await write('Marked received by mistake')
+    expect(dialog.textContent).not.toContain('Write a short reason')
   })
 
   it('sends old Deliveries links to Receiving with the part still selected', async () => {
@@ -194,7 +210,8 @@ describe('cancellations on Receiving and the part panel', () => {
     Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
     onTestFinished(() => { if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal') })
     const fetcher = await renderWith(<PpcPage />, '/ppc?part=mfg-05', withCancellations())
-    const panel = () => host.querySelector('[data-row-editor]')!
+    // The part drawer opens over the page, outside the sheet.
+    const panel = () => document.querySelector('[data-row-editor]')!
     const ask = [...panel().querySelectorAll('button')].find((button) => button.textContent?.includes('Request cancellation'))!
     await act(async () => ask.click())
     const dialog = document.querySelector('dialog[aria-labelledby="cancel-request-title"]')!
@@ -230,24 +247,23 @@ describe('cancellations on Receiving and the part panel', () => {
     expect(host.querySelector('[data-cell="mfg-04::price.0"]')?.textContent).not.toMatch(/must be|Enter the unit price/)
   })
 
-  it('asks once, on Save all, before a save chooses a vendor, since only the Director can cancel it', async () => {
-    const confirm = vi.fn(() => false)
-    vi.stubGlobal('confirm', confirm)
+  it('says in the save review that choosing a vendor locks it, since only the Director can cancel it', async () => {
     const fetcher = await renderWith(<QuotationPage />, '/ppc/quotations', createSeedState())
     const cell = host.querySelector('[data-cell="mfg-04::winner"]')!
     for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) await act(async () => fire(cell, type))
     await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((entry) => entry.textContent?.startsWith('Northstar Machining'))!.click())
-    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Save all'))!.click())
-    expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm.mock.calls[0]).toEqual([expect.stringMatching(/^Choosing Northstar Machining for 5069-\d{3}-\d{3} locks it; only the Director can cancel\.$/)])
-    // Declined: nothing is saved and the edit stays pending.
+    const dialog = await reviewSave()
+    expect(dialog.textContent).toMatch(/Choosing Northstar Machining for 5069-\d{3}-\d{3} locks it; only the Director can cancel\./)
+    // Kept editing: nothing is saved and the edit stays pending.
+    await act(async () => dialogButton(dialog, 'Keep editing').click())
+    expect(document.querySelector('dialog[aria-labelledby="save-sheet-title"]')).toBeNull()
     expect(fetcher.mock.calls.some(([url]) => url === '/api/parts/batch')).toBe(false)
-    expect(footers()[0]).toContain('1 cell edited')
+    expect(footers()[0]).toContain('1 unsaved')
   })
 
   it('keeps cancelled orders in the part history with their reason, and frees the route', async () => {
     await renderWith(<PpcPage />, '/ppc?part=mfg-06', withCancellations())
-    const panel = host.querySelector('[data-row-editor]')!
+    const panel = document.querySelector('[data-row-editor]')!
     const history = [...panel.querySelectorAll('li')].find((item) => item.textContent?.includes('PO-26-00007'))!
     expect(history.textContent).toContain('Apex Precision Works')
     expect(history.textContent).toContain('PO-26-00007 cancelled')

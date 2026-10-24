@@ -152,7 +152,7 @@ describe('role routes and visible controls', () => {
     const ppc = renderRoute('/ppc')
     const vendors = renderRoute('/ppc/vendors')
     expect(designer).toContain('aria-label="Open 5069-001-001 row"')
-    expect(ppc).toContain('aria-label="Open 5069-001-001 row"')
+    expect(ppc).toContain('aria-label="Open 5069-001-001 details"')
     expect(vendors).toContain('aria-label="Open vendor Apex Precision Works"')
     expect(designer).not.toContain('>Edit row</button>')
     expect(ppc).not.toContain('>Open row</button>')
@@ -337,14 +337,15 @@ describe('PPC quality returns', () => {
     for (const href of ['/ppc', '/ppc/quotations', '/ppc/orders', '/ppc/receiving', '/ppc/machining', '/ppc/quality-returns', '/ppc/vendors']) expect(page).toContain(`href="${href}"`)
   })
 
-  it('sums up inspection and earlier orders in the Production planning row panel', () => {
+  it('sums up inspection and earlier orders in the Production planning part drawer', () => {
     const inspected = renderRoute('/ppc?part=mfg-05', ppc, withReturns())
-    expect(inspected).toContain('<h3>Inspection</h3>')
+    expect(inspected).toContain('<h3>Quality</h3>')
     expect(inspected).toContain('1 pc returned by Quality to confirm')
     expect(inspected).toContain('Inspected by <b>Quality Lead</b>')
     expect(inspected).toContain('href="/ppc/quality-returns?tab=confirm&amp;q=5069-003-002"')
     const reordered = renderRoute('/ppc?part=mfg-03', ppc, withReturns())
-    expect(reordered).toContain('<h3>Earlier orders</h3>')
+    // Earlier orders open first when the part has them.
+    expect(reordered).toMatch(/aria-selected="true"[^>]*>Earlier orders</)
     expect(reordered).toContain('PO-26-00002')
     expect(reordered).toContain('Quality reject')
     expect(reordered).toContain('Re-order · 1 pc')
@@ -370,7 +371,7 @@ describe('PPC quality returns', () => {
     // PPC withdrew the only delivery before inspection: the server sends no ledger, so there is nothing to sum up.
     const withdrawn = panel({ revision: 2, lots: [lot('l9', { verdict: undefined, voidedAt: at, voidedBy: 'Rahul Mehta' })], reworks: [], issues: [] })
     expect(withdrawn).toContain('aria-label="PPC row 5069-002-002"')
-    expect(withdrawn).not.toContain('<h3>Inspection</h3>')
+    expect(withdrawn).toContain('Not with Quality yet')
   })
 })
 

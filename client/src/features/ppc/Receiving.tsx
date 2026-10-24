@@ -13,14 +13,14 @@ import { useListFilters, type FilterField } from "../../shared/components/Filter
 import { ListHeader } from "../../shared/components/ListHeader";
 import { ScrollableTable } from "../../shared/components/ScrollableTable";
 import { BusyIcon, PageHeading, PartPreview, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
-import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from "../../shared/sheet/SheetParts";
+import { SelectionHint, SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
+import { SheetSaveActions } from "../../shared/sheet/SheetSave";
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
 import { useSheet } from "../../shared/sheet/useSheet";
 import { tw } from "../../shared/styles/classes";
 import { useDemo } from "../../state/store";
 import { CancelRequestBadge } from "./CancelRequest";
 import { lockedColumns, ppcColumns } from "./columns";
-import { ReasonHint } from "./ReasonHint";
 import { QualityCell } from "./QualityCell";
 import { ReorderBadge } from "./ReorderBadge";
 import { DueChip, DueDay, QueueTabs } from "./stage-ui";
@@ -107,7 +107,7 @@ export function ReceivingPage() {
         tabs={<QueueTabs label="Receiving queues" tabs={RECEIVING_TABS} labels={RECEIVING_TAB_LABEL} counts={counts} tones={tones} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, PO or vendor" />}
         filters={queue ? filters : undefined}
-        actions={<button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button>}
+        actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
         meta={<>{queue
           ? <SelectionHint sheet={sheet}><span><b>{groups.reduce((sum, group) => sum + group.shown.length, 0)}</b> of {rows.length} parts · {groups.length} {groups.length === 1 ? "purchase order" : "purchase orders"}</span></SelectionHint>
           : <span><b>{shownCancelled.length}</b> of {cancelled.length} cancelled {cancelled.length === 1 ? "line" : "lines"}</span>}{closed && <StatusBadge tone="neutral">{closed}</StatusBadge>}</>}
@@ -149,8 +149,6 @@ export function ReceivingPage() {
           ? <>No orders match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(""); filters.clear(); setTab("all"); }}>Show all</button></>
           : <>No purchase orders sent on this machine yet. <Link className={tw("text-link")} to="/ppc/orders">Purchase orders</Link></>}</div>}
       </ScrollableTable> : <CancelledOrders lines={shownCancelled} total={cancelled.length} vendorName={vendorName} />}
-      <ReasonHint sheet={sheet} />
-      <SheetFooter sheet={sheet} />
     </section>
     {history && <SheetHistoryPanel sheet="PPC" onJump={(partId, field) => { setSearch(""); filters.clear(); setTab("all"); sheet.revealCell(partId, field); }} onClose={() => setHistory(false)} />}
   </>;

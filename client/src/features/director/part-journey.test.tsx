@@ -127,7 +127,11 @@ describe('Director part journey sheet', () => {
     expect(pin[5].getAttribute('data-state')).toBe('late')
     expect(pin[5].textContent).toBe('Delayed 3d')
     expect(pin[6].querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Quality OK: not reached yet')
-    expect(row('5069-001-002').textContent).toContain('Guide pinRe-order')
+    expect(row('5069-001-002').textContent).toContain('Guide pinRe-orderDirect order')
+    // A direct order carries the lightning mark on its name and on the skipped RFQ step; other routes do not.
+    expect(pin[2].querySelector('svg')).not.toBeNull()
+    expect(row('5069-001-002').children[2].querySelectorAll('svg')).toHaveLength(2)
+    expect(row('5069-001-001').textContent).not.toContain('Direct order')
     const cam = cells('5069-002-001')
     expect(cam[0].textContent).toBe('DoneTime not recorded')
     expect(cam.slice(2, 7).map((cell) => cell.textContent)).toEqual(['In-house', 'In-house', 'In-house', 'In-house', 'Not tracked'])

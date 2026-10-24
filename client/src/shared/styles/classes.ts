@@ -81,7 +81,8 @@ const recipes = {
   'theme-icon-moon': '-rotate-90 scale-0 opacity-0 [[data-on=true]_&]:rotate-0 [[data-on=true]_&]:scale-100 [[data-on=true]_&]:opacity-100',
   'mobile-theme': 'ml-auto hidden h-[34px] min-h-[34px] justify-center px-1.5 max-[850px]:flex [&>span:first-child]:hidden',
   'main-frame': 'flex h-full min-h-0 min-w-0 flex-col overflow-hidden max-[850px]:h-auto max-[850px]:flex-1',
-  topbar: 'relative z-20 flex min-h-[76px] shrink-0 items-center justify-between gap-4 bg-page px-7 py-3 transition-shadow duration-300 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-line after:opacity-0 after:transition-opacity after:duration-300 data-[scrolled=true]:shadow-[0_12px_28px_-16px_#10152255] data-[scrolled=true]:after:opacity-100 max-[1300px]:px-6 max-[850px]:min-h-[68px] max-[640px]:px-3 max-[640px]:py-2',
+  // z-40: its menus (notifications, account) must open over page bars such as the machine bar (z-30), under drawers.
+  topbar: 'relative z-40flex min-h-[76px] shrink-0 items-center justify-between gap-4 bg-page px-7 py-3 transition-shadow duration-300 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-line after:opacity-0 after:transition-opacity after:duration-300 data-[scrolled=true]:shadow-[0_12px_28px_-16px_#10152255] data-[scrolled=true]:after:opacity-100 max-[1300px]:px-6 max-[850px]:min-h-[68px] max-[640px]:px-3 max-[640px]:py-2',
   'topbar-leading': 'flex min-w-0 items-center gap-4',
   'topbar-actions': 'flex min-w-0 shrink-0 items-center gap-1 rounded-2xl bg-surface p-1.5 shadow-[var(--shadow-card)] ring-1 ring-line [&>[data-divider]:first-child]:hidden max-[640px]:gap-0.5 max-[640px]:p-1',
   'topbar-breadcrumb': 'flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface py-1.5 pr-4 pl-1.5 text-[12px] font-semibold text-muted shadow-[var(--shadow-card)] ring-1 ring-line [&_strong]:font-extrabold [&_strong]:text-ink max-[1050px]:hidden',
@@ -151,7 +152,7 @@ const recipes = {
   'designer-table-std': '!min-w-[970px]',
   'delivery-table': 'min-w-[1280px]',
   'machining-table': 'min-w-[1600px]',
-  'ppc-table': 'min-w-[1480px]',
+  'ppc-table': 'min-w-[1840px]',
   'vendor-table': 'min-w-[1050px]',
   'vendor-parts-table': 'min-w-[940px]',
   'sticky-col': 'sticky left-0 z-[3] bg-surface shadow-[1px_0_var(--table-grid)] group-data-[overflow=true]/table:after:pointer-events-none group-data-[overflow=true]/table:after:absolute group-data-[overflow=true]/table:after:inset-y-0 group-data-[overflow=true]/table:after:left-full group-data-[overflow=true]/table:after:w-7 group-data-[overflow=true]/table:after:bg-gradient-to-r group-data-[overflow=true]/table:after:from-[var(--pin-fade)] group-data-[overflow=true]/table:after:to-transparent max-[640px]:h-[60px] max-[640px]:min-w-[112px]',
@@ -164,6 +165,9 @@ const recipes = {
   'selected-row': '[&_td]:!bg-surface-selected',
   'number-col': 'text-right',
   'action-col': 'w-16 min-w-16 !px-2 text-center',
+  'open-col': 'w-[92px] min-w-[92px] !px-2 text-center',
+  // The row's Open button (icon + word), opening the part drawer.
+  'open-action': 'mx-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-accent/10 px-2.5 text-[11.5px] font-extrabold text-accent transition-colors hover:bg-accent/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]',
   // Group rows are 40px, shorter than part rows (60px, sized for the preview picture). Their label sits in a
   // pinned span so it stays in view while the sheet scrolls sideways.
   'assembly-group-row': '[&>td]:!h-10 [&>td]:border-y [&>td]:border-line [&>td]:!bg-surface-soft [&>td]:px-3.5 [&>td]:text-ink [&>td>span>span:last-child]:text-[12px] [&>td>span>span:last-child]:text-muted',
@@ -329,11 +333,15 @@ const recipes = {
   'cell-editor': 'h-8 w-full min-w-[96px] rounded-md border border-[var(--focus-line)] bg-input px-2 text-[13px] text-ink shadow-[0_0_0_2px_var(--accent-soft)] outline-none',
   'cell-error': 'mt-1 block max-w-[220px] whitespace-normal text-[11px] leading-tight text-danger-ink',
   'pending-file': 'max-w-[110px] truncate text-[12px] font-bold text-ink',
-  'sheet-footer': 'sticky bottom-0 z-[6] border-t border-line-soft bg-surface',
-  savebar: 'flex items-center gap-2 px-5 py-3 text-[12px] text-muted [&>div:first-child]:mr-auto [&_b]:font-bold [&_b]:text-ink-soft max-[640px]:flex-wrap max-[640px]:px-3 max-[640px]:[&>div:first-child]:basis-full',
-  'savebar-notes': 'grid max-h-48 gap-1.5 overflow-y-auto border-b border-line-soft px-5 py-3 text-[12px] text-muted [&>label]:grid [&>label]:grid-cols-[minmax(0,1fr)_minmax(160px,300px)] [&>label]:items-center [&>label]:gap-3 [&_b]:text-ink-soft [&_strong]:text-accent max-[640px]:px-3 max-[640px]:[&>label]:grid-cols-1',
-  'reason-input': `${fieldControl} !min-h-[35px] !w-[330px] min-w-0 shrink max-[640px]:!w-full`,
-  'note-input': `${fieldControl} !min-h-7 !h-7`,
+  // Unsaved sheet edits, grouped in the sheet header (SheetSave.tsx): count, Undo, Discard, Save.
+  'sheet-save': 'inline-flex flex-wrap items-center gap-1 rounded-xl bg-warning-soft p-1 pl-2.5 ring-1 ring-warning/25',
+  'sheet-save-count': 'mr-1 inline-flex items-center gap-1.5 text-[11.5px] font-extrabold whitespace-nowrap text-warning-ink [&>i]:size-1.5 [&>i]:rounded-full [&>i]:bg-warning',
+  'sheet-save-ghost': `inline-flex h-[35px] cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 text-[11px] font-bold text-warning-ink hover:enabled:bg-surface/70 disabled:cursor-not-allowed disabled:opacity-45 ${focusable}`,
+  // The save dialog's change list and notes.
+  'save-changes': 'm-0 grid max-h-[min(46vh,360px)] list-none gap-2.5 overflow-y-auto rounded-xl bg-surface-soft p-3 ring-1 ring-line-soft [&>li]:grid [&>li]:gap-1 [&>li>strong]:text-[12px] [&>li>strong]:font-extrabold [&>li>strong]:text-ink [&_ul]:m-0 [&_ul]:grid [&_ul]:list-none [&_ul]:gap-1 [&_ul]:p-0 [&_ul>li]:flex [&_ul>li]:flex-wrap [&_ul>li]:items-center [&_ul>li]:gap-x-2.5 [&_ul>li]:gap-y-1 [&_ul>li]:rounded-lg [&_ul>li]:bg-surface [&_ul>li]:px-2.5 [&_ul>li]:py-1.5 [&_ul>li]:text-[12px] [&_ul>li>b]:font-bold [&_ul>li>b]:text-ink-soft [&>li>small]:px-1 [&>li>small]:text-[11px] [&>li>small]:text-muted',
+  'save-change-values': 'inline-flex min-w-0 items-center gap-1.5 text-muted [&>s]:max-w-[200px] [&>s]:truncate [&>span:last-child]:max-w-[260px] [&>span:last-child]:truncate [&>span:last-child]:font-semibold [&>span:last-child]:text-ink',
+  'save-warning': 'm-0 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-[12.5px] leading-snug text-warning-ink [&>svg]:mt-px [&>svg]:shrink-0 [&_b]:font-extrabold',
+  'save-note': 'm-0 flex items-center gap-2 text-[12.5px] font-semibold text-positive-ink',
   'text-link': `cursor-pointer whitespace-nowrap border-0 bg-transparent p-0 text-[12px] font-bold text-accent hover:underline disabled:cursor-default disabled:opacity-45 disabled:no-underline ${focusable}`,
   // Sheet dropdown: the machine-picker menu look at rounded-md.
   'dropdown-menu': 'fixed z-[70] max-h-64 overflow-y-auto rounded-md border border-line bg-surface p-1 shadow-[0_20px_50px_#10152222] outline-none [scrollbar-width:thin] [scrollbar-color:var(--line)_transparent]',
@@ -553,6 +561,26 @@ const recipes = {
   'q-ready-chip': 'inline-flex shrink-0 items-center gap-1 rounded-full bg-positive-soft px-2.5 py-1 text-[11px] font-extrabold text-positive-ink',
   // Inspection drawer: header, picture + specs, piece bar, lots timeline with stamps, findings and photos.
   'q-dnext': `inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-[12.5px] font-extrabold text-accent transition-colors hover:bg-accent-soft ${focusable}`,
+  // A drawer's close: a soft red tile, clear on light and dark surfaces.
+  'close-danger': `grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl border-0 bg-danger/12 text-danger-ink ring-1 ring-danger/25 transition-colors hover:bg-danger/20 hover:ring-danger/40 ${focusable}`,
+  // PPC part drawer (PartDrawer.tsx): facts, route timeline, the order and Quality cards, record tabs.
+  'pd-facts': 'flex flex-wrap items-center gap-2 text-[12px] font-semibold text-ink-soft [&>span:not([class])]:inline-flex [&>span:not([class])]:items-center [&>span:not([class])]:gap-1 [&>span:not([class])]:rounded-lg [&>span:not([class])]:bg-surface [&>span:not([class])]:px-2.5 [&>span:not([class])]:py-1.5 [&>span:not([class])]:ring-1 [&>span:not([class])]:ring-line [&_b]:font-extrabold [&_b]:text-ink',
+  'pd-timeline': 'm-0 flex list-none items-start rounded-2xl bg-surface px-2 pt-4 pb-3.5 shadow-[var(--shadow-card)] [&>li]:relative [&>li]:flex [&>li]:min-w-0 [&>li]:flex-1 [&>li]:flex-col [&>li]:items-center [&>li]:gap-0.5 [&>li]:text-center [&>li]:before:absolute [&>li]:before:top-[13px] [&>li]:before:right-1/2 [&>li]:before:left-[-50%] [&>li]:before:h-0.5 [&>li]:before:bg-line [&>li:first-child]:before:hidden [&>li[data-state=done]]:before:bg-positive-ink [&>li[data-state=late]]:before:bg-danger',
+  'pd-step-dot': 'relative z-[1] mb-1 grid size-7 place-items-center rounded-full bg-surface-soft text-[11px] font-extrabold text-muted ring-2 ring-line [[data-state=done]>&]:bg-positive-ink [[data-state=done]>&]:text-white [[data-state=done]>&]:ring-positive-soft [[data-state=current]>&]:bg-accent [[data-state=current]>&]:text-white [[data-state=current]>&]:ring-accent-soft [[data-state=late]>&]:bg-danger [[data-state=late]>&]:text-white [[data-state=late]>&]:ring-danger-soft',
+  'pd-step-label': 'px-0.5 text-[11px] leading-tight font-extrabold text-ink-soft [[data-state=todo]>&]:text-muted [[data-state=current]>&]:text-accent [[data-state=late]>&]:text-danger-ink',
+  'pd-step-day': 'text-[11.5px] font-bold text-ink tabular-nums [[data-state=todo]>&]:text-muted',
+  'pd-step-note': 'block max-w-full truncate px-1 text-[10.5px] font-semibold text-muted [[data-state=late]>&]:text-danger-ink',
+  'pd-cards': 'grid grid-cols-2 gap-4 max-[767px]:grid-cols-1',
+  'pd-card': 'grid min-w-0 content-start gap-3.5 rounded-2xl bg-surface p-4 shadow-[var(--shadow-card)] max-[640px]:p-3',
+  'pd-card-head': 'flex flex-wrap items-center gap-2 [&_h3]:m-0 [&_h3]:mr-auto [&_h3]:text-[14px] [&_h3]:font-extrabold [&_h3]:text-ink',
+  'pd-dl': 'm-0 grid grid-cols-2 gap-2 [&>div]:min-w-0 [&>div]:rounded-xl [&>div]:bg-surface-soft [&>div]:px-3 [&>div]:py-2.5 [&_dt]:text-[10px] [&_dt]:font-extrabold [&_dt]:tracking-wider [&_dt]:text-muted [&_dt]:uppercase [&_dd]:m-0 [&_dd]:mt-1 [&_dd]:text-[13px] [&_dd]:font-bold [&_dd]:text-ink [&_dd>small]:ml-1.5 [&_dd>small]:text-[11px] [&_dd>small]:font-semibold [&_dd>small]:text-muted',
+  'pd-quotes': 'm-0 grid list-none gap-1.5 p-0 [&>li]:flex [&>li]:items-center [&>li]:gap-2.5 [&>li]:rounded-lg [&>li]:bg-surface-soft [&>li]:px-3 [&>li]:py-2 [&>li]:text-[12px] [&>li]:text-ink-soft [&_strong]:min-w-0 [&_strong]:flex-1 [&_strong]:truncate [&_strong]:font-bold [&_strong]:text-ink',
+  'pd-actions': 'flex flex-wrap items-center gap-2 border-t border-line-soft pt-3.5',
+  'pd-quality-top': 'flex items-center gap-4',
+  'pd-verdict': 'm-0 flex items-center gap-2 text-[12px] text-muted [&_b]:font-bold [&_b]:text-ink-soft [&>svg]:shrink-0 [&>svg]:text-accent',
+  'pd-open': 'm-0 text-[12.5px] font-bold text-ink',
+  'pd-empty': 'm-0 grid justify-items-start gap-1 rounded-xl bg-surface-soft px-3.5 py-3 text-[12px] text-muted [&_strong]:text-[12.5px] [&_strong]:text-ink-soft',
+  'pd-records': 'grid gap-3 rounded-2xl bg-surface p-4 shadow-[var(--shadow-card)] max-[640px]:p-3',
   'q-dhead': 'flex shrink-0 items-center gap-3 border-b border-line bg-surface px-5 py-3.5 max-[640px]:px-3.5',
   'q-dhead-title': 'min-w-0 flex-1 [&_small]:block [&_small]:truncate [&_small]:text-[11px] [&_small]:font-bold [&_small]:text-muted [&_h2]:m-0 [&_h2]:text-[18px] [&_h2]:leading-tight [&_h2]:font-extrabold [&_h2]:tracking-tight [&_h2]:text-accent [&_p]:m-0 [&_p]:truncate [&_p]:text-[13px] [&_p]:font-bold [&_p]:text-ink',
   'q-close': `grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl border border-line bg-surface text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent ${focusable}`,

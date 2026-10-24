@@ -52,17 +52,17 @@ const deliveryBadge = (status: string) => (
   </StatusBadge>
 );
 /** The due day with how it stands today; a revised day follows the agreed one, struck through. */
-export function dueDisplay(flow: VendorFlow) {
+export function dueDisplay(flow: VendorFlow, { chip = true }: { chip?: boolean } = {}) {
   const due = effectiveDue(flow);
   if (!due) return <span className={tw("muted-cell")}>No date</span>;
   const agreed = agreedDue(flow);
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className={`inline-flex items-center gap-1.5 ${chip ? "flex-wrap" : "whitespace-nowrap"}`}>
       {agreed && agreed !== due && (
         <s className={tw("due-struck")} title="Agreed with the vendor">{dayLabel(agreed)}</s>
       )}
       <span className="tabular-nums">{dayLabel(due)}</span>
-      {flow.deliveryStatus !== "Received" && <DueChip days={daysBetween(istToday(), due)} />}
+      {chip && flow.deliveryStatus !== "Received" && <DueChip days={daysBetween(istToday(), due)} />}
     </span>
   );
 }

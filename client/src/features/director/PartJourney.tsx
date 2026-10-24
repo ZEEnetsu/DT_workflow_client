@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, Check, RefreshCw, Repeat2, Route as RouteIcon, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Check, RefreshCw, Repeat2, Route as RouteIcon, TriangleAlert, Zap } from 'lucide-react'
 import { daysBetween, istToday, validDay } from '../../domain/days'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
@@ -69,7 +69,7 @@ const FILTER_FIELDS: FilterField<JourneyPart>[] = [
 ]
 
 /** One step on the part's rail: the time it was reached and how long it took, or where the part waits. */
-export function StepChip({ step, label, gap }: { step: JourneyStep; label: string; gap?: string }) {
+export function StepChip({ step, label, gap, direct = false }: { step: JourneyStep; label: string; gap?: string; direct?: boolean }) {
   if (step.state === 'todo' && !step.note) return <span className={tw('journey-dot')} role="img" aria-label={`${label}: not reached yet`} />
   if (step.state === 'done') {
     const stamp = step.at ? stampParts(step.at) : undefined
@@ -84,6 +84,7 @@ export function StepChip({ step, label, gap }: { step: JourneyStep; label: strin
     <span className={tw('journey-when')}>
       {step.state === 'now' && <i className={tw('journey-pulse')} aria-hidden="true" />}
       {step.state === 'late' && <TriangleAlert size={12} aria-hidden="true" />}
+      {direct && step.state === 'skip' && <Zap size={12} aria-hidden="true" />}
       <b>{step.note}</b>
     </span>
   </span>
@@ -95,11 +96,14 @@ function PartRow({ part }: { part: JourneyPart }) {
   return <tr className={tw('part-row')} data-part={part.partNo}>
     <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{part.partNo}</span></td>
     <td><PartPreview part={{ partNo: part.partNo, preview: part.preview }} downloadable={false} /></td>
-    <td><span className={tw('journey-part')}><strong title={part.partName}>{part.partName}</strong>{part.reorder && <span className={tw('journey-tag')}><Repeat2 size={11} aria-hidden="true" />Re-order</span>}</span></td>
+    <td><span className={tw('journey-part')}><strong title={part.partName}>{part.partName}</strong>{(part.reorder || part.route === 'Direct') && <span className="flex flex-wrap gap-1">
+      {part.reorder && <span className={tw('journey-tag')}><Repeat2 size={11} aria-hidden="true" />Re-order</span>}
+      {part.route === 'Direct' && <span className={tw('journey-tag')} title="Ordered from one vendor without quotations"><Zap size={11} aria-hidden="true" />Direct order</span>}
+    </span>}</span></td>
     <td>{part.material || <span className={tw('muted-cell')}>—</span>}</td>
     <td className={tw('number-col quantity-cell')}>{part.quantity}</td>
     <td className={tw('number-col quantity-cell')}>{part.batchQty}</td>
-    {JOURNEY_STEPS.map((key, index) => <td key={key} className={tw('journey-td')} data-state={part.steps[key].state}><StepChip step={part.steps[key]} label={STEP_LABEL[key]} gap={gaps[index]} /></td>)}
+    {JOURNEY_STEPS.map((key, index) => <td key={key} className={tw('journey-td')} data-state={part.steps[key].state}><StepChip step={part.steps[key]} label={STEP_LABEL[key]} gap={gaps[index]} direct={key === 'rfq' && part.route === 'Direct'} /></td>)}
     {/* The build is the assembly's, shown once on its heading row. */}
     <td />
   </tr>

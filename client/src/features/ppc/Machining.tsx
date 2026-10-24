@@ -12,13 +12,13 @@ import { useListFilters, type FilterField } from "../../shared/components/Filter
 import { ListHeader } from "../../shared/components/ListHeader";
 import { ScrollableTable } from "../../shared/components/ScrollableTable";
 import { PageHeading, PartPreview, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
-import { SelectionHint, SheetCell, SheetFooter, SheetHeader } from "../../shared/sheet/SheetParts";
+import { SelectionHint, SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
+import { SheetSaveActions } from "../../shared/sheet/SheetSave";
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
 import { useSheet } from "../../shared/sheet/useSheet";
 import { tw } from "../../shared/styles/classes";
 import { useDemo } from "../../state/store";
 import { lockedColumns, ppcColumns } from "./columns";
-import { ReasonHint } from "./ReasonHint";
 import { QualityCell } from "./QualityCell";
 import { DueChip, QueueTabs } from "./stage-ui";
 
@@ -83,7 +83,7 @@ export function MachiningPage() {
         tabs={<QueueTabs label="In-house queues" tabs={MACHINING_TABS} labels={MACHINING_TAB_LABEL} counts={counts} tones={TAB_TONES} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, supplier or machinist" />}
         filters={filters}
-        actions={<button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button>}
+        actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
         meta={<><SelectionHint sheet={sheet}><span><b>{groups.reduce((sum, group) => sum + group.parts.length, 0)}</b> of {rows.length} parts · {groups.length} {groups.length === 1 ? "assembly" : "assemblies"}</span></SelectionHint>{closed && <StatusBadge tone="neutral">{closed}</StatusBadge>}</>}
       />
       <ScrollableTable>
@@ -121,8 +121,6 @@ export function MachiningPage() {
           ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(""); filters.clear(); setTab("all"); }}>Show all</button></>
           : <>No in-house parts on this machine. Route parts in-house on <Link className={tw("text-link")} to="/ppc">Production planning</Link>.</>}</div>}
       </ScrollableTable>
-      <ReasonHint sheet={sheet} />
-      <SheetFooter sheet={sheet} />
     </section>
     {history && <SheetHistoryPanel sheet="PPC" onJump={(partId, field) => { setSearch(""); filters.clear(); setTab("all"); sheet.revealCell(partId, field); }} onClose={() => setHistory(false)} />}
   </>;

@@ -1,6 +1,6 @@
 import { tw } from '../styles/classes'
-import { useRef, useState, type ReactNode } from 'react'
-import { Check, Lock } from 'lucide-react'
+import { useRef, type ReactNode } from 'react'
+import { Lock } from 'lucide-react'
 import { uploadFileIssue } from '../../lib/attachment-upload'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
@@ -115,45 +115,6 @@ export function SheetHeader({ sheet, column, label = column.label, className = '
 }) {
   const numeric = column.className?.split(' ').includes('number-col')
   return <th {...cell} className={tw(`sheet-head ${numeric ? 'number-col' : ''} ${className}`)} title={`Select every ${column.label} cell`} onClick={() => sheet.selectColumn(column.key)}>{label}</th>
-}
-
-/** Sticky save bar shown at the foot of the table while edits are pending; otherwise the normal foot. */
-export function SheetFooter({ sheet, children }: { sheet: SheetController; children?: ReactNode }) {
-  const [showNotes, setShowNotes] = useState(false)
-  const { cells, rows, reasonItems, issueCount } = sheet.summary
-  if (!cells) return <>{children}</>
-  const blocked = sheet.saving || issueCount > 0 || (reasonItems.length > 0 && !sheet.reason.trim())
-  return <div className={tw('sheet-footer')} role="region" aria-label="Unsaved sheet changes">
-    {showNotes && reasonItems.length > 0 && <div className={tw('savebar-notes')}>
-      {reasonItems.map((item) => <label key={item.key}>
-        <span><strong>{item.partNo}</strong> · <b>{item.field}</b> {item.before} → {item.after}</span>
-        {item.owned
-          ? <input className={tw('note-input')} value={sheet.notes[item.key] ?? ''} placeholder="Note for this cell (optional)" aria-label={`Note for ${item.field} on ${item.partNo}`} onChange={(event) => sheet.setNote(item.key, event.target.value)} />
-          : <span>Covered by the batch reason</span>}
-      </label>)}
-    </div>}
-    <div className={tw('savebar')}>
-      <div>
-        <b>{cells} {cells === 1 ? 'cell' : 'cells'} edited</b> in {rows} {rows === 1 ? 'row' : 'rows'}
-        {reasonItems.length ? <> · <b>{reasonItems.length}</b> overwritten · reason required</> : <> · initial entry or workflow progress</>}
-        {issueCount > 0 && <> · <b>{issueCount}</b> to fix</>}
-      </div>
-      {reasonItems.length > 0 && <>
-        <input
-          className={tw('reason-input')}
-          value={sheet.reason}
-          aria-label="Reason for changes"
-          placeholder="Reason for changes"
-          onChange={(event) => sheet.setReason(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter' && !blocked) sheet.saveAll() }}
-        />
-        {reasonItems.length > 0 && <button className={tw('text-link')} type="button" aria-expanded={showNotes} onClick={() => setShowNotes((value) => !value)}>{showNotes ? 'Hide cell notes' : 'Per-cell notes'}</button>}
-      </>}
-      <button className={tw('button button-ghost')} type="button" disabled={!sheet.canUndo} onClick={sheet.undo} title="Undo last edit (Ctrl+Z)">Undo</button>
-      <button className={tw('button button-ghost')} type="button" onClick={sheet.discard}>Discard</button>
-      <button className={tw('button button-primary')} type="button" disabled={blocked} onClick={sheet.saveAll}><Check size={16} /> {sheet.saving ? 'Saving…' : 'Save all'}</button>
-    </div>
-  </div>
 }
 
 /** List-meta text while several cells are selected. */

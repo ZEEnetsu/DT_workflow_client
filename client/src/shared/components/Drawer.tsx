@@ -4,8 +4,9 @@ import { tw } from '../styles/classes'
 
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
-/** True while another modal (a drawing or photo viewer opened from the drawer) sits above this one. */
+/** True while another modal (a drawing or photo viewer, or a dialog opened from the drawer) sits above this one. */
 const covered = (panel: HTMLElement) => {
+  if (panel.querySelector('dialog[open]')) return true
   const modals = [...document.querySelectorAll('[aria-modal="true"]')]
   return modals.length > 0 && modals.at(-1) !== panel
 }
@@ -41,10 +42,12 @@ export function Drawer({ label, onClose, children }: { label: string; onClose: (
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; opener?.focus() }
   }, [])
 
-  return createPortal(<>
+  const content = <>
     <div className={tw('drawer-backdrop')} role="presentation" onClick={() => close.current()} />
     <div ref={panel} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className={tw('drawer-panel')}>
       {children}
     </div>
-  </>, document.body)
+  </>
+  // A server render (the screen tests) has no document to portal into: the drawer renders in place.
+  return typeof document === 'undefined' ? content : createPortal(content, document.body)
 }

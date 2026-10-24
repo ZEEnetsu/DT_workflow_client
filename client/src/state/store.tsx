@@ -45,7 +45,7 @@ interface DemoContextValue {
   dismissNotice: () => void
   savePart: (part: Part, reason: string, user: DemoUser) => Promise<boolean>
   /** `saved` names files this Save all already stored before the parts; a failed save then reloads and says so. */
-  saveParts: (parts: Part[], reason: string, notes: Record<string, Record<string, string>>, user: DemoUser, saved?: string) => Promise<boolean>
+  saveParts: (parts: Part[], reason: string, user: DemoUser, saved?: string) => Promise<boolean>
   /** Emails the RFQ to every chosen vendor that has not had one yet. */
   sendRfqForPart: (partId: string, user: DemoUser) => Promise<boolean>
   /** Emails the purchase order to the winning vendor. */
@@ -189,7 +189,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     }
   }
 
-  const saveParts = async (parts: Part[], reason: string, _notes: Record<string, Record<string, string>>, user: DemoUser, saved = '') => {
+  const saveParts = async (parts: Part[], reason: string, user: DemoUser, saved = '') => {
     try {
       await saveServerParts(user.role === 'Designer' ? 'Designer' : 'PPC', parts, reason)
       await refresh()
