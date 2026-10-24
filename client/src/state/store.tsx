@@ -100,7 +100,10 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   latest.current = state
   const unsavedCells = Object.values(drafts).reduce((total, draft) => total + countCells(draft.patches), 0)
 
+  // The last workspace applied, as JSON: a background sync that brings nothing new leaves the page alone.
+  const seen = useRef('')
   const apply = (remote: AppState) => {
+    seen.current = JSON.stringify(remote)
     const preferred = readStored('denso-selected-machine')
     const selectedMachineCode = remote.machines.some((machine) => machine.code === preferred) ? preferred! : remote.selectedMachineCode
     // The Designer keeps its own model; it starts on the selected order's model.
@@ -137,13 +140,17 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
 
   // Other people's saves (a Designer import, a PPC update) appear when this window regains focus and every
   // 30 seconds. A window with unsaved sheet edits or an email in flight keeps its data until that finishes.
+  // Focus and visibilitychange fire together when switching windows, so a sync just started is not repeated,
+  // and an unchanged workspace does not re-render the whole sheet.
   const busy = useRef(false)
   busy.current = unsavedCells > 0 || mailBusy || Object.keys(sending).length > 0
   useEffect(() => {
     if (auth.status !== 'signed-in' || !ready || !auth.has('parts:read')) return
+    let last = 0
     const sync = () => {
-      if (document.visibilityState !== 'visible' || busy.current) return
-      workflowState().then((remote) => { if (!busy.current) apply(remote) }).catch(() => undefined)
+      if (document.visibilityState !== 'visible' || busy.current || Date.now() - last < 1000) return
+      last = Date.now()
+      workflowState().then((remote) => { if (!busy.current && JSON.stringify(remote) !== seen.current) apply(remote) }).catch(() => undefined)
     }
     const timer = window.setInterval(sync, 30_000)
     window.addEventListener('focus', sync)

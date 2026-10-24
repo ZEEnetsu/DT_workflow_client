@@ -190,21 +190,25 @@
   to { clip-path: circle(150vmax at var(--theme-x, 50%) var(--theme-y, 50%)); }
 }
 
-/* Stat card highlights: soft blobs that drift and change shape like liquid. */
+/*
+ * Stat card highlights: soft blobs that drift and turn like liquid. Infinite animations here move only
+ * transform, so the GPU runs them; animating border-radius, left or background-position would repaint
+ * (and re-blur) every frame on every open page.
+ */
 @keyframes liquid-a {
-  0% { border-radius: 42% 58% 63% 37% / 41% 44% 56% 59%; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
-  50% { border-radius: 63% 37% 41% 59% / 55% 62% 38% 45%; transform: translate3d(22%, 18%, 0) rotate(45deg) scale(1.12); }
-  100% { border-radius: 38% 62% 47% 53% / 62% 38% 62% 38%; transform: translate3d(48%, -4%, 0) rotate(95deg) scale(.92); }
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(22%, 18%, 0) rotate(45deg) scale(1.12); }
+  100% { transform: translate3d(48%, -4%, 0) rotate(95deg) scale(.92); }
 }
 @keyframes liquid-b {
-  0% { border-radius: 58% 42% 36% 64% / 47% 61% 39% 53%; transform: translate3d(0, 0, 0) rotate(0deg) scale(1.05); }
-  50% { border-radius: 39% 61% 58% 42% / 63% 37% 63% 37%; transform: translate3d(-26%, -16%, 0) rotate(-50deg) scale(.9); }
-  100% { border-radius: 51% 49% 64% 36% / 38% 57% 43% 62%; transform: translate3d(-44%, 10%, 0) rotate(-110deg) scale(1.1); }
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1.05); }
+  50% { transform: translate3d(-26%, -16%, 0) rotate(-50deg) scale(.9); }
+  100% { transform: translate3d(-44%, 10%, 0) rotate(-110deg) scale(1.1); }
 }
 @keyframes liquid-c {
-  0% { border-radius: 50% 50% 45% 55% / 55% 45% 55% 45%; transform: translate3d(0, 0, 0) scale(.85); }
-  50% { border-radius: 35% 65% 55% 45% / 45% 60% 40% 55%; transform: translate3d(30%, -28%, 0) scale(1.15); }
-  100% { border-radius: 62% 38% 40% 60% / 52% 40% 60% 48%; transform: translate3d(-24%, 20%, 0) scale(.95); }
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(.85); }
+  50% { transform: translate3d(30%, -28%, 0) rotate(40deg) scale(1.15); }
+  100% { transform: translate3d(-24%, 20%, 0) rotate(-35deg) scale(.95); }
 }
 
 @keyframes particle-float {
@@ -213,10 +217,11 @@
   100% { transform: translate3d(var(--drift-x), var(--drift-y), 0); }
 }
 
+/* Crosses the card from just off its left edge to just off its right (cqw: the particle layer's width). */
 @keyframes particle-cross {
-  0% { left: -8px; transform: translateY(0); }
-  50% { transform: translateY(var(--mid-y)); }
-  100% { left: calc(100% + 8px); transform: translateY(var(--drift-y)); }
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(calc(50cqw + 8px), var(--mid-y), 0); }
+  100% { transform: translate3d(calc(100cqw + 16px), var(--drift-y), 0); }
 }
 
 @keyframes project-step-in {
@@ -259,8 +264,8 @@
   to { clip-path: inset(0 0 0 0 round 999px); }
 }
 
-/* Quality piece bar: a light sweep over the pieces waiting for inspection. */
+/* Quality piece bar: a light sweep over the pieces waiting for inspection (a 250%-wide highlight layer). */
 @keyframes shimmer {
-  from { background-position: 125% 0; }
-  to { background-position: -125% 0; }
+  from { transform: translate3d(-75%, 0, 0); }
+  to { transform: translate3d(75%, 0, 0); }
 }

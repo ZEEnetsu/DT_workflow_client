@@ -101,11 +101,11 @@ const recipes = {
   surface,
   'stat-card': `${surface} relative isolate min-h-[143px] overflow-hidden px-[18px] pt-4 pb-[17px] max-[1300px]:p-4 max-[640px]:min-h-[114px] max-[640px]:p-3`,
   'stat-card-attention': 'transition-colors duration-700 motion-reduce:transition-none',
-  // The card's light highlights, as soft blobs that drift and morph (liquid-* keyframes in index.css).
+  // The card's light highlights, as soft uneven blobs that drift and turn (liquid-* keyframes in index.css).
   'stat-liquid': 'pointer-events-none absolute inset-0 overflow-hidden [&>span]:absolute [&>span]:block [&>span]:blur-2xl motion-reduce:[&>span]:animate-none',
-  'liquid-blob-a': 'top-[-34%] left-[-16%] h-[78%] w-[58%] bg-[#ffffff7a] animate-liquid-a',
-  'liquid-blob-b': 'right-[-18%] bottom-[-40%] h-[84%] w-[62%] bg-[#ffffff59] animate-liquid-b',
-  'liquid-blob-c': 'top-[30%] left-[34%] h-[46%] w-[34%] bg-[#ffffff3d] animate-liquid-c',
+  'liquid-blob-a': 'top-[-34%] left-[-16%] h-[78%] w-[58%] rounded-[42%_58%_63%_37%/41%_44%_56%_59%] bg-[#ffffff7a] animate-liquid-a',
+  'liquid-blob-b': 'right-[-18%] bottom-[-40%] h-[84%] w-[62%] rounded-[58%_42%_36%_64%/47%_61%_39%_53%] bg-[#ffffff59] animate-liquid-b',
+  'liquid-blob-c': 'top-[30%] left-[34%] h-[46%] w-[34%] rounded-[35%_65%_55%_45%/45%_60%_40%_55%] bg-[#ffffff3d] animate-liquid-c',
   'stat-card-pending': '!bg-pending-bg',
   'stat-card-cleared': '!bg-cleared-bg',
   'stat-card-content': 'relative z-10',
@@ -125,7 +125,8 @@ const recipes = {
   'stat-green': 'bg-[#198267]',
   'stat-purple': 'bg-[#6959b4]',
   'stat-red': 'bg-[var(--stat-red)]',
-  'stat-particles': 'pointer-events-none absolute inset-0 overflow-hidden',
+  // A size container, so particle-cross can travel the layer's width (cqw) with transform alone.
+  'stat-particles': 'pointer-events-none absolute inset-0 overflow-hidden [container-type:inline-size]',
   'stat-particle': 'absolute block rounded-full bg-[#fffdf1c9] shadow-[0_0_7px_#ffffff8c] motion-reduce:animate-none',
   // overflow-clip keeps rounded corners without breaking the sticky save bar.
   'table-surface': 'overflow-clip !shadow-[var(--shadow-panel)]',
@@ -493,7 +494,7 @@ const recipes = {
   'q-lock-chip': 'inline-flex items-center gap-1.5 rounded-md bg-neutral-soft px-2 py-1 text-[11px] leading-tight font-bold text-neutral-ink [&>svg]:shrink-0',
   'q-empty': 'm-0 rounded-xl bg-surface-soft p-6 text-center text-[13px] text-muted',
   // Quality piece bar (PieceBar.tsx): sweeps in when it appears, re-flows as live counts change; To inspect shimmers.
-  'q-bar': 'flex w-full min-w-0 gap-0.5 overflow-hidden rounded-full bg-surface-soft ring-1 ring-line ring-inset motion-safe:animate-bar-in [&>*]:h-full [&>*]:min-w-1 [&>*]:transition-[flex-grow,opacity,filter] [&>*]:duration-700 [&>*]:ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:[&>*]:transition-none [&>[data-seg=awaiting]]:bg-[linear-gradient(110deg,transparent_30%,rgb(255_255_255/.55)_50%,transparent_70%)] [&>[data-seg=awaiting]]:bg-[length:250%_100%] motion-safe:[&>[data-seg=awaiting]]:animate-shimmer',
+  'q-bar': "flex w-full min-w-0 gap-0.5 overflow-hidden rounded-full bg-surface-soft ring-1 ring-line ring-inset motion-safe:animate-bar-in [&>*]:h-full [&>*]:min-w-1 [&>*]:transition-[flex-grow,opacity,filter] [&>*]:duration-700 [&>*]:ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:[&>*]:transition-none [&>[data-seg=awaiting]]:relative [&>[data-seg=awaiting]]:overflow-hidden [&>[data-seg=awaiting]]:before:absolute [&>[data-seg=awaiting]]:before:inset-y-0 [&>[data-seg=awaiting]]:before:left-0 [&>[data-seg=awaiting]]:before:w-[250%] [&>[data-seg=awaiting]]:before:bg-[linear-gradient(110deg,transparent_30%,rgb(255_255_255/.55)_50%,transparent_70%)] [&>[data-seg=awaiting]]:before:content-[''] motion-safe:[&>[data-seg=awaiting]]:before:animate-shimmer",
   'q-bar-row': 'h-2',
   'q-bar-group': 'h-2.5',
   'q-start': `inline-flex min-h-12 cursor-pointer items-center justify-center gap-2.5 whitespace-nowrap rounded-xl border-0 bg-brand-deep px-5 text-[13.5px] font-extrabold text-white shadow-[0_12px_24px_-12px_var(--brand-deep)] transition-[filter,opacity] hover:enabled:brightness-125 disabled:cursor-default disabled:bg-positive-soft disabled:text-positive-ink disabled:shadow-none [&>span]:grid [&>span]:h-6 [&>span]:min-w-6 [&>span]:place-items-center [&>span]:rounded-full [&>span]:bg-white/20 [&>span]:px-1.5 [&>span]:text-[12px] [&>span]:tabular-nums max-[640px]:w-full ${focusable}`,
