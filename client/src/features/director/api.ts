@@ -1,4 +1,4 @@
-import type { ProjectAssembly } from '../../domain/types'
+import type { AttachmentRef, ProjectAssembly } from '../../domain/types'
 
 export interface Project {
   projectId?: string; code: string; name: string; status: 'Draft' | 'Active' | 'Completed'; revision: number; codeLocked: boolean
@@ -65,3 +65,25 @@ export const machineImpact = (code: string, count: number): Promise<MachineImpac
 export const changeMachines = (project: Project, count: number, reason?: string): Promise<{ project: Project; impact: MachineImpact }> => request(`/${encodeURIComponent(project.code)}/machines`, 'POST', { count, revision: project.revision, confirm: true, ...(reason ? { reason } : {}) })
 /** Piece readiness per assembly of a published project; a Draft has none. */
 export const projectAssemblies = (code: string): Promise<{ assemblies: ProjectAssembly[] }> => request(`/${encodeURIComponent(code)}/assemblies`)
+
+/** A part's steps in order, from joining the parts list to every piece OK; the build is per assembly. */
+export const JOURNEY_STEPS = ['imported', 'drawing', 'rfq', 'vendor', 'po', 'received', 'quality'] as const
+export type JourneyStepKey = (typeof JOURNEY_STEPS)[number]
+/** done: reached, `at` says when; now / late: where the part is (late in red); skip: not on its route; todo: not reached yet. */
+export type JourneyState = 'done' | 'now' | 'late' | 'skip' | 'todo'
+/** `at` is an ISO time, or a YYYY-MM-DD day where only the day was recorded. */
+export interface JourneyStep { state: JourneyState; at?: string; note?: string }
+export interface JourneyPart {
+  id: string; partNo: string; partName: string; assemblyCode: string; material: string
+  /** `quantity` is per machine; `batchQty` covers every machine of the order. */
+  quantity: number; batchQty: number
+  preview?: AttachmentRef; route: 'Unassigned' | 'Vendor' | 'Direct' | 'In-house'
+  /** The current order replaces rejected pieces. */
+  reorder: boolean
+  steps: Record<JourneyStepKey, JourneyStep>
+}
+/** An assembly's build across the order's machines: `completed` of `units` built. */
+export interface JourneyAssembly { code: string; name: string; parts: number; units: number; completed: number; build: JourneyStep }
+export interface PartJourney { code: string; name: string; units: number; assemblies: JourneyAssembly[]; parts: JourneyPart[] }
+/** Each MFG part's journey through the order, with the time each step was reached. */
+export const projectJourney = (code: string): Promise<PartJourney> => request(`/${encodeURIComponent(code)}/journey`)

@@ -1,0 +1,159 @@
+import { dayLabel, daysBetween, istDay } from '../../notifications/domain/time.js'
+import { assemblyCodeOf, assemblyCodesOf, assemblySummary, buildsOf, deliveryStage, effectiveDue, hasLiveLots, liveLots, orderRefOf, requiredPieces, serialsOf, vendorFlowOf } from './quality.js'
+import { attachmentRef, viewLedger, type AttachmentRef } from './quality-views.js'
+import type { MachineRecord, PartRecord, VendorFlow, WorkflowState } from './state.js'
+
+/**
+ * The Director's part journey for one order: each MFG part's steps from import to Quality OK, and each
+ * assembly's build, with the time each was reached. Like quality-views.ts it is an explicit whitelist: no
+ * prices, quotes, emails, reasons, machinists or client details. Every time shown is one the server stamped.
+ */
+
+export const JOURNEY_STEPS = ['imported', 'drawing', 'rfq', 'vendor', 'po', 'received', 'quality'] as const
+export type JourneyStepKey = (typeof JOURNEY_STEPS)[number]
+/** done: reached, `at` says when; now / late: where the part is (late in red); skip: not on its route; todo: not reached yet. */
+export type JourneyState = 'done' | 'now' | 'late' | 'skip' | 'todo'
+/** `at` is an ISO time, or a YYYY-MM-DD day where only the day was recorded. */
+export interface JourneyStep { state: JourneyState; at?: string; note?: string }
+export type JourneyRoute = 'Unassigned' | 'Vendor' | 'Direct' | 'In-house'
+export interface JourneyPart {
+  id: string; partNo: string; partName: string; assemblyCode: string; material: string
+  /** `quantity` is per machine; `batchQty` covers every machine of the order. */
+  quantity: number; batchQty: number
+  preview?: AttachmentRef; route: JourneyRoute
+  /** The current order replaces rejected pieces. */
+  reorder: boolean
+  steps: Record<JourneyStepKey, JourneyStep>
+}
+/** An assembly's build across the order's machines: `completed` of `units` built. */
+export interface JourneyAssembly { code: string; name: string; parts: number; units: number; completed: number; build: JourneyStep }
+export interface PartJourney { code: string; name: string; units: number; assemblies: JourneyAssembly[]; parts: JourneyPart[] }
+
+const IMPORT_FIELDS = new Set(['Imported row', 'Part added'])
+
+const done = (at?: string, note?: string): JourneyStep => ({ state: 'done', ...(at ? { at } : {}), ...(note ? { note } : {}) })
+const step = (state: JourneyState, note?: string): JourneyStep => ({ state, ...(note ? { note } : {}) })
+const time = (value?: string) => value ? Date.parse(value) : Number.NaN
+/** The later of two times; an unreadable one loses. */
+function later(a?: string, b?: string) {
+  if (Number.isNaN(time(a))) return Number.isNaN(time(b)) ? undefined : b
+  return time(b) > time(a) ? b : a
+}
+const latest = (values: (string | undefined)[]) => values.reduce<string | undefined>((max, value) => later(max, value), undefined)
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
+
+/** When each model part first joined the list: the Designer's import row, or the part added by hand. */
+function importTimes(state: WorkflowState) {
+  const times = new Map<string, string>()
+  for (const event of state.audit) {
+    const changes = event.changes
+    if (!Array.isArray(changes) || !changes.some((change) => IMPORT_FIELDS.has(String((change as { field?: unknown } | null)?.field)))) continue
+    const id = typeof event.partId === 'string' ? event.partId : ''
+    const at = typeof event.at === 'string' && !Number.isNaN(Date.parse(event.at)) ? event.at : ''
+    if (!id || !at) continue
+    const seen = times.get(id)
+    if (!seen || time(at) < time(seen)) times.set(id, at)
+  }
+  return times
+}
+
+const vendorName = (state: WorkflowState, code: string) => {
+  const name = state.vendors.find((vendor) => vendor.code === code)?.name
+  return typeof name === 'string' && name ? name : code
+}
+
+/** The day the current order's pieces came in: its delivery lot's time, else the receiving day. */
+function receivedAt(part: PartRecord, flow: VendorFlow) {
+  const ref = orderRefOf(flow)
+  const lots = liveLots(part).filter((lot) => (lot.source === 'Delivery' || lot.source === 'Replacement') && (!ref || lot.orderRef === ref))
+  return latest(lots.map((lot) => lot.deliveredAt)) ?? flow.receivedDate
+}
+
+function qualityStep(part: PartRecord): JourneyStep {
+  const ledger = viewLedger(part)
+  if (ledger.ok >= ledger.required) return done(latest(liveLots(part).filter((lot) => (lot.verdict?.counts.ok ?? 0) > 0).map((lot) => lot.verdict!.at)), `${ledger.required} pcs OK`)
+  // In-house parts do not reach Quality yet.
+  if (part.ppc.route === 'In-house' && !hasLiveLots(part)) return step('skip', 'Not tracked')
+  const rework = ledger.reworkToConfirm + ledger.atVendor
+  const reject = ledger.rejectToConfirm + ledger.reordered
+  if (rework || reject) return step('late', [rework ? `Rework ${rework}` : '', reject ? `Reject ${reject}` : ''].filter(Boolean).join(' · '))
+  if (ledger.awaiting > 0) return step('now', `${ledger.awaiting} to inspect`)
+  if (ledger.ok > 0) return step('now', `${ledger.ok} of ${ledger.required} OK`)
+  return step('todo', 'Awaiting receipt')
+}
+
+/** Steps in order, before the first open step is marked as the one the part waits at. */
+function rawSteps(state: WorkflowState, part: PartRecord, order: MachineRecord, imported: string | undefined, today: string): JourneyStep[] {
+  const since = order.createdAt
+  const inHouse = part.ppc.route === 'In-house'
+  const flow = vendorFlowOf(part)
+  const vendorStep = (make: (flow: VendorFlow) => JourneyStep) => inHouse ? step('skip', 'In-house') : flow ? make(flow) : step('todo', 'Route to plan')
+  const sentTo = (flow: VendorFlow) => Object.keys(flow.rfqSentTo ?? {}).length
+  return [
+    // A later order of the model gets its copy of the list when it is created.
+    imported ? done(later(imported, since)) : done(undefined, 'Time not recorded'),
+    part.drawing ? done(later(part.drawing.attachedAt, since)) : step('todo', 'Awaiting drawing'),
+    vendorStep((flow) => flow.rfqSentAt ? done(flow.rfqSentAt, sentTo(flow) ? `To ${plural(sentTo(flow), 'vendor')}` : undefined)
+      : flow.sourcing === 'Direct' ? step('skip', 'Direct order')
+        : step('todo', flow.selectedVendorCodes.length ? 'RFQ to send' : 'Vendors to pick')),
+    vendorStep((flow) => flow.winningVendorCode ? done(flow.winnerChosenAt, vendorName(state, flow.winningVendorCode))
+      : flow.rfqSentAt ? step('todo', `${flow.quotes.filter((quote) => String(quote.price ?? '').trim()).length} of ${sentTo(flow)} quoted`)
+        : step('todo', 'Vendor to choose')),
+    vendorStep((flow) => flow.orderSentAt ? done(flow.orderSentAt, flow.poNumber) : step('todo', flow.winningVendorCode ? 'PO to send' : 'Not ordered')),
+    vendorStep((flow) => {
+      if (flow.deliveryStatus === 'Received') return done(receivedAt(part, flow))
+      if (flow.deliveryStatus !== 'Ordered') return step('todo', 'Not ordered')
+      const due = effectiveDue(flow)
+      if (due && deliveryStage(flow, today) === 'Delayed') return step('late', `Delayed ${daysBetween(due, today)}d`)
+      return step('now', due ? `Due ${dayLabel(due)}` : 'Ordered')
+    }),
+    qualityStep(part),
+  ]
+}
+
+/** The first open step is where the part waits; later steps that have not started show nothing. */
+function settle(steps: JourneyStep[]): JourneyStep[] {
+  const frontier = steps.findIndex((item) => item.state !== 'done' && item.state !== 'skip')
+  return steps.map((item, index) => item.state !== 'todo' ? item : index === frontier ? { ...item, state: 'now' } : { state: 'todo' })
+}
+
+function partView(state: WorkflowState, part: PartRecord, order: MachineRecord, imported: string | undefined, today: string): JourneyPart {
+  const flow = vendorFlowOf(part)
+  const steps = settle(rawSteps(state, part, order, imported, today))
+  return {
+    id: part.id, partNo: part.partNo, partName: part.partName, assemblyCode: assemblyCodeOf(part.partNo), material: part.material,
+    quantity: part.quantity, batchQty: requiredPieces(part),
+    // Outside the Designer a preview is served through a part with a drawing, as on the Assembly board.
+    ...(part.preview && part.drawing ? { preview: attachmentRef(part.preview) } : {}),
+    route: part.ppc.route === 'In-house' ? 'In-house' : flow ? (flow.sourcing === 'Direct' ? 'Direct' : 'Vendor') : 'Unassigned',
+    reorder: !!flow?.reorder,
+    steps: Object.fromEntries(JOURNEY_STEPS.map((key, index) => [key, steps[index]])) as Record<JourneyStepKey, JourneyStep>,
+  }
+}
+
+function assemblyView(state: WorkflowState, code: string, assemblyCode: string): JourneyAssembly {
+  const summary = assemblySummary(state, code, assemblyCode)
+  const serials = new Set(serialsOf(state, code))
+  const { units, completed, started } = summary
+  const built = `${completed}/${units} built`
+  const build = units && completed === units
+    ? done(latest(buildsOf(state, code, assemblyCode).filter((item) => serials.has(item.serial)).map((item) => item.completedAt)), `Built ${units}/${units}`)
+    : summary.issue ? step('late', started ? `Issue raised · ${built}` : 'Issue raised')
+      : started ? step('now', `In build · ${built}`)
+        : summary.status === 'Ready to build' ? step('now', 'Ready to build')
+          : step('todo', 'Collecting parts')
+  return { code: assemblyCode, name: summary.assemblyName, parts: summary.parts, units, completed, build }
+}
+
+/** The order's journey, or undefined when there is no such order. `today` is the India day Delayed counts from. */
+export function partJourney(state: WorkflowState, code: string, today = istDay(new Date())): PartJourney | undefined {
+  const order = state.machines.find((item) => item.code === code)
+  if (!order) return undefined
+  const imports = importTimes(state)
+  const parts = state.parts.filter((part) => part.machineCode === code && part.kind === 'MFG').sort((a, b) => a.partNo.localeCompare(b.partNo))
+  return {
+    code, name: order.name, units: serialsOf(state, code).length,
+    assemblies: assemblyCodesOf(state, code).map((assemblyCode) => assemblyView(state, code, assemblyCode)),
+    parts: parts.map((part) => partView(state, part, order, imports.get(part.designId ?? '') ?? imports.get(part.id), today)),
+  }
+}

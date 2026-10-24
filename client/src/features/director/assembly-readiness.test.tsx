@@ -78,12 +78,15 @@ describe('Director assembly readiness', () => {
     expect(host.querySelector('[aria-label="Project details"]')?.nextElementSibling?.getAttribute('aria-labelledby')).toBe('machines-title')
     expect(host.querySelector('#machines-title')?.closest('section')?.nextElementSibling?.getAttribute('aria-labelledby')).toBe('dir-readiness-title')
     expect(fetcher.mock.calls.map(([url]) => url)).toContain('/api/projects/5069/assemblies')
+    expect(host.querySelector('[aria-label="Project actions"] a[href="/director/projects/5069/journey"]')?.textContent?.trim()).toBe('Part journey')
     await act(async () => root.unmount())
     root = createRoot(host)
     fetcher.mockClear()
     await open('5071')
     expect(host.textContent).toContain('Machine 5071')
     expect(host.querySelector('#dir-readiness-title')).toBeNull()
+    // A Draft has no journey yet.
+    expect(host.querySelector('a[href$="/journey"]')).toBeNull()
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/projects', '/api/projects/5071/machines'])
   })
 

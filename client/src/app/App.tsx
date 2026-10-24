@@ -21,12 +21,14 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Route as RouteIcon,
   ShieldCheck,
   Sun,
   Wrench,
   X,
 } from "lucide-react";
 import { DirectorPage } from "../features/director/Director";
+import { PartJourneyPage } from "../features/director/PartJourney";
 import { DirectorVendorsPage } from '../features/director/Vendors';
 import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
@@ -151,8 +153,8 @@ function WorkspaceApp() {
 
   // Breadcrumb: Workspace › role area › (PPC stage ›) page, with the page's own sidebar icon.
   const area = inPpc ? "PPC" : isDesigner ? "Designer" : location.pathname.startsWith("/director") ? "Director" : undefined;
-  const crumb = location.pathname.startsWith("/director/vendors") ? "Vendor directory" : section;
-  const SectionIcon = ppcPage?.item.icon ?? { "Vendor directory": Building2, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
+  const crumb = location.pathname.startsWith("/director/vendors") ? "Vendor directory" : /^\/director\/projects\/[^/]+\/journey$/.test(location.pathname) ? "Part journey" : section;
+  const SectionIcon = ppcPage?.item.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
   // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
   const allMachines = location.pathname === "/ppc/quality-returns" || onBatches;
   const selectedBatch = state.machines.find((machine) => machine.code === state.selectedMachineCode);
@@ -345,6 +347,7 @@ function WorkspaceApp() {
             <Route path="/director/vendors/:code" element={has('vendors:create') ? <DirectorVendorsPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code/edit" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
+            <Route path="/director/projects/:code/journey" element={has('projects:read') ? <PartJourneyPage /> : <AccessDenied />} />
             <Route path="/designer" element={canDesigner ? (state.machines.length ? <DesignerPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />

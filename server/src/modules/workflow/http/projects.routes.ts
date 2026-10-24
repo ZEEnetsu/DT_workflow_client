@@ -6,6 +6,7 @@ import { readState } from '../application/state.js'
 import { changeProject, modelsView, viewProject } from '../application/projects.js'
 import { changeMachineCount, machineCountImpact, machinesView } from '../application/machine-count.js'
 import { projectAssemblies } from '../application/quality-views.js'
+import { partJourney } from '../application/journey-view.js'
 
 export const projectRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
   app.get('/projects', { preHandler: requirePermission('projects:read') }, async () => {
@@ -19,6 +20,13 @@ export const projectRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
     const project = state.machines.find((item) => item.code === (request.params as { code: string }).code)
     if (!project) throw new DomainError('not_found', 'Project not found.')
     return projectAssemblies(state, project)
+  })
+  // Each MFG part's steps from import to Quality OK, and each assembly's build, with when each was reached.
+  app.get('/projects/:code/journey', { preHandler: requirePermission('projects:read') }, async (request) => {
+    const { state } = await readState(pool)
+    const journey = partJourney(state, (request.params as { code: string }).code)
+    if (!journey) throw new DomainError('not_found', 'Project not found.')
+    return journey
   })
   // Models with their orders, for the wizard's "existing model" choice and the grouped project list.
   app.get('/models', { preHandler: requirePermission('projects:read') }, async () => { const { state } = await readState(pool); return { models: modelsView(state) } })

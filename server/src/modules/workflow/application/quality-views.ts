@@ -163,7 +163,7 @@ const activeMachines = (state: WorkflowState) => batchesOf(state, (machine) => m
  * The ledger read views show. A part marked Received before inspection tracking gets its lot when
  * the Quality board first loads; until then its pieces count as awaiting inspection, not as missing.
  */
-function viewLedger(part: PartRecord): PieceLedger {
+export function viewLedger(part: PartRecord): PieceLedger {
   if (!needsDeliveryBackfill(part)) return pieceLedger(part)
   return pieceLedger(backfillDelivery(part, { id: '', name: 'System' }, new Date(0).toISOString()).part)
 }

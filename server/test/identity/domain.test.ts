@@ -27,6 +27,9 @@ describe('role permissions (RBAC matrix)', () => {
     expect(permissionsFor(['director'])).toContain('orders:cancel')
     for (const role of ['admin', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const) expect(permissionsFor([role])).not.toContain('orders:cancel')
     expect(permissionsFor(['director'])).not.toContain('orders:send')
+    // The Director sees part previews on the Part journey, but never downloads original PDFs.
+    expect(permissionsFor(['director'])).toContain('drawings:read')
+    expect(permissionsFor(['director'])).not.toContain('drawings:download')
     expect(ppc).not.toContain('parts.design:write')
     expect(ppc).not.toContain('users:manage')
     expect(ppc).not.toContain('drawings:download')

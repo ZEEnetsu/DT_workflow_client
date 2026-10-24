@@ -794,6 +794,20 @@ const recipes = {
   'dir-readiness-bar': 'grid min-w-0 gap-1.5 [&>p]:m-0 [&>p]:flex [&>p]:flex-wrap [&>p]:gap-x-3 [&>p]:gap-y-0.5 [&>p]:text-[11.5px] [&>p]:font-semibold [&>p]:text-muted [&_b]:font-extrabold [&_b]:text-ink [&_b]:tabular-nums',
   'dir-readiness-status': 'flex flex-wrap items-center justify-end gap-1.5',
   'dir-readiness-built': 'w-full text-right text-[11px] font-bold text-muted tabular-nums',
+  // Director Part journey: a rail runs along each part row through its step cells; each step sits on it as a
+  // chip coloured by its state (done green, waiting blue, late red, off-route dashed, not reached a dot).
+  'journey-table': 'min-w-[1720px]',
+  'journey-th': 'min-w-[132px] [&>span:first-child]:mr-2 [&>span:first-child]:align-middle',
+  'journey-count': 'inline-block rounded-md bg-surface px-1.5 py-0.5 align-middle text-[10.5px] font-extrabold tabular-nums text-muted ring-1 ring-line data-[all=true]:bg-positive-soft data-[all=true]:text-positive-ink data-[all=true]:ring-transparent',
+  'journey-td': "relative !px-2 text-center before:pointer-events-none before:absolute before:inset-x-0 before:top-1/2 before:-translate-y-px before:border-t-2 before:border-dashed before:border-line before:content-[''] data-[state=done]:before:border-solid data-[state=done]:before:border-positive-ink/45 data-[state=now]:before:border-solid data-[state=now]:before:border-accent/45 data-[state=late]:before:border-solid data-[state=late]:before:border-danger/50",
+  // The build cell on an assembly heading row has no rail of its own, and a tighter chip for the 40px row.
+  'journey-group-td': 'before:hidden [&>span]:py-0.5',
+  'journey-chip': 'relative z-[1] inline-grid max-w-full min-w-[96px] gap-0.5 rounded-lg px-2 py-1 text-left align-middle text-[12px] leading-tight ring-1 [&>small]:pl-[17px] [&>small]:text-[10.5px] [&>small]:font-bold [&>small]:opacity-80 data-[state=done]:bg-positive-soft data-[state=done]:text-positive-ink data-[state=done]:ring-positive-ink/25 data-[state=now]:bg-accent-soft data-[state=now]:text-accent data-[state=now]:ring-[var(--focus-line)] data-[state=late]:bg-danger-soft data-[state=late]:text-danger-ink data-[state=late]:ring-danger/40 data-[state=skip]:border data-[state=skip]:border-dashed data-[state=skip]:border-line data-[state=skip]:bg-surface data-[state=skip]:text-muted data-[state=skip]:ring-transparent data-[state=todo]:bg-surface data-[state=todo]:text-muted data-[state=todo]:ring-line',
+  'journey-when': 'inline-flex items-center gap-1 whitespace-nowrap [&>b]:font-extrabold [&>span]:font-semibold [&>span]:tabular-nums [&>span]:opacity-75 [&>svg]:shrink-0',
+  'journey-dot': 'relative z-[1] inline-block size-2.5 rounded-full bg-surface align-middle ring-2 ring-line',
+  'journey-pulse': 'inline-block size-1.5 shrink-0 rounded-full bg-current motion-safe:animate-pulse',
+  'journey-part': 'flex min-w-0 max-w-[230px] flex-col items-start gap-1 [&>strong]:max-w-full [&>strong]:truncate [&>strong]:text-[13px] [&>strong]:font-bold [&>strong]:text-ink',
+  'journey-tag': 'inline-flex items-center gap-1 rounded-md bg-purple-soft px-1.5 py-0.5 text-[10.5px] font-extrabold text-purple-ink',
 } as const
 
 type Recipe = keyof typeof recipes
