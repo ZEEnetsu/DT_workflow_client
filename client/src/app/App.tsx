@@ -157,6 +157,7 @@ function WorkspaceApp() {
   const SectionIcon = ppcPage?.item.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
   // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
   const allMachines = location.pathname === "/ppc/quality-returns" || onBatches;
+  const showPicker = (canDesigner || canPpc) && !allMachines;
   const selectedBatch = state.machines.find((machine) => machine.code === state.selectedMachineCode);
   // The bar sits on the page colour; once the page scrolls it gains an edge so content slides under cleanly.
   const [scrolled, setScrolled] = useState(false);
@@ -180,6 +181,11 @@ function WorkspaceApp() {
   useEffect(() => {
     if (inPpc) setPpcOpen(true);
   }, [inPpc]);
+  // In the sideways phone menu the current page's link scrolls into view.
+  useEffect(() => {
+    if (!window.matchMedia?.("(max-width: 850px)").matches) return;
+    navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [location.pathname]);
 
   // The new theme spreads in a circle from the switch where the browser supports view transitions.
   const toggleTheme = (origin: HTMLElement) => {
@@ -322,13 +328,13 @@ function WorkspaceApp() {
       <div className={tw("main-frame")}>
         <header className={tw("topbar")} data-scrolled={scrolled}>
           <div className={tw("topbar-leading")}>
-            {(canDesigner || canPpc) && !allMachines && <MachinePicker />}
-            <nav className={tw("topbar-breadcrumb")} aria-label="Breadcrumb">
+            {showPicker && <MachinePicker />}
+            <nav className={tw("topbar-breadcrumb")} aria-label="Breadcrumb" data-picker={showPicker}>
               <span className={tw("crumb-icon")} aria-hidden="true"><SectionIcon size={15} /></span>
-              <span>Workspace</span>
-              {area && area !== crumb && <><ChevronRight size={14} className={tw("breadcrumb-slash")} aria-hidden="true" /><span>{area}</span></>}
-              {ppcPage && <><ChevronRight size={14} className={tw("breadcrumb-slash")} aria-hidden="true" /><span>{ppcPage.stage.label}</span></>}
-              <ChevronRight size={14} className={tw("breadcrumb-slash")} aria-hidden="true" />
+              <span className={tw("crumb-text crumb-mid")}>Workspace</span>
+              {area && area !== crumb && <><ChevronRight size={14} className={tw("breadcrumb-slash crumb-mid")} aria-hidden="true" /><span className={tw("crumb-text crumb-mid")}>{area}</span></>}
+              {ppcPage && <><ChevronRight size={14} className={tw("breadcrumb-slash crumb-mid")} aria-hidden="true" /><span className={tw("crumb-text crumb-mid")}>{ppcPage.stage.label}</span></>}
+              <ChevronRight size={14} className={tw("breadcrumb-slash crumb-mid")} aria-hidden="true" />
               <strong aria-current="page">{crumb}</strong>
             </nav>
           </div>

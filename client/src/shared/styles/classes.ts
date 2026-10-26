@@ -82,10 +82,15 @@ const recipes = {
   'mobile-theme': 'ml-auto hidden h-[34px] min-h-[34px] justify-center px-1.5 max-[850px]:flex [&>span:first-child]:hidden',
   'main-frame': 'flex h-full min-h-0 min-w-0 flex-col overflow-hidden max-[850px]:h-auto max-[850px]:flex-1',
   // z-40: its menus (notifications, account) must open over page bars such as the machine bar (z-30), under drawers.
-  topbar: 'relative z-40flex min-h-[76px] shrink-0 items-center justify-between gap-4 bg-page px-7 py-3 transition-shadow duration-300 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-line after:opacity-0 after:transition-opacity after:duration-300 data-[scrolled=true]:shadow-[0_12px_28px_-16px_#10152255] data-[scrolled=true]:after:opacity-100 max-[1300px]:px-6 max-[850px]:min-h-[68px] max-[640px]:px-3 max-[640px]:py-2',
-  'topbar-leading': 'flex min-w-0 items-center gap-4',
-  'topbar-actions': 'flex min-w-0 shrink-0 items-center gap-1 rounded-2xl bg-surface p-1.5 shadow-[var(--shadow-card)] ring-1 ring-line [&>[data-divider]:first-child]:hidden max-[640px]:gap-0.5 max-[640px]:p-1',
-  'topbar-breadcrumb': 'flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface py-1.5 pr-4 pl-1.5 text-[12px] font-semibold text-muted shadow-[var(--shadow-card)] ring-1 ring-line [&_strong]:font-extrabold [&_strong]:text-ink max-[1050px]:hidden',
+  topbar: 'relative z-40 flex min-h-[76px] shrink-0 items-center justify-between gap-4 bg-page px-7 py-3 transition-shadow duration-300 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-line after:opacity-0 after:transition-opacity after:duration-300 data-[scrolled=true]:shadow-[0_12px_28px_-16px_#10152255] data-[scrolled=true]:after:opacity-100 max-[1300px]:px-6 max-[850px]:min-h-[68px] max-[640px]:px-3 max-[640px]:py-2',
+  // The picker grows into the free space (up to its max width) and the breadcrumb gives way first.
+  'topbar-leading': 'flex min-w-0 flex-1 items-center gap-4 max-[1300px]:gap-3',
+  // Relative: the notification panel anchors to the whole group, so it stays inside the window on phones.
+  'topbar-actions': 'relative flex min-w-0 shrink-0 items-center gap-1 rounded-2xl bg-surface p-1.5 shadow-[var(--shadow-card)] ring-1 ring-line [&>[data-divider]:first-child]:hidden max-[640px]:gap-0.5 max-[640px]:p-1',
+  'topbar-breadcrumb': 'group/crumbs flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full bg-surface py-1.5 pr-4 pl-1.5 text-[12px] font-semibold text-muted shadow-[var(--shadow-card)] ring-1 ring-line [&_strong]:min-w-0 [&_strong]:truncate [&_strong]:font-extrabold [&_strong]:text-ink max-[1050px]:hidden',
+  'crumb-text': 'min-w-0 truncate',
+  // Beside a picker, the trail folds to the current page until the window is wide enough for all of it.
+  'crumb-mid': 'group-data-[picker=true]/crumbs:max-[1440px]:hidden',
   'breadcrumb-slash': 'shrink-0 text-muted opacity-60',
   'crumb-icon': 'grid size-7 shrink-0 place-items-center rounded-full bg-accent-soft text-accent',
   'topbar-icon': `grid size-9 cursor-pointer place-items-center rounded-xl border-0 bg-transparent text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent aria-expanded:bg-accent-soft aria-expanded:text-accent ${focusable}`,
@@ -93,9 +98,9 @@ const recipes = {
   'user-avatar': 'grid size-8 place-items-center rounded-lg bg-accent-soft text-[11px] font-extrabold text-accent max-[640px]:hidden',
   'user-detail': '[&_strong]:block [&_strong]:text-[11px] [&_strong]:text-ink [&_span]:block [&_span]:mt-0.5 [&_span]:text-[10px] [&_span]:text-muted max-[640px]:hidden',
   'page-content': 'mx-auto min-h-0 w-full max-w-[1650px] flex-1 overflow-x-hidden overflow-y-auto px-8 pt-9 pb-16 [overscroll-behavior:contain] [scrollbar-gutter:stable] max-[1300px]:px-6 max-[1300px]:pt-7 max-[1300px]:pb-14 max-[850px]:max-w-none max-[850px]:px-5 max-[850px]:pt-6 max-[850px]:pb-12 max-[640px]:px-3 max-[640px]:pt-5',
-  'page-heading': 'mb-7 flex items-center justify-between gap-6 max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-3 [&_h1]:my-2 [&_h1]:text-3xl [&_h1]:leading-tight [&_h1]:font-extrabold [&_h1]:tracking-tight [&_h1]:text-ink max-[640px]:[&_h1]:text-[25px] [&_p]:m-0 [&_p]:text-xs [&_p]:leading-relaxed [&_p]:text-muted',
+  'page-heading': 'mb-7 flex items-center justify-between gap-6 max-[760px]:flex-col max-[760px]:items-start max-[760px]:gap-3[&_h1]:my-2 [&_h1]:text-3xl [&_h1]:leading-tight [&_h1]:font-extrabold [&_h1]:tracking-tight [&_h1]:text-ink max-[640px]:[&_h1]:text-[25px] [&_p]:m-0 [&_p]:text-xs [&_p]:leading-relaxed [&_p]:text-muted',
   eyebrow: 'text-[10px] font-extrabold tracking-[.14em] text-accent',
-  'page-heading-aside': 'shrink-0',
+  'page-heading-aside': 'flex shrink-0 flex-wrap items-center justify-end gap-2 max-[760px]:max-w-full max-[760px]:shrink max-[760px]:justify-start',
   'section-kicker': 'text-[10px] font-extrabold tracking-[.14em] text-accent',
   'stat-grid': 'mb-5 grid grid-cols-4 gap-4 max-[1050px]:gap-2.5 max-[850px]:grid-cols-2 max-[640px]:mb-4 max-[640px]:gap-2',
   'stat-grid-three': '!grid-cols-3 max-[850px]:!grid-cols-2',
@@ -129,13 +134,14 @@ const recipes = {
   // A size container, so particle-cross can travel the layer's width (cqw) with transform alone.
   'stat-particles': 'pointer-events-none absolute inset-0 overflow-hidden [container-type:inline-size]',
   'stat-particle': 'absolute block rounded-full bg-[#fffdf1c9] shadow-[0_0_7px_#ffffff8c] motion-reduce:animate-none',
-  // overflow-clip keeps rounded corners without breaking the sticky save bar.
+  // overflow-clip keeps rounded corners without breaking the table's sticky part-number column.
   'table-surface': 'overflow-clip !shadow-[var(--shadow-panel)]',
   'surface-topline': 'flex items-start justify-between gap-5 px-5 pt-5 pb-4 [&_h2]:mt-1.5 [&_h2]:mb-1 [&_h2]:text-[17px] [&_h2]:font-bold [&_h2]:tracking-tight [&_h2]:text-ink [&_p]:m-0 [&_p]:text-[11px] [&_p]:leading-relaxed [&_p]:text-muted max-[640px]:px-3.5 max-[640px]:pt-4 max-[640px]:pb-3 max-[640px]:[&_h2]:text-[15px]',
   'list-toolbar': 'flex min-h-[58px] items-center justify-between gap-4 border-y border-line-soft px-5 py-3 max-[1050px]:items-start max-[640px]:flex-col max-[640px]:items-stretch max-[640px]:px-3 max-[640px]:py-2.5',
-  segmented: 'flex gap-1 rounded-lg bg-surface-soft p-1 [&_button]:cursor-pointer [&_button]:whitespace-nowrap [&_button]:rounded-md [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-3 [&_button]:py-2 [&_button]:text-[11px] [&_button]:font-bold [&_button]:text-muted [&_button[aria-selected=true]]:bg-surface [&_button[aria-selected=true]]:text-accent [&_button[aria-selected=true]]:shadow-sm [&_button_span]:ml-1.5 [&_button_span]:text-[10px] [&_button_span]:text-muted max-[640px]:max-w-full max-[640px]:overflow-x-auto max-[640px]:[&_button]:px-2',
-  'toolbar-button': 'max-[640px]:col-span-full',
-  'search-box': 'flex h-[35px] min-w-[210px] items-center gap-2 rounded-lg border border-line bg-input px-2.5 text-muted focus-within:border-[var(--focus-line)] focus-within:shadow-[0_0_0_2px_var(--accent-soft)] [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-[11px] [&_input]:text-ink [&_input]:outline-none [&_input]:placeholder:text-muted',
+  segmented: 'flex max-w-full gap-1 overflow-x-auto rounded-lg bg-surface-soft p-1 [scrollbar-width:thin] [&_button]:shrink-0 [&_button]:cursor-pointer [&_button]:whitespace-nowrap [&_button]:rounded-md [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-3 [&_button]:py-2 [&_button]:text-[11px] [&_button]:font-bold [&_button]:text-muted [&_button[aria-selected=true]]:bg-surface [&_button[aria-selected=true]]:text-accent [&_button[aria-selected=true]]:shadow-sm [&_button_span]:ml-1.5 [&_button_span]:text-[10px] [&_button_span]:text-muted max-[640px]:[&_button]:px-2',
+  // On phones the header's buttons share each row evenly.
+  'toolbar-button': 'max-[640px]:flex-[1_1_auto]',
+  'search-box': 'flex h-[35px] min-w-0 flex-[1_1_220px] max-w-[340px] items-center max-[640px]:max-w-none gap-2 rounded-lg border border-line bg-input px-2.5 text-muted focus-within:border-[var(--focus-line)] focus-within:shadow-[0_0_0_2px_var(--accent-soft)] [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-[11px] [&_input]:text-ink [&_input]:outline-none [&_input]:placeholder:text-muted',
   'toolbar-select': `h-[35px] max-w-[165px] cursor-pointer rounded-lg border border-line bg-input px-2.5 text-[11px] font-semibold text-ink-soft ${focusable}`,
   button,
   'button-primary': 'border-transparent bg-[#0a21c0] text-white hover:enabled:bg-[#071889]',
@@ -186,6 +192,9 @@ const recipes = {
   'priority-urgent': 'text-danger [&_span]:bg-danger',
   'priority-high': 'text-warning [&_span]:bg-warning',
   'priority-normal': 'text-muted [&_span]:bg-muted',
+  // PPC's own priority for one batch (features/ppc/columns.tsx priorityDisplay).
+  'priority-cell': 'inline-flex items-center gap-1.5 whitespace-nowrap',
+  'priority-ppc-tag': 'inline-flex items-center rounded px-1 py-px text-[9.5px] leading-tight font-extrabold tracking-wide bg-accent-soft text-accent-ink',
   'status-pill': badge,
   'route-chip': badge,
   'type-badge': `${badge} min-w-10 justify-center !text-[10px] tracking-wide`,
@@ -210,7 +219,7 @@ const recipes = {
   // Part picture: a 64 × 48 frame that sets the 60px sheet row height (48px plus 6px above and below).
   'part-preview': `grid h-12 w-16 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-md border border-line-soft bg-surface-soft p-0.5 hover:border-line [&_img]:size-full [&_img]:object-contain ${focusable}`,
   'empty-table': 'px-5 py-10 text-center text-xs text-muted',
-  'machine-picker': 'relative z-40 w-[min(375px,42vw)] shrink-0 max-[850px]:w-[min(375px,57vw)] max-[640px]:w-[min(325px,calc(100vw-150px))]',
+  'machine-picker': 'relative z-40 min-w-[180px] max-w-[375px] flex-1',
   'machine-trigger': `flex min-h-[54px] w-full cursor-pointer items-center gap-2.5 rounded-2xl border-0 bg-surface p-1.5 pr-3 text-left text-ink shadow-[var(--shadow-card)] ring-1 ring-line transition-[box-shadow] duration-200 hover:ring-[var(--focus-line)] aria-expanded:ring-[var(--focus-line)] aria-expanded:shadow-[var(--shadow-panel)] [&>svg]:shrink-0 [&>svg]:text-muted [&>svg]:transition-transform max-[640px]:min-h-[48px] max-[640px]:[&>span:nth-child(3)]:hidden ${focusable}`,
   'machine-code-mark': 'grid h-[39px] min-w-[57px] shrink-0 place-items-center rounded-xl bg-[linear-gradient(135deg,#4969ec_0%,#0a21c0_55%,#081b61_100%)] shadow-[0_8px_16px_-8px_#0a21c0] text-[13px] font-extrabold text-white max-[640px]:h-[34px] max-[640px]:min-w-[47px] max-[640px]:text-[11px]',
   'machine-current': 'min-w-0 flex-1 [&_small]:block [&_small]:text-[8px] [&_small]:font-extrabold [&_small]:tracking-widest [&_small]:text-muted [&_strong]:mt-0.5 [&_strong]:block [&_strong]:truncate [&_strong]:text-xs max-[640px]:[&_strong]:text-[10px]',
@@ -225,7 +234,7 @@ const recipes = {
   'machine-option-name': 'flex min-w-0 flex-1 items-center justify-between gap-2 [&_strong]:truncate [&_strong]:text-[11px]',
   'machine-empty': 'px-2 py-4 text-[11px] text-muted',
   // Batch picker (shared/components/BatchPicker.tsx): one line per batch, `3-BPM5069 │ 5069 │ name ×3`, in the top bar or a page bar.
-  'batch-picker-top': 'relative z-40 w-[min(440px,46vw)] shrink-0 max-[850px]:w-[min(440px,60vw)] max-[640px]:w-[min(340px,calc(100vw-150px))]',
+  'batch-picker-top': 'relative z-40 min-w-[180px] max-w-[440px] flex-1',
   'batch-picker-bar': 'relative w-[min(440px,100%)] shrink-0 max-[640px]:w-full',
   'batch-trigger': `grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-0 text-left text-ink transition-[box-shadow,background-color] duration-200 [&>svg]:text-muted [&>svg]:transition-transform aria-expanded:[&>svg]:rotate-180 aria-expanded:[&>svg]:text-accent motion-reduce:transition-none motion-reduce:[&>svg]:transition-none ${focusable}`,
   'batch-trigger-top': 'min-h-[54px] rounded-2xl bg-surface px-3 py-1.5 shadow-[var(--shadow-card)] ring-1 ring-line hover:ring-[var(--focus-line)] aria-expanded:shadow-[var(--shadow-panel)] aria-expanded:ring-[var(--focus-line)] max-[640px]:min-h-[48px] max-[640px]:px-2.5',
@@ -315,7 +324,7 @@ const recipes = {
   'not-found': 'p-12 text-center [&_h1]:text-xl [&_p]:text-xs [&_p]:text-muted [&_a]:mt-3',
   'preview-backdrop': 'fixed inset-0 z-[100] grid place-items-center bg-[#0c1019bd] p-6',
   'preview-dialog': 'flex h-[min(88vh,900px)] w-[min(1000px,100%)] flex-col overflow-hidden rounded-xl bg-surface shadow-[0_24px_80px_#06132c80] [&_iframe]:w-full [&_iframe]:flex-1 [&_iframe]:border-0 [&_iframe]:bg-surface-soft [&>img]:min-h-0 [&>img]:w-full [&>img]:flex-1 [&>img]:bg-surface-soft [&>img]:object-contain [&>img]:p-6',
-  'preview-header': 'flex items-center justify-between gap-4 border-b border-line p-4 [&>div:first-child_strong]:mt-1 [&>div:first-child_strong]:block [&>div:first-child_strong]:text-xs [&>div:first-child_strong]:text-ink [&>div:last-child]:flex [&>div:last-child]:items-center [&>div:last-child]:gap-2',
+  'preview-header': 'flex items-center justify-between gap-4 border-b border-line p-4 max-[640px]:p-3 [&>div:first-child]:min-w-0 [&>div:first-child_strong]:mt-1 [&>div:first-child_strong]:block [&>div:first-child_strong]:truncate [&>div:first-child_strong]:text-xs [&>div:first-child_strong]:text-ink [&>div:last-child]:flex [&>div:last-child]:shrink-0 [&>div:last-child]:items-center [&>div:last-child]:gap-2',
   'step-preview': 'flex min-h-0 flex-1 flex-col bg-surface-soft [&_p]:m-0 [&_p]:border-b [&_p]:border-line [&_p]:px-4 [&_p]:py-3 [&_p]:text-[11px] [&_p]:text-muted [&_pre]:m-0 [&_pre]:flex-1 [&_pre]:overflow-auto [&_pre]:p-4 [&_pre]:font-mono [&_pre]:text-[11px] [&_pre]:leading-relaxed [&_pre]:whitespace-pre-wrap [&_pre]:text-ink',
   toast: 'fixed right-5 bottom-5 z-[60] flex max-w-[min(440px,calc(100vw-40px))] items-center gap-4 rounded-lg bg-[#2c2e3a] px-4 py-3 text-[11px] leading-relaxed text-white shadow-[0_14px_35px_#243b5b25] [&_button]:grid [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0.5 [&_button]:text-inherit',
   'toast-error': 'bg-[#a84949]',
@@ -334,9 +343,10 @@ const recipes = {
   'cell-error': 'mt-1 block max-w-[220px] whitespace-normal text-[11px] leading-tight text-danger-ink',
   'pending-file': 'max-w-[110px] truncate text-[12px] font-bold text-ink',
   // Unsaved sheet edits, grouped in the sheet header (SheetSave.tsx): count, Undo, Discard, Save.
-  'sheet-save': 'inline-flex flex-wrap items-center gap-1 rounded-xl bg-warning-soft p-1 pl-2.5 ring-1 ring-warning/25',
+  'sheet-save': 'inline-flex max-w-full flex-nowrap items-center gap-1 rounded-xl bg-warning-soft p-1 pl-2.5 ring-1 ring-warning/25',
   'sheet-save-count': 'mr-1 inline-flex items-center gap-1.5 text-[11.5px] font-extrabold whitespace-nowrap text-warning-ink [&>i]:size-1.5 [&>i]:rounded-full [&>i]:bg-warning',
-  'sheet-save-ghost': `inline-flex h-[35px] cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 text-[11px] font-bold text-warning-ink hover:enabled:bg-surface/70 disabled:cursor-not-allowed disabled:opacity-45 ${focusable}`,
+  // Phones keep Undo and Discard as icons; the words stay for screen readers.
+  'sheet-save-ghost': `inline-flex h-[35px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 text-[11px] font-bold text-warning-ink hover:enabled:bg-surface/70 disabled:cursor-not-allowed disabled:opacity-45 max-[640px]:px-2 max-[640px]:[&>span]:sr-only ${focusable}`,
   // The save dialog's change list and notes.
   'save-changes': 'm-0 grid max-h-[min(46vh,360px)] list-none gap-2.5 overflow-y-auto rounded-xl bg-surface-soft p-3 ring-1 ring-line-soft [&>li]:grid [&>li]:gap-1 [&>li>strong]:text-[12px] [&>li>strong]:font-extrabold [&>li>strong]:text-ink [&_ul]:m-0 [&_ul]:grid [&_ul]:list-none [&_ul]:gap-1 [&_ul]:p-0 [&_ul>li]:flex [&_ul>li]:flex-wrap [&_ul>li]:items-center [&_ul>li]:gap-x-2.5 [&_ul>li]:gap-y-1 [&_ul>li]:rounded-lg [&_ul>li]:bg-surface [&_ul>li]:px-2.5 [&_ul>li]:py-1.5 [&_ul>li]:text-[12px] [&_ul>li>b]:font-bold [&_ul>li>b]:text-ink-soft [&>li>small]:px-1 [&>li>small]:text-[11px] [&>li>small]:text-muted',
   'save-change-values': 'inline-flex min-w-0 items-center gap-1.5 text-muted [&>s]:max-w-[200px] [&>s]:truncate [&>span:last-child]:max-w-[260px] [&>span:last-child]:truncate [&>span:last-child]:font-semibold [&>span:last-child]:text-ink',
@@ -358,7 +368,7 @@ const recipes = {
   'list-head-actions': 'flex flex-wrap items-center justify-end gap-2 max-[640px]:w-full max-[640px]:justify-start',
   'toolbar-left': 'flex min-w-0 flex-1 flex-wrap items-center gap-2 max-[640px]:[&>label]:w-full max-[640px]:[&>label]:min-w-0',
   'filter-chips': 'flex flex-wrap items-center gap-2 border-b border-line-soft px-5 py-2.5 max-[640px]:px-3',
-  'filter-chip': 'gap-1.5 !py-0.5 pr-0.5 [&_button]:grid [&_button]:size-5 [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-inherit [&_button:hover]:bg-surface',
+  'filter-chip': 'max-w-full min-w-0 gap-1.5 !py-0.5 pr-0.5 [&_button]:grid [&_button]:size-5 [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-inherit [&_button:hover]:bg-surface',
   'filter-panel': 'fixed z-50 flex w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft',
   'history-filters': 'mb-3 flex flex-wrap items-center gap-2 [&>label]:min-w-[190px]',
   'history-jump': `flex w-full cursor-pointer flex-wrap items-center gap-2 rounded border-0 bg-transparent p-0 text-left text-[10px] text-muted hover:[&_b]:text-accent hover:[&_b]:underline ${focusable}`,
@@ -401,7 +411,7 @@ const recipes = {
   'vp-hero-tag': 'rounded-md bg-white/12 px-2 py-0.5 text-[11.5px] font-semibold text-white ring-1 ring-white/15',
   'vp-hero-action': `inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border-0 bg-white/14 px-3.5 text-[12px] font-bold text-white no-underline ring-1 ring-white/25 backdrop-blur-sm transition-colors hover:bg-white/24 ${focusable}`,
   'vp-kpis': 'relative z-[1] -mt-12 grid grid-cols-6 gap-3 px-4 max-[1250px]:grid-cols-3 max-[640px]:-mt-8 max-[640px]:grid-cols-2 max-[640px]:px-2',
-  'vp-kpi': 'relative flex min-w-0 flex-col rounded-2xl bg-surface p-3.5 shadow-[var(--shadow-panel)] ring-1 ring-line [&_strong]:mt-2.5 [&_strong]:text-[22px] [&_strong]:leading-none [&_strong]:font-extrabold [&_strong]:text-ink [&_strong]:tabular-nums [&>span:not([class])]:mt-1.5 [&>span:not([class])]:text-[11.5px] [&>span:not([class])]:font-bold [&>span:not([class])]:text-ink-soft [&_small]:mt-0.5 [&_small]:text-[11px] [&_small]:text-muted',
+  'vp-kpi': 'relative flex min-w-0 flex-col rounded-2xl bg-surface p-3.5 shadow-[var(--shadow-panel)] ring-1 ring-line [&_strong]:mt-2.5 [&_strong]:truncate [&_strong]:text-[clamp(16px,2vw,22px)] [&_strong]:leading-none [&_strong]:font-extrabold [&_strong]:text-ink [&_strong]:tabular-nums [&>span:not([class])]:mt-1.5 [&>span:not([class])]:text-[11.5px] [&>span:not([class])]:font-bold [&>span:not([class])]:text-ink-soft [&_small]:mt-0.5 [&_small]:text-[11px] [&_small]:text-muted',
   'vp-kpi-icon': 'grid size-8 place-items-center rounded-lg',
   'vp-kpi-blue': '[&>span:first-child]:bg-accent-soft [&>span:first-child]:text-accent',
   'vp-kpi-purple': '[&>span:first-child]:bg-purple-soft [&>span:first-child]:text-purple-ink',
@@ -428,7 +438,7 @@ const recipes = {
   'vp-activity-blue': 'bg-accent-soft text-accent',
   'vp-activity-red': 'bg-danger-soft text-danger-ink',
   'vp-activity-amber': 'bg-warning-soft text-warning-ink',
-  'vp-tabs': 'flex gap-1 overflow-x-auto border-b border-line px-3 pt-2 [scrollbar-width:none]',
+  'vp-tabs': 'flex gap-1 overflow-x-auto border-b border-line px-3 pt-2 [scrollbar-width:thin] [&>*]:shrink-0',
   'vp-tab': `relative inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-t-lg border-0 bg-transparent px-3.5 py-3 text-[12.5px] font-bold whitespace-nowrap text-muted transition-colors hover:text-ink aria-selected:text-accent after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:scale-x-0 after:rounded-full after:bg-accent after:transition-transform after:duration-300 aria-selected:after:scale-x-100 ${focusable}`,
   'vp-filter': `cursor-pointer rounded-full border border-line bg-surface px-3 py-1.5 text-[11.5px] font-bold text-ink-soft transition-colors hover:border-accent hover:text-accent aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white ${focusable}`,
   'vp-part': 'grid grid-cols-[minmax(0,1.3fr)_110px_minmax(300px,1fr)_auto] items-center gap-4 rounded-xl bg-surface p-3.5 ring-1 ring-line transition-[box-shadow] duration-200 hover:shadow-[var(--shadow-card)] data-[archived=true]:bg-surface-soft max-[1100px]:grid-cols-[minmax(0,1fr)_auto] max-[1100px]:[&>ol]:col-span-2 max-[1100px]:[&>a]:row-start-1 max-[1100px]:[&>a]:col-start-2 max-[1100px]:[&>div:nth-child(2)]:hidden',
@@ -517,7 +527,7 @@ const recipes = {
   // The one bar above the sheet (MachineSwitcher.tsx): machine dropdown | pieces bar + OK share | Start inspecting.
   // It wraps to stacked rows on phones; the dropdown lists machines by name with their to-inspect count.
   'q-mbar': `${surface} relative z-30 mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 p-2 ring-1 ring-line max-[640px]:gap-x-3`,
-  'q-mbar-progress': 'flex min-w-[220px] flex-1 items-center gap-3 px-1 max-[640px]:min-w-full max-[640px]:px-2',
+  'q-mbar-progress': 'flex min-w-[160px] flex-1 items-center gap-3 px-1 max-[640px]:min-w-full max-[640px]:px-2',
   'q-mbar-pct': 'inline-flex shrink-0 items-baseline gap-1 text-[11px] font-bold text-muted [&>b]:text-[15px] [&>b]:font-extrabold [&>b]:text-ink [&>b]:tabular-nums',
   'q-mswitch': 'relative w-[min(340px,100%)] shrink-0 max-[640px]:w-full',
   'q-mswitch-trigger': `grid min-h-14 w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border-0 bg-transparent px-2 py-1.5 text-left text-ink transition-colors duration-200 hover:bg-surface-hover aria-expanded:bg-surface-hover ${focusable}`,
@@ -581,8 +591,8 @@ const recipes = {
   'pd-open': 'm-0 text-[12.5px] font-bold text-ink',
   'pd-empty': 'm-0 grid justify-items-start gap-1 rounded-xl bg-surface-soft px-3.5 py-3 text-[12px] text-muted [&_strong]:text-[12.5px] [&_strong]:text-ink-soft',
   'pd-records': 'grid gap-3 rounded-2xl bg-surface p-4 shadow-[var(--shadow-card)] max-[640px]:p-3',
-  'q-dhead': 'flex shrink-0 items-center gap-3 border-b border-line bg-surface px-5 py-3.5 max-[640px]:px-3.5',
-  'q-dhead-title': 'min-w-0 flex-1 [&_small]:block [&_small]:truncate [&_small]:text-[11px] [&_small]:font-bold [&_small]:text-muted [&_h2]:m-0 [&_h2]:text-[18px] [&_h2]:leading-tight [&_h2]:font-extrabold [&_h2]:tracking-tight [&_h2]:text-accent [&_p]:m-0 [&_p]:truncate [&_p]:text-[13px] [&_p]:font-bold [&_p]:text-ink',
+  'q-dhead': 'flex shrink-0 items-center gap-3 border-b border-line bg-surface px-5 py-3.5 max-[640px]:gap-2 max-[640px]:px-3.5',
+  'q-dhead-title': 'min-w-0 flex-1 [&_h2]:truncate [&_small]:block [&_small]:truncate [&_small]:text-[11px] [&_small]:font-bold [&_small]:text-muted [&_h2]:m-0 [&_h2]:text-[18px] [&_h2]:leading-tight [&_h2]:font-extrabold [&_h2]:tracking-tight [&_h2]:text-accent [&_p]:m-0 [&_p]:truncate [&_p]:text-[13px] [&_p]:font-bold [&_p]:text-ink',
   'q-close': `grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl border border-line bg-surface text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent ${focusable}`,
   'q-dbody': 'grid min-h-0 flex-1 content-start gap-5 overflow-y-auto overscroll-contain p-5 max-[640px]:gap-4 max-[640px]:p-3.5',
   'q-saved': 'm-0 flex items-center gap-2 rounded-xl bg-positive-soft px-3.5 py-2.5 text-[12.5px] font-bold text-positive-ink',
@@ -650,7 +660,7 @@ const recipes = {
   // PPC Quality returns: tabs with tone counts, then a card per return (accent bar by stage, inspector stamp,
   // findings, steppers) on the page background.
   'qr-list': 'mb-5 overflow-clip',
-  'qr-tabs': 'flex min-w-0 max-w-full gap-1 overflow-x-auto rounded-xl bg-surface-soft p-1 ring-1 ring-line [scrollbar-width:none] max-[640px]:w-full',
+  'qr-tabs': 'flex min-w-0 max-w-full gap-1 overflow-x-auto rounded-xl bg-surface-soft p-1 ring-1 ring-line [scrollbar-width:thin] [&>*]:shrink-0 max-[640px]:w-full',
   'qr-tab': `inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border-0 bg-transparent px-3.5 text-[12px] font-bold text-muted transition-[background-color,color,box-shadow] hover:text-ink aria-selected:bg-surface aria-selected:text-ink aria-selected:shadow-[var(--shadow-card)] [&>svg]:shrink-0 ${focusable}`,
   'qr-tab-count': 'grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-extrabold tabular-nums',
   'qr-tone-confirm': 'bg-purple-soft text-purple-ink',
@@ -828,15 +838,28 @@ const recipes = {
   'journey-table': 'min-w-[1720px]',
   'journey-th': 'min-w-[132px] [&>span:first-child]:mr-2 [&>span:first-child]:align-middle',
   'journey-count': 'inline-block rounded-md bg-surface px-1.5 py-0.5 align-middle text-[10.5px] font-extrabold tabular-nums text-muted ring-1 ring-line data-[all=true]:bg-positive-soft data-[all=true]:text-positive-ink data-[all=true]:ring-transparent',
-  'journey-td': "relative !px-2 text-center before:pointer-events-none before:absolute before:inset-x-0 before:top-1/2 before:-translate-y-px before:border-t-2 before:border-dashed before:border-line before:content-[''] data-[state=done]:before:border-solid data-[state=done]:before:border-positive-ink/45 data-[state=now]:before:border-solid data-[state=now]:before:border-accent/45 data-[state=late]:before:border-solid data-[state=late]:before:border-danger/50",
+  'journey-td': "relative !px-2 text-center before:pointer-events-none before:absolute before:inset-x-0 before:top-1/2 before:-translate-y-px before:border-t-2 before:border-dashed before:border-line before:content-[''] data-[state=done]:before:border-solid data-[state=done]:before:border-positive-ink/45 data-[state=now]:before:border-solid data-[state=now]:before:border-accent/45 data-[state=late]:before:border-solid data-[state=late]:before:border-danger/50 data-[state=issue]:before:border-solid data-[state=issue]:before:border-purple-ink/40 data-[delay=ok]:before:border-solid data-[delay=warn]:before:!border-solid data-[delay=warn]:before:!border-warning/60 data-[delay=late]:before:!border-solid data-[delay=late]:before:!border-danger/50",
   // The build cell on an assembly heading row has no rail of its own, and a tighter chip for the 40px row.
   'journey-group-td': 'before:hidden [&>span]:py-0.5',
-  'journey-chip': 'relative z-[1] inline-grid max-w-full min-w-[96px] gap-0.5 rounded-lg px-2 py-1 text-left align-middle text-[12px] leading-tight ring-1 [&>small]:pl-[17px] [&>small]:text-[10.5px] [&>small]:font-bold [&>small]:opacity-80 data-[state=done]:bg-positive-soft data-[state=done]:text-positive-ink data-[state=done]:ring-positive-ink/25 data-[state=now]:bg-accent-soft data-[state=now]:text-accent data-[state=now]:ring-[var(--focus-line)] data-[state=late]:bg-danger-soft data-[state=late]:text-danger-ink data-[state=late]:ring-danger/40 data-[state=skip]:border data-[state=skip]:border-dashed data-[state=skip]:border-line data-[state=skip]:bg-surface data-[state=skip]:text-muted data-[state=skip]:ring-transparent data-[state=todo]:bg-surface data-[state=todo]:text-muted data-[state=todo]:ring-line',
+  'journey-chip': 'relative z-[1] inline-grid max-w-full min-w-[96px] gap-0.5 rounded-lg px-2 py-1 text-left align-middle text-[12px] leading-tight ring-1 [&>small]:pl-[17px] [&>small]:text-[10.5px] [&>small]:font-bold [&>small]:opacity-80 data-[state=done]:bg-positive-soft data-[state=done]:text-positive-ink data-[state=done]:ring-positive-ink/25 data-[state=now]:bg-accent-soft data-[state=now]:text-accent data-[state=now]:ring-[var(--focus-line)] data-[state=late]:bg-danger-soft data-[state=late]:text-danger-ink data-[state=late]:ring-danger/40 data-[state=skip]:border data-[state=skip]:border-dashed data-[state=skip]:border-line data-[state=skip]:bg-surface data-[state=skip]:text-muted data-[state=skip]:ring-transparent data-[state=todo]:bg-surface data-[state=todo]:text-muted data-[state=todo]:ring-line data-[state=issue]:bg-purple-soft data-[state=issue]:text-purple-ink data-[state=issue]:ring-purple-ink/30 data-[delay=warn]:!bg-warning-soft data-[delay=warn]:!text-warning-ink data-[delay=warn]:!ring-warning/45 data-[delay=late]:!bg-danger-soft data-[delay=late]:!text-danger-ink data-[delay=late]:!ring-danger/40 [&_em]:font-extrabold [&_em]:not-italic',
   'journey-when': 'inline-flex items-center gap-1 whitespace-nowrap [&>b]:font-extrabold [&>span]:font-semibold [&>span]:tabular-nums [&>span]:opacity-75 [&>svg]:shrink-0',
   'journey-dot': 'relative z-[1] inline-block size-2.5 rounded-full bg-surface align-middle ring-2 ring-line',
   'journey-pulse': 'inline-block size-1.5 shrink-0 rounded-full bg-current motion-safe:animate-pulse',
   'journey-part': 'flex min-w-0 max-w-[230px] flex-col items-start gap-1 [&>strong]:max-w-full [&>strong]:truncate [&>strong]:text-[13px] [&>strong]:font-bold [&>strong]:text-ink',
   'journey-tag': 'inline-flex items-center gap-1 rounded-md bg-purple-soft px-1.5 py-0.5 text-[10.5px] font-extrabold text-purple-ink',
+  // Steps running past the phase plan, in the step's column heading.
+  'journey-late-count': 'ml-1 inline-block rounded-md px-1.5 py-0.5 align-middle text-[10.5px] font-extrabold tabular-nums data-[tone=warn]:bg-warning-soft data-[tone=warn]:text-warning-ink data-[tone=late]:bg-danger-soft data-[tone=late]:text-danger-ink',
+  // Phase plan strip above the journey: the days as a ruler (each phase as wide as its days), the colour key, Edit.
+  'journey-plan': 'flex flex-wrap items-center gap-x-5 gap-y-2.5 border-b border-line-soft bg-surface-soft/60 px-5 py-3.5 max-[640px]:px-3.5',
+  'journey-plan-empty': '[&>svg]:shrink-0 [&>svg]:text-accent [&>p]:m-0 [&>p]:min-w-0 [&>p]:flex-1 [&>p]:text-[12.5px] [&>p]:text-ink-soft [&_b]:font-extrabold [&_b]:text-ink',
+  'journey-plan-title': 'grid shrink-0 gap-0.5 [&>small]:text-[10px] [&>small]:font-extrabold [&>small]:tracking-[.14em] [&>small]:text-accent [&>strong]:text-[17px] [&>strong]:leading-tight [&>strong]:font-extrabold [&>strong]:tabular-nums [&>strong]:text-ink',
+  'journey-plan-bar': 'm-0 flex min-w-[min(100%,540px)] flex-1 list-none gap-1 p-0 max-[760px]:flex-wrap [&>li]:grid [&>li]:min-w-[88px] [&>li]:basis-0 [&>li]:gap-px [&>li]:rounded-lg [&>li]:bg-surface [&>li]:px-2 [&>li]:pt-2 [&>li]:pb-1.5 [&>li]:shadow-[inset_0_3px_0_var(--accent)] [&>li]:ring-1 [&>li]:ring-line [&_span]:truncate [&_span]:text-[10.5px] [&_span]:font-bold [&_span]:text-muted [&_b]:text-[13px] [&_b]:leading-tight [&_b]:font-extrabold [&_b]:text-ink [&_b]:tabular-nums [&_small]:text-[10px] [&_small]:font-semibold [&_small]:text-muted [&_small]:tabular-nums',
+  'journey-legend': 'flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-muted [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5 [&_i]:size-2.5 [&_i]:rounded-full [&_i[data-tone=ok]]:bg-positive-ink [&_i[data-tone=warn]]:bg-warning [&_i[data-tone=late]]:bg-danger',
+  // Phase plan dialog: one row per phase with its days and the running day it is due by.
+  'journey-plan-form': 'grid gap-2',
+  'journey-plan-row': 'grid grid-cols-[28px_minmax(0,1fr)_112px_76px] items-center gap-x-3 gap-y-1 rounded-xl px-2 py-1.5 ring-1 ring-line-soft has-[[aria-invalid=true]]:ring-danger/50 max-[480px]:grid-cols-[24px_minmax(0,1fr)_100px] [&>i]:grid [&>i]:size-7 [&>i]:place-items-center [&>i]:rounded-full [&>i]:bg-accent-soft [&>i]:text-[11px] [&>i]:font-extrabold [&>i]:not-italic [&>i]:text-accent max-[480px]:[&>i]:size-6 [&>label]:min-w-0 [&>label]:text-[13px] [&>label]:font-bold [&>label]:text-ink [&>small]:text-right [&>small]:text-[11px] [&>small]:font-semibold [&>small]:text-muted [&>small]:tabular-nums max-[480px]:[&>small]:hidden [&>p]:col-span-full [&>p]:m-0 [&>p]:text-[11.5px] [&>p]:font-semibold [&>p]:text-danger-ink',
+  'journey-plan-days': 'relative [&>input]:!h-10 [&>input]:pr-11 [&>span]:pointer-events-none [&>span]:absolute [&>span]:inset-y-0 [&>span]:right-3 [&>span]:grid [&>span]:place-items-center [&>span]:text-[11px] [&>span]:font-bold [&>span]:text-muted',
+  'journey-plan-total': 'm-0 flex items-center justify-between gap-3 rounded-xl bg-accent-soft px-3 py-2.5 text-[12.5px] font-bold text-accent-ink [&>b]:text-[15px] [&>b]:font-extrabold [&>b]:tabular-nums',
 } as const
 
 type Recipe = keyof typeof recipes

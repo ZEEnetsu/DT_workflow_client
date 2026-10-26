@@ -147,12 +147,20 @@ describe('Director part journey sheet', () => {
     await type(host.querySelector<HTMLInputElement>('input[aria-label="Search part no. or name"]')!, '')
     await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filters'))
     const attention = document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Attention"]')!
-    expect([...attention.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['Late', 'Re-order', 'None'])
-    await click([...attention.querySelectorAll('button')].find((item) => item.textContent?.startsWith('Late')))
+    expect([...attention.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['Vendor late', 'Re-order', 'None'])
+    await click([...attention.querySelectorAll('button')].find((item) => item.textContent?.startsWith('Vendor late')))
     expect([...host.querySelectorAll('tr[data-part]')].map((item) => item.getAttribute('data-part'))).toEqual(['5069-001-002'])
     expect([...host.querySelectorAll('tr[data-assembly]')].map((item) => item.getAttribute('data-assembly'))).toEqual(['001'])
     const nowAt = document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Now at"]')!
     expect([...nowAt.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['Receiving', 'All OK', 'Not tracked'])
+  })
+
+  it('asks for a phase plan when the batch has none, with no Delay filter', async () => {
+    await open()
+    expect(host.textContent).toContain('No phase plan yet. Set the days for each phase to see which parts run late.')
+    expect([...host.querySelectorAll('button')].some((item) => item.textContent === 'Set phase plan')).toBe(true)
+    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filters'))
+    expect(document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Delay"]')).toBeNull()
   })
 
   it('says when the order has no MFG parts, and offers a retry when loading fails', async () => {
@@ -162,5 +170,94 @@ describe('Director part journey sheet', () => {
     await open({ error: 'Project not found.' }, 404)
     expect(host.querySelector('[role="alert"]')?.textContent).toBe('Project not found.')
     expect([...host.querySelectorAll('button')].some((item) => item.textContent === 'Try again')).toBe(true)
+  })
+})
+
+const PLAN = { drawing: 1, rfq: 1, vendor: 2, po: 1, received: 5, quality: 1, assembled: 2 }
+const [base, pin, cam] = journey.parts
+const planned: PartJourney = {
+  ...journey, plan: { days: PLAN, source: 'batch' }, defaultDays: PLAN,
+  assemblies: [
+    { ...journey.assemblies[0], build: { ...done('2026-10-16T06:00:00.000Z', 'Built 2/2'), due: '2026-10-14', delay: 2 } },
+    { ...journey.assemblies[1], build: { state: 'todo', note: 'Collecting parts', due: '2026-10-20', delay: 3 } },
+  ],
+  parts: [
+    { ...base, steps: { ...base.steps, drawing: { ...base.steps.drawing, due: '2026-10-02', delay: 0 }, po: { ...base.steps.po, due: '2026-10-04', delay: 2 }, received: { ...base.steps.received, due: '2026-10-09', delay: 3 } } },
+    { ...pin, steps: { ...pin.steps, received: { state: 'now', note: 'Vendor due 20 Oct', due: '2026-10-19', delay: 4 }, quality: { state: 'todo', due: '2026-10-20', delay: 1 } } },
+    { ...cam, steps: { ...cam.steps, drawing: { ...cam.steps.drawing, due: '2026-10-02', delay: 0 } } },
+  ],
+}
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
+
+describe('Part journey against the phase plan', () => {
+  beforeEach(() => { Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } }) })
+  afterEach(() => { if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal') })
+
+  it('shows the plan as days per phase with the colour key', async () => {
+    await open(planned)
+    const strip = host.querySelector('ol[aria-label="Days planned for each phase"]')!
+    expect([...strip.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+      'Drawing1dby day 1', 'RFQ sent1dby day 2', 'Vendor chosen2dby day 4', 'PO sent1dby day 5', 'Received5dby day 10', 'Quality OK1dby day 11', 'Assembled2dby day 13',
+    ])
+    expect(host.textContent).toContain('PHASE PLAN13 days')
+    expect(host.querySelector('[aria-label="Colour key"]')?.textContent).toBe('On timeUp to 2 days lateOver 2 days late')
+    expect(host.textContent).not.toContain('No phase plan yet')
+  })
+
+  it('colours each step green on time, amber up to two days late and red after that', async () => {
+    await open(planned)
+    const plate = cells('5069-001-001')
+    expect(plate[1].getAttribute('data-delay')).toBe('ok')
+    expect(plate[4].getAttribute('data-delay')).toBe('warn')
+    expect(plate[4].textContent).toBe('6 Oct14:05+1 day · 2d late')
+    expect(plate[4].querySelector('[data-state="done"]')!.getAttribute('title')).toMatch(/Planned by 4 Oct · 2 days late$/)
+    expect(plate[5].getAttribute('data-delay')).toBe('late')
+    expect(plate[5].textContent).toBe('12 Oct+6 days · 3d late')
+    // Steps not reached yet are late by today.
+    const guide = cells('5069-001-002')
+    expect(guide[5].getAttribute('data-delay')).toBe('late')
+    expect(guide[5].textContent).toBe('Delayed by 4 daysVendor due 20 Oct')
+    expect(guide[6].getAttribute('data-delay')).toBe('warn')
+    expect(guide[6].textContent).toBe('Delayed by 1 day')
+    expect(host.querySelector('tr[data-assembly="002"]')!.lastElementChild?.textContent).toBe('Delayed by 3 daysCollecting parts')
+    // Each heading counts the parts past the plan, in the worst tone.
+    const late = (label: string) => head(label).querySelector('[data-tone]')
+    expect([late('PO sent')?.textContent, late('PO sent')?.getAttribute('data-tone')]).toEqual(['1 late', 'warn'])
+    expect([late('Received')?.textContent, late('Received')?.getAttribute('data-tone')]).toEqual(['2 late', 'late'])
+    expect([late('Assembled')?.textContent, late('Assembled')?.getAttribute('data-tone')]).toEqual(['2 late', 'late'])
+    expect(late('Drawing')).toBeNull()
+  })
+
+  it('filters by how late each part runs', async () => {
+    await open(planned)
+    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filters'))
+    const delay = document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Delay"]')!
+    expect([...delay.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['On plan', 'Late over 2 days'])
+    await click([...delay.querySelectorAll('button')].find((item) => item.textContent?.startsWith('On plan')))
+    expect([...host.querySelectorAll('tr[data-part]')].map((item) => item.getAttribute('data-part'))).toEqual(['5069-002-001'])
+  })
+
+  it('edits the plan, checking every phase before saving', async () => {
+    const fetcher = await open(planned)
+    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Edit plan'))
+    const dialog = host.querySelector('dialog[open]')!
+    expect(dialog.querySelector('h2')?.textContent).toBe('Days for each phase')
+    const input = (phase: string) => dialog.querySelector<HTMLInputElement>(`#plan-${phase}`)!
+    expect(input('received').value).toBe('5')
+    expect(dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false)
+    await type(input('drawing'), '1.5')
+    await type(input('quality'), '')
+    await click([...dialog.querySelectorAll('button')].find((item) => item.textContent === 'Save plan'))
+    expect([...dialog.querySelectorAll('p[id$="-error"]')].map((item) => item.textContent)).toEqual(['Drawing days must be a whole number.', 'Enter the days for Quality OK.'])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    await type(input('drawing'), '3')
+    await type(input('quality'), '2')
+    expect(dialog.querySelector('#plan-assembled-by')?.textContent).toBe('by day 16')
+    await click([...dialog.querySelectorAll('button')].find((item) => item.textContent === 'Save plan'))
+    await flush()
+    expect(fetcher).toHaveBeenCalledWith('/api/projects/5069/phase-plan', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ days: { ...PLAN, drawing: 3, quality: 2 }, makeDefault: false }) }))
+    expect(host.querySelector('dialog[open]')).toBeNull()
+    // The sheet reloads with the saved plan.
+    expect(fetcher.mock.calls.filter((call) => (call as unknown[])[0] === '/api/projects/5069/journey')).toHaveLength(2)
   })
 })

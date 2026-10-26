@@ -13,6 +13,9 @@ const clean = (value: unknown): string => {
 }
 const blank = (value: unknown) => value == null || typeof value === 'string' && !value.trim() || Array.isArray(value) && !value.length
 
+/** The priority a batch's part works to: PPC's for that batch, else the Designer's. */
+export const partPriority = (part: Pick<Part, 'priority' | 'batchPriority'>) => part.batchPriority ?? part.priority
+
 function trackedFields(part: Part): Record<string, unknown> {
   const vendor = part.ppc.vendor
   const material = part.ppc.material
@@ -25,7 +28,7 @@ function trackedFields(part: Part): Record<string, unknown> {
     'Part number': part.partNo,
     'Part name': part.partName,
     'Assembly': part.assemblyName,
-    'Priority': part.priority,
+    'Priority': partPriority(part),
     'Required quantity': part.quantity,
     'Material': part.material,
     'Hardening': part.hardening,

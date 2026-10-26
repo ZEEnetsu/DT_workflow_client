@@ -44,6 +44,8 @@ const legacyPart = z.object({
   partNo: z.string().max(40), partName: z.string().max(250), assemblyName: z.string().max(250),
   // Priority is matched without regard to case and stored as written in the template, as in the import.
   priority: z.preprocess((value) => typeof value === 'string' ? priorityOf(value) ?? value : value, z.enum(['Urgent', 'High', 'Normal'])), quantity: z.number().int().positive().max(1_000_000),
+  // PPC's priority for this order only (absent: the Designer's).
+  batchPriority: z.preprocess((value) => typeof value === 'string' ? priorityOf(value) ?? value : value, z.enum(['Urgent', 'High', 'Normal'])).optional(),
   material: z.string().max(250), hardening: z.string().max(250), surfaceTreatment: z.string().max(250), drawnBy: z.string().max(250),
   drawing: legacyAttachment.optional(), step: legacyAttachment.optional(), preview: legacyAttachment.optional(), ppc: z.record(z.string(), z.unknown()), revision: z.number().int().nonnegative().optional(),
 })

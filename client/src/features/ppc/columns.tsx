@@ -4,7 +4,7 @@ import {
   defaultVendorFlow,
 } from "../../data/demo";
 import { dayLabel, daysBetween, istToday } from "../../domain/days";
-import { routeLockReason } from "../../domain/model";
+import { partPriority, routeLockReason } from "../../domain/model";
 import { agreedDue, deliveryStage, effectiveDue } from "../../domain/receiving";
 import type {
   DeliveryStatus,
@@ -12,10 +12,12 @@ import type {
   MaterialFlow,
   MaterialStatus,
   Part,
+  Priority,
   Route,
   VendorFlow,
 } from "../../domain/types";
-import { money, shortDate, StatusBadge } from "../../shared/components/ui";
+import { money, PriorityBadge, shortDate, StatusBadge } from "../../shared/components/ui";
+import { priorities } from "../designer/columns";
 import type { SheetColumn } from "../../shared/sheet/useSheet";
 import { DueChip } from "./stage-ui";
 
@@ -113,6 +115,19 @@ const materialText = (
         : part.ppc.material[key]
       : muted,
 });
+
+/** The batch's priority; PPC's own choice carries a tag and names the Designer's value. */
+export function priorityDisplay(part: Part) {
+  return (
+    <span
+      className={tw("priority-cell")}
+      title={part.batchPriority ? `Designer: ${part.priority} · changed by PPC for this batch` : undefined}
+    >
+      <PriorityBadge priority={partPriority(part)} />
+      {part.batchPriority && <span className={tw("priority-ppc-tag")}>PPC</span>}
+    </span>
+  );
+}
 
 /** Every cell of a read-only sheet (a completed order) shows its value locked, with `reason` as the tooltip. */
 export const lockedColumns = (columns: SheetColumn[], reason: string | null): SheetColumn[] =>
@@ -245,6 +260,21 @@ export function ppcColumns(roster: Machinist[]): SheetColumn[] {
     display: (part) =>
       part.ppc.vendor?.orderSentAt ? deliveryBadge(deliveryStage(part.ppc.vendor)) : muted,
     renderOption: deliveryBadge,
+  },
+  {
+    // PPC's priority for this batch only; picking the Designer's value follows the Designer again.
+    key: "batchPriority",
+    field: "Priority",
+    label: "Priority",
+    kind: "select",
+    options: () => priorities,
+    get: (part) => partPriority(part),
+    set: (part, value) => {
+      const { batchPriority: _own, ...rest } = part;
+      return value === part.priority ? rest : { ...rest, batchPriority: value as Priority };
+    },
+    display: priorityDisplay,
+    renderOption: (value) => <PriorityBadge priority={value as Priority} />,
   },
 ];
 }

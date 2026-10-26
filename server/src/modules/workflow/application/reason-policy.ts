@@ -35,7 +35,9 @@ export function correction(field: string, before: unknown, after: unknown): bool
 /** Inspect effective, server-normalized fields, including each quote independently. */
 export function partCorrections(before: PartRecord, after: PartRecord): string[] {
   const fields = ['partNo', 'partName', 'assemblyName', 'priority', 'quantity', 'material', 'hardening', 'surfaceTreatment', 'drawnBy', 'drawing', 'step', 'preview'] as const
-  const found = fields.filter((field) => correction(field, before[field], after[field])) as string[]
+  // The priority compared is the one the order works to: PPC's for this order, else the Designer's.
+  const was = { ...before, priority: before.batchPriority ?? before.priority }, now = { ...after, priority: after.batchPriority ?? after.priority }
+  const found = fields.filter((field) => correction(field, was[field], now[field])) as string[]
   if (before.ppc.route !== after.ppc.route) {
     if (correction('route', before.ppc.route, after.ppc.route)) found.push('route')
     return found

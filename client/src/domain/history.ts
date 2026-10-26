@@ -14,7 +14,7 @@ export type ReadableEvent = Omit<AuditEvent, 'changes'> & { changes: ReadableCha
 const EMPTY = '—'
 // Keys the server stores for a part, and the sheet column each one is.
 const PART_LABELS: Record<string, string> = {
-  partNo: 'Part number', partName: 'Part name', assemblyName: 'Assembly', priority: 'Priority', quantity: 'Required quantity',
+  partNo: 'Part number', partName: 'Part name', assemblyName: 'Assembly', priority: 'Priority', batchPriority: 'Priority', quantity: 'Required quantity',
   material: 'Material', hardening: 'Hardening', surfaceTreatment: 'Surface treatment', drawnBy: 'Drawn by',
   drawing: 'PDF drawing', step: 'STEP file', preview: 'Part preview',
 }

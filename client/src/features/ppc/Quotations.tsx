@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } 
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
-import { isDirect, orderBlocker, orderReadOnly, requiredPieces, unsentVendors } from '../../domain/model'
+import { isDirect, orderBlocker, orderReadOnly, partPriority, requiredPieces, unsentVendors } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -49,7 +49,7 @@ const quoteFilterFields = (vendors: Vendor[]): FilterField<Part>[] => {
   const name = (code: string) => vendors.find((vendor) => vendor.code === code)?.name ?? code
   return [
     { key: 'assembly', label: 'Assembly', values: (part) => part.assemblyName },
-    { key: 'priority', label: 'Priority', values: (part) => part.priority, order: ['Urgent', 'High', 'Normal'] },
+    { key: 'priority', label: 'Priority', values: (part) => partPriority(part), order: ['Urgent', 'High', 'Normal'] },
     { key: 'sourcing', label: 'Sourcing', values: (part) => isDirect(part.ppc.vendor) ? 'Direct order' : 'RFQ', order: ['RFQ', 'Direct order'] },
     { key: 'stage', label: 'Stage', values: (part) => stageOf(part), order: stages },
     { key: 'vendor', label: 'Vendor', values: (part) => part.ppc.vendor?.selectedVendorCodes ?? [], format: name },

@@ -69,10 +69,21 @@ export const projectAssemblies = (code: string): Promise<{ assemblies: ProjectAs
 /** A part's steps in order, from joining the parts list to every piece OK; the build is per assembly. */
 export const JOURNEY_STEPS = ['imported', 'drawing', 'rfq', 'vendor', 'po', 'received', 'quality'] as const
 export type JourneyStepKey = (typeof JOURNEY_STEPS)[number]
-/** done: reached, `at` says when; now / late: where the part is (late in red); skip: not on its route; todo: not reached yet. */
-export type JourneyState = 'done' | 'now' | 'late' | 'skip' | 'todo'
-/** `at` is an ISO time, or a YYYY-MM-DD day where only the day was recorded. */
-export interface JourneyStep { state: JourneyState; at?: string; note?: string }
+/**
+ * done: reached, `at` says when; now / late: where the part is (late: the vendor is past due, shown only without a
+ * plan); issue: a problem holds it (rework, reject, an assembly issue); skip: not on its route; todo: not reached yet.
+ */
+export type JourneyState = 'done' | 'now' | 'late' | 'issue' | 'skip' | 'todo'
+/**
+ * `at` is an ISO time, or a YYYY-MM-DD day where only the day was recorded. With a phase plan, `due` is the India
+ * day the step is planned by and `delay` the whole days it was reached after it (done) or is past it today (open).
+ */
+export interface JourneyStep { state: JourneyState; at?: string; note?: string; due?: string; delay?: number }
+/** The Director's phase plan: whole days per phase, counted on from when a part joins the parts list. */
+export const PLAN_PHASES = ['drawing', 'rfq', 'vendor', 'po', 'received', 'quality', 'assembled'] as const
+export type PlanPhase = (typeof PLAN_PHASES)[number]
+export type PhasePlan = Record<PlanPhase, number>
+export const MAX_PHASE_DAYS = 365
 export interface JourneyPart {
   id: string; partNo: string; partName: string; assemblyCode: string; material: string
   /** `quantity` is per machine; `batchQty` covers every machine of the order. */
@@ -84,6 +95,15 @@ export interface JourneyPart {
 }
 /** An assembly's build across the order's machines: `completed` of `units` built. */
 export interface JourneyAssembly { code: string; name: string; parts: number; units: number; completed: number; build: JourneyStep }
-export interface PartJourney { code: string; name: string; units: number; assemblies: JourneyAssembly[]; parts: JourneyPart[] }
+export interface BatchPlan { days: PhasePlan; source: 'batch' | 'default' }
+export interface PartJourney {
+  code: string; name: string; units: number
+  /** The plan the batch is measured against (its own, or the default) and the default for new batches. */
+  plan?: BatchPlan; defaultDays?: PhasePlan
+  assemblies: JourneyAssembly[]; parts: JourneyPart[]
+}
 /** Each MFG part's journey through the order, with the time each step was reached. */
 export const projectJourney = (code: string): Promise<PartJourney> => request(`/${encodeURIComponent(code)}/journey`)
+/** Sets the batch's phase plan; `makeDefault` also makes it the plan new batches start with. */
+export const savePhasePlan = (code: string, days: PhasePlan, makeDefault: boolean): Promise<{ plan: BatchPlan; defaultDays?: PhasePlan }> =>
+  request(`/${encodeURIComponent(code)}/phase-plan`, 'PUT', { days, makeDefault })

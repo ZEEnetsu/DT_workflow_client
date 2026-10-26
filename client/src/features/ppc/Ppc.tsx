@@ -1,4 +1,4 @@
-import { orderReadOnly, requiredPieces } from "../../domain/model";
+import { orderReadOnly, partPriority, requiredPieces } from "../../domain/model";
 import { tw } from "../../shared/styles/classes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -40,7 +40,6 @@ import {
   AttachmentButton,
   PageHeading,
   PartPreview,
-  PriorityBadge,
   SearchBox,
   StatCard,
   StatusBadge,
@@ -84,7 +83,7 @@ function machiningStep(part: Part): string {
 /** Production planning filters: OR within a field, AND across fields. */
 const ppcFilterFields: FilterField<Part>[] = [
   { key: "assembly", label: "Assembly", values: (part) => part.assemblyName },
-  { key: "priority", label: "Priority", values: (part) => part.priority, order: ["Urgent", "High", "Normal"] },
+  { key: "priority", label: "Priority", values: (part) => partPriority(part), order: ["Urgent", "High", "Normal"] },
   { key: "route", label: "Route", values: (part) => part.ppc.route, order: ["Unassigned", "In-house", "Vendor"] },
   // Quality included: an open return, pieces with Quality, all OK, then the route and order status.
   { key: "status", label: "Status", values: (part) => ppcStatus(part).label, order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Direct order", "Ready to order", "Ordered", "Delayed", "Received", "With Quality · to inspect", "Return to confirm", "Rework · At vendor", "Rework · Delayed", "Rework back · to inspect", "All OK"] },
@@ -121,13 +120,14 @@ export function PpcPage() {
   // A completed order's planning is read-only.
   const closed = orderReadOnly(state.machines, machineCode);
   const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed), [state.machinists, closed]);
-  // Planning edits the route only; Receiving and In-house machining edit the rest of the same PPC sheet.
+  // Planning edits the batch priority and the route; Receiving and In-house machining edit the rest of the same PPC sheet.
   const routeColumn = columns[0];
+  const priorityColumn = columns.find((column) => column.key === "batchPriority")!;
   const sheet = useSheet({
     sheet: "PPC",
     user: demoUsers.ppc,
     rows: groups.flatMap((group) => group.parts),
-    columns: [routeColumn],
+    columns: [priorityColumn, routeColumn],
     allColumns: columns,
   });
   // Close the drawer and history on a machine switch, but keep a part opened by a ?part= link on first load.
@@ -239,7 +239,7 @@ export function PpcPage() {
                 <th>Preview</th>
                 <th>Part name</th>
                 <th>Assembly</th>
-                <th>Priority</th>
+                <SheetHeader sheet={sheet} column={priorityColumn} />
                 <th className={tw("number-col")}>Qty</th>
                 <th className={tw("number-col")}>Batch qty</th>
                 <th>Material</th>
@@ -295,9 +295,11 @@ export function PpcPage() {
                         </strong>
                       </td>
                       <td>{part.assemblyName}</td>
-                      <td>
-                        <PriorityBadge priority={part.priority} />
-                      </td>
+                      <SheetCell
+                        sheet={sheet}
+                        part={part}
+                        column={priorityColumn}
+                      />
                       <td className={tw("number-col quantity-cell")}>
                         {part.quantity}
                       </td>

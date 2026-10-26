@@ -132,7 +132,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
     <header className={tw('q-dhead')}>
       <div className={tw('q-dhead-title')}>
         <small>{assemblyLabel(part.machineCode, part.assemblyCode)} · {part.assemblyName}</small>
-        <h2 ref={title} tabIndex={-1} className="outline-none">{part.partNo}</h2>
+        <h2 ref={title} tabIndex={-1} className="outline-none" title={part.partNo}>{part.partNo}</h2>
         <p>{part.partName}</p>
       </div>
       {locked ? <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{lockLabel(part)}</span> : <StatusBadge tone={STATUS_TONE[part.status]}>{part.status}</StatusBadge>}

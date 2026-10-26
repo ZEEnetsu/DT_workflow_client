@@ -160,7 +160,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
     <div className={tw('vp-kpis')}>
       {kpiCards.map((card) => <div key={card.label} className={`${tw('vp-kpi')} ${tw(card.tone)}`}>
         <span className={tw('vp-kpi-icon')}><card.icon size={17} /></span>
-        <strong>{card.value}</strong><span>{card.label}</span><small>{card.sub}</small>
+        <strong title={String(card.value)}>{card.value}</strong><span>{card.label}</span><small>{card.sub}</small>
         {card.bar !== undefined && <span className={tw('vp-kpi-bar')} aria-hidden="true"><span style={{ width: `${card.bar}%` }} /></span>}
       </div>)}
       <div className={`${tw('vp-kpi')} ${tw('vp-kpi-green')}`}>

@@ -98,7 +98,7 @@ export function modelsView(state: WorkflowState) {
 }
 
 /** Project history shows the fields people set, never the record's own bookkeeping. */
-const HIDDEN = ['revision', 'updatedAt', 'projectId', 'modelCode', 'orderNo', 'serials', 'createdAt', 'publishedAt', 'completedAt', 'codeLocked']
+const HIDDEN = ['revision', 'updatedAt', 'projectId', 'modelCode', 'orderNo', 'serials', 'createdAt', 'publishedAt', 'completedAt', 'codeLocked', 'phasePlan']
 const range = (from: number, count: number) => Array.from({ length: count }, (_, index) => from + index)
 
 export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'create' | 'edit' | 'publish' | 'complete', code: string, raw: unknown) {
@@ -143,6 +143,8 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
         projectId: randomUUID(), code: orderKey(model.code, model.lastOrderNo), modelCode: model.code, orderNo: model.lastOrderNo, serials,
         name: model.name, client: input.client, expectedDeliveryDate: input.expectedDeliveryDate, estimatedBudget: input.estimatedBudget,
         status: 'Draft', revision: 1, createdAt: now, updatedAt: now,
+        // A new batch starts with its own copy of the Director's default phase plan.
+        ...(state.phasePlanDefault ? { phasePlan: { ...state.phasePlanDefault } } : {}),
       }
       extra.push({ field: 'Machines', before: null, after: `${serials.length} (${serialNames(model.serialPrefix, model.code, serials)})` })
       // The new order starts with its own copy of the model's parts list, ready to plan.

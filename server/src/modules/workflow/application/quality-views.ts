@@ -4,6 +4,7 @@ import {
   type PieceLedger, type QualityIncoming, type QualityLock, type QualityPartStatus, type Verdict,
 } from './quality.js'
 import { batchesOf, type BatchSummary } from './batches.js'
+import { partPriority } from './models.js'
 import type { AttachmentRecord, MachineRecord, PartRecord, WorkflowState } from './state.js'
 
 /**
@@ -77,7 +78,7 @@ export function qualityBoardPart(state: WorkflowState, part: PartRecord): Qualit
   const incoming = qualityIncoming(part)
   return {
     id: part.id, machineCode: part.machineCode, partNo: part.partNo, assemblyCode: assemblyCodeOf(part.partNo), assemblyName: part.assemblyName,
-    partName: part.partName, quantity: requiredPieces(part), units: part.units ?? 1, priority: part.priority, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment,
+    partName: part.partName, quantity: requiredPieces(part), units: part.units ?? 1, priority: partPriority(part), material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment,
     // The board lists MFG parts with drawings only, so their preview is viewable through /api/attachments.
     ...(part.preview && part.drawing ? { preview: attachmentRef(part.preview) } : {}),
     ...(part.drawing ? { drawing: attachmentRef(part.drawing) } : {}),
@@ -194,7 +195,7 @@ export function assemblyBoardPart(part: PartRecord): AssemblyBoardPart {
     .map((lot) => ({ by: lot.verdict!.by, at: lot.verdict!.at, ok: lot.verdict!.counts.ok }))
   return {
     id: part.id, partNo: part.partNo, partName: part.partName, quantity: part.quantity, required: ledger.required, okCount: Math.max(0, ledger.ok),
-    priority: part.priority, material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment,
+    priority: partPriority(part), material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment,
     ...(part.preview && part.drawing ? { preview: attachmentRef(part.preview) } : {}),
     ...(part.drawing ? { drawing: attachmentRef(part.drawing) } : {}),
     qualityRevision: part.quality?.revision ?? 0,

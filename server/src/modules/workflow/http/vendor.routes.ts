@@ -9,6 +9,7 @@ import { readState, vendorActive, withLockedState, type PartRecord, type VendorF
 import { deliveryStage, effectiveDue, orderQuantity, requiredPieces, type ArchivedOrder, vendorHistoryOf } from '../application/quality.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from '../application/pdf-access.js'
+import { partPriority } from '../application/models.js'
 import { historyValue, vendorAttributes } from '../application/vendor-fields.js'
 import { cleanEmail, cleanLine, emailIssue, hasHidden, LIMITS, phoneIssue } from '../../../shared/domain/input-rules.js'
 import { gstin, issuesText, line, phone, text } from '../../../shared/domain/input-schemas.js'
@@ -90,7 +91,7 @@ function activity(code: string, part: PartRecord, machineName: string, flow: Quo
   const key = archived ? `${part.id}:${won && flow.poNumber ? flow.poNumber : archived.archivedAt}` : won && flow.poNumber ? `${part.id}:${flow.poNumber}` : part.id
   return [{
     key, partId: part.id, machineCode: part.machineCode, machineName, partNo: part.partNo, partName: part.partName,
-    assemblyName: part.assemblyName, quantity, priority: part.priority, sourcing: flow.sourcing ?? 'RFQ',
+    assemblyName: part.assemblyName, quantity, priority: partPriority(part), sourcing: flow.sourcing ?? 'RFQ',
     ...(flow.rfqSentTo?.[code] ? { rfqSentAt: flow.rfqSentTo[code] } : {}),
     ...(quote && (quote.price || quote.expectedDate) ? { quote: { price: quote.price, expectedDate: quote.expectedDate } } : {}),
     winner: won, otherWinner: !!flow.winningVendorCode && !won,

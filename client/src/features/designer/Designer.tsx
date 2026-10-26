@@ -31,6 +31,8 @@ export function DesignerPage() {
   const [search, setSearch] = useState('')
   const [panel, setPanel] = useState<Panel>(null)
   const [adding, setAdding] = useState(false)
+  // The sample menu opens to the right of its button when there is no room to its left (narrow windows).
+  const [samplesLeft, setSamplesLeft] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importFile, setImportFile] = useState('')
@@ -109,9 +111,14 @@ export function DesignerPage() {
           <SheetSaveActions sheet={sheet} />
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={panel?.kind === 'history'} onClick={() => setPanel(panel?.kind === 'history' ? null : { kind: 'history' })}><History size={16} /> Sheet history</button>
           {kind !== 'MERGED' && <a className={tw("button button-secondary toolbar-button")} href={`/api/imports/templates/${kind}`}>Download {kind} template</a>}
-          {kind !== 'MERGED' && <details className="relative z-20">
+          {kind !== 'MERGED' && <details className="relative z-20" onToggle={(event) => {
+            const box = event.currentTarget
+            if (!box.open) return
+            const edge = box.closest('section')?.getBoundingClientRect().left ?? 0
+            setSamplesLeft(box.getBoundingClientRect().right - 240 < edge + 8)
+          }}>
             <summary className={`${tw('button button-secondary')} list-none select-none [&::-webkit-details-marker]:hidden`}>Sample workbooks <span aria-hidden="true">⌄</span></summary>
-            <div className="absolute right-0 z-30 mt-2 min-w-60 overflow-hidden rounded-xl bg-surface p-1.5 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft max-[640px]:left-0">
+            <div className={`absolute z-30 mt-2 min-w-60 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl bg-surface p-1.5 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft ${samplesLeft ? 'left-0' : 'right-0'}`}>
               {([['5069', 'Bolt Press Machine'], ['5070', 'Rotary Indexing Station']] as const).map(([code, name]) => <a key={code} className="block rounded-lg px-3 py-2.5 text-xs font-semibold text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent focus-visible:outline-none" href={`/api/imports/samples/${code}/${kind}`} onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Download {code} {kind} · {name}</a>)}
             </div>
           </details>}

@@ -63,10 +63,10 @@ export function AccountMenu() {
   return <div ref={root} className="relative min-w-0">
     <button ref={trigger} type="button" aria-label="Account options" aria-controls="account-actions" aria-expanded={open} onClick={() => { setOpen((value) => !value); setError('') }} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border-0 bg-transparent px-1.5 py-1 text-left transition-colors hover:bg-accent-soft aria-expanded:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] max-[640px]:p-1">
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,#4969ec_0%,#0a21c0_60%,#081b61_100%)] text-[11px] font-extrabold text-white ring-2 ring-accent-soft">{initials}</span>
-      <span className="min-w-0 max-w-36 max-[640px]:hidden"><strong className="block truncate text-[11px] font-bold leading-tight text-ink">{name}</strong><small className="mt-0.5 block truncate text-[10px] text-muted">{roles}</small></span>
+      <span className="min-w-0 max-w-36 max-[1100px]:hidden"><strong className="block truncate text-[11px] font-bold leading-tight text-ink">{name}</strong><small className="mt-0.5 block truncate text-[10px] text-muted">{roles}</small></span>
       <ChevronDown size={14} className={`shrink-0 text-muted transition-transform motion-reduce:transition-none max-[640px]:hidden ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
     </button>
-    {open && <div id="account-actions" className="absolute right-0 z-50 mt-2 w-60 rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft">
+    {open && <div id="account-actions" className="absolute right-0 z-50 mt-2 w-[min(15rem,calc(100vw-24px))] rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft">
       <div className="px-2.5 pt-1.5 pb-2"><strong className="block truncate text-xs">{name}</strong><span className="text-[10px] text-muted">{profile?.user.loginId}</span></div>
       <div className="my-1 h-px bg-line-soft" />
       {digest && <>

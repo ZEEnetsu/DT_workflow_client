@@ -17,7 +17,7 @@ import { useAuth } from '../../state/auth'
 import { AddPartDialog } from '../designer/AddPartDialog'
 
 const tone = (status: Project['status']) => status === 'Active' ? 'blue' : status === 'Completed' ? 'green' : 'neutral'
-const fieldNames: Record<string, string> = { code: 'Model code', name: 'Model name', client: 'Client details', expectedDeliveryDate: 'Delivery date', estimatedBudget: 'Estimated budget', status: 'Status', Machines: 'Machines', serialPrefix: 'Serial prefix', copiedFrom: 'Copied from model', 'Purchase order': 'Purchase order', 'Cancelled parts': 'Cancelled parts', Vendor: 'Vendor', Email: 'Email', 'Cancellation request': 'Cancellation request' }
+const fieldNames: Record<string, string> = { phasePlan: 'Phase plan', phasePlanDefault: 'Default phase plan', code: 'Model code', name: 'Model name', client: 'Client details', expectedDeliveryDate: 'Delivery date', estimatedBudget: 'Estimated budget', status: 'Status', Machines: 'Machines', serialPrefix: 'Serial prefix', copiedFrom: 'Copied from model', 'Purchase order': 'Purchase order', 'Cancelled parts': 'Cancelled parts', Vendor: 'Vendor', Email: 'Email', 'Cancellation request': 'Cancellation request' }
 const CANCEL_TITLE: Record<NonNullable<ProjectEvent['cancellation']>['kind'], string> = { PO: 'Purchase order cancelled', Winner: 'Chosen vendor cancelled', RFQ: 'RFQ withdrawn' }
 /** A cancellation is stored per part; the project history shows it once, listing every cancelled part. */
 function historyEntries(events: ProjectEvent[]) {

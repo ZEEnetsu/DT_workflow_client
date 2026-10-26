@@ -5,7 +5,7 @@ import { demoUsers } from "../../data/demo";
 import { istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
 import { assemblyLabel, orderLabel } from "../../domain/orders";
-import { orderReadOnly, partStatus, requiredPieces } from "../../domain/model";
+import { orderReadOnly, partPriority, partStatus, requiredPieces } from "../../domain/model";
 import { inMachiningTab, isMachiningRow, MACHINING_TAB_LABEL, MACHINING_TABS, machiningState, ppcParts, type MachiningTab } from "../../domain/ppc-stages";
 import type { Part } from "../../domain/types";
 import { useListFilters, type FilterField } from "../../shared/components/Filters";
@@ -28,7 +28,7 @@ const fields: FilterField<Part>[] = [
   { key: "assembly", label: "Assembly", values: (part) => part.assemblyName },
   { key: "status", label: "Material status", values: (part) => part.ppc.material?.status, order: ["Needed", "Ordered", "Received"] },
   { key: "mechanist", label: "Mechanist", values: (part) => part.ppc.material?.assignedMachinist },
-  { key: "priority", label: "Priority", values: (part) => part.priority, order: ["Urgent", "High", "Normal"] },
+  { key: "priority", label: "Priority", values: (part) => partPriority(part), order: ["Urgent", "High", "Normal"] },
 ];
 
 /**

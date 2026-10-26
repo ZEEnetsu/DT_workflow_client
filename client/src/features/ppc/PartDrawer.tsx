@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ArrowUpRight, BadgeCheck, Check, Factory, Route as RouteIcon, Stamp, TriangleAlert, Truck, X, Zap } from "lucide-react";
 import { dayLabel, istToday, validDay } from "../../domain/days";
 import { emailPartIds } from "../../domain/mail";
-import { isDirect, requiredPieces, winningQuote } from "../../domain/model";
+import { isDirect, partPriority, requiredPieces, winningQuote } from "../../domain/model";
 import { orderLabel } from "../../domain/orders";
 import { partTimeline, type TimelineStep } from "../../domain/part-timeline";
 import { ppcStatus } from "../../domain/ppc-stages";
@@ -46,7 +46,7 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
       <header className={tw("q-dhead")}>
         <div className={tw("q-dhead-title")}>
           <small>{orderLabel(part.machineCode)} · {part.assemblyName}</small>
-          <h2>{part.partNo}</h2>
+          <h2 title={part.partNo}>{part.partNo}</h2>
           <p>{part.partName}</p>
         </div>
         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
@@ -57,7 +57,7 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
         <div className={tw("pd-facts")}>
           <span>Batch qty <b>{requiredPieces(part)}</b>{(part.units ?? 1) > 1 && <> · {part.quantity} × {part.units} machines</>}</span>
           {part.material && <span>{part.material}</span>}
-          <PriorityBadge priority={part.priority} />
+          <PriorityBadge priority={partPriority(part)} />
           <AttachmentButton attachment={part.drawing} label="View PDF" />
         </div>
 

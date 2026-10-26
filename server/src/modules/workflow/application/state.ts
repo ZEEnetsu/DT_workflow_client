@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { priorityIssue, priorityOf } from '../../../shared/domain/design-rules.js'
 import { cleanLine, dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, reasonIssue, textIssue } from '../../../shared/domain/input-rules.js'
 import { orderLabel, partNumberPattern } from '../../../shared/domain/orders.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
@@ -10,12 +11,18 @@ import { dayOf, istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from './pdf-access.js'
 import { assertDesignInSync, normalizeState } from './models.js'
 import { applyDelivery, hasLiveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
+import type { PhasePlan } from './phase-plan.js'
 import { partCorrections } from './reason-policy.js'
 
 export interface PartRecord {
   id: string; machineCode: string; kind: 'MFG' | 'STD'; partNo: string; partName: string
   assemblyName: string; priority: 'Urgent' | 'High' | 'Normal'; quantity: number; material: string
   hardening: string; surfaceTreatment: string; drawnBy: string
+  /**
+   * PPC's priority for this order only; absent means the Designer's `priority`. It is not a design field, so the
+   * Designer's later changes leave it alone and a new order starts from the Designer's value (models.ts partPriority).
+   */
+  batchPriority?: 'Urgent' | 'High' | 'Normal'
   drawing?: AttachmentRecord; step?: AttachmentRecord
   /** Part picture, normally imported with the workbook row (the SolidWorks thumbnail). */
   preview?: AttachmentRecord
@@ -74,6 +81,8 @@ export interface MachineRecord {
   /** `kind` is stored only for an internal order (built for Denso Tech's own use), whose client fields stay blank. */
   client?: { kind?: 'internal'; name: string; company: string; email: string; phone: string; gst: string; address: string }
   createdAt?: string; updatedAt?: string; publishedAt?: string; completedAt?: string
+  /** The Director's phase plan for this batch (phase-plan.ts); absent means it follows `phasePlanDefault`. */
+  phasePlan?: PhasePlan
 }
 /** A person PPC can assign in-house work to. Removed machinists stay on record for history. */
 export interface MachinistRecord { id: string; employeeId: string; name: string; addedAt: string; addedBy: string; removedAt?: string; removedBy?: string }
@@ -92,6 +101,8 @@ export interface WorkflowState {
   /** Filled by normalizeState for workspaces saved before models existed. */
   models?: ModelRecord[]
   designParts?: DesignPart[]
+  /** The phase plan a new batch starts with; batches without their own plan follow it too. */
+  phasePlanDefault?: PhasePlan
 }
 /** Deleted vendors stay in the directory so names and history still resolve. */
 export const vendorActive = (vendor: Record<string, unknown> | undefined) => !!vendor && !vendor.deletedAt
@@ -225,7 +236,7 @@ const canonical = (value: unknown) => JSON.stringify(value, (_, item) => item &&
   ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : item)
 const same = (a: unknown, b: unknown) => canonical(a) === canonical(b)
-const fieldChanges = (before: PartRecord, after: PartRecord) => Object.keys(before).filter((key) => key !== 'revision' && !same(before[key as keyof PartRecord], after[key as keyof PartRecord])).map((field) => ({ field, before: JSON.stringify(before[field as keyof PartRecord] ?? null), after: JSON.stringify(after[field as keyof PartRecord] ?? null) }))
+const fieldChanges = (before: PartRecord, after: PartRecord) => [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => key !== 'revision' && !same(before[key as keyof PartRecord], after[key as keyof PartRecord])).map((field) => ({ field, before: JSON.stringify(before[field as keyof PartRecord] ?? null), after: JSON.stringify(after[field as keyof PartRecord] ?? null) }))
 
 /** Ordered is set when the purchase order is sent; PPC marks Received. Delayed is derived (quality.ts deliveryStage). */
 export const DELIVERY_STATUSES = ['Not ordered', 'Ordered', 'Received'] as const
@@ -449,7 +460,16 @@ const QUOTE_TERMS = ['sourcing', 'selectedVendorCodes', 'quotes', 'winningVendor
 function changedAreas(before: PartRecord, after: PartRecord) {
   const terms = (part: PartRecord) => part.ppc.route === 'Vendor' ? Object.fromEntries(QUOTE_TERMS.map((key) => [key, record(part.ppc.vendor)?.[key]])) : {}
   const rest = (part: PartRecord) => ({ ...part.ppc, vendor: part.ppc.vendor && Object.fromEntries(Object.entries(part.ppc.vendor).filter(([key]) => !(QUOTE_TERMS as readonly string[]).includes(key))) })
-  return { quotation: before.ppc.route === after.ppc.route && !same(terms(before), terms(after)), planning: !same(rest(before), rest(after)) }
+  return { quotation: before.ppc.route === after.ppc.route && !same(terms(before), terms(after)), planning: !same(rest(before), rest(after)) || before.batchPriority !== after.batchPriority }
+}
+
+/** PPC's priority for the order, checked; the Designer's own value means none, so the order follows the Designer again. */
+function batchPriorityOf(before: PartRecord, proposed: PartRecord): PartRecord['batchPriority'] {
+  const raw: unknown = proposed.batchPriority
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const value = typeof raw === 'string' ? priorityOf(raw) : undefined
+  if (!value) throw new DomainError('invalid', `${before.partNo}: ${priorityIssue(String(raw))}`)
+  return value === before.priority ? undefined : value
 }
 
 /** Parts in a vendor email being handed to the mail service right now (or whose send was cut off): their terms wait for its outcome. */
@@ -493,7 +513,9 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       const visible = withoutPdfDownloads(before, auth)
       if (DESIGN_FIELDS.some((field) => !same(proposed[field], visible[field]) && !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'PPC cannot edit Designer fields.')
       if (before.kind !== 'MFG' || !before.drawing) throw new DomainError('forbidden', 'PPC can update only MFG parts with drawings.')
-      const planning = { ...before, ppc: structuredClone(proposed.ppc) }
+      const { batchPriority: _stored, ...rest } = before
+      const batchPriority = batchPriorityOf(before, proposed)
+      const planning: PartRecord = { ...rest, ...(batchPriority ? { batchPriority } : {}), ppc: structuredClone(proposed.ppc) }
       if (!auth.permissions.includes('drawings:download') && before.ppc.route === 'Vendor' && planning.ppc?.route === 'Vendor') {
         const stored = before.ppc.vendor as VendorFlow | undefined, submitted = record(planning.ppc.vendor) as VendorFlow | undefined
         // Saving an unrelated cell must not replace hidden links in custom RFQ wording.

@@ -217,6 +217,8 @@ export interface Part {
   partName: string
   assemblyName: string
   priority: Priority
+  /** PPC's priority for this batch only; absent means the Designer's `priority` (model.ts partPriority). */
+  batchPriority?: Priority
   quantity: number
   material: string
   hardening: string

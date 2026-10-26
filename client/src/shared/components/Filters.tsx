@@ -151,7 +151,7 @@ export function FilterChips<T>({ filters }: { filters: ListFilters<T> }) {
   return <div className={tw('filter-chips')} aria-label="Active filters">
     {filters.groups.flatMap(({ field, options }) => (filters.selected[field.key] ?? []).map((value) => {
       const label = options.find((option) => option.value === value)?.label ?? (value === NOT_SET ? 'Not set' : value)
-      return <span key={`${field.key}:${value}`} className={`${tw('status-pill status-blue')} ${tw('filter-chip')}`}>{field.label}: {label}<button type="button" aria-label={`Remove ${field.label}: ${label}`} onClick={() => filters.clear(field.key, value)}><X size={12} aria-hidden="true" /></button></span>
+      return <span key={`${field.key}:${value}`} className={`${tw('status-pill status-blue')} ${tw('filter-chip')}`}><span className="min-w-0 truncate" title={`${field.label}: ${label}`}>{field.label}: {label}</span><button type="button" aria-label={`Remove ${field.label}: ${label}`} onClick={() => filters.clear(field.key, value)}><X size={12} aria-hidden="true" /></button></span>
     }))}
     <button type="button" className={tw('text-link')} onClick={() => filters.clear()}>Clear all</button>
   </div>

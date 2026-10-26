@@ -23,5 +23,8 @@ export const isDay = (value: string) => dayOf(value) === value && new Date(`${va
 /** Whole days from `from` to `to` (both YYYY-MM-DD); negative when `to` is earlier. */
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 
+/** The YYYY-MM-DD day `count` days after `day` (before it when negative). */
+export const addDays = (day: string, count: number) => new Date(Date.parse(`${day}T00:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10)
+
 /** "12 Oct" for a YYYY-MM-DD day. */
 export const dayLabel = (day: string) => shortDay.format(new Date(`${day}T00:00:00Z`))

@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, PackageCheck, RotateCcw, Send, Truck
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
-import { isDirect, orderBlocker, orderReadOnly, requiredPieces, winningQuote } from '../../domain/model'
+import { isDirect, orderBlocker, orderReadOnly, partPriority, requiredPieces, winningQuote } from '../../domain/model'
 import { deliveryStage, effectiveDue } from '../../domain/receiving'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
@@ -37,7 +37,7 @@ export const canOrderDirectly = (part: Part) => !part.ppc.vendor?.orderSentAt &&
 /** Order filters; order status splits "sent" into the receiving steps. */
 const orderFilterFields = (vendors: Vendor[]): FilterField<Part>[] => [
   { key: 'assembly', label: 'Assembly', values: (part) => part.assemblyName },
-  { key: 'priority', label: 'Priority', values: (part) => part.priority, order: ['Urgent', 'High', 'Normal'] },
+  { key: 'priority', label: 'Priority', values: (part) => partPriority(part), order: ['Urgent', 'High', 'Normal'] },
   { key: 'sourcing', label: 'Sourcing', values: (part) => isDirect(part.ppc.vendor) ? 'Direct order' : 'RFQ', order: ['RFQ', 'Direct order'] },
   { key: 'status', label: 'Order status', values: orderState, order: ORDER_STATES },
   { key: 'vendor', label: 'Vendor', values: (part) => part.ppc.vendor?.winningVendorCode, format: (code) => vendors.find((vendor) => vendor.code === code)?.name ?? code },

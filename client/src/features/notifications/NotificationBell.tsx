@@ -100,12 +100,13 @@ export function NotificationBell() {
     </li>)}</ul>
   </div>
 
-  return <div ref={root} className="relative">
+  // Not positioned: the panel anchors to the top bar's action group (topbar-actions), so it fits the window on phones.
+  return <div ref={root}>
     <button ref={trigger} type="button" aria-label={data.unread ? `Notifications, ${data.unread} unread` : 'Notifications'} aria-controls="notification-panel" aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) void load() }} className={`${tw('topbar-icon')} relative`}>
       <Bell size={18} />
       {data.unread > 0 && <span aria-hidden="true" key={data.unread} className="absolute -top-0.5 -right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[linear-gradient(135deg,#ff6b81,#e5394f)] px-1 text-[10px] leading-none font-bold text-white ring-2 ring-surface motion-safe:animate-success-pop">{data.unread > 99 ? '99+' : data.unread}</span>}
     </button>
-    {open && <div id="notification-panel" role="region" aria-label="Notifications" className="absolute right-0 z-50 mt-2 w-80 rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft max-[640px]:-right-11 max-[640px]:w-[calc(100vw-24px)]">
+    {open && <div id="notification-panel" role="region" aria-label="Notifications" className="absolute top-full right-0 z-50 mt-2 w-[min(20rem,calc(100vw-24px))] rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft">
       <div className="flex items-center justify-between gap-3 px-2.5 pt-1.5 pb-2">
         <strong className="text-xs">Notifications</strong>
         {data.unread > 0 && <button type="button" onClick={readAll} className="cursor-pointer rounded text-[11px] font-semibold text-accent hover:underline focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]">Mark all read</button>}

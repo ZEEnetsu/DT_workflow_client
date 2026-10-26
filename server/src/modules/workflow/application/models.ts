@@ -8,6 +8,9 @@ import type { AttachmentRecord, DesignPart, MachineRecord, ModelRecord, PartReco
 export const DESIGN_TEXT_FIELDS = ['partNo', 'partName', 'assemblyName', 'priority', 'quantity', 'material', 'hardening', 'surfaceTreatment', 'drawnBy'] as const
 export const DESIGN_FILE_FIELDS = ['drawing', 'step', 'preview'] as const
 
+/** The priority an order's copy works to: PPC's for that order, else the Designer's. */
+export const partPriority = (part: Pick<PartRecord, 'priority' | 'batchPriority'>) => part.batchPriority ?? part.priority
+
 export const SERIAL_PREFIX = /^[A-Z][A-Z0-9]{1,5}$/
 /** 3-BPM5069: the machine's running number, then the model's prefix and code. Numbers run on across the model's orders. */
 export const serialLabel = (prefix: string, modelCode: string, serial: number) => `${serial}-${prefix}${modelCode}`

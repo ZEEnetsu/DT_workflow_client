@@ -7,6 +7,7 @@ import { changeProject, modelsView, viewProject } from '../application/projects.
 import { changeMachineCount, machineCountImpact, machinesView } from '../application/machine-count.js'
 import { projectAssemblies } from '../application/quality-views.js'
 import { partJourney } from '../application/journey-view.js'
+import { setPhasePlan } from '../application/phase-plan.js'
 
 export const projectRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
   app.get('/projects', { preHandler: requirePermission('projects:read') }, async () => {
@@ -28,6 +29,8 @@ export const projectRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
     if (!journey) throw new DomainError('not_found', 'Project not found.')
     return journey
   })
+  // The Director's days per phase for this batch (and optionally the default for new batches).
+  app.put('/projects/:code/phase-plan', { preHandler: requirePermission('projects:write') }, async (request) => setPhasePlan(pool, requireAuth(request), (request.params as { code: string }).code, request.body))
   // Models with their orders, for the wizard's "existing model" choice and the grouped project list.
   app.get('/models', { preHandler: requirePermission('projects:read') }, async () => { const { state } = await readState(pool); return { models: modelsView(state) } })
   // The machines an order builds: their progress, what a new count would do, and the change itself.

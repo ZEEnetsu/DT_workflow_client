@@ -188,7 +188,7 @@ describe('role routes and visible controls', () => {
     const order = ['/ppc"', '/ppc/quotations"', '/ppc/orders"', '/ppc/receiving"', '/ppc/machining"', '/ppc/quality-returns"', '/ppc/vendors"', '/ppc/machinists"'].map((href) => flat.indexOf(`href="${href}`))
     expect(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1]))).toBe(true)
     // Breadcrumb: Workspace › PPC › Source › Get quotation.
-    expect(flat).toMatch(/<span>PPC<\/span>.*<span>Source<\/span>.*<strong aria-current="page">Get quotation<\/strong>/)
+    expect(flat).toMatch(/<span[^>]*>PPC<\/span>.*<span[^>]*>Source<\/span>.*<strong aria-current="page">Get quotation<\/strong>/)
     // In-house machining counts what PPC must do: 5069-001 material is late, 5069-006 still needs ordering.
     const machiningLink = flat.slice(flat.indexOf('href="/ppc/machining"'), flat.indexOf('</a>', flat.indexOf('href="/ppc/machining"')))
     expect(machiningLink).toMatch(/In-house machining<\/span><span class="[^"]*">2<\/span>$/)
