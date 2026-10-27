@@ -68,9 +68,35 @@ export function BusyIcon({ busy, icon: Icon, size = 16 }: { busy: boolean; icon:
 }
 
 export function PageHeading({ eyebrow, title, description, aside }: { eyebrow: string; title: string; description?: string; aside?: React.ReactNode }) {
-  return <div className={tw("page-heading")}>
-    <div><div className={tw("eyebrow")}>{eyebrow}</div><h1>{title}</h1>{description && <p>{description}</p>}</div>
-    {aside && <div className={tw("page-heading-aside")}>{aside}</div>}
+  const contextLabels: Record<string, string> = {
+    DIRECTOR: 'Director',
+    VENDORS: 'Vendors',
+    PROJECTS: 'Projects',
+    WORKSPACE: 'Workspace',
+    BATCHES: 'Batches',
+    ASSEMBLY: 'Assembly',
+    'BUILD BOARD': 'Build board',
+    ENGINEERING: 'Engineering',
+    QUALITY: 'Quality',
+    INSPECTION: 'Inspection',
+    DIRECTORY: 'Directory',
+    RECEIVE: 'Receive',
+    SOURCE: 'Source',
+    PLAN: 'Plan',
+    'ALL ACTIVE ORDERS': 'All active orders',
+  }
+  const context = eyebrow.split('/').map((segment) => {
+    const label = segment.trim()
+    return contextLabels[label] ?? label.replace(/^MODEL\s+/, 'Model ')
+  }).join(' / ')
+
+  return <div className="mb-6 flex items-start justify-between gap-x-6 gap-y-3 max-[760px]:flex-col">
+    <div className="min-w-0 flex-1">
+      <h1 className="m-0 text-[28px] leading-tight font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">{title}</h1>
+      <div className="mt-1 text-[13px] leading-5 font-normal tracking-normal text-muted [overflow-wrap:anywhere]">{context}</div>
+      {description && <p className="mt-2 mb-0 text-[13px] leading-relaxed text-muted [overflow-wrap:anywhere]">{description}</p>}
+    </div>
+    {aside && <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 max-[760px]:justify-start">{aside}</div>}
   </div>
 }
 

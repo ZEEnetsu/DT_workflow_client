@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { modelCodeOf } from '../../domain/orders'
 import { Bell } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
-import { isNotified, listNotifications, markAllNotificationsRead, markNotificationsRead, type NotificationItem, type NotificationList } from '../../lib/notifications-api'
+import { isNotified, markAllNotificationsRead, markNotificationsRead, type NotificationItem } from '../../lib/notifications-api'
 import { StatusBadge, shortDateTime } from '../../shared/components/ui'
 import { scrollbar, tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
 import { useDemo } from '../../state/store'
-
-const POLL_MS = 30_000
+import { useNotificationFeed } from './useNotificationFeed'
 
 const tone = (item: NotificationItem) => item.severity === 'danger' ? 'red' : item.severity === 'warning' ? 'amber' : 'blue'
 const badge = (item: NotificationItem) => item.kind === 'reminder' ? (item.severity === 'danger' ? 'Overdue' : 'Reminder') : item.severity === 'danger' ? 'Failed' : 'Update'
@@ -25,31 +24,10 @@ export function NotificationBell() {
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const [data, setData] = useState<NotificationList>({ unread: 0, items: [] })
-  const [error, setError] = useState('')
   const eligible = isNotified(profile?.user.roles)
-
-  const load = () => listNotifications().then((list) => { setData(list); setError('') }).catch(() => setError('Could not load notifications. Retrying shortly.'))
-
-  // Same rhythm as the workspace: every 30 seconds and whenever the window comes back into view.
-  useEffect(() => {
-    if (!eligible) return
-    let live = true
-    const sync = () => {
-      if (document.visibilityState !== 'visible') return
-      listNotifications().then((list) => { if (live) { setData(list); setError('') } }).catch(() => { if (live) setError('Could not load notifications. Retrying shortly.') })
-    }
-    sync()
-    const timer = window.setInterval(sync, POLL_MS)
-    window.addEventListener('focus', sync)
-    document.addEventListener('visibilitychange', sync)
-    return () => {
-      live = false
-      window.clearInterval(timer)
-      window.removeEventListener('focus', sync)
-      document.removeEventListener('visibilitychange', sync)
-    }
-  }, [eligible, profile?.user.id])
+  // Every 30 seconds (also in the background, for the sound) and whenever the window comes back into view.
+  const { data, failed, announcement, refresh, update } = useNotificationFeed(eligible ? profile?.user.id : undefined)
+  const error = failed ? 'Could not load notifications. Retrying shortly.' : ''
 
   useEffect(() => { setOpen(false) }, [location.pathname])
   useEffect(() => {
@@ -65,12 +43,13 @@ export function NotificationBell() {
 
   if (!eligible) return null
 
-  const markRead = (ids: string[]) => setData((current) => ({
+  const markRead = (ids: string[]) => update((current) => ({
     unread: current.items.filter((item) => !item.read && !ids.includes(item.id)).length,
     items: current.items.map((item) => ids.includes(item.id) ? { ...item, read: true } : item),
   }))
+  // Shown at once; then the server's answer (also when the request failed) reaches this and the other tabs.
   const openItem = (item: NotificationItem) => {
-    if (!item.read) { markRead([item.id]); void markNotificationsRead([item.id]).catch(() => undefined) }
+    if (!item.read) { markRead([item.id]); void markNotificationsRead([item.id]).catch(() => undefined).then(refresh) }
     setOpen(false)
     // Designer and PPC screens show one machine at a time, so switch to the one the notice is about.
     if (item.machineCode && !coversAllMachines(item.link)) {
@@ -81,7 +60,7 @@ export function NotificationBell() {
   }
   const readAll = () => {
     markRead(data.items.map((item) => item.id))
-    void markAllNotificationsRead().catch(() => { void load() })
+    void markAllNotificationsRead().catch(() => undefined).then(refresh)
   }
 
   const attention = data.items.filter((item) => item.kind === 'reminder')
@@ -102,7 +81,9 @@ export function NotificationBell() {
 
   // Not positioned: the panel anchors to the top bar's action group (topbar-actions), so it fits the window on phones.
   return <div ref={root}>
-    <button ref={trigger} type="button" aria-label={data.unread ? `Notifications, ${data.unread} unread` : 'Notifications'} aria-controls="notification-panel" aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) void load() }} className={`${tw('topbar-icon')} relative`}>
+    {/* The sound's counterpart for screen readers. React escapes the text (titles carry vendor names). */}
+    <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
+    <button ref={trigger} type="button" aria-label={data.unread ? `Notifications, ${data.unread} unread` : 'Notifications'} aria-controls="notification-panel" aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) refresh() }} className={`${tw('topbar-icon')} relative`}>
       <Bell size={18} />
       {data.unread > 0 && <span aria-hidden="true" key={data.unread} className="absolute -top-0.5 -right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[linear-gradient(135deg,#ff6b81,#e5394f)] px-1 text-[10px] leading-none font-bold text-white ring-2 ring-surface motion-safe:animate-success-pop">{data.unread > 99 ? '99+' : data.unread}</span>}
     </button>

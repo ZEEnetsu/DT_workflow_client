@@ -99,8 +99,12 @@ export class IdentityService {
     return { token, expiresAt: session.expiresAt, auth: this.contextFor(user, session.id) }
   }
 
-  /** Resolves a session cookie. `renewedUntil` is set when the sliding expiry moved and the cookie should be re-sent. */
-  async authenticate(token: string): Promise<{ auth: AuthContext; renewedUntil?: Date } | null> {
+  /**
+   * Resolves a session cookie. `renewedUntil` is set when the sliding expiry moved and the cookie should be re-sent.
+   * `renew: false` (a background tab polling) neither extends the session nor counts as use, so a forgotten tab on a
+   * shared PC still signs out when the session ends.
+   */
+  async authenticate(token: string, { renew: mayRenew = true }: { renew?: boolean } = {}): Promise<{ auth: AuthContext; renewedUntil?: Date } | null> {
     const now = this.deps.clock.now()
     const session = await this.deps.sessions.find(hashToken(token))
     if (!session) return null
@@ -113,6 +117,7 @@ export class IdentityService {
       await this.deps.sessions.delete(session.id)
       return null
     }
+    if (!mayRenew) return { auth: this.contextFor(user, session.id) }
     const ttlMs = this.deps.sessionTtlHours * 3_600_000
     const renew = session.expiresAt.getTime() - now.getTime() < ttlMs / 2
     if (renew || now.getTime() - session.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {

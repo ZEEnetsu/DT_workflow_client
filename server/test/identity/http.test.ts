@@ -30,6 +30,17 @@ describe('auth routes', () => {
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: ppc })).statusCode).toBe(401)
   })
 
+  it('does not renew the session for reads a hidden tab makes on its own', async () => {
+    const { app, accounts } = await testApp()
+    const ppc = await signIn(app, 'ppc')
+    accounts!.clock.advanceMinutes(7 * 60)
+    const background = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { ...ppc, 'x-background': '1' } })
+    expect(background.statusCode).toBe(200)
+    expect(background.cookies.find((item) => item.name === 'dt_session')).toBeUndefined()
+    // Any other value, or a person's own read, renews as before.
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { ...ppc, 'x-background': 'yes' } })).cookies.find((item) => item.name === 'dt_session')?.expires).toBeInstanceOf(Date)
+  })
+
   it('gives unfinished roles a protected blank route', async () => {
     const { app } = await testApp()
     const mechanist = await signIn(app, 'mechanist')

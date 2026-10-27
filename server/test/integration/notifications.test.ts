@@ -138,6 +138,42 @@ describe.skipIf(!safe)('notifications on PostgreSQL', () => {
     expect((await bell(designer)).unread).toBe(0)
   })
 
+  it('answers 304 while a person\'s list is unchanged and never lets it be cached', async () => {
+    const ppc = await signIn('ppc'), ppc2 = await signIn('ppc2'), admin = await signIn('admin')
+    const first = await app.inject({ url: '/api/notifications', headers: ppc })
+    expect(first.statusCode).toBe(200)
+    expect(first.headers['cache-control']).toBe('private, no-store')
+    expect(first.headers.vary).toBe('Cookie')
+    const etag = String(first.headers.etag)
+    expect(etag).toMatch(/^W\/"[\w-]{27}"$/)
+
+    const again = await app.inject({ url: '/api/notifications', headers: { ...ppc, 'if-none-match': etag } })
+    expect(again.statusCode).toBe(304)
+    expect(again.body).toBe('')
+    expect(again.headers['cache-control']).toBe('private, no-store')
+    // A strong or listed form of the same tag matches too; a stale tag gets the full list.
+    expect((await app.inject({ url: '/api/notifications', headers: { ...ppc, 'if-none-match': `"stale", ${etag.slice(2)}` } })).statusCode).toBe(304)
+    expect((await app.inject({ url: '/api/notifications', headers: { ...ppc, 'if-none-match': 'W/"stale"' } })).statusCode).toBe(200)
+
+    // Reading a notice changes this person's list (and tag), but not the other PPC account's.
+    const other = String((await app.inject({ url: '/api/notifications', headers: ppc2 })).headers.etag)
+    const notice = first.json().items[0]
+    await notify(database.pool, handoffs.drawingsReady({ code: '5069', name: 'Bolt Press' }, 4, '2026-10-12'), { refresh: true })
+    const raised = await app.inject({ url: '/api/notifications', headers: { ...ppc, 'if-none-match': etag } })
+    expect(raised.statusCode).toBe(200)
+    await app.inject({ method: 'POST', url: '/api/notifications/read', headers: ppc, payload: { ids: [notice.id] } })
+    const read = await app.inject({ url: '/api/notifications', headers: { ...ppc, 'if-none-match': String(raised.headers.etag) } })
+    expect(read.statusCode).toBe(200)
+    expect(read.headers.etag).not.toBe(raised.headers.etag)
+    expect((await app.inject({ url: '/api/notifications', headers: { ...ppc2, 'if-none-match': String(read.headers.etag) } })).statusCode).toBe(200)
+    expect(other).not.toBe(read.headers.etag)
+
+    // Roles without a bell get the same empty list and the same caching rules.
+    const empty = await app.inject({ url: '/api/notifications', headers: admin })
+    expect(empty.json()).toEqual({ unread: 0, items: [] })
+    expect(empty.headers['cache-control']).toBe('private, no-store')
+  })
+
   it('lets a person set and clear their own reminder email', async () => {
     const ppc2 = await signIn('ppc2')
     expect((await app.inject({ method: 'PUT', url: '/api/auth/me/email', headers: ppc2, payload: { email: 'not-an-email' } })).statusCode).toBe(400)

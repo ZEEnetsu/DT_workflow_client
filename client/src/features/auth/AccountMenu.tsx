@@ -1,9 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, LogOut, Mail, UsersRound } from 'lucide-react'
+import { ChevronDown, LogOut, Mail, UsersRound, Volume2, VolumeX } from 'lucide-react'
 import { useLocation } from 'react-router'
+import { pageChime } from '../notifications/chime'
+import { useSoundPreference } from '../notifications/sound-preference'
 import { isNotified } from '../../lib/notifications-api'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
+
+/** Notification sound on/off for this person on this device. Switching it on plays the chime once as a preview. */
+function SoundSwitch({ userId }: { userId: string }) {
+  const [enabled, setEnabled] = useSoundPreference(userId)
+  const toggle = () => {
+    setEnabled(!enabled)
+    // The click itself lets the browser start audio, so the preview always plays.
+    if (!enabled) pageChime()?.play('normal', { preview: true })
+  }
+  return <button type="button" role="switch" aria-checked={enabled} onClick={toggle} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold text-ink-soft hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]">
+    {enabled ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
+    <span className="min-w-0 flex-1">Notification sound<small className="block text-[10px] font-normal text-muted">{enabled ? 'On for new notifications' : 'Off on this device'}</small></span>
+    <span aria-hidden="true" data-on={enabled} className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-line transition-colors duration-200 data-[on=true]:bg-accent motion-reduce:transition-none">
+      <span className={`absolute left-0.5 size-3 rounded-full bg-surface shadow-sm transition-transform duration-200 motion-reduce:transition-none ${enabled ? 'translate-x-3' : ''}`} />
+    </span>
+  </button>
+}
 
 export function AccountMenu() {
   const { profile, logout, saveEmail } = useAuth()
@@ -80,6 +99,7 @@ export function AccountMenu() {
           </div>
         </form>}
         {emailNotice && <p role="status" className="mx-2.5 mb-2 rounded-lg bg-positive-soft px-3 py-2 text-[11px] leading-relaxed text-positive-ink">{emailNotice}</p>}
+        {profile && <SoundSwitch userId={profile.user.id} />}
       </>}
       <button type="button" disabled={busy} onClick={() => void endSession(true)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold text-ink-soft hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><UsersRound size={16} />Switch account</button>
       <button type="button" disabled={busy} onClick={() => void endSession(false)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold text-ink-soft hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><LogOut size={16} />Log out</button>

@@ -45,6 +45,21 @@ describe('sign-in and sessions', () => {
     expect(await identity.authenticate(token)).toBeNull()
   })
 
+  it('lets background polling read without keeping the session alive', async () => {
+    const { identity, clock, sessions } = await setup()
+    const { token } = await identity.login('ppc', DEV_PASSWORD)
+    const [id] = [...sessions.rows.keys()]
+    const before = { ...sessions.rows.get(id)! }
+    clock.advanceMinutes(7 * 60)
+    const background = await identity.authenticate(token, { renew: false })
+    expect(background?.auth.loginId).toBe('ppc')
+    expect(background?.renewedUntil).toBeUndefined()
+    expect(sessions.rows.get(id)).toMatchObject({ expiresAt: before.expiresAt, lastUsedAt: before.lastUsedAt })
+    // Still ends at the original 12 hours, however often a hidden tab polls.
+    clock.advanceMinutes(5 * 60)
+    expect(await identity.authenticate(token, { renew: false })).toBeNull()
+  })
+
   it('refuses a disabled account and signs it out', async () => {
     const { identity, users } = await setup()
     const { token } = await identity.login('quality', DEV_PASSWORD)

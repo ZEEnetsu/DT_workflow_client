@@ -13,6 +13,8 @@ declare module 'fastify' {
 
 export const SESSION_COOKIE = 'dt_session'
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+/** Sent by the client on polls from a hidden tab (lower-case: Node's header names). */
+export const BACKGROUND_HEADER = 'x-background'
 
 export interface AuthPluginOptions {
   identity: IdentityService | null
@@ -39,7 +41,10 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, options) => {
     }
     if (!token) return
     if (!options.identity) return
-    const result = await options.identity.authenticate(token)
+    // A read the browser makes on its own from a hidden tab (the notification poll) must not keep the session alive.
+    // The header can only give up renewal, never extend anything.
+    const background = SAFE_METHODS.has(request.method) && request.headers[BACKGROUND_HEADER] === '1'
+    const result = await options.identity.authenticate(token, { renew: !background })
     if (!result) {
       reply.clearCookie(SESSION_COOKIE, sessionCookieOptions(options.cookieSecure))
       return
