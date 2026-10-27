@@ -156,6 +156,9 @@ const recipes = {
   'designer-table': 'min-w-[1690px]',
   'designer-table-merged': '!min-w-[1800px]',
   'designer-table-std': '!min-w-[970px]',
+  'other-files-col': 'w-[290px] min-w-[290px]',
+  // STEP and DXF side by side, so the row stays as tall as one file cell; they wrap only once both hold files.
+  'other-files-stack': 'flex flex-wrap items-start gap-x-4 gap-y-2 py-1 [&>div]:min-w-0 [&>div]:py-0 [&_button]:shrink-0',
   'delivery-table': 'min-w-[1280px]',
   'machining-table': 'min-w-[1600px]',
   'ppc-table': 'min-w-[1840px]',

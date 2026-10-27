@@ -16,14 +16,14 @@ const EMPTY = '—'
 const PART_LABELS: Record<string, string> = {
   partNo: 'Part number', partName: 'Part name', assemblyName: 'Assembly', priority: 'Priority', batchPriority: 'Priority', quantity: 'Required quantity',
   material: 'Material', hardening: 'Hardening', surfaceTreatment: 'Surface treatment', drawnBy: 'Drawn by',
-  drawing: 'PDF drawing', step: 'STEP file', preview: 'Part preview',
+  drawing: 'PDF drawing', step: 'STEP file', dxf: 'DXF file', preview: 'Part preview',
 }
 const STATUS_FIELDS = new Set(['Route', 'Priority', 'Sourcing', 'Status', 'Delivery status', 'Raw material status'])
 const VENDOR_FIELDS = new Set(['RFQ vendors', 'RFQ sent to', 'Winning vendor'])
 const DATE_FIELDS = new Set(['Order date', 'Revised date', 'Raw material order date', 'Raw material expected date'])
 const DATETIME_FIELDS = new Set(['RFQ sent', 'Order sent'])
 const MONEY_FIELDS = new Set(['Raw material price'])
-const FILE_FIELDS = new Set(['PDF drawing', 'STEP file', 'Part preview'])
+const FILE_FIELDS = new Set(['PDF drawing', 'STEP file', 'DXF file', 'Part preview'])
 const LONG_FIELDS = new Set(['RFQ message', 'RFQ subject'])
 
 /** Older entries stored values as JSON text ("\"Bracket\"", "{…}", "[…]"); read them back as values. */

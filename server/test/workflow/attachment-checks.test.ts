@@ -40,7 +40,7 @@ describe('drawing, STEP and picture uploads', () => {
         ['type=IMAGE&revision=0', 'plate.jpg', samplePreview('Plate'), 'This picture is a PNG file named .jpg. Rename it to .png, then upload it.'],
         ['type=IMAGE&revision=0', 'plate.png', Buffer.from('GIF89a not a picture'), 'This file is not a PNG or JPEG picture.'],
         ['type=PDF&revision=0&extra=1', 'plate.pdf', pdfFixture(), 'Unrecognized key: "extra"'],
-        ['type=DOC&revision=0', 'plate.pdf', pdfFixture(), 'Choose PDF, STEP or IMAGE.'],
+        ['type=DOC&revision=0', 'plate.pdf', pdfFixture(), 'Choose PDF, STEP, DXF or IMAGE.'],
         ['type=PDF&revision=x', 'plate.pdf', pdfFixture(), 'A current part revision is required.'],
         ['type=PDF&revision=0&reason=x', 'plate.pdf', pdfFixture(), 'Write a short reason in words (at least 4 characters).'],
       ]

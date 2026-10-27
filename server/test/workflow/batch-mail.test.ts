@@ -395,25 +395,48 @@ describe('combined vendor mail', () => {
 
   it('shares only relevant links and preserves separate vendor groups under a test redirect', async () => {
     const value = part(1, ['VEN-001', 'VEN-002']); value.step = { id: 'step-1', name: 'plate.step', type: 'STEP', attachedAt: '2026-10-01' }
+    value.dxf = { id: 'dxf-1', name: 'plate.dxf', type: 'DXF', attachedAt: '2026-10-01' }
     const test = await setup([value], 'tester@company.test')
     await test.request()
     expect(test.mailer.sent).toHaveLength(2)
     expect(test.mailer.sent.every((mail) => mail.to === 'tester@company.test')).toBe(true)
     // An RFQ shares the PDF drawing only; the STEP model waits for the purchase order.
     expect(test.mailer.sent[0].text).not.toContain('3D model (STEP)')
+    expect(test.mailer.sent[0].text).not.toContain('CAD drawing (DXF)')
     expect(test.drive.files).toHaveLength(1)
     expect(test.drive.shares.every((share) => share.email === 'tester@company.test')).toBe(true)
     expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf'])
   })
 
-  it('links and shares the STEP model with the winning vendor on the purchase order', async () => {
+  it('links and shares STEP and optional DXF with the winning vendor on the purchase order', async () => {
     const value = orderPart(1); value.step = { id: 'step-1', name: 'plate.step', type: 'STEP', attachedAt: '2026-10-01' }
+    value.dxf = { id: 'dxf-1', name: 'plate.dxf', type: 'DXF', attachedAt: '2026-10-01' }
     const test = await setup([value])
     expect((await test.request('order')).statusCode).toBe(200)
     expect(test.mailer.sent[0].text).toContain('3D model (STEP)')
-    expect(test.drive.files.map((file) => file.name)).toEqual(['plate-1.pdf', 'plate.step'])
-    expect(test.drive.shares).toHaveLength(2)
-    expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf', 'plate.step'])
+    expect(test.mailer.sent[0].text).toContain('CAD drawing (DXF)')
+    expect(test.mailer.sent[0].html).toContain('CAD drawing (DXF)</a>')
+    expect(test.drive.files.map((file) => file.name)).toEqual(['plate-1.pdf', 'plate.step', 'plate.dxf'])
+    expect(test.drive.shares).toHaveLength(3)
+    expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf', 'plate.step', 'plate.dxf'])
+    expect(test.database.getState().parts[0].dxf?.driveFileId).toBe('file-3')
+    expect(test.database.getState().designParts?.[0].dxf?.driveFileId).toBeUndefined()
+  })
+
+  it('refuses retrying a purchase-order snapshot after its DXF changes', async () => {
+    const value = orderPart(1)
+    value.dxf = { id: 'dxf-1', name: 'plate.dxf', type: 'DXF', attachedAt: '2026-10-01' }
+    const test = await setup([value]), requestId = randomUUID(), send = test.mailer.send.bind(test.mailer)
+    test.mailer.send = async () => { throw Object.assign(new Error('Rejected'), { code: 400 }) }
+    expect((await test.request('order', requestId)).json().results[0]).toMatchObject({ ok: false, status: 'failed' })
+    const state = test.database.getState(), replacement = { ...value.dxf, id: 'dxf-2', name: 'revised.dxf' }
+    test.database.setState({ ...state, parts: state.parts.map((item) => ({ ...item, dxf: replacement })), designParts: state.designParts?.map((item) => ({ ...item, dxf: replacement })) })
+    test.mailer.send = send
+    expect((await test.request('order', requestId)).json().results[0]).toMatchObject({ ok: false, status: 'stale' })
+    expect(test.mailer.sent).toHaveLength(0)
+    expect((await test.request('order')).json().results[0]).toMatchObject({ ok: true, status: 'sent' })
+    expect(test.drive.files.map((file) => file.name)).toContain('revised.dxf')
+    expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf', 'revised.dxf'])
   })
 
   it('keeps individual sends and serializes a concurrent bulk send against them', async () => {

@@ -40,6 +40,8 @@ describe('readable history', () => {
     ])
     expect(rows([{ field: 'drawing', before: JSON.stringify({ id: 'a', name: 'plate.pdf', type: 'PDF', attachedAt: '' }), after: JSON.stringify({ id: 'b', name: 'plate-rev-b.pdf', type: 'PDF', attachedAt: '' }) }])[0])
       .toMatchObject({ field: 'PDF drawing', before: 'plate.pdf', after: 'plate-rev-b.pdf', kind: 'file' })
+    expect(rows([{ field: 'dxf', before: undefined as never, after: JSON.stringify({ id: 'd', name: 'outline.DXF', type: 'DXF', attachedAt: '' }) }])[0])
+      .toMatchObject({ field: 'DXF file', before: '—', after: 'outline.DXF', kind: 'file' })
     // Mail events: older ones stored vendor codes (even as an array), newer ones are already words.
     expect(rows([{ field: 'RFQ sent to', before: null as never, after: ['VEN-001', 'VEN-002'] as never }])[0].after).toBe('Apex Precision Works, Meridian Toolcraft')
     expect(rows([{ field: 'Order sent', before: null as never, after: 'PO-26-00004 · Apex Precision Works' }])[0].after).toBe('PO-26-00004 · Apex Precision Works')

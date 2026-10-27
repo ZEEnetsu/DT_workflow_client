@@ -131,7 +131,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const caps = (text: string, color = MUTED) => `<span style="font-family:${FONT};font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${color};">${esc(text.toUpperCase())}</span>`
   const cell = 'font-family:' + FONT + ';font-size:13px;line-height:1.5;color:' + BODY + ';'
   const num = 'font-variant-numeric:tabular-nums;white-space:nowrap;'
-  const link = (file: FileLink) => `<a href="${esc(file.url)}" style="color:${accent};font-weight:600;text-decoration:none;">${file.label.startsWith('3D') ? '3D model (STEP)' : 'Drawing (PDF)'}</a>`
+  const link = (file: FileLink) => `<a href="${esc(file.url)}" style="color:${accent};font-weight:600;text-decoration:none;">${esc(file.label)}</a>`
   const thumbnail = (line: CombinedLine) => line.previewCid
     ? `<img src="cid:${esc(line.previewCid)}" width="56" height="42" alt="" style="display:block;width:56px;height:42px;object-fit:contain;border:1px solid ${LINE};border-radius:3px;background:#ffffff;">`
     : `<table role="presentation" cellpadding="0" cellspacing="0" width="56"><tr><td height="42" bgcolor="${PAGE}" style="height:42px;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`

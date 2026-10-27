@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
-import { ArrowRight, LockKeyhole, UserRound } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
 import { useAuth } from '../../state/auth'
 import { BrandLockup } from '../../shared/components/Brand'
 
@@ -14,12 +14,15 @@ export function LoginPage() {
   const signedOut = new URLSearchParams(location.search).has('signed-out')
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   if (status === 'signed-in') return <Navigate to={profile?.workspaces[0]?.path ?? '/admin'} replace />
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    // Hidden again on submit, so a shared screen never keeps showing it after a failed attempt.
+    setShowPassword(false)
     setBusy(true)
     setError('')
     try {
@@ -67,7 +70,10 @@ export function LoginPage() {
           {signedOut && <p role="status" className="mt-5 rounded-xl bg-positive-soft px-4 py-3 text-xs font-semibold text-positive-ink">You have signed out successfully.</p>}
           <form onSubmit={submit} className="mt-9 space-y-5">
             <label className="block text-[11px] font-bold text-ink-soft">Login ID<div className="mt-2 flex items-center gap-3 rounded-xl border border-line bg-input px-4 transition-colors focus-within:border-[var(--focus-line)] focus-within:ring-2 focus-within:ring-accent-soft"><UserRound size={17} className="shrink-0 text-muted" /><input className="w-full min-w-0 bg-transparent py-3.5 text-[13px] text-ink outline-none placeholder:text-muted" autoComplete="username" placeholder="Enter your login ID" value={loginId} onChange={(event) => setLoginId(event.target.value)} required /></div></label>
-            <label className="block text-[11px] font-bold text-ink-soft">Password<div className="mt-2 flex items-center gap-3 rounded-xl border border-line bg-input px-4 transition-colors focus-within:border-[var(--focus-line)] focus-within:ring-2 focus-within:ring-accent-soft"><LockKeyhole size={17} className="shrink-0 text-muted" /><input className="w-full min-w-0 bg-transparent py-3.5 text-[13px] text-ink outline-none placeholder:text-muted" type="password" autoComplete="current-password" placeholder="Enter your password" value={password} onChange={(event) => setPassword(event.target.value)} required /></div></label>
+            {/* aria-labelledby keeps the toggle's label out of the field's name. Visible text is never spell-checked
+                (Edge/Chrome send it to a cloud service) or auto-capitalised; Edge's own reveal eye is hidden. */}
+            <label className="block text-[11px] font-bold text-ink-soft"><span id="login-password-label">Password</span><div className="mt-2 flex items-center gap-3 rounded-xl border border-line bg-input pr-1.5 pl-4 transition-colors focus-within:border-[var(--focus-line)] focus-within:ring-2 focus-within:ring-accent-soft"><LockKeyhole size={17} className="shrink-0 text-muted" /><input id="login-password" aria-labelledby="login-password-label" className="w-full min-w-0 bg-transparent py-3.5 text-[13px] text-ink outline-none placeholder:text-muted [&::-ms-reveal]:hidden" type={showPassword ? 'text' : 'password'} autoComplete="current-password" spellCheck={false} autoCapitalize="none" autoCorrect="off" placeholder="Enter your password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+              <button type="button" aria-controls="login-password" aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'} onMouseDown={(event) => event.preventDefault()} onClick={() => setShowPassword((shown) => !shown)} className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]">{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></label>
             {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-xs leading-relaxed text-danger-ink">{error}</p>}
             <button disabled={busy} className="group flex w-full cursor-pointer items-center justify-between rounded-xl bg-[#0a21c0] px-5 py-4 text-[13px] font-bold text-white shadow-[0_8px_18px_#0a21c030] transition-colors hover:bg-[#071889] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><span>{busy ? 'Signing in…' : 'Sign in to workspace'}</span><ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
           </form>

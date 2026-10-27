@@ -1,5 +1,5 @@
 /** Opaque application keys stay stable across storage adapters and never contain user filenames. */
-export const STORAGE_EXTENSIONS = ['pdf', 'step', 'stp', 'xlsx', 'xls', 'png', 'jpg', 'jpeg', 'json'] as const
+export const STORAGE_EXTENSIONS = ['pdf', 'step', 'stp', 'dxf', 'xlsx', 'xls', 'png', 'jpg', 'jpeg', 'json'] as const
 export type StorageExtension = typeof STORAGE_EXTENSIONS[number]
 
 /** Call after business validation; only a normalized allowlisted suffix enters the storage key. */
@@ -20,5 +20,5 @@ export interface PrivateFileStorage {
 
 export function assertStorageKey(key: string): void {
   // Extensionless keys are retained only for reading existing records.
-  if (!/^(imports|attachments)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.(pdf|step|stp|xlsx|xls|png|jpg|jpeg|json))?$/.test(key)) throw new Error('Invalid private file key.')
+  if (!/^(imports|attachments)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.(pdf|step|stp|dxf|xlsx|xls|png|jpg|jpeg|json))?$/.test(key)) throw new Error('Invalid private file key.')
 }

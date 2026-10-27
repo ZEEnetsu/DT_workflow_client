@@ -2,6 +2,7 @@ import { tw } from '../styles/classes'
 import { useRef, type ReactNode } from 'react'
 import { Lock } from 'lucide-react'
 import { uploadFileIssue } from '../../lib/attachment-upload'
+import { acceptsFile } from '../../lib/storage'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
 import { DropdownMenu } from '../components/Dropdown'
@@ -28,7 +29,9 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   const candidate = sheet.candidateOf(part)
   const applies = column.applies?.(candidate) ?? true
   const lock = applies ? column.lockReason?.(candidate, part) ?? null : null
-  const pending = sheet.isPending(part.id, column.key)
+  const fileColumns = column.fileColumns ?? [column]
+  const pendingColumns = fileColumns.filter((item) => sheet.isPending(part.id, item.key))
+  const pending = pendingColumns.length > 0
   const issue = sheet.issueAt(key)
   // Only cells this role can edit take focus or show the active ring.
   const editable = applies && !lock
@@ -36,7 +39,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   const editing = sheet.editing?.key === key ? sheet.editing : null
   const value = column.get(candidate)
   const display = column.display?.(candidate) ?? (value || <span className={tw('muted-cell')}>—</span>)
-  const title = issue ?? lock ?? (pending ? `Was: ${column.get(part) || '—'}` : undefined)
+  const title = issue ?? lock ?? (pending ? pendingColumns.map((item) => `${item.label} was: ${item.get(part) || '—'}`).join('\n') : undefined)
   const tint = sheet.flash === key ? 'cell-flash' : issue ? 'cell-invalid' : sheet.isSelected(key) && sheet.selectionCount > 1 ? 'cell-selected' : pending ? 'cell-pending' : ''
 
   let content: ReactNode
@@ -83,11 +86,13 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     onDrop={acceptsDrop ? async (event) => {
       event.preventDefault()
       const file = event.dataTransfer.files[0]
-      if (!file || !column.fileType) return
+      if (!file) return
+      const target = column.fileColumns ? fileColumns.find((item) => item.fileType && acceptsFile(item.fileType, file)) : column
+      if (!target?.fileType) { notify('error', `${part.partNo} · ${column.label}: Choose a .step, .stp or .dxf file.`); return }
       // A dropped file passes the same name, size and content checks as an uploaded one.
-      const issue = await uploadFileIssue(column.fileType, file)
-      if (issue) notify('error', `${part.partNo} · ${column.label}: ${issue}`)
-      else sheet.setCell(part.id, column.key, file)
+      const issue = await uploadFileIssue(target.fileType, file)
+      if (issue) notify('error', `${part.partNo} · ${target.label}: ${issue}`)
+      else sheet.setCell(part.id, target.key, file)
     } : undefined}
   >
     {prefix}{content}{suffix}

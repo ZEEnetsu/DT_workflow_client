@@ -45,7 +45,7 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
   registerErrorHandler(app)
 
   await app.register(cookie)
-  await app.register(multipart, { limits: { fileSize: MAX_FILE_BYTES, files: 2 } })
+  await app.register(multipart, { limits: { fileSize: MAX_FILE_BYTES, files: 3 } })
   await app.register(rateLimit, { global: false })
   await app.register(swagger, {
     openapi: {

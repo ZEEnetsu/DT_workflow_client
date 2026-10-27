@@ -8,6 +8,7 @@ import { AttachmentButton, PartPreview } from '../../shared/components/ui'
 const fileKinds = {
   PDF: { field: 'drawing', short: 'PDF', accept: '.pdf,application/pdf' },
   STEP: { field: 'step', short: 'STEP', accept: '.step,.stp' },
+  DXF: { field: 'dxf', short: 'DXF', accept: '.dxf' },
   IMAGE: { field: 'preview', short: 'PNG', accept: '.png,.jpg,.jpeg,image/png,image/jpeg' },
 } as const
 
@@ -21,14 +22,19 @@ export function InlineFileCell({ part, type, pending, onPick }: { part: Part; ty
   // The picture itself fills the preview cell, so its replace control is icon-only.
   const compact = type === 'IMAGE' && hasFile
 
-  return <div className={tw("inline-file-cell")}>
+  const bytes = (value: number) => `${Number((value / 1024).toFixed(1))} KB`
+  const pdfSize = type === 'PDF' && !pending && attachment?.originalBytes !== undefined && attachment.storedBytes !== undefined
+    ? attachment.storedBytes < attachment.originalBytes ? `${bytes(attachment.originalBytes)} → ${bytes(attachment.storedBytes)}` : `${bytes(attachment.storedBytes)} · Original quality preserved`
+    : null
+
+  return <div className={tw("inline-file-cell")} data-file-field={kind.field}>
     <div className={tw("inline-file-actions")}>
       {type === 'IMAGE'
         ? hasFile && <PartPreview part={part} pending={pending} />
         : pending
           ? <span className={tw("pending-file")} title={pending.name}>{pending.name}</span>
-          : attachment && <AttachmentButton attachment={attachment} label={type === 'PDF' ? 'View PDF' : 'View STEP'} />}
-      <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 50 KB' : ''}`}>
+          : attachment && <AttachmentButton attachment={attachment} label={`View ${kind.short}`} />}
+      <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 1 MB' : ''}`}>
         {hasFile ? <RefreshCw size={14} /> : <Upload size={15} />}{compact ? null : hasFile ? 'Replace' : `Upload ${kind.short}`}
       </button>
       <input ref={input} className={tw("sr-only")} type="file" tabIndex={-1} accept={kind.accept} aria-label={`Choose ${kind.short} for ${part.partNo}`} onChange={async (event) => {
@@ -41,6 +47,8 @@ export function InlineFileCell({ part, type, pending, onPick }: { part: Part; ty
         if (!issue) onPick(file)
       }} />
     </div>
+    {type !== 'IMAGE' && <span className="mt-1 block max-w-[240px] whitespace-normal text-[10px] leading-tight text-muted">{type === 'DXF' ? 'Optional · ' : ''}1 MB max{type === 'PDF' ? ' · Optimized on save when safe' : ''}</span>}
+    {pdfSize && <span className="mt-1 block whitespace-normal text-[10px] leading-tight text-muted">{pdfSize}</span>}
     {error && <span role="alert" className={tw("file-cell-error")}>{error}</span>}
   </div>
 }

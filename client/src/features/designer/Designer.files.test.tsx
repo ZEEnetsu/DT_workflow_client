@@ -1,0 +1,209 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DesignerPage } from './Designer'
+import { createSeedState } from '../../data/demo'
+import { DemoProvider, useDemo } from '../../state/store'
+import { AuthProvider, type Profile } from '../../state/auth'
+import type { AppState, Attachment, Part } from '../../domain/types'
+
+const profile: Profile = { user: { id: 'designer', loginId: 'designer', displayName: 'Designer', roles: ['designer'] }, permissions: ['parts:read', 'parts.design:write', 'drawings:download'], workspaces: [{ key: 'designer', label: 'Designer', path: '/designer' }], comingSoon: [] }
+const at = '2026-10-27T06:00:00Z'
+const attachment = (type: Attachment['type'], name: string): Attachment => ({ id: `saved:${name}`, name, type, attachedAt: at })
+const basePart: Part = { id: 'a', revision: 3, machineCode: '5069', kind: 'MFG', partNo: '5069-001-001', partName: 'Precision plate', assemblyName: 'Main frame', material: 'EN8', quantity: 1, priority: 'Normal', hardening: '', surfaceTreatment: '', drawnBy: '', ppc: { route: 'Unassigned' } }
+const stepFile = (name = 'plate.STP') => new File(['ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n'], name)
+const dxfFile = (name = 'plate.DXF') => new File(['0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n'], name)
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+let host: HTMLDivElement, root: Root, context: ReturnType<typeof useDemo>
+function Probe() { context = useDemo(); return <output aria-label="Save status">{context.notice?.text}</output> }
+const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 15)) })
+const button = (label: string, scope: ParentNode = document.body) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim() === label || item.getAttribute('aria-label') === label)!
+const click = async (element: HTMLElement) => { expect(element).toBeTruthy(); await act(async () => element.click()); await flush() }
+const fileInput = (type: string) => host.querySelector<HTMLInputElement>(`input[aria-label="Choose ${type} for ${basePart.partNo}"]`)!
+const pick = async (type: string, file: File) => {
+  const input = fileInput(type)
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 20)) })
+  await flush()
+}
+const cadCell = () => host.querySelector<HTMLTableCellElement>('[data-cell="a::step"]')!
+const drop = async (file: File) => {
+  const event = new Event('drop', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: { files: [file] } })
+  await act(async () => { cadCell().dispatchEvent(event); await new Promise((resolve) => setTimeout(resolve, 20)) })
+  await flush()
+}
+async function render(extra: Partial<Part> = {}, failDxf = false, audit: AppState['audit'] = []) {
+  const seed = createSeedState()
+  const state = { current: { ...seed, parts: [{ ...basePart, ...extra }, { ...basePart, id: 'std', kind: 'STD' as const, partNo: '5069-001-002' }], audit } }
+  let rejectDxf = failDxf
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/workspace') return reply(state.current)
+    if (url.startsWith('/api/parts/a/attachments?')) {
+      const query = new URL(url, 'http://test').searchParams
+      const type = query.get('type') as Attachment['type']
+      if (type === 'DXF' && rejectDxf) { rejectDxf = false; return reply({ error: 'DXF storage temporarily unavailable.' }, 503) }
+      const part = state.current.parts[0]
+      if (Number(query.get('revision')) !== part.revision) return reply({ error: 'Revision conflict.' }, 409)
+      const file = (init!.body as FormData).get('file') as File
+      const saved = attachment(type, file.name)
+      const revision = (part.revision ?? 0) + 1
+      state.current.parts[0] = { ...part, [type === 'STEP' ? 'step' : 'dxf']: saved, revision }
+      return reply({ attachment: saved, revision })
+    }
+    if (url === '/api/parts/batch') {
+      const body = JSON.parse(String(init!.body)) as { parts: Part[] }
+      state.current.parts = state.current.parts.map((part) => body.parts.find((item) => item.id === part.id) ?? part)
+      return reply({ ok: true })
+    }
+    return reply({ error: 'Unavailable in this test.' }, 404)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  await act(async () => root.render(<MemoryRouter initialEntries={['/designer']}><AuthProvider initialProfile={profile}><DemoProvider initialState={state.current} initialReady><DesignerPage /><Probe /></DemoProvider></AuthProvider></MemoryRouter>))
+  await flush()
+  return { state, fetcher }
+}
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  vi.stubGlobal('CSS', { escape: (value: string) => value.replace(/"/g, '\\"') })
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0))
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout)
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host)
+})
+afterEach(async () => {
+  await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals()
+  if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal)
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
+  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+})
+
+describe('Designer PDF and separate CAD attachments', () => {
+  it('stacks STEP then optional DXF in one column, retaining merged and STD table alignment', async () => {
+    await render()
+    const inputs = [...cadCell().querySelectorAll('input[type="file"]')]
+    expect(inputs.map((input) => input.getAttribute('accept'))).toEqual(['.step,.stp', '.dxf'])
+    expect(host.querySelector('[data-cell="a::dxf"]')).toBeNull()
+    expect([...host.querySelectorAll('th')].some((head) => head.textContent === 'Other files')).toBe(true)
+    expect(cadCell().textContent).toContain('Optional · 1 MB max')
+    const headerCount = host.querySelectorAll('th').length
+    expect(host.querySelector('[data-cell="a::partNo"]')!.parentElement!.children.length).toBe(headerCount)
+    await click(button('Merged list 2'))
+    expect(host.querySelectorAll('th').length).toBe(headerCount + 1)
+    expect(host.querySelector('[data-cell="a::partNo"]')!.parentElement!.children.length).toBe(headerCount + 1)
+    expect(host.querySelector('[data-cell="std::step"]')!.textContent).toBe('—')
+    await click(button('STD list 1'))
+    expect(host.querySelector('[data-cell="std::step"]')).toBeNull()
+    expect(host.textContent).not.toContain('Upload DXF')
+  })
+
+  it('keeps picks and undo independent, including long pending DXF names', async () => {
+    await render()
+    const longName = `${'precision-'.repeat(10)}REV_B.DXF`
+    await pick('STEP', stepFile())
+    await pick('DXF', dxfFile(longName))
+    expect(Object.keys(context.drafts.Designer.patches.a)).toEqual(['step', 'dxf'])
+    expect(cadCell().querySelector(`[title="${longName}"]`)?.textContent).toBe(longName)
+    expect(cadCell().title).toContain('DXF file was: —')
+    await click(button('Undo'))
+    expect(Object.keys(context.drafts.Designer.patches.a)).toEqual(['step'])
+    expect(button(`Upload DXF for ${basePart.partNo}`)).toBeTruthy()
+    expect(button(`Replace STEP for ${basePart.partNo}`)).toBeTruthy()
+  })
+
+  it('routes drops by case-insensitive CAD extension and validates the file content', async () => {
+    await render()
+    await drop(dxfFile())
+    expect(context.drafts.Designer.patches.a.dxf).toBeInstanceOf(File)
+    expect(context.drafts.Designer.patches.a.step).toBeUndefined()
+    await drop(stepFile())
+    expect(context.drafts.Designer.patches.a.step).toBeInstanceOf(File)
+    await drop(new File(['not CAD'], 'broken.DXF'))
+    expect(context.notice?.text).toContain('DXF file: This file is not a complete DXF drawing')
+    expect((context.drafts.Designer.patches.a.dxf as File).name).toBe('plate.DXF')
+    await drop(new File(['not CAD'], 'wrong.pdf'))
+    expect(context.notice?.text).toContain('Choose a .step, .stp or .dxf file.')
+  })
+
+  it('shows independent replacement reasons for both files, even when names stay the same', async () => {
+    await render({ step: attachment('STEP', 'plate.STP'), dxf: attachment('DXF', 'plate.DXF') })
+    await pick('STEP', stepFile())
+    await pick('DXF', dxfFile())
+    await click(button('Save (2)'))
+    const dialog = document.querySelector('dialog')!
+    const fields = [...dialog.querySelectorAll('li > b')].map((item) => item.textContent)
+    expect(fields).toEqual(['STEP file', 'DXF file'])
+    expect(dialog.textContent?.match(/Overwrite/g)).toHaveLength(2)
+    expect(dialog.querySelector('[aria-label="Reason for changes"]')).toBeTruthy()
+  })
+
+  it('retains failed DXF only after STEP saves, then retries with the new revision', async () => {
+    const { fetcher, state } = await render({}, true)
+    await pick('STEP', stepFile())
+    await pick('DXF', dxfFile())
+    await click(button('Save (2)'))
+    const submit = async () => { await act(async () => document.querySelector('dialog form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
+    await submit()
+    expect(context.notice?.text).toContain('Saved: STEP file for 5069-001-001')
+    expect(state.current.parts[0].step?.name).toBe('plate.STP')
+    expect(state.current.parts[0].revision).toBe(4)
+    expect(Object.keys(context.drafts.Designer.patches.a)).toEqual(['dxf'])
+    await submit()
+    expect(state.current.parts[0].dxf?.name).toBe('plate.DXF')
+    expect(state.current.parts[0].revision).toBe(5)
+    expect(context.drafts.Designer.patches).toEqual({})
+    const uploads = fetcher.mock.calls.filter(([url]) => url.startsWith('/api/parts/a/attachments?')).map(([url]) => new URL(url, 'http://test').searchParams)
+    expect(uploads.map((query) => [query.get('type'), query.get('revision')])).toEqual([['STEP', '3'], ['DXF', '4'], ['DXF', '4']])
+  })
+
+  it('does not resurrect stored STEP files when undoing the remaining edit after a partial save', async () => {
+    await render({}, true)
+    await act(async () => context.setPatches('Designer', { a: { partName: 'Precision plate revised' } }))
+    await pick('STEP', stepFile())
+    await pick('DXF', dxfFile())
+    await click(button('Save (3)'))
+    const reason = document.querySelector<HTMLTextAreaElement>('dialog textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, 'Corrected part name to match the released drawing')
+      reason.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => document.querySelector('dialog form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await flush()
+    expect(Object.keys(context.drafts.Designer.patches.a)).toEqual(['partName', 'dxf'])
+    await click(button('Close', document.querySelector('dialog')!))
+    await click(button('Undo'))
+    expect(context.drafts.Designer.patches).toEqual({ a: { partName: 'Precision plate revised' } })
+    await click(button('Undo'))
+    expect(context.drafts.Designer.patches).toEqual({})
+    expect(context.state.parts[0].step?.name).toBe('plate.STP')
+    expect(button(`Replace STEP for ${basePart.partNo}`)).toBeTruthy()
+    expect(button(`Upload DXF for ${basePart.partNo}`)).toBeTruthy()
+  })
+
+  it('reveals the shared visible cell and focuses DXF from its own history entry', async () => {
+    await render({}, false, [{ id: 'dxf-event', partId: 'a', actor: 'Designer', role: 'Designer', at, reason: '', changes: [{ field: 'dxf', before: '', after: JSON.stringify(attachment('DXF', 'plate.DXF')) }] }])
+    await pick('DXF', dxfFile())
+    await click(button('Sheet history'))
+    await click([...host.querySelectorAll<HTMLButtonElement>('button[title="Show this cell in the sheet"]')].find((item) => item.textContent?.includes('DXF file'))!)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`Replace DXF for ${basePart.partNo}`)
+    expect(cadCell().contains(document.activeElement)).toBe(true)
+    expect(host.querySelector('[data-cell="a::partNo"]')?.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('shows saved PDF sizes without promising a compression target', async () => {
+    await render({ drawing: { ...attachment('PDF', 'plate.pdf'), originalBytes: 102400, storedBytes: 61440 } })
+    const pdfCell = host.querySelector('[data-cell="a::drawing"]')!
+    expect(pdfCell.textContent).toContain('100 KB → 60 KB')
+    expect(pdfCell.textContent).toContain('1 MB max · Optimized on save when safe')
+    expect(pdfCell.textContent).not.toContain('50 KB')
+    await pick('PDF', new File(['not a PDF'], 'drawing.pdf'))
+    expect(pdfCell.querySelector('[role="alert"]')?.textContent).toContain('This file is not a PDF')
+    expect(context.drafts.Designer.patches).toEqual({})
+  })
+})

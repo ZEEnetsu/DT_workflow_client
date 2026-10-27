@@ -91,7 +91,7 @@ describe('Director part journey sheet', () => {
     const fetcher = await open()
     expect(fetcher).toHaveBeenCalledWith('/api/projects/5069/journey', expect.anything())
     expect(host.querySelector('h1')?.textContent).toBe('Bolt Press')
-    expect(host.textContent).toContain('DIRECTOR / 5069 · #1')
+    expect(host.textContent).toContain('Director / 5069 · #1')
     expect(host.querySelector('a[href="/director/projects/5069"]')?.textContent).toBe('Project')
     expect([...host.querySelectorAll('th')].map((cell) => cell.firstElementChild?.textContent ?? cell.textContent)).toEqual([
       'Part no.', 'Preview', 'Part name', 'Material', 'Qty', 'Batch qty', 'Imported', 'Drawing', 'RFQ sent', 'Vendor chosen', 'PO sent', 'Received', 'Quality OK', 'Assembled',

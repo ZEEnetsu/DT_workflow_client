@@ -32,6 +32,7 @@
     "@googleapis/drive": "^26.0.1",
     "@googleapis/gmail": "^22.0.1",
     "@hyzyla/pdfium": "2.1.13",
+    "@neslinesli93/qpdf-wasm": "0.3.0",
     "@node-rs/argon2": "^2.2.1",
     "cloudinary": "2.10.0",
     "drizzle-orm": "^0.45.3",

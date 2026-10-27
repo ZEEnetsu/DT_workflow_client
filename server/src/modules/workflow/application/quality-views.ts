@@ -12,7 +12,7 @@ import type { AttachmentRecord, MachineRecord, PartRecord, WorkflowState } from 
  * lot or an attachment, so prices, PO numbers, quotes, emails, machinists and Drive IDs cannot leak.
  */
 
-export interface AttachmentRef { id: string; name: string; type: 'PDF' | 'STEP' | 'IMAGE'; attachedAt: string }
+export interface AttachmentRef { id: string; name: string; type: 'PDF' | 'STEP' | 'DXF' | 'IMAGE'; attachedAt: string }
 export interface QualityFindingView { defects: DefectCategory[]; remark: string; photos: AttachmentRef[] }
 export interface QualityVerdictView { counts: { ok: number; rework: number; reject: number }; findings: { rework?: QualityFindingView; reject?: QualityFindingView }; at: string; by: string }
 export interface QualityBoardLot {

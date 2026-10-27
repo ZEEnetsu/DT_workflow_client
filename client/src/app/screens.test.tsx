@@ -107,9 +107,10 @@ describe('role routes and visible controls', () => {
     const ppc = renderRoute('/ppc')
     expect(designer).toContain('Upload MFG list')
     expect(designer).toContain('Drawing PDF')
-    expect(designer).toContain('STEP file')
+    expect(designer).toContain('Other files')
     expect(designer).toContain('Upload PDF for 5069-001-003')
     expect(designer).toContain('Upload STEP for 5069-001-001')
+    expect(designer).toContain('Upload DXF for 5069-001-001')
     expect(designer).toContain('5069-001')
     expect(designer).toContain('Change batch')
     expect(ppc).toContain('View PDF')
@@ -206,7 +207,7 @@ describe('role routes and visible controls', () => {
       : part
     const state = { ...seed, parts: seed.parts.map(sent('mfg-05', '2026-10-05', 'Ordered')).map(sent('mfg-04', '2099-01-20', 'Ordered')) }
     const page = renderRoute('/ppc/receiving?part=mfg-05', profile, state)
-    expect(page).toContain('PPC / RECEIVE / 5069')
+    expect(page).toContain('PPC / Receive / 5069')
     expect(page).toContain('PO-26-00011')
     expect(page).toContain('Meridian Toolcraft')
     expect(page).toContain('0 of 2 received')

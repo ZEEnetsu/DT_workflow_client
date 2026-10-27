@@ -11,7 +11,7 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { FILE_EXTENSIONS } from '../../../shared/domain/file-checks.js'
 import { fileNameIssue } from '../../../shared/domain/input-rules.js'
 import { isOrderKey, modelCodeOf, ORDER_KEY } from '../../../shared/domain/orders.js'
-import { checkUpload, MAX_DRAWING_BYTES, readAttachment } from '../../../shared/http/attachment-upload.js'
+import { MAX_CAD_BYTES, MAX_DRAWING_BYTES, prepareAttachment, readAttachment } from '../../../shared/http/attachment-upload.js'
 import { storageExtension } from '../../../shared/storage/ports.js'
 import { requireAny, requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { HEADERS, MAX_PICTURE_BYTES, MAX_WORKBOOK_BYTES, PREVIEW_HEADER, parseWorkbook, type Kind } from '../application/import-workbook.js'
@@ -38,7 +38,7 @@ const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 const modelCodeOfParam = (value: unknown) => isOrderKey(value) ? modelCodeOf(value) : (() => { throw new DomainError('invalid', 'Model code must contain four digits.') })()
 /** A model the Designer works on: it has an order that is published (Active or Completed). */
 const publishedModel = (state: WorkflowState, code: string) => !!modelOf(state, code) && ordersOf(state, code).some((order) => order.status !== 'Draft')
-const legacyAttachment = z.object({ id: z.string().max(120), name: z.string().max(255), type: z.enum(['PDF', 'STEP', 'IMAGE']), attachedAt: z.string().max(40), driveFileId: z.string().max(255).optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() })
+const legacyAttachment = z.object({ id: z.string().max(120), name: z.string().max(255), type: z.enum(['PDF', 'STEP', 'DXF', 'IMAGE']), attachedAt: z.string().max(40), driveFileId: z.string().max(255).optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), originalBytes: z.number().int().nonnegative().optional(), storedBytes: z.number().int().nonnegative().optional() })
 const legacyPart = z.object({
   id: z.string().min(1).max(120), machineCode: z.string().regex(ORDER_KEY), kind: z.enum(['MFG', 'STD']),
   partNo: z.string().max(40), partName: z.string().max(250), assemblyName: z.string().max(250),
@@ -47,7 +47,7 @@ const legacyPart = z.object({
   // PPC's priority for this order only (absent: the Designer's).
   batchPriority: z.preprocess((value) => typeof value === 'string' ? priorityOf(value) ?? value : value, z.enum(['Urgent', 'High', 'Normal'])).optional(),
   material: z.string().max(250), hardening: z.string().max(250), surfaceTreatment: z.string().max(250), drawnBy: z.string().max(250),
-  drawing: legacyAttachment.optional(), step: legacyAttachment.optional(), preview: legacyAttachment.optional(), ppc: z.record(z.string(), z.unknown()), revision: z.number().int().nonnegative().optional(),
+  drawing: legacyAttachment.optional(), step: legacyAttachment.optional(), dxf: legacyAttachment.optional(), preview: legacyAttachment.optional(), ppc: z.record(z.string(), z.unknown()), revision: z.number().int().nonnegative().optional(),
 })
 const legacyPayload = z.object({
   parts: z.array(legacyPart).min(1).max(500),
@@ -55,23 +55,23 @@ const legacyPayload = z.object({
   vendors: z.array(z.object({ code: z.string().max(40), name: z.string().max(160), email: z.email(), phone: z.string().max(80), gstNumber: z.string().max(40), city: z.string().max(120), address: z.string().max(500) })).max(500),
   audit: z.array(z.object({ id: z.string().max(120), batchId: z.string().max(120).optional(), partId: z.string().max(120), actor: z.string().max(120), role: z.enum(['Designer', 'PPC', 'System']), at: z.string().max(40), reason: z.string().max(1000), changes: z.array(z.object({ field: z.string().max(120), before: z.string().max(2000), after: z.string().max(2000), note: z.string().max(1000).optional() })).max(50) })).max(5000),
 })
-const MAX_ATTACHMENT_BYTES = MAX_DRAWING_BYTES
 const attachmentRules = {
-  PDF: { field: 'drawing', limit: MAX_ATTACHMENT_BYTES },
-  STEP: { field: 'step', limit: MAX_ATTACHMENT_BYTES },
+  PDF: { field: 'drawing', limit: MAX_DRAWING_BYTES },
+  STEP: { field: 'step', limit: MAX_CAD_BYTES },
+  DXF: { field: 'dxf', limit: MAX_CAD_BYTES },
   IMAGE: { field: 'preview', limit: MAX_PICTURE_BYTES },
 } as const
 const attachmentQuery = z.object({
-  type: z.enum(['PDF', 'STEP', 'IMAGE'], 'Choose PDF, STEP or IMAGE.'),
+  type: z.enum(['PDF', 'STEP', 'DXF', 'IMAGE'], 'Choose PDF, STEP, DXF or IMAGE.'),
   reason: z.string('Reason must be text.').max(2000, 'Reason can be at most 500 characters.').default(''),
   revision: z.string('A current part revision is required.').regex(/^\d{1,9}$/, 'A current part revision is required.'),
 }).strict()
 const importPreviewQuery = z.object({ kind: z.enum(['MFG', 'STD'], 'Choose MFG or STD.') }).strict()
 const importCommitPayload = z.object({ reason: z.string('Reason must be text.').max(2000, 'Reason can be at most 500 characters.').default('') }).strict()
-const fileOf = (part: PartRecord, id: string) => [part.drawing, part.step, part.preview].find((file) => file?.id === id)
+const fileOf = (part: PartRecord, id: string) => [part.drawing, part.step, part.dxf, part.preview].find((file) => file?.id === id)
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 /** History shows file names for file fields rather than stored attachment records. */
-const historyValue = (field: string, value: unknown) => ['drawing', 'step', 'preview'].includes(field) ? (value as AttachmentRecord | undefined)?.name ?? null : value
+const historyValue = (field: string, value: unknown) => ['drawing', 'step', 'dxf', 'preview'].includes(field) ? (value as AttachmentRecord | undefined)?.name ?? null : value
 const batchSavePayload = z.object({ sheet: z.enum(['Designer', 'PPC', 'Quotation']), parts: z.array(legacyPart).min(1).max(500), reason: z.string().trim().max(1000).default('') }).strict()
 const cancelRequestPayload = z.object({ reason: z.string().max(2000), revision: z.number().int().nonnegative() }).strict()
 /** PPC sees inspection progress with its server-computed piece ledger; the Designer never sees quality data. */
@@ -163,7 +163,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     if (nameProblem) throw new DomainError('invalid', nameProblem)
     const filename = upload.filename.normalize('NFC').trim()
     const buffer = await readAttachment(upload, rule.limit)
-    checkUpload(type, filename, buffer)
+    const prepared = await prepareAttachment(type, filename, buffer)
     return withLockedState(pool, async (state, _, client) => {
       // Files belong to the model's part and reach every open order of the model.
       const before = (state.designParts ?? []).find((part) => part.id === id)
@@ -172,9 +172,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       if (type !== 'IMAGE' && before.kind !== 'MFG') throw new DomainError('invalid', 'Only MFG parts accept drawings.')
       if (before.revision !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
       if (before[rule.field] && !reason) throw new DomainError('invalid', 'Enter a reason before replacing this file.')
-      const key = await putPrivate(buffer, 'attachments', storageExtension(filename))
+      const key = await putPrivate(prepared.data, 'attachments', storageExtension(filename))
       const at = new Date().toISOString()
-      const attachment: AttachmentRecord = { id: key.split('/')[1], name: filename, type, attachedAt: at, ...(type === 'IMAGE' ? { sha256: sha256(buffer) } : {}) }
+      const attachment: AttachmentRecord = { id: key.split('/')[1], name: filename, type, attachedAt: at, ...(type === 'IMAGE' ? { sha256: sha256(buffer) } : {}), ...(prepared.originalBytes !== undefined ? { originalBytes: prepared.originalBytes, storedBytes: prepared.storedBytes } : {}) }
       const field = rule.field
       const after = { ...before, [field]: attachment, revision: before.revision + 1 }
       const applied = applyDesignChanges(state, [{ before, after }], at)
@@ -259,8 +259,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const { id, name } = request.params as { id: string; name: string }
     if (!/^preview-[0-9a-f-]{36}$/.test(id)) throw new DomainError('not_found', 'Preview file not found.')
     const { state } = await readState(pool)
-    const part = state.parts.find((item) => [item.drawing, item.step].some((file) => file?.driveFileId === id))
-    const file = [part?.drawing, part?.step].find((item) => item?.driveFileId === id)
+    const part = state.parts.find((item) => [item.drawing, item.step, item.dxf].some((file) => file?.driveFileId === id))
+    const file = [part?.drawing, part?.step, part?.dxf].find((item) => item?.driveFileId === id)
     if (!part || !file || (file.name.replace(/[^\w.\- ]+/g, '_') !== name)) throw new DomainError('not_found', 'Preview file not found.')
     const auth = requireAuth(request)
     if (!auth.permissions.includes('parts.design:write') && (part.kind !== 'MFG' || !part.drawing)) throw new DomainError('forbidden', 'Preview file is not available.')
@@ -349,7 +349,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     await pool.query('insert into workflow_imports(id,machine_code,kind,actor_id,filename,sha256,source_key,rows,preview,state_version,status,created_at,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)', [id, modelCode, kind, auth.userId, filename, parsed.sha256, sourceKey, JSON.stringify(parsed.rows.map(({ row, part }) => ({ row, part }))), JSON.stringify({ rows: preview, designRevision: designRevision(state, modelCode) }), version, 'preview', now, new Date(now.getTime() + 30 * 60_000)])
     const requiresReason = parsed.rows.some(({ part }, index) => {
       const match = matches[index]
-      return match && partCorrections(asPart(match), { ...asPart(match), ...part, ppc: { route: 'Unassigned' }, drawing: match.drawing, step: match.step, preview: part.preview ?? match.preview }).length > 0
+      return match && partCorrections(asPart(match), { ...asPart(match), ...part, ppc: { route: 'Unassigned' }, drawing: match.drawing, step: match.step, dxf: match.dxf, preview: part.preview ?? match.preview }).length > 0
     })
     return { id, issues: [], preview, requiresReason, summary: { add: preview.filter((item) => item.action === 'add').length, update: preview.filter((item) => item.changes.length).length, unchanged: preview.filter((item) => item.action === 'update' && !item.changes.length).length, previews: preview.filter((item) => item.picture).length } }
   })
@@ -412,21 +412,23 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const auth = requireAuth(request)
     if (!request.isMultipart()) throw new DomainError('invalid', 'Send selected records and files as multipart data.')
     let payload: { parts?: PartRecord[]; machines?: { code: string; name: string; status: 'Active' | 'Completed' }[]; vendors?: Record<string, unknown>[]; audit?: Record<string, unknown>[] } | null = null
-    const files: Record<string, { id: string; name: string; type: 'PDF' | 'STEP' }> = {}
-    for await (const item of request.parts({ limits: { files: 100, fileSize: MAX_DRAWING_BYTES, fields: 1, fieldSize: 10 * 1024 * 1024 } })) {
+    const files: Record<string, Omit<AttachmentRecord, 'attachedAt'>> = {}
+    for await (const item of request.parts({ limits: { files: 100, fileSize: Math.max(MAX_DRAWING_BYTES, MAX_CAD_BYTES), fields: 1, fieldSize: 10 * 1024 * 1024 } })) {
       if (item.type === 'field') {
         if (item.fieldname !== 'payload' || typeof item.value !== 'string') throw new DomainError('invalid', 'Invalid migration payload.')
         try { payload = JSON.parse(item.value) } catch { throw new DomainError('invalid', 'Migration payload is not valid JSON.') }
       } else {
-        const match = /^file:([^:]+):(PDF|STEP)$/.exec(item.fieldname)
+        const match = /^file:([^:]+):(PDF|STEP|DXF)$/.exec(item.fieldname)
         if (!match) throw new DomainError('invalid', 'Unexpected migration file field.')
         const partId = match[1]
-        const type = match[2] as 'PDF' | 'STEP'
+        const type = match[2] as 'PDF' | 'STEP' | 'DXF'
         if (files[`${partId}:${type}`]) throw new DomainError('invalid', 'Duplicate migration attachment.')
-        const data = await readAttachment(item)
-        try { checkUpload(type, item.filename, data) } catch (error) { throw new DomainError('invalid', `${partId}: ${error instanceof Error ? error.message : `Invalid ${type} file.`}`) }
-        const key = await putPrivate(data, 'attachments', type === 'PDF' ? 'pdf' : /\.stp$/i.test(item.filename) ? 'stp' : 'step')
-        files[`${partId}:${type}`] = { id: key.split('/')[1], name: item.filename, type }
+        const data = await readAttachment(item, type === 'PDF' ? MAX_DRAWING_BYTES : MAX_CAD_BYTES)
+        const filename = item.filename.normalize('NFC').trim()
+        let prepared: Awaited<ReturnType<typeof prepareAttachment>>
+        try { prepared = await prepareAttachment(type, filename, data) } catch (error) { throw new DomainError('invalid', `${partId}: ${error instanceof Error ? error.message : `Invalid ${type} file.`}`) }
+        const key = await putPrivate(prepared.data, 'attachments', storageExtension(filename))
+        files[`${partId}:${type}`] = { id: key.split('/')[1], name: filename, type, ...(prepared.originalBytes !== undefined ? { originalBytes: prepared.originalBytes, storedBytes: prepared.storedBytes } : {}) }
       }
     }
     const verified = legacyPayload.safeParse(payload)
@@ -443,8 +445,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       if (seen.has(key)) issues.push(`Duplicate selected part ${part.partNo}.`)
       seen.add(key)
       if (state.parts.some((existing) => existing.machineCode === part.machineCode && existing.partNo === part.partNo)) issues.push(`${part.partNo} already exists on the server.`)
-      for (const type of ['PDF', 'STEP'] as const) {
-        const attachment = type === 'PDF' ? part.drawing : part.step
+      for (const type of ['PDF', 'STEP', 'DXF'] as const) {
+        const attachment = type === 'PDF' ? part.drawing : type === 'STEP' ? part.step : part.dxf
+        if ((attachment || files[`${part.id}:${type}`]) && part.kind !== 'MFG') issues.push(`${part.partNo}: Only MFG parts accept drawings and CAD files.`)
         if (attachment && !files[`${part.id}:${type}`]) issues.push(`${part.partNo}: ${type} file could not be read from this browser.`)
       }
     }
@@ -462,7 +465,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const reason = text((request.body as { reason?: string })?.reason)
     if (!reason) throw new DomainError('invalid', 'Enter a reason for this migration.')
     return withLockedState(pool, async (state, version, client) => {
-      const query = await client.query<{ actor_id: string; rows: { parts: PartRecord[]; machines: { code: string; name: string; status: 'Active' | 'Completed' }[]; vendors: Record<string, unknown>[]; audit: Record<string, unknown>[]; files: Record<string, { id: string; name: string; type: 'PDF' | 'STEP' }> }; state_version: number; status: string; expires_at: Date }>('select * from workflow_imports where id=$1 and kind=$2 for update', [id, 'LEGACY'])
+      const query = await client.query<{ actor_id: string; rows: { parts: PartRecord[]; machines: { code: string; name: string; status: 'Active' | 'Completed' }[]; vendors: Record<string, unknown>[]; audit: Record<string, unknown>[]; files: Record<string, Omit<AttachmentRecord, 'attachedAt'>> }; state_version: number; status: string; expires_at: Date }>('select * from workflow_imports where id=$1 and kind=$2 for update', [id, 'LEGACY'])
       const batch = query.rows[0]
       if (!batch) throw new DomainError('not_found', 'Migration preview not found.')
       if (batch.actor_id !== auth.userId) throw new DomainError('forbidden', 'Only the reviewing Admin may commit this migration.')
@@ -470,7 +473,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       const selected = batch.rows.parts.map((part) => {
         const drawing = batch.rows.files[`${part.id}:PDF`]
         const step = batch.rows.files[`${part.id}:STEP`]
-        return { ...part, id: randomUUID(), revision: 1, drawing: drawing ? { ...drawing, attachedAt: new Date().toISOString() } : undefined, step: step ? { ...step, attachedAt: new Date().toISOString() } : undefined }
+        const dxf = batch.rows.files[`${part.id}:DXF`]
+        return { ...part, id: randomUUID(), revision: 1, drawing: drawing ? { ...drawing, attachedAt: new Date().toISOString() } : undefined, step: step ? { ...step, attachedAt: new Date().toISOString() } : undefined, dxf: dxf ? { ...dxf, attachedAt: new Date().toISOString() } : undefined }
       })
       const legacyAudit = batch.rows.audit.map((event) => ({ ...event, id: randomUUID(), legacy: true, verified: false, source: 'browser-local', partId: selected[batch.rows.parts.findIndex((part) => part.id === event.partId)]?.id ?? null }))
       const vendors = [...state.vendors]

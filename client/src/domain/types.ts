@@ -36,12 +36,15 @@ export interface Attachment {
   id: string
   name: string
   /** IMAGE is the part preview picture (PNG or JPEG). */
-  type: 'PDF' | 'STEP' | 'IMAGE'
+  type: 'PDF' | 'STEP' | 'DXF' | 'IMAGE'
   attachedAt: string
   /** Google Drive (or preview store) copy, so the file is uploaded only once. */
   driveFileId?: string
   /** Picture content hash; re-importing the same picture leaves the preview unchanged. */
   sha256?: string
+  /** Original upload and the one stored version; PDF optimization may leave both equal. */
+  originalBytes?: number
+  storedBytes?: number
 }
 
 export interface Quote {
@@ -226,6 +229,7 @@ export interface Part {
   drawnBy: string
   drawing?: Attachment
   step?: Attachment
+  dxf?: Attachment
   /** Part picture, normally imported with the workbook row (the SolidWorks thumbnail). */
   preview?: Attachment
   ppc: PpcFlow
@@ -398,7 +402,7 @@ export interface MailSendResult {
 export interface MailResponse {
   mode: 'google' | 'preview' | 'simulated'
   redirectedTo?: string | null
-  links: { drawing: { fileId: string; url: string }; step?: { fileId: string; url: string } }
+  links: { drawing: { fileId: string; url: string }; step?: { fileId: string; url: string }; dxf?: { fileId: string; url: string } }
   results: MailSendResult[]
   /** Set for purchase orders: the sequential PO number (PO-26-00001). */
   poNumber?: string

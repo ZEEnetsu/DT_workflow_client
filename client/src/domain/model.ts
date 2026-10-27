@@ -36,6 +36,7 @@ function trackedFields(part: Part): Record<string, unknown> {
     'Drawn by': part.drawnBy,
     'PDF drawing': part.drawing?.name,
     'STEP file': part.step?.name,
+    'DXF file': part.dxf?.name,
     'Part preview': part.preview?.name,
     'Route': part.ppc.route,
     'Sourcing': part.ppc.route === 'Vendor' ? vendor?.sourcing === 'Direct' ? 'Direct order' : 'RFQ' : undefined,
@@ -64,7 +65,7 @@ export function changesBetween(before: Part, after: Part): Change[] {
   const b = trackedFields(after)
   const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])]
   const replaced = new Set<string>()
-  for (const [key, label] of [['drawing', 'PDF drawing'], ['step', 'STEP file'], ['preview', 'Part preview']] as const) {
+  for (const [key, label] of [['drawing', 'PDF drawing'], ['step', 'STEP file'], ['dxf', 'DXF file'], ['preview', 'Part preview']] as const) {
     if (before[key]?.id !== after[key]?.id) replaced.add(label)
   }
   const display = (field: string, value: unknown) => /^Quote .+ price$/.test(field) && !blank(value) ? `₹${value}` : clean(value)
@@ -94,7 +95,7 @@ const systemDefaults: Record<string, string> = {
  */
 export function requiresReason({ field, before, after, beforeEmpty, planned }: Change): boolean {
   if (planned) return false
-  if (['PDF drawing', 'STEP file', 'Part preview'].includes(field)) return !(beforeEmpty ?? before === '—')
+  if (['PDF drawing', 'STEP file', 'DXF file', 'Part preview'].includes(field)) return !(beforeEmpty ?? before === '—')
   if (beforeEmpty ?? before === '—') return false
   if (before === after && beforeEmpty === undefined) return false
   if (field === 'Raw material status') return !(materialSteps.indexOf(before) >= 0 && materialSteps.indexOf(after) > materialSteps.indexOf(before))
@@ -244,7 +245,7 @@ function guardEdit(before: Part, candidate: Part, user: DemoUser) {
   }
   if (user.role === 'PPC') {
     // The Drive copy id is mail bookkeeping, not a Designer edit.
-    const design = (part: Part) => ({ ...part, ppc: undefined, drawing: part.drawing && { ...part.drawing, driveFileId: undefined }, step: part.step && { ...part.step, driveFileId: undefined } })
+    const design = (part: Part) => ({ ...part, ppc: undefined, drawing: part.drawing && { ...part.drawing, driveFileId: undefined }, step: part.step && { ...part.step, driveFileId: undefined }, dxf: part.dxf && { ...part.dxf, driveFileId: undefined } })
     const oldDesign = design(before)
     const newDesign = design(candidate)
     if (JSON.stringify(oldDesign) !== JSON.stringify(newDesign)) throw new Error('PPC cannot edit Designer fields or files.')
@@ -400,6 +401,7 @@ function withDriveIds(part: Part, links: MailResponse['links']): Part {
     ...part,
     drawing: part.drawing && { ...part.drawing, driveFileId: links.drawing.fileId },
     step: part.step && links.step ? { ...part.step, driveFileId: links.step.fileId } : part.step,
+    dxf: part.dxf && links.dxf ? { ...part.dxf, driveFileId: links.dxf.fileId } : part.dxf,
   }
 }
 
@@ -407,9 +409,9 @@ function emailRecord(part: Part, kind: EmailLog['kind'], result: MailSendResult,
   return {
     id: result.messageId || id(), partId: part.id, vendorCode: result.vendorCode, kind,
     subject: result.subject, body: result.text,
-    attachmentNames: [part.drawing?.name, part.step?.name].filter((name): name is string => !!name),
+    attachmentNames: [part.drawing?.name, ...(kind === 'ORDER' ? [part.step?.name, part.dxf?.name] : [])].filter((name): name is string => !!name),
     actor, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode,
-    links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : [])],
+    links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(kind === 'ORDER' && response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : []), ...(kind === 'ORDER' && response.links.dxf ? [{ label: 'CAD drawing (DXF)', url: response.links.dxf.url }] : [])],
   }
 }
 

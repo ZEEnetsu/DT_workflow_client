@@ -28,6 +28,7 @@ export function designerFilterFields(view: ListView): FilterField<Part>[] {
     { key: 'drawnBy', label: 'Drawn by', values: (part) => mfg(part, part.drawnBy), hidden: stdOnly },
     { key: 'drawing', label: 'Drawing PDF', values: (part) => mfg(part, attached(part.drawing)), order: ['Attached', 'Missing'], hidden: stdOnly },
     { key: 'step', label: 'STEP file', values: (part) => mfg(part, attached(part.step)), order: ['Attached', 'Missing'], hidden: stdOnly },
+    { key: 'dxf', label: 'DXF file', values: (part) => mfg(part, attached(part.dxf)), order: ['Attached', 'Missing'], hidden: stdOnly },
     { key: 'preview', label: 'Preview', values: (part) => attached(part.preview), order: ['Attached', 'Missing'] },
   ]
 }

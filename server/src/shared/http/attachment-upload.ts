@@ -2,9 +2,12 @@ import { constants, inflateSync } from 'node:zlib'
 import type { MultipartFile } from '@fastify/multipart'
 import { DomainError } from '../domain/errors.js'
 import { uploadIssue, type FileKind } from '../domain/file-checks.js'
+import { preparePdf } from '../files/pdf-optimization.js'
 
-export const MAX_DRAWING_BYTES = 50 * 1024
-export const DRAWING_SIZE_ERROR = 'PDF and STEP files must be 50 KB (51,200 bytes) or smaller.'
+export const MAX_DRAWING_BYTES = 1024 * 1024
+export const MAX_CAD_BYTES = 1024 * 1024
+export const PDF_TARGET_BYTES = 50 * 1024
+export const DRAWING_SIZE_ERROR = 'PDF, STEP and DXF files must be 1 MB (1,048,576 bytes) or smaller.'
 /** How much a drawing's compressed object streams may expand to while they are checked. */
 const MAX_INFLATED_BYTES = 16 * 1024 * 1024
 
@@ -36,4 +39,16 @@ export function checkUpload(kind: FileKind, name: string, data: Buffer) {
   }
   const issue = uploadIssue(kind, name, data, inflate)
   if (issue) throw new DomainError('invalid', issue)
+}
+
+/** All upload paths prepare bytes before any private or mail-provider storage is written. */
+export async function prepareAttachment(kind: FileKind, name: string, data: Buffer): Promise<{ data: Buffer; originalBytes?: number; storedBytes?: number }> {
+  const limit = kind === 'IMAGE' ? 5 * 1024 * 1024 : kind === 'PDF' ? MAX_DRAWING_BYTES : MAX_CAD_BYTES
+  if (data.length > limit) throw new DomainError('invalid', kind === 'IMAGE' ? 'File must be 5 MiB or smaller.' : `${kind} files must be 1 MB (1,048,576 bytes) or smaller.`)
+  if (!data.length) throw new DomainError('invalid', 'Choose a non-empty file.')
+  checkUpload(kind, name, data)
+  if (kind !== 'PDF') return { data }
+  const prepared = await preparePdf(data)
+  try { checkUpload('PDF', name, prepared.data) } catch { return { data, originalBytes: data.length, storedBytes: data.length } }
+  return prepared
 }

@@ -65,7 +65,7 @@ export function DesignerPage() {
   const selected = state.parts.find((part) => part.id === selectedId && part.machineCode === machineCode)
   const mfg = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG')
   const groups = groupPartsByAssembly(visible)
-  const columns = kind === 'STD' ? stdColumns : designerColumns
+  const columns = (kind === 'STD' ? stdColumns : designerColumns).filter((column) => !column.visibleColumnKey)
   const sheet = useSheet({ sheet: 'Designer', user: demoUsers.designer, rows: groups.flatMap((group) => group.parts), columns, allColumns: designerColumns, validate: designSheetIssues })
   const [partNoColumn, previewColumn, ...dataColumns] = columns
   // Part no., Preview, the merged list's Type, the data columns, then Action.
@@ -138,13 +138,13 @@ export function DesignerPage() {
       />
       <ScrollableTable>
         <table className={tw(`data-table designer-table ${kind === 'MERGED' ? 'designer-table-merged' : kind === 'STD' ? 'designer-table-std' : ''}`)} {...sheet.tableProps}>
-          <thead><tr><SheetHeader sheet={sheet} column={partNoColumn} className="sticky-col sticky-head" /><SheetHeader sheet={sheet} column={previewColumn} />{kind === 'MERGED' && <th>Type</th>}{dataColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} />)}<th className={tw("action-col")}>Action</th></tr></thead>
+          <thead><tr><SheetHeader sheet={sheet} column={partNoColumn} className="sticky-col sticky-head" /><SheetHeader sheet={sheet} column={previewColumn} />{kind === 'MERGED' && <th>Type</th>}{dataColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} className={column.fileColumns ? 'other-files-col' : undefined} />)}<th className={tw("action-col")}>Action</th></tr></thead>
           <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={columnCount}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => <tr className={tw(`part-row ${selectedId === part.id ? 'selected-row' : ''}`)} data-selected={selectedId === part.id ? 'true' : 'false'} key={part.id}>
             <SheetCell sheet={sheet} part={part} column={partNoColumn} className="sticky-col sticky-body" suffix={<RowButton part={part} open={selectedId === part.id} onToggle={toggleRow} mobile />} />
             {[previewColumn, ...dataColumns].map((column, index) => <Fragment key={column.key}>
               {index === 1 && kind === 'MERGED' && <td><span className={tw(`type-badge type-${part.kind.toLowerCase()}`)}>{part.kind}</span></td>}
-              <SheetCell sheet={sheet} part={part} column={column}>
-                {column.fileType && <InlineFileCell part={part} type={column.fileType} pending={fileValue(sheet.pendingValue(part.id, column.key))} onPick={(file) => sheet.setCell(part.id, column.key, file)} />}
+              <SheetCell sheet={sheet} part={part} column={column} className={column.fileColumns ? 'other-files-col' : undefined}>
+                {column.fileType && <div className={column.fileColumns ? tw('other-files-stack') : undefined}>{(column.fileColumns ?? [column]).map((fileColumn) => <InlineFileCell key={fileColumn.key} part={part} type={fileColumn.fileType!} pending={fileValue(sheet.pendingValue(part.id, fileColumn.key))} onPick={(file) => sheet.setCell(part.id, fileColumn.key, file)} />)}</div>}
               </SheetCell>
             </Fragment>)}
             <td className={tw("action-col")}><RowButton part={part} open={selectedId === part.id} onToggle={toggleRow} /></td>

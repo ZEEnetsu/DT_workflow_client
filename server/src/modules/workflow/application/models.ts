@@ -6,7 +6,7 @@ import type { AttachmentRecord, DesignPart, MachineRecord, ModelRecord, PartReco
 
 /** Design fields an order's copy takes from its model part. Files are compared without Drive ids. */
 export const DESIGN_TEXT_FIELDS = ['partNo', 'partName', 'assemblyName', 'priority', 'quantity', 'material', 'hardening', 'surfaceTreatment', 'drawnBy'] as const
-export const DESIGN_FILE_FIELDS = ['drawing', 'step', 'preview'] as const
+export const DESIGN_FILE_FIELDS = ['drawing', 'step', 'dxf', 'preview'] as const
 
 /** The priority an order's copy works to: PPC's for that order, else the Designer's. */
 export const partPriority = (part: Pick<PartRecord, 'priority' | 'batchPriority'>) => part.batchPriority ?? part.priority
@@ -40,7 +40,7 @@ export const openOrdersOf = (state: WorkflowState, modelCode: string) => ordersO
 export const designPartsOf = (state: WorkflowState, modelCode: string) => (state.designParts ?? []).filter((part) => part.modelCode === modelCode)
 
 const withoutDrive = ({ driveFileId: _drive, ...file }: AttachmentRecord): AttachmentRecord => file
-const fileKey = (file?: AttachmentRecord) => file ? JSON.stringify([file.id, file.name, file.type, file.attachedAt, file.sha256 ?? null]) : ''
+const fileKey = (file?: AttachmentRecord) => file ? JSON.stringify([file.id, file.name, file.type, file.attachedAt, file.sha256 ?? null, file.originalBytes ?? null, file.storedBytes ?? null]) : ''
 
 /** The model part of an existing copy: design fields only, no Drive ids. */
 export function designFrom(part: PartRecord, modelCode: string, id = part.id): DesignPart {

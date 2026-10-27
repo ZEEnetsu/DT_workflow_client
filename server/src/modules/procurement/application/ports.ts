@@ -21,6 +21,9 @@ export interface Mailer {
 export interface StoredFile {
   fileId: string
   url: string
+  /** Server-measured sizes for a newly uploaded PDF; absent on existing file references. */
+  originalBytes?: number
+  storedBytes?: number
 }
 
 export interface FileInput {

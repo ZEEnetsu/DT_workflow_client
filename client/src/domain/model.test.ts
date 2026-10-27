@@ -23,6 +23,19 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new 
 afterEach(() => { vi.useRealTimers() })
 
 describe('Designer to PPC handoff', () => {
+  it('tracks DXF independently, requires a reason for same-name replacement and protects it from PPC edits', () => {
+    const state = createSeedState()
+    const current = part(state, 'mfg-01')
+    const dxf = { id: 'first-dxf', name: 'plate.DXF', type: 'DXF' as const, attachedAt: '2026-09-29T10:00:00.000Z' }
+    const attached = commitPart(state, { ...current, dxf }, demoUsers.designer, '')
+    expect(attached.audit[0].changes).toContainEqual({ field: 'DXF file', before: '—', after: 'plate.DXF' })
+    const saved = part(attached, current.id)
+    expect(() => commitPart(attached, { ...saved, dxf: { ...dxf, id: 'replacement' } }, demoUsers.designer, '')).toThrow(/reason/i)
+    expect(() => commitPart(attached, { ...saved, dxf: { ...dxf, id: 'replacement' } }, demoUsers.ppc, 'New outline')).toThrow(/Designer fields/i)
+    const planning = { ...saved, ppc: { route: 'In-house' as const, material: defaultMaterialFlow() }, dxf: { ...dxf, driveFileId: 'drive-dxf' } }
+    expect(part(commitPart(attached, planning, demoUsers.ppc, 'Reset material planning'), current.id).dxf?.driveFileId).toBe('drive-dxf')
+  })
+
   it('keeps a part out of PPC until its PDF is attached, then records a later Designer correction', () => {
     const initial = createSeedState()
     const before = part(initial, 'mfg-08')
@@ -67,6 +80,26 @@ describe('route-specific work', () => {
 })
 
 describe('vendor RFQ and order flow', () => {
+  it('keeps RFQ history PDF-only and records both CAD links and Drive copies on purchase orders', () => {
+    const state = createSeedState()
+    const current = part(state, 'mfg-03')
+    const withCad = { ...state, parts: state.parts.map((item) => item.id === current.id ? {
+      ...item, step: { id: 'step', name: 'plate.stp', type: 'STEP' as const, attachedAt: '' }, dxf: { id: 'dxf', name: 'plate.dxf', type: 'DXF' as const, attachedAt: '' },
+    } : item) }
+    const quoting = recordRfqEmails(withCad, current.id, demoUsers.ppc, mailReply(['VEN-001'], '2026-09-29T11:00:00.000Z'))
+    expect(quoting.emails[0].attachmentNames).toEqual([current.drawing!.name])
+    expect(quoting.emails[0].links).toHaveLength(1)
+    const ready = commitPart(quoting, { ...part(quoting, current.id), ppc: { route: 'Vendor', vendor: directOrderFlow(part(quoting, current.id).ppc.vendor!, 'VEN-001', '1000', '2026-10-09') } }, demoUsers.ppc, '')
+    const response = mailReply(['VEN-001'], '2026-09-30T11:00:00.000Z')
+    response.links.step = { fileId: 'drive-step', url: 'https://drive.test/step' }
+    response.links.dxf = { fileId: 'drive-dxf', url: 'https://drive.test/dxf' }
+    const ordered = recordOrderEmail(ready, current.id, demoUsers.ppc, response)
+    expect(ordered.emails[0].attachmentNames).toEqual([current.drawing!.name, 'plate.stp', 'plate.dxf'])
+    expect(ordered.emails[0].links).toContainEqual({ label: 'CAD drawing (DXF)', url: 'https://drive.test/dxf' })
+    expect(part(ordered, current.id).dxf?.driveFileId).toBe('drive-dxf')
+    expect(part(ordered, current.id).step?.driveFileId).toBe('drive-step')
+  })
+
   it('limits RFQs to five vendors and records one email per vendor the server reached', () => {
     const state = createSeedState()
     const current = part(state, 'mfg-03')

@@ -18,6 +18,7 @@ export class OrderNotSent extends Error {}
 /** Unsaved sheet edits: part ID → column key → new value. Files stay in memory until saved. */
 export type CellValue = string | number | File
 export type PatchMap = Record<string, Record<string, CellValue>>
+type SavedCell = { partId: string; key: string }
 /** Each editable sheet keeps its own unsaved edits. */
 export type SheetId = 'Designer' | 'PPC' | 'Quotation'
 interface SheetDraft { patches: PatchMap; undo: PatchMap[] }
@@ -73,7 +74,8 @@ interface DemoContextValue {
   selectModel: (code: string) => boolean
   selectOrder: (code: string) => boolean
   drafts: Record<SheetId, SheetDraft>
-  setPatches: (sheet: SheetId, patches: PatchMap) => void
+  /** Already stored files also leave undo snapshots, so Undo cannot upload them twice. */
+  setPatches: (sheet: SheetId, patches: PatchMap, saved?: readonly SavedCell[]) => void
   undoPatches: (sheet: SheetId) => void
   clearPatches: (sheet: SheetId) => void
 }
@@ -380,9 +382,18 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const scope = location.pathname.startsWith('/designer') && state.models ? 'model' : 'order'
   const designState = useMemo(() => designView(state), [state])
 
-  const setPatches = (sheet: SheetId, patches: PatchMap) => setDrafts((current) => ({
-    ...current, [sheet]: { patches, undo: [...current[sheet].undo, current[sheet].patches].slice(-100) },
-  }))
+  const setPatches = (sheet: SheetId, patches: PatchMap, saved?: readonly SavedCell[]) => setDrafts((current) => {
+    if (!saved?.length) return { ...current, [sheet]: { patches, undo: [...current[sheet].undo, current[sheet].patches].slice(-100) } }
+    // A successful upload is authoritative, even if another file or the text save failed afterwards.
+    // Rebase earlier edits on those stored files instead of creating an undo step for save bookkeeping.
+    const history = current[sheet].undo.map((snapshot): PatchMap => Object.fromEntries(Object.entries(snapshot).flatMap(([partId, row]) => {
+      const kept = Object.fromEntries(Object.entries(row).filter(([key]) => !saved.some((item) => item.partId === partId && item.key === key)))
+      return Object.keys(kept).length ? [[partId, kept]] : []
+    })))
+    const signature = (snapshot: PatchMap) => JSON.stringify(snapshot, (_, value) => value instanceof File ? `file:${value.name}:${value.size}:${value.lastModified}` : value)
+    const undo = history.filter((snapshot, index) => signature(snapshot) !== signature(history[index + 1] ?? patches))
+    return { ...current, [sheet]: { patches, undo } }
+  })
   const undoPatches = (sheet: SheetId) => setDrafts((current) => {
     const undo = current[sheet].undo
     if (!undo.length) return current

@@ -15,6 +15,7 @@ import { emptyState, type PartRecord } from '../../src/modules/workflow/applicat
 import { workflowPool } from '../support/workflow-pool.js'
 import { multipart, signIn, testApp } from '../support/harness.js'
 import { sampleWorkbook } from '../../src/modules/workflow/application/sample-workbooks.js'
+import { pdfFixture } from '../support/pdf-fixture.js'
 
 const { upload, destroy, ping } = vi.hoisted(() => ({ upload: vi.fn(), destroy: vi.fn(), ping: vi.fn() }))
 vi.mock('cloudinary', async () => {
@@ -25,7 +26,7 @@ vi.mock('cloudinary', async () => {
 const config = { cloudName: 'test-cloud', apiKey: 'test-api-key', apiSecret: 'private-test-secret', prefix: 'denso-test' }
 const legacyKey = 'attachments/00000000-0000-4000-8000-000000000001'
 const key = `${legacyKey}.pdf`
-const bytes = Buffer.from('%PDF-1.4 private original\n%%EOF\n')
+const bytes = pdfFixture(1)
 let roots: string[] = []
 async function temporaryRoot() { const root = await mkdtemp(path.join(tmpdir(), 'denso-storage-')); roots.push(root); return root }
 
@@ -51,7 +52,7 @@ function activateCloudinary() {
 }
 
 describe('private storage adapters', () => {
-  it.each(['pdf', 'step', 'stp', 'xlsx', 'xls', 'png', 'jpg', 'jpeg', 'json'] as const)('preserves .%s on Cloudinary and local object keys', async (extension) => {
+  it.each(['pdf', 'step', 'stp', 'dxf', 'xlsx', 'xls', 'png', 'jpg', 'jpeg', 'json'] as const)('preserves .%s on Cloudinary and local object keys', async (extension) => {
     const files = privateFiles(cloudinaryStorage(config))
     const saved = await files.putPrivate(bytes, extension === 'xls' || extension === 'xlsx' || extension === 'json' ? 'imports' : 'attachments', extension)
     expect(saved).toMatch(new RegExp(`/[0-9a-f-]{36}\\.${extension}$`))

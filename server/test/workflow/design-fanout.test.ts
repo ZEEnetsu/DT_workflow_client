@@ -118,7 +118,7 @@ describe('one live parts list per model', () => {
       const response = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Revision%20B&revision=1', ...upload, headers: { ...upload.headers, ...designer } })
       expect(response.statusCode, response.body).toBe(200)
       const state = database.getState()
-      for (const key of ['5069', '5069-2']) expect(state.parts.find((part) => part.machineCode === key && part.designId === 'a1')?.drawing).toEqual({ id: '00000000-0000-4000-8000-0000000000aa', name: 'plate-rev-b.pdf', type: 'PDF', attachedAt: expect.any(String) })
+      for (const key of ['5069', '5069-2']) expect(state.parts.find((part) => part.machineCode === key && part.designId === 'a1')?.drawing).toEqual({ id: '00000000-0000-4000-8000-0000000000aa', name: 'plate-rev-b.pdf', type: 'PDF', attachedAt: expect.any(String), originalBytes: pdfFixture(1).length, storedBytes: pdfFixture(1).length })
       expect(state.parts.find((part) => part.id === 'a3')?.drawing?.id).toBe('pdf-1')
     } finally { await app.close() }
   })

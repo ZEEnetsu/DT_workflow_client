@@ -23,7 +23,7 @@ export interface PartRecord {
    * Designer's later changes leave it alone and a new order starts from the Designer's value (models.ts partPriority).
    */
   batchPriority?: 'Urgent' | 'High' | 'Normal'
-  drawing?: AttachmentRecord; step?: AttachmentRecord
+  drawing?: AttachmentRecord; step?: AttachmentRecord; dxf?: AttachmentRecord
   /** Part picture, normally imported with the workbook row (the SolidWorks thumbnail). */
   preview?: AttachmentRecord
   ppc: Record<string, unknown>; revision?: number
@@ -57,17 +57,19 @@ export interface DesignPart {
   id: string; modelCode: string; kind: 'MFG' | 'STD'; partNo: string; partName: string
   assemblyName: string; priority: 'Urgent' | 'High' | 'Normal'; quantity: number; material: string
   hardening: string; surfaceTreatment: string; drawnBy: string
-  drawing?: AttachmentRecord; step?: AttachmentRecord; preview?: AttachmentRecord
+  drawing?: AttachmentRecord; step?: AttachmentRecord; dxf?: AttachmentRecord; preview?: AttachmentRecord
   /** The Designer's concurrency token. */
   revision: number
 }
 export interface AttachmentRecord {
-  id: string; name: string; type: 'PDF' | 'STEP' | 'IMAGE'; attachedAt: string; driveFileId?: string
+  id: string; name: string; type: 'PDF' | 'STEP' | 'DXF' | 'IMAGE'; attachedAt: string; driveFileId?: string
+  /** New PDF uploads retain their source and selected storage sizes. */
+  originalBytes?: number; storedBytes?: number
   /** Picture content hash, so re-importing the same workbook leaves the preview unchanged. */
   sha256?: string
 }
 /** Fields that hold uploaded files; sheet saves never change them. */
-export const FILE_FIELDS = ['drawing', 'step', 'preview'] as const
+export const FILE_FIELDS = ['drawing', 'step', 'dxf', 'preview'] as const
 /**
  * A customer order of a model (historically "machine" or "project"). `code` is the order key: the model code
  * for order #1, `${model}-${n}` after that. `name` mirrors the model's name.

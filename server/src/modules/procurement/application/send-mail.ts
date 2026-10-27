@@ -39,7 +39,7 @@ const recipientSchema = z.object({ vendorCode: text, name: text, email: z.string
 const fileRefSchema = z.object({ name: text, fileId: z.string().optional() })
 const baseSchema = z.object({
   part: partSchema,
-  files: z.object({ drawing: fileRefSchema, step: fileRefSchema.optional() }),
+  files: z.object({ drawing: fileRefSchema, step: fileRefSchema.optional(), dxf: fileRefSchema.optional() }),
   sender: z.object({ name: text, role: text }),
 })
 export const rfqSchema = baseSchema.extend({ recipients: z.array(recipientSchema).min(1).max(5) })
@@ -54,7 +54,10 @@ type Recipient = z.infer<typeof recipientSchema>
 
 export interface Uploads {
   drawing?: Buffer
+  /** Produced by upload preparation; never read from the request payload. */
+  drawingSizes?: { originalBytes: number; storedBytes: number }
   step?: Buffer
+  dxf?: Buffer
   /** The part's preview picture, shown in the email when it can be made small enough. */
   preview?: Buffer
 }
@@ -88,7 +91,7 @@ export interface SendResponse {
   poNumber?: string
   mode: 'preview' | 'google' | 'simulated'
   redirectedTo?: string
-  links: { drawing: StoredFile; step?: StoredFile }
+  links: { drawing: StoredFile; step?: StoredFile; dxf?: StoredFile }
   results: SendResult[]
 }
 
@@ -104,25 +107,33 @@ export function parsePayload<T>(schema: z.ZodType<T>, raw: unknown): T {
   return parsed.data
 }
 
-// The PDF drawing is mandatory; the STEP model is linked only when the part has one.
+// The PDF drawing is mandatory; CAD files are linked only when the part has them.
 export async function storeDrawings(deps: MailDeps, files: RfqInput['files'], uploads: Uploads) {
   if (!files.drawing.fileId && !uploads.drawing) throw invalidRequest('The PDF drawing is required.')
   if (files.step && !files.step.fileId && !uploads.step) throw invalidRequest('The STEP file was named but not sent.')
+  if (files.dxf && !files.dxf.fileId && !uploads.dxf) throw invalidRequest('The DXF file was named but not sent.')
   const store = async (name: string, mimeType: string, fileId?: string, buffer?: Buffer) => {
     try {
       return await deps.drive.ensureFile({ name, mimeType, fileId, buffer })
     } catch (error) {
       logMailFailure(`storing ${name}`, error)
-      throw new DomainError('upstream', mimeType === 'application/pdf' ? MAIL_FAILURE.store : 'Could not store the 3D model for the email. Try again.')
+      throw new DomainError('upstream', mimeType === 'application/pdf' ? MAIL_FAILURE.store : 'Could not store the CAD file for the email. Try again.')
     }
   }
-  const drawing = await store(files.drawing.name, 'application/pdf', files.drawing.fileId, uploads.drawing)
+  const storedDrawing = await store(files.drawing.name, 'application/pdf', files.drawing.fileId, uploads.drawing)
+  // An existing provider object may be reused even when the form also supplies bytes. Only a newly stored
+  // drawing can truthfully report the uploaded file's sizes; references retain the provider's metadata.
+  const drawing = uploads.drawingSizes && (!files.drawing.fileId || storedDrawing.fileId !== files.drawing.fileId)
+    ? { ...storedDrawing, ...uploads.drawingSizes }
+    : storedDrawing
   const step = files.step ? await store(files.step.name, 'model/step', files.step.fileId, uploads.step) : undefined
+  const dxf = files.dxf ? await store(files.dxf.name, 'image/vnd.dxf', files.dxf.fileId, uploads.dxf) : undefined
   const links: FileLink[] = [
     { label: 'Drawing (PDF)', name: files.drawing.name, url: drawing.url },
     ...(files.step && step ? [{ label: '3D model (STEP)', name: files.step.name, url: step.url }] : []),
+    ...(files.dxf && dxf ? [{ label: 'CAD drawing (DXF)', name: files.dxf.name, url: dxf.url }] : []),
   ]
-  return { stored: { drawing, step }, links }
+  return { stored: { drawing, step, dxf }, links }
 }
 
 // Shares the drawings with one recipient, then sends; a failure is reported for that vendor only.
@@ -149,9 +160,9 @@ function inlineImages(uploads: Uploads): { images: InlineImage[]; previewCid?: s
   return { images: [logoImage(), ...(preview ? [preview] : [])], previewCid: preview?.cid }
 }
 
-// An RFQ carries the PDF drawing only; the STEP model goes out with the purchase order.
+// An RFQ carries the PDF drawing only; CAD files go out with the purchase order.
 export async function sendRfqEmails(deps: MailDeps, input: RfqInput, uploads: Uploads): Promise<SendResponse> {
-  const { stored, links } = await storeDrawings(deps, { drawing: input.files.drawing }, { drawing: uploads.drawing })
+  const { stored, links } = await storeDrawings(deps, { drawing: input.files.drawing }, { drawing: uploads.drawing, drawingSizes: uploads.drawingSizes })
   const fileIds = [stored.drawing.fileId]
   const { images, previewCid } = inlineImages(uploads)
   const results: SendResult[] = []
@@ -165,7 +176,7 @@ export async function sendRfqEmails(deps: MailDeps, input: RfqInput, uploads: Up
 
 export async function sendOrderEmail(deps: MailDeps, input: OrderInput, uploads: Uploads): Promise<SendResponse> {
   const { stored, links } = await storeDrawings(deps, input.files, uploads)
-  const fileIds = [stored.drawing.fileId, ...(stored.step ? [stored.step.fileId] : [])]
+  const fileIds = [stored.drawing.fileId, ...(stored.step ? [stored.step.fileId] : []), ...(stored.dxf ? [stored.dxf.fileId] : [])]
   const { images, previewCid } = inlineImages(uploads)
   const content = orderEmail({ part: input.part, vendorName: input.recipient.name, links, sender: input.sender, order: input.order, previewCid })
   return { mode: deps.mode, redirectedTo: deps.redirectTo, links: stored, results: [await deliver(deps, input.recipient, fileIds, content, images)] }

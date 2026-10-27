@@ -17,7 +17,7 @@ const text = (key: TextKey, field: string, label: string, extra: Partial<SheetCo
   ...extra,
 })
 
-const file = (key: 'drawing' | 'step' | 'preview', field: string, label: string, type: Attachment['type'], applies = mfgOnly): SheetColumn => ({
+const file = (key: 'drawing' | 'step' | 'dxf' | 'preview', field: string, label: string, type: Attachment['type'], applies = mfgOnly): SheetColumn => ({
   key, field, label, kind: 'file', fileType: type, applies,
   get: (part) => part[key]?.name ?? '',
   set: (part, value) => value instanceof File ? { ...part, [key]: { id: `pending:${value.name}`, name: value.name, type, attachedAt: new Date(value.lastModified).toISOString() } } : part,
@@ -27,6 +27,9 @@ const file = (key: 'drawing' | 'step' | 'preview', field: string, label: string,
 const partNo = text('partNo', 'Part number', 'Part no.', { display: (part) => <span className={tw('part-code')}>{part.partNo}</span> })
 /** Imported with the workbook row; a dropped PNG replaces it. */
 const preview = file('preview', 'Part preview', 'Preview', 'IMAGE', everyPart)
+const step = file('step', 'STEP file', 'Other files', 'STEP')
+const dxf = { ...file('dxf', 'DXF file', 'DXF file', 'DXF'), visibleColumnKey: 'step' }
+step.fileColumns = [{ ...step, label: 'STEP file' }, dxf]
 const common: SheetColumn[] = [
   text('partName', 'Part name', 'Part name', { display: (part) => <strong className={tw('part-name')}>{part.partName}</strong> }),
   text('assemblyName', 'Assembly', 'Assembly name'),
@@ -50,7 +53,8 @@ const mfgColumns: SheetColumn[] = [
   text('surfaceTreatment', 'Surface treatment', 'Surface treatment', { applies: mfgOnly }),
   text('drawnBy', 'Drawn by', 'Drawn by', { applies: mfgOnly }),
   file('drawing', 'PDF drawing', 'Drawing PDF', 'PDF'),
-  file('step', 'STEP file', 'STEP file', 'STEP'),
+  step,
+  dxf,
 ]
 
 /** Every Designer column, in apply order. Part no. and Preview always lead. */

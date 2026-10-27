@@ -1,11 +1,14 @@
 import { FILE_EXTENSIONS, uploadIssue, type FileKind } from '../domain/file-checks'
 import { fileNameIssue } from '../domain/input-rules'
 
-export const MAX_DRAWING_BYTES = 50 * 1024
+export const MAX_DRAWING_BYTES = 1024 * 1024
+export const MAX_CAD_BYTES = 1024 * 1024
+export const PDF_TARGET_BYTES = 50 * 1024
 export const MAX_PICTURE_BYTES = 5 * 1024 * 1024
 
-export function attachmentSizeError(type: 'PDF' | 'STEP' | 'IMAGE', file: Pick<File, 'size'>): string | null {
-  if (type !== 'IMAGE' && file.size > MAX_DRAWING_BYTES) return 'PDF and STEP files must be 50 KB (51,200 bytes) or smaller.'
+export function attachmentSizeError(type: FileKind, file: Pick<File, 'size'>): string | null {
+  if (type === 'PDF' && file.size > MAX_DRAWING_BYTES) return 'PDF files must be 1 MB (1,048,576 bytes) or smaller.'
+  if ((type === 'STEP' || type === 'DXF') && file.size > MAX_CAD_BYTES) return `${type} files must be 1 MB (1,048,576 bytes) or smaller.`
   if (type === 'IMAGE' && file.size > MAX_PICTURE_BYTES) return 'File must be 5 MiB or smaller.'
   return null
 }

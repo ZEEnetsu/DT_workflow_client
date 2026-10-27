@@ -29,6 +29,10 @@ export interface SheetColumn {
   className?: string
   fileType?: Attachment['type']
   attach?: (part: Part, attachment: Attachment) => Part
+  /** Logical file fields rendered together in this cell, still saved and audited independently. */
+  fileColumns?: SheetColumn[]
+  /** DOM cell to reveal for a logical field sharing another column. */
+  visibleColumnKey?: string
 }
 
 export interface ReasonItem {
@@ -117,6 +121,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
   const [saving, setSaving] = useState(false)
   const setEditing = (value: Editing | null) => { editingRef.current = value; setEditingState(value) }
   const columnByKey = (key: string) => allColumns.find((column) => column.key === key)
+  const visibleKey = (partId: string, column: SheetColumn) => cellKey(partId, column.visibleColumnKey ?? column.key)
   const partById = (id: string) => state.parts.find((part) => part.id === id)
 
   const candidateOf = (part: Part, source: PatchMap = patches): Part => {
@@ -169,10 +174,10 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
   const reasonByCell = new Map<string, ReasonItem>()
   for (const { original, candidate, row, changes, issues } of pendingRows) {
     const pendingColumns = allColumns.filter((column) => column.key in row)
-    const firstKey = cellKey(original.id, pendingColumns[0]?.key ?? Object.keys(row)[0])
+    const firstKey = pendingColumns[0] ? visibleKey(original.id, pendingColumns[0]) : cellKey(original.id, Object.keys(row)[0])
     for (const issue of issues) {
       const column = pendingColumns.find((item) => fieldOf(item, candidate) === issue.field) ?? allColumns.find((item) => fieldOf(item, candidate) === issue.field)
-      const key = column ? cellKey(original.id, column.key) : firstKey
+      const key = column ? visibleKey(original.id, column) : firstKey
       issueByCell[key] ??= issue.message
     }
     const pendingFields = pendingColumns.map((column) => fieldOf(column, candidate))
@@ -547,7 +552,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
       const { parts: candidates, saved, error } = await uploadAll(pendingRows.map((item) => item.candidate), uploads, allColumns, (item, part) => uploadServerAttachment(part.id, item.type, item.file, saveReason, part.revision ?? 0))
       if (error) {
         // Files stored before the failure stay stored: drop them from the draft and reload so revisions match.
-        if (saved.length) { setPatches(sheet, withoutSaved(patches, saved)); await refresh().catch(() => undefined) }
+        if (saved.length) { setPatches(sheet, withoutSaved(patches, saved), saved); await refresh().catch(() => undefined) }
         notify('error', `${error instanceof Error ? error.message : 'The selected file could not be saved.'}${saved.length ? ` Saved: ${savedSummary(saved)}. Your other edits are still pending.` : ''}`)
         return false
       }
@@ -557,7 +562,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
         setReason('')
         return true
       }
-      if (saved.length) setPatches(sheet, withoutSaved(patches, saved))
+      if (saved.length) setPatches(sheet, withoutSaved(patches, saved), saved)
       return false
     } catch (error) {
       notify('error', error instanceof Error ? error.message : 'The selected file could not be saved.')
@@ -579,13 +584,18 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
   useEffect(() => {
     const part = reveal && rows.find((item) => item.id === reveal.partId)
     if (!reveal || !part) return
-    const column = columns.find((item) => fieldOf(item, candidateOf(part)) === reveal.field) ?? columns[0]
+    const logical = allColumns.find((item) => fieldOf(item, candidateOf(part)) === reveal.field)
+    const column = columns.find((item) => item.key === (logical?.visibleColumnKey ?? logical?.key)) ?? columns[0]
     if (!column) return
     const key = cellKey(reveal.partId, column.key)
     setReveal(null)
     collapse(key)
     setFlash(key)
-    requestAnimationFrame(() => cellElement(key)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }))
+    requestAnimationFrame(() => {
+      const element = cellElement(key)
+      element?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
+      if (logical?.visibleColumnKey) element?.querySelector<HTMLElement>(`[data-file-field="${CSS.escape(logical.key)}"] button`)?.focus()
+    })
   }, [reveal, rows, columns])
 
   useEffect(() => {

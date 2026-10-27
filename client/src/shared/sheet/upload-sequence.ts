@@ -4,13 +4,13 @@ import type { CellValue, PatchMap } from '../../state/store'
 
 /** A file waiting in a sheet cell for Save all. */
 export interface PendingUpload { partId: string; partNo: string; key: string; label: string; type: Attachment['type']; file: File }
-interface FileColumn { key: string; label: string; fileType?: Attachment['type']; attach?: (part: Part, attachment: Attachment) => Part }
+interface FileColumn { key: string; label: string; field?: unknown; fileColumns?: unknown[]; fileType?: Attachment['type']; attach?: (part: Part, attachment: Attachment) => Part }
 
 /** Every file of the pending rows, in apply order (row by row, then column by column). */
 export function pendingUploads(rows: readonly { original: Part; row: Record<string, CellValue> }[], columns: readonly FileColumn[]): PendingUpload[] {
   return rows.flatMap(({ original, row }) => columns.flatMap((column) => {
     const value = row[column.key]
-    return value instanceof File && column.fileType && column.attach ? [{ partId: original.id, partNo: original.partNo, key: column.key, label: column.label, type: column.fileType, file: value }] : []
+    return value instanceof File && column.fileType && column.attach ? [{ partId: original.id, partNo: original.partNo, key: column.key, label: column.fileColumns && typeof column.field === 'string' ? column.field : column.label, type: column.fileType, file: value }] : []
   }))
 }
 

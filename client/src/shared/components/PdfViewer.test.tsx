@@ -48,6 +48,33 @@ afterEach(async () => {
   vi.unstubAllGlobals(); vi.clearAllMocks()
 })
 
+describe('DXF attachment previews', () => {
+  it('previews ASCII source as text and keeps the original download available', async () => {
+    const dxf: Attachment = { id: 'outline', name: 'precision-outline.DXF', type: 'DXF', attachedAt: '' }
+    const source = '0\nSECTION\n2\nENTITIES\n999\n<script>window.injected = true</script>\n0\nENDSEC\n0\nEOF\n'
+    fetchMock.mockResolvedValue(new Response(source))
+    await act(async () => root.render(<AuthProvider initialProfile={profile(true)}><AttachmentButton attachment={dxf} /></AuthProvider>))
+    await click('DXF file')
+    expect(originalPreview).toHaveBeenCalledWith(dxf)
+    expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe(source)
+    expect(document.querySelector('[role="dialog"] script, [role="dialog"] canvas, [role="dialog"] iframe')).toBeNull()
+    expect(document.querySelector('a[download]')?.getAttribute('download')).toBe(dxf.name)
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('DXF source preview · first 64 KB')
+    await click('Close file preview')
+    expect(document.activeElement?.textContent).toBe('DXF file')
+  })
+
+  it('offers a safe original download for binary DXF without rendering binary as text', async () => {
+    const dxf: Attachment = { id: 'binary', name: 'precision-binary.dxf', type: 'DXF', attachedAt: '' }
+    fetchMock.mockResolvedValue(new Response('AutoCAD Binary DXF\r\n\u001a\u0000binary-data'))
+    await act(async () => root.render(<AuthProvider initialProfile={profile(true)}><AttachmentButton attachment={dxf} /></AuthProvider>))
+    await click('DXF file')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Binary DXF file. Download and open it in CAD software')
+    expect(document.querySelector('[role="dialog"] pre, [role="dialog"] canvas, [role="dialog"] iframe')).toBeNull()
+    expect(document.querySelector('a[download]')?.getAttribute('download')).toBe(dxf.name)
+  })
+})
+
 describe('view-only drawing interactions', () => {
   it('PPC opens page images without calling the original-file helper or showing download/print controls', async () => {
     await act(async () => root.render(<AuthProvider initialProfile={profile()}><AttachmentButton attachment={attachment} /></AuthProvider>))

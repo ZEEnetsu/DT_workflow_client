@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { multipart, signIn, testApp } from '../support/harness.js'
+import { pdfFixture } from '../support/pdf-fixture.js'
+import { dxfFixture } from '../support/dxf-fixture.js'
+import { MAX_DRAWING_BYTES } from '../../src/shared/http/attachment-upload.js'
 
 const part = { machineCode: '5069', partNo: '5069-003-001', partName: 'Punch mounting block', assemblyName: 'Press head', quantity: 2, material: 'EN24' }
 const sender = { name: 'Rahul Mehta', role: 'PPC' }
@@ -7,18 +10,23 @@ const recipients = [
   { vendorCode: 'VEN-001', name: 'Apex Precision Works', email: 'quotes@apex.test' },
   { vendorCode: 'VEN-002', name: 'Meridian Toolcraft', email: 'sales@meridian.noaccount' },
 ]
-const pdf = Buffer.from('%PDF-1.4 drawing')
+const pdf = pdfFixture(1)
+const step = Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n')
 const rfq = (files: object) => JSON.stringify({ part, recipients, sender, files })
 
+function largePdf() {
+  return pdfFixture(1, 120 * 1024)
+}
+
 describe('POST /api/mail/rfq', () => {
-  it.each(['drawing', 'step'] as const)('rejects oversized %s uploads before sharing or sending', async (field) => {
+  it.each(['drawing', 'step', 'dxf'] as const)('rejects oversized %s uploads before sharing or sending', async (field) => {
     const { app, mailer, drive } = await testApp()
     try {
       const response = await app.inject({ method: 'POST', url: '/api/mail/rfq', ...await multipart({ payload: rfq({ drawing: { name: 'plate.pdf' } }) }, [
-        { field, name: field === 'drawing' ? 'plate.pdf' : 'plate.step', content: Buffer.alloc(50 * 1024 + 1) },
+        { field, name: field === 'drawing' ? 'plate.pdf' : field === 'step' ? 'plate.step' : 'plate.dxf', content: Buffer.alloc(MAX_DRAWING_BYTES + 1) },
       ]) })
       expect(response.statusCode).toBe(400)
-      expect(response.json().error).toContain('50 KB')
+      expect(response.json().error).toContain('1 MB')
       expect(drive.files).toHaveLength(0)
       expect(mailer.sent).toHaveLength(0)
     } finally { await app.close() }
@@ -29,7 +37,7 @@ describe('POST /api/mail/rfq', () => {
       method: 'POST', url: '/api/mail/rfq',
       ...await multipart({ payload: rfq({ drawing: { name: 'plate.pdf' }, step: { name: 'plate.step' } }) }, [
         { field: 'drawing', name: 'plate.pdf', content: pdf },
-        { field: 'step', name: 'plate.step', content: Buffer.from('ISO-10303-21;') },
+        { field: 'step', name: 'plate.step', content: step },
       ]),
     })
     expect(response.statusCode).toBe(200)
@@ -42,15 +50,16 @@ describe('POST /api/mail/rfq', () => {
     expect(mailer.sent[0].text).not.toContain('STEP')
     expect(body.links.step).toBeUndefined()
     expect(body.results.map((result: { ok: boolean; invited: boolean }) => [result.ok, result.invited])).toEqual([[true, false], [true, true]])
-    expect(body.links.drawing).toEqual({ fileId: 'file-1', url: 'https://drive.test/file-1' })
+    expect(body.links.drawing).toEqual({ fileId: 'file-1', url: 'https://drive.test/file-1', originalBytes: pdf.length, storedBytes: pdf.length })
   })
 
   it('reuses a stored Drive file and reports a failed vendor without stopping the others', async () => {
     const { app, mailer, drive } = await testApp()
     mailer.failFor.add('quotes@apex.test')
-    const response = await app.inject({ method: 'POST', url: '/api/mail/rfq', ...await multipart({ payload: rfq({ drawing: { name: 'plate.pdf', fileId: 'drive-9' } }) }) })
+    const response = await app.inject({ method: 'POST', url: '/api/mail/rfq', ...await multipart({ payload: rfq({ drawing: { name: 'plate.pdf', fileId: 'drive-9', originalBytes: 100, storedBytes: 1 } }) }) })
     expect(response.statusCode).toBe(200)
     expect(drive.files).toHaveLength(0)
+    expect(response.json().links.drawing).toEqual({ fileId: 'drive-9', url: 'https://drive.test/drive-9' })
     // The person reads what happened; the provider's own words go to the server log.
     expect(response.json().results[0]).toMatchObject({ vendorCode: 'VEN-001', ok: false, error: 'The email could not be sent. Try again.' })
     expect(response.json().results[1]).toMatchObject({ vendorCode: 'VEN-002', ok: true })
@@ -80,6 +89,75 @@ describe('POST /api/mail/rfq', () => {
 })
 
 describe('POST /api/mail/order', () => {
+  it('reports measured PDF sizes after direct multipart compression', async () => {
+    const { app, drive } = await testApp()
+    try {
+      const source = largePdf()
+      const files = { drawing: { name: 'plate.pdf', originalBytes: 1, storedBytes: 1 } }
+      const order = { poNumber: 'PO-26-00001', expectedDate: '2026-11-08', quantity: 2 }
+      const response = await app.inject({ method: 'POST', url: '/api/mail/order', ...await multipart({ payload: JSON.stringify({ part, recipient: recipients[0], sender, order, files }) }, [{ field: 'drawing', name: 'plate.pdf', content: source }]) })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(drive.files).toHaveLength(1)
+      const stored = drive.files[0].buffer!
+      expect(response.json().links.drawing).toEqual({ fileId: 'file-1', url: 'https://drive.test/file-1', originalBytes: source.length, storedBytes: stored.length })
+      expect(stored.length).toBeLessThan(source.length)
+    } finally { await app.close() }
+  })
+
+  it('rejects a source with a damaged cross-reference table before provider storage or mail', async () => {
+    const { app, drive, mailer } = await testApp()
+    try {
+      const source = Buffer.from(largePdf().toString().replace(/startxref\n\d+/, 'startxref\n0'))
+      const files = { drawing: { name: 'plate.pdf' } }
+      const order = { poNumber: 'PO-26-00001', expectedDate: '2026-11-08', quantity: 2 }
+      const response = await app.inject({ method: 'POST', url: '/api/mail/order', ...await multipart({ payload: JSON.stringify({ part, recipient: recipients[0], sender, order, files }) }, [{ field: 'drawing', name: 'plate.pdf', content: source }]) })
+      expect(response.statusCode).toBe(400)
+      expect(drive.files).toEqual([])
+      expect(drive.shares).toEqual([])
+      expect(mailer.sent).toEqual([])
+    } finally { await app.close() }
+  })
+
+  it('includes optional DXF only with purchase orders, preserving its bytes and filename', async () => {
+    const { app, mailer, drive } = await testApp()
+    try {
+      const files = { drawing: { name: 'plate.pdf' }, step: { name: 'plate.stp' }, dxf: { name: 'plate.DXF' } }
+      const uploads = [{ field: 'drawing', name: 'plate.pdf', content: pdf }, { field: 'step', name: 'plate.stp', content: step }, { field: 'dxf', name: 'plate.DXF', content: dxfFixture() }]
+      const quote = await app.inject({ method: 'POST', url: '/api/mail/rfq', ...await multipart({ payload: rfq(files) }, uploads) })
+      expect(quote.statusCode, quote.body).toBe(200)
+      expect(drive.files.map((file) => file.name)).toEqual(['plate.pdf'])
+      expect(mailer.sent[0].text).not.toContain('DXF')
+      expect(quote.json().links.dxf).toBeUndefined()
+      const order = { poNumber: 'PO-26-00001', expectedDate: '2026-11-08', quantity: 2 }
+      const response = await app.inject({ method: 'POST', url: '/api/mail/order', ...await multipart({ payload: JSON.stringify({ part, recipient: recipients[0], sender, order, files }) }, uploads) })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(drive.files.map((file) => file.name)).toEqual(['plate.pdf', 'plate.pdf', 'plate.stp', 'plate.DXF'])
+      expect(drive.files[3]).toMatchObject({ mimeType: 'image/vnd.dxf', buffer: dxfFixture() })
+      expect(drive.shares).toContainEqual({ fileId: 'file-4', email: recipients[0].email })
+      expect(response.json().links.dxf).toEqual({ fileId: 'file-4', url: 'https://drive.test/file-4' })
+      expect(mailer.sent[2].text).toContain('CAD drawing (DXF): https://drive.test/file-4')
+      expect(mailer.sent[2].html).toContain('CAD drawing (DXF)</a>')
+    } finally { await app.close() }
+  })
+
+  it('validates all multipart content and filenames before storing or sending', async () => {
+    const { app, mailer, drive } = await testApp()
+    try {
+      const order = { poNumber: 'PO-26-00001', expectedDate: '2026-11-08', quantity: 2 }
+      const files = { drawing: { name: 'plate.pdf' }, dxf: { name: 'plate.dxf' } }
+      const payload = JSON.stringify({ part, recipient: recipients[0], sender, order, files })
+      for (const bad of [Buffer.from('not a DXF'), dxfFixture().subarray(0, 30)]) {
+        const response = await app.inject({ method: 'POST', url: '/api/mail/order', ...await multipart({ payload }, [{ field: 'drawing', name: 'plate.pdf', content: pdf }, { field: 'dxf', name: 'plate.dxf', content: bad }]) })
+        expect(response.statusCode).toBe(400)
+      }
+      const mismatched = await app.inject({ method: 'POST', url: '/api/mail/order', ...await multipart({ payload }, [{ field: 'drawing', name: 'other.pdf', content: pdf }]) })
+      expect(mismatched.statusCode).toBe(400)
+      expect(mismatched.json().error).toContain('filename must match')
+      expect(drive.files).toEqual([])
+      expect(mailer.sent).toEqual([])
+    } finally { await app.close() }
+  })
+
   it('sends the purchase order to the winning vendor', async () => {
     const { app, mailer } = await testApp()
     const order = { poNumber: 'PO-5069-003-001-20260930', price: '12500', expectedDate: '2026-10-08', quantity: 2 }
@@ -87,7 +165,7 @@ describe('POST /api/mail/order', () => {
       method: 'POST', url: '/api/mail/order',
       ...await multipart({ payload: JSON.stringify({ part, recipient: recipients[0], sender, order, files: { drawing: { name: 'plate.pdf' }, step: { name: 'plate.step' } } }) }, [
         { field: 'drawing', name: 'plate.pdf', content: pdf },
-        { field: 'step', name: 'plate.step', content: Buffer.from('ISO-10303-21;') },
+        { field: 'step', name: 'plate.step', content: step },
       ]),
     })
     expect(response.statusCode).toBe(200)

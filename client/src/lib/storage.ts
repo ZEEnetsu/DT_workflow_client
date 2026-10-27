@@ -76,7 +76,7 @@ function openDb(): Promise<IDBDatabase> {
   })
 }
 
-const acceptedNames: Record<Attachment['type'], RegExp> = { PDF: /\.pdf$/i, STEP: /\.(step|stp)$/i, IMAGE: /\.(png|jpe?g)$/i }
+const acceptedNames: Record<Attachment['type'], RegExp> = { PDF: /\.pdf$/i, STEP: /\.(step|stp)$/i, DXF: /\.dxf$/i, IMAGE: /\.(png|jpe?g)$/i }
 
 export function acceptsFile(type: Attachment['type'], file: File): boolean {
   return acceptedNames[type].test(file.name)

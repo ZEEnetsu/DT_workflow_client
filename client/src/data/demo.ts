@@ -49,7 +49,7 @@ export const vendors: Vendor[] = [
 export const defaultVendorFlow = (): VendorFlow => ({
   selectedVendorCodes: [],
   rfqSubject: 'Quotation request · {partNo} · {partName}',
-  rfqBody: 'Dear {vendorName},\n\nPlease provide your quotation for {quantity} × {partName} ({partNo}) for Denso Tech. The PDF drawing and optional STEP file are attached for reference.\n\nPlease include your price and expected delivery date.\n\nRegards,\nDenso Tech PPC',
+  rfqBody: 'Dear {vendorName},\n\nPlease provide your quotation for {quantity} × {partName} ({partNo}) for Denso Tech. The PDF drawing is attached for reference.\n\nPlease include your price and expected delivery date.\n\nRegards,\nDenso Tech PPC',
   quotes: [],
   orderDate: '',
   deliveryStatus: 'Not ordered',

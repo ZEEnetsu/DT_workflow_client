@@ -144,6 +144,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 const previewKinds = {
   PDF: { kicker: 'DRAWING PREVIEW', label: 'Drawing' },
   STEP: { kicker: 'STEP FILE', label: 'STEP' },
+  DXF: { kicker: 'DXF file', label: 'DXF' },
   IMAGE: { kicker: 'PART PREVIEW', label: 'Part' },
 } as const
 
@@ -151,7 +152,7 @@ const previewKinds = {
  * Full-size view of a drawing, STEP source or picture (a part preview, an inspection photo). Mouse events stop
  * here so they never reach the sheet cell behind. `downloadable={false}` leaves out the Download link.
  */
-export function FilePreviewDialog({ attachment, url, stepText = '', onClose, downloadable = true, kind: label }: { attachment: Pick<Attachment, 'name' | 'type'>; url: string; stepText?: string; onClose: () => void; downloadable?: boolean; kind?: { kicker: string; label: string } }) {
+export function FilePreviewDialog({ attachment, url, stepText = '', binary = false, onClose, downloadable = true, kind: label }: { attachment: Pick<Attachment, 'name' | 'type'>; url: string; stepText?: string; binary?: boolean; onClose: () => void; downloadable?: boolean; kind?: { kicker: string; label: string } }) {
   const close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
@@ -169,7 +170,7 @@ export function FilePreviewDialog({ attachment, url, stepText = '', onClose, dow
       <div className={tw("preview-header")}><div><span className={tw("section-kicker")}>{kind.kicker}</span><strong title={attachment.name}>{attachment.name}</strong></div><div>{downloadable && <a className={tw("button button-secondary")} href={url} download={attachment.name}><Download size={15} /> Download</a>}<button ref={close} className={tw("icon-button")} type="button" aria-label="Close file preview" onClick={onClose}><X size={18} /></button></div></div>
       {attachment.type === 'PDF' ? <iframe src={url} title={attachment.name} />
         : attachment.type === 'IMAGE' ? <img src={url} alt={`${kind.label} preview: ${attachment.name}`} />
-        : <div className={tw("step-preview")}><p>STEP source preview · first 64 KB. Download the file to inspect its 3D geometry in CAD software.</p><pre>{stepText}</pre></div>}
+        : <div className={tw("step-preview")}><p>{binary ? 'Binary DXF file. Download and open it in CAD software to inspect the drawing.' : `${attachment.type} source preview · first 64 KB. Download the file to inspect ${attachment.type === 'STEP' ? 'its 3D geometry' : 'the drawing'} in CAD software.`}</p>{!binary && <pre>{stepText}</pre>}</div>}
     </div>
   </div>, document.body)
 }
@@ -179,6 +180,7 @@ export function AttachmentButton({ attachment, label }: { attachment?: Attachmen
   const [viewOnlyOpen, setViewOnlyOpen] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [stepText, setStepText] = useState('')
+  const [binary, setBinary] = useState(false)
   const [loading, setLoading] = useState(false)
   useEffect(() => {
     if (!previewUrl?.startsWith('blob:')) return
@@ -190,18 +192,22 @@ export function AttachmentButton({ attachment, label }: { attachment?: Attachmen
     try {
       setLoading(true)
       const url = await attachmentPreviewUrl(attachment)
-      if (attachment.type === 'STEP') {
+      if (attachment.type === 'STEP' || attachment.type === 'DXF') {
         const response = await fetch(url)
+        if (!response.ok) throw new Error('This CAD file could not be loaded.')
         const blob = await response.blob()
-        setStepText(await blob.slice(0, 64 * 1024).text())
+        const text = await blob.slice(0, 64 * 1024).text()
+        const isBinary = attachment.type === 'DXF' && (text.startsWith('AutoCAD Binary DXF') || text.includes('\u0000'))
+        setBinary(isBinary)
+        setStepText(isBinary ? '' : text)
       }
       setPreviewUrl(url)
     } catch (error) { window.alert(error instanceof Error ? error.message : 'Unable to open this file.') }
     finally { setLoading(false) }
   }} title={attachment.name}>
     {attachment.type === 'PDF' ? <FileText size={15} /> : <Paperclip size={15} />}
-    {label ?? (attachment.type === 'PDF' ? 'View PDF' : 'STEP file')}
-  </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} onClose={() => setPreviewUrl(null)} />}</>
+    {label ?? (attachment.type === 'PDF' ? 'View PDF' : `${attachment.type} file`)}
+  </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} binary={binary} onClose={() => setPreviewUrl(null)} />}</>
 }
 
 /** Object URL for a picked file, revoked when the file changes or the component unmounts. */
