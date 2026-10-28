@@ -3,6 +3,7 @@ import { normalizeState } from '../../workflow/application/models.js'
 import { cancelRequestNotice } from '../../workflow/application/cancel-request.js'
 import { effectiveDue } from '../../workflow/application/quality.js'
 import type { MachineRecord, WorkflowState } from '../../workflow/application/state.js'
+import { pausedDays } from '../../workflow/application/order-status.js'
 import { partList, plural, type Notice, type NotifyRole, type Severity } from './notice.js'
 import { dayLabel, dayOf, daysBetween, istDay } from './time.js'
 
@@ -68,6 +69,11 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
     const day = dayOf(value)
     return day === undefined ? undefined : daysBetween(day, today)
   }
+  // Our own follow-ups skip the days the Director held or deleted the order; vendor and client dates stay as agreed.
+  const workingAge = (value: unknown, machine: MachineRecord) => {
+    const day = dayOf(value)
+    return day === undefined ? undefined : daysBetween(day, today) - pausedDays(machine, day, today)
+  }
   const active = new Map(state.machines.filter((machine) => machine.status === 'Active').map((machine) => [machine.code, machine]))
   const label = (machine: MachineRecord) => `${orderLabel(machine.code)} · ${machine.name}`
   const vendorName = (code: string) => String(state.vendors.find((vendor) => vendor.code === code)?.name ?? code)
@@ -89,7 +95,7 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
     if (!machine || part.kind !== 'MFG') continue
     for (const lot of part.quality?.lots ?? []) {
       if (lot.voidedAt || lot.verdict) continue
-      const waited = age(lot.deliveredAt)
+      const waited = workingAge(lot.deliveredAt, machine)
       if (waited !== undefined && waited >= THRESHOLDS.inspectAfterDelivery) add(`inspect-overdue:${machine.code}`, part.partNo, dayOf(lot.deliveredAt)!, {
         role: 'quality', type: 'inspect-overdue', severity: 'warning', link: '/quality', machine,
         render: (parts, day) => ({ title: 'Inspection overdue', body: `${label(machine)}: ${parts} received ${dayLabel(day)} and not yet inspected.` }),
@@ -103,7 +109,7 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
       // A direct order no longer waits for quotes, even if RFQs went out earlier.
       if (!flow.winningVendorCode && !flow.orderSentAt && flow.sourcing !== 'Direct') {
         for (const [code, sentAt] of Object.entries(flow.rfqSentTo ?? {})) {
-          const waited = age(sentAt)
+          const waited = workingAge(sentAt, machine)
           const quoted = flow.quotes?.some((quote) => quote.vendorCode === code && String(quote.price ?? '').trim())
           if (quoted || waited === undefined || waited < THRESHOLDS.quoteAfterRfq) continue
           const vendor = vendorName(code)
@@ -115,7 +121,7 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
       }
       if (flow.winningVendorCode && !flow.orderSentAt) {
         const chosenAt = flow.winnerChosenAt ?? lastChange.get(part.id)
-        const waited = age(chosenAt)
+        const waited = workingAge(chosenAt, machine)
         if (waited !== undefined && waited >= THRESHOLDS.orderAfterWinner) add(`order-not-sent:${machine.code}`, part.partNo, dayOf(chosenAt)!, {
           role: 'ppc', type: 'order-not-sent', severity: 'warning', link: '/ppc/orders', machine,
           render: (parts, day) => ({ title: 'Purchase orders waiting to be sent', body: `${label(machine)}: ${parts} have a chosen vendor since ${dayLabel(day)} but no order sent.` }),
@@ -151,7 +157,7 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
   for (const model of state.models ?? []) {
     const orders = [...active.values()].filter((order) => order.modelCode === model.code && order.publishedAt).sort((a, b) => String(a.publishedAt).localeCompare(String(b.publishedAt)))
     const first = orders[0]
-    const published = age(first?.publishedAt)
+    const published = first && workingAge(first.publishedAt, first)
     if (!first || published === undefined || published < THRESHOLDS.designAfterPublish) continue
     const parts = (state.designParts ?? []).filter((part) => part.modelCode === model.code)
     const since = dayLabel(dayOf(first.publishedAt)!)
@@ -183,6 +189,10 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
     }
   }
 
-  for (const dispatch of dispatches) if (['failed', 'uncertain'].includes(dispatch.status)) reminders.push(...dispatchReminder(dispatch))
+  // RFQ and order emails of a paused order are not resent until it resumes or is restored, so their reminder waits too.
+  // Cancellation notices still go out: the cancellation already took effect.
+  const paused = (code: string) => ['On hold', 'Deleted'].includes(state.machines.find((machine) => machine.code === code)?.status ?? '')
+  const resendable = (dispatch: DispatchInfo) => dispatch.kind === 'CANCEL' || dispatch.kind === 'WITHDRAW' || !paused(dispatch.machineCode)
+  for (const dispatch of dispatches) if (['failed', 'uncertain'].includes(dispatch.status) && resendable(dispatch)) reminders.push(...dispatchReminder(dispatch))
   return reminders
 }

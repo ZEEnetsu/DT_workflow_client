@@ -90,9 +90,12 @@ export function QualityPage() {
   const scopeMachines = machine === 'all' ? machines : machines.filter((item) => item.code === machine)
   const sections = boardSections(scopeMachines, visible).filter((section) => !narrowed || section.parts.length)
   const counts = Object.fromEntries(QUALITY_TABS.map((key) => [key, tabBase.filter((part) => inTab(part, key)).length])) as Record<QualityTab, number>
-  const queue = inspectQueue(scoped, { machineCode: machine === 'all' ? undefined : machine })
+  // An order on hold stays on the board read-only: its parts are out of the inspect queue until the Director resumes it.
+  const held = new Map(machines.filter((item) => item.status === 'On hold').map((item) => [item.code, item.hold?.reason ?? '']))
+  const workable = (list: readonly QualityBoardPart[]) => list.filter((part) => !held.has(part.machineCode))
+  const queue = inspectQueue(workable(scoped), { machineCode: machine === 'all' ? undefined : machine })
   const selected = open ? parts.find((part) => part.id === open.id) : undefined
-  const next = selected ? inspectQueue(parts, { machineCode: selected.machineCode, exclude: selected.id })[0] : undefined
+  const next = selected ? inspectQueue(workable(parts), { machineCode: selected.machineCode, exclude: selected.id })[0] : undefined
   const today = istToday()
 
   const isOpen = (key: string, hot: boolean) => narrowed ? narrowFolds[key] ?? true : view.expanded[key] ?? hot
@@ -173,7 +176,7 @@ export function QualityPage() {
     </section>
 
     {selected && <InspectionDrawer part={selected} arrivedByNext={open!.byNext} next={next} onNext={() => next && openPart(next.id, true)}
-      defects={data.defects?.length ? data.defects : undefined} canInspect={has('quality:inspect')} onClose={closeDrawer} onBusy={setBusy} onStale={() => void board.refresh()}
+      defects={data.defects?.length ? data.defects : undefined} canInspect={has('quality:inspect') && !held.has(selected.machineCode)} hold={held.get(selected.machineCode)} onClose={closeDrawer} onBusy={setBusy} onStale={() => void board.refresh()}
       onSaved={(part) => board.replace((current: QualityBoard) => ({ ...current, parts: current.parts.map((item) => item.id === part.id ? part : item) }))} />}
   </>
 }

@@ -6,6 +6,7 @@ import {
 import { batchesOf, type BatchSummary } from './batches.js'
 import { partPriority } from './models.js'
 import type { AttachmentRecord, MachineRecord, PartRecord, WorkflowState } from './state.js'
+import { onBoard } from './order-status.js'
 
 /**
  * Role projections of quality data. Every view is an explicit whitelist: never spread a part, a
@@ -101,9 +102,9 @@ export const ppcPartView = (part: PartRecord): PartRecord => part.quality && (ha
   ? { ...part, quality: { ...part.quality, ledger: pieceLedger(part) } }
   : part
 
-/** Parts Quality inspects: MFG parts with a drawing on active machines. STD parts are never shown. */
+/** Parts Quality inspects: MFG parts with a drawing on active machines (read-only on hold). STD parts are never shown. */
 export const onQualityBoard = (state: WorkflowState, part: PartRecord) =>
-  part.kind === 'MFG' && !!part.drawing && state.machines.some((machine) => machine.code === part.machineCode && machine.status === 'Active')
+  part.kind === 'MFG' && !!part.drawing && state.machines.some((machine) => machine.code === part.machineCode && onBoard(machine))
 
 export function qualityBoard(state: WorkflowState): QualityBoard {
   const machines = activeMachines(state)
@@ -157,8 +158,8 @@ export interface ProjectAssembly {
 }
 
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
-/** Active orders as batches, newest first, so teams tell orders of one model apart by serials and client. */
-const activeMachines = (state: WorkflowState) => batchesOf(state, (machine) => machine.status === 'Active')
+/** Active orders (and read-only ones on hold) as batches, newest first, so teams tell orders of one model apart by serials and client. */
+const activeMachines = (state: WorkflowState) => batchesOf(state, onBoard)
 
 /**
  * The ledger read views show. A part marked Received before inspection tracking gets its lot when

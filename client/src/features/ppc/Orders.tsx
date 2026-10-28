@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, PackageCheck, RotateCcw, Send, Truck
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
-import { isDirect, orderBlocker, orderReadOnly, partPriority, requiredPieces, winningQuote } from '../../domain/model'
+import { isDirect, orderBlocker, orderLock, partPriority, requiredPieces, winningQuote } from '../../domain/model'
 import { deliveryStage, effectiveDue } from '../../domain/receiving'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
@@ -56,7 +56,8 @@ export function OrderPage() {
   const unpricedConfirm = useUnpricedConfirm(state.vendors)
   const machineCode = state.selectedMachineCode
   // A completed order is read-only: nothing is ordered or sent for it any more.
-  const closed = orderReadOnly(state.machines, machineCode)
+  const lock = orderLock(state.machines, machineCode)
+  const closed = lock?.reason ?? null
   // Rows whose purchase order the last send could not deliver offer to send it again.
   const failed = new Set(batchResult?.kind === 'order' && batchResult.machineCode === machineCode ? batchResult.response.results.filter((result) => !result.ok && result.status === 'failed').flatMap((result) => result.partIds) : [])
   const vendorParts = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor)
@@ -98,7 +99,7 @@ export function OrderPage() {
         count={vendorParts.length}
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
-        actions={closed ? <StatusBadge tone="neutral">{closed}</StatusBadge> : <>
+        actions={closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <>
           <button className={tw("button button-secondary toolbar-button")} type="button" disabled={!picked.length || mailBusy} title={picked.length ? 'Order the ticked parts from one vendor, without quotations' : 'Tick parts that have no order yet'} onClick={() => setOrdering(picked)}><Zap size={16} /> Direct order{picked.length ? ` (${picked.length})` : ''}</button>
           <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => unpricedConfirm.confirm(ready, () => void sendAllPending('order'))}><BusyIcon busy={batchSending === 'order'} icon={Send} /> {batchSending === 'order' ? 'Sending orders…' : mailBusy ? 'Sending emails…' : `Send all pending orders (${pending.length})`}</button>
         </>}
@@ -137,7 +138,7 @@ export function OrderPage() {
               <td><span className="inline-flex flex-wrap items-center gap-1">{isDirect(flow) && <DirectOrderBadge />}<StatusBadge tone={stateTone(status)}>{status}</StatusBadge></span></td>
               <td>{flow.orderSentAt
                 ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
-                : closed ? <span className={tw("muted-cell")}>Order completed</span>
+                : closed ? <span className={tw("muted-cell")}>{lock?.label}</span>
                 : direct
                   ? <button className={tw("attachment-link")} type="button" disabled={mailBusy} aria-label={`Direct order for ${part.partNo}`} title="Order from one vendor without quotations" onClick={() => setOrdering([part])}><Zap size={14} /> Direct order</button>
                   : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => unpricedConfirm.confirm([part], () => void sendOrderForPart(part.id, demoUsers.ppc))}><BusyIcon busy={busy} icon={failed.has(part.id) ? RotateCcw : Send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>}</td>

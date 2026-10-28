@@ -129,9 +129,12 @@ export function priorityDisplay(part: Part) {
   );
 }
 
-/** Every cell of a read-only sheet (a completed order) shows its value locked, with `reason` as the tooltip. */
-export const lockedColumns = (columns: SheetColumn[], reason: string | null): SheetColumn[] =>
-  reason ? columns.map((column) => ({ ...column, lockReason: () => reason })) : columns;
+/**
+ * Every cell of a read-only sheet (a completed order, or one on hold) shows its value locked, with `reason` as the
+ * tooltip; the `open` columns stay editable.
+ */
+export const lockedColumns = (columns: SheetColumn[], reason: string | null, open: readonly string[] = []): SheetColumn[] =>
+  reason ? columns.map((column) => open.includes(column.key) ? column : { ...column, lockReason: () => reason }) : columns;
 
 /**
  * PPC sheet columns, in apply order: the route comes first so its details can follow in the same save.

@@ -47,5 +47,7 @@ export const projectRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, 
   })
   app.post('/projects', { preHandler: requirePermission('projects:write') }, async (request) => changeProject(pool, requireAuth(request), 'create', '', request.body))
   app.patch('/projects/:code', { preHandler: requirePermission('projects:write') }, async (request) => changeProject(pool, requireAuth(request), 'edit', (request.params as { code: string }).code, request.body))
+  // On hold / resume change the order's status like publishing; delete and restore are the Director's own.
+  for (const action of ['hold', 'resume', 'delete', 'restore'] as const) app.post(`/projects/:code/${action}`, { preHandler: requirePermission(action === 'hold' || action === 'resume' ? 'projects:publish' : 'projects:delete') }, async (request) => changeProject(pool, requireAuth(request), action, (request.params as { code: string }).code, request.body))
   for (const action of ['publish', 'complete'] as const) app.post(`/projects/:code/${action}`, { preHandler: requirePermission('projects:publish') }, async (request) => changeProject(pool, requireAuth(request), action, (request.params as { code: string }).code, request.body))
 }

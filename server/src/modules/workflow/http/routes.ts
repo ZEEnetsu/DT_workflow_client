@@ -17,6 +17,7 @@ import { requireAny, requireAuth, requirePermission } from '../../identity/http/
 import { HEADERS, MAX_PICTURE_BYTES, MAX_WORKBOOK_BYTES, PREVIEW_HEADER, parseWorkbook, type Kind } from '../application/import-workbook.js'
 import { sampleWorkbook } from '../application/sample-workbooks.js'
 import { readState, saveParts, validatePart, withLockedState, type AttachmentRecord, type DesignPart, type PartRecord, type WorkflowState } from '../application/state.js'
+import { isPublished, onBoard } from '../application/order-status.js'
 import { imageType } from '../application/workbook-pictures.js'
 import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
@@ -36,8 +37,8 @@ const machineOf = (value: unknown) => isOrderKey(value) ? value : (() => { throw
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 /** A model code, or an order key standing for its model (the older /machines/:code routes and clients). */
 const modelCodeOfParam = (value: unknown) => isOrderKey(value) ? modelCodeOf(value) : (() => { throw new DomainError('invalid', 'Model code must contain four digits.') })()
-/** A model the Designer works on: it has an order that is published (Active or Completed). */
-const publishedModel = (state: WorkflowState, code: string) => !!modelOf(state, code) && ordersOf(state, code).some((order) => order.status !== 'Draft')
+/** A model the Designer works on: it has an order that is published (Active, On hold or Completed). */
+const publishedModel = (state: WorkflowState, code: string) => !!modelOf(state, code) && ordersOf(state, code).some(isPublished)
 const legacyAttachment = z.object({ id: z.string().max(120), name: z.string().max(255), type: z.enum(['PDF', 'STEP', 'DXF', 'IMAGE']), attachedAt: z.string().max(40), driveFileId: z.string().max(255).optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), originalBytes: z.number().int().nonnegative().optional(), storedBytes: z.number().int().nonnegative().optional() })
 const legacyPart = z.object({
   id: z.string().min(1).max(120), machineCode: z.string().regex(ORDER_KEY), kind: z.enum(['MFG', 'STD']),
@@ -83,7 +84,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const full = { ...stored, models: storedModels, designParts: _designParts }
     // Published orders as batches, newest first. Other teams tell them apart by serials and the client's company
     // (or Internal); no other client details leave the Director.
-    const machines = batchesOf(full, (machine) => machine.status !== 'Draft')
+    const machines = batchesOf(full, isPublished)
     const published = new Set(machines.map((machine) => machine.code))
     // Everyone starts on the newest batch; the browser remembers each user's own pick after that.
     const state = { ...stored, machinists: stored.machinists ?? [], machines, selectedMachineCode: machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)) }
@@ -91,8 +92,10 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     if (auth.permissions.includes('parts.design:write')) {
       // The Designer works on each model's one parts list; the models listed have a published order.
       const models = (storedModels ?? []).filter((model) => publishedModel(full, model.code)).map((model) => {
-        const orders = ordersOf(full, model.code).filter((order) => order.status !== 'Draft')
-        return { code: model.code, name: model.name, serialPrefix: model.serialPrefix, status: orders.some((order) => order.status === 'Active') ? 'Active' as const : 'Completed' as const, openOrders: orders.filter((order) => order.status === 'Active').map((order) => order.code) }
+        const orders = ordersOf(full, model.code).filter(isPublished)
+        // Design changes reach orders on hold too, so they count as open.
+        const status = orders.some((order) => order.status === 'Active') ? 'Active' as const : orders.some((order) => order.status === 'On hold') ? 'On hold' as const : 'Completed' as const
+        return { code: model.code, name: model.name, serialPrefix: model.serialPrefix, status, openOrders: orders.filter(onBoard).map((order) => order.code) }
       })
       const design = { models, designParts: designerParts(full, new Set(models.map((model) => model.code))) }
       if (auth.permissions.includes('parts.planning:write')) return { ...state, ...design, parts: state.parts.map(withLedger) }
@@ -116,7 +119,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const auth = requireAuth(request)
     const { state } = await readState(pool)
     const planning = auth.permissions.includes('parts:read')
-    return { batches: batchesOf(state, (order) => planning ? order.status !== 'Draft' : order.status === 'Active') }
+    return { batches: batchesOf(state, planning ? isPublished : onBoard) }
   })
   for (const scope of ['models', 'machines']) app.get(`/${scope}/:code/assemblies`, { preHandler: requirePermission('parts:create') }, async (request) => {
     const modelCode = modelCodeOfParam((request.params as { code: string }).code)
@@ -229,7 +232,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const holders = [...state.parts, ...(designer ? (state.designParts ?? []).map(asPart) : [])].filter((item) => item.drawing?.id === id && item.drawing.type === 'PDF')
     if (!holders.length) throw new DomainError('not_found', 'Drawing not found.')
     // Outside the Designer, a drawing is visible through an MFG part of a published order.
-    const part = designer ? holders[0] : holders.find((item) => item.kind === 'MFG' && state.machines.some((machine) => machine.code === item.machineCode && machine.status !== 'Draft'))
+    const part = designer ? holders[0] : holders.find((item) => item.kind === 'MFG' && state.machines.some((machine) => machine.code === item.machineCode && isPublished(machine)))
     if (!part) throw new DomainError('forbidden', 'Drawing is not available.')
     return part.drawing!
   }

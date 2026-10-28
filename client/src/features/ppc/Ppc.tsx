@@ -1,4 +1,4 @@
-import { orderReadOnly, partPriority, requiredPieces } from "../../domain/model";
+import { orderLock, partPriority, requiredPieces } from "../../domain/model";
 import { tw } from "../../shared/styles/classes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -118,7 +118,8 @@ export function PpcPage() {
   const selected = ready.find((part) => part.id === openPart);
   const groups = groupPartsByAssembly(visible);
   // A completed order's planning is read-only.
-  const closed = orderReadOnly(state.machines, machineCode);
+  const lock = orderLock(state.machines, machineCode);
+  const closed = lock?.reason ?? null;
   const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed), [state.machinists, closed]);
   // Planning edits the batch priority and the route; Receiving and In-house machining edit the rest of the same PPC sheet.
   const routeColumn = columns[0];
@@ -227,7 +228,7 @@ export function PpcPage() {
               {awaitingDrawing > 0 && (
                 <span>{awaitingDrawing} waiting for a Designer PDF</span>
               )}
-              {closed && <StatusBadge tone="neutral">{closed}</StatusBadge>}
+              {closed && <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge>}
             </>
           }
         />

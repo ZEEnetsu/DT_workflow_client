@@ -9,7 +9,8 @@ import { day, email, gstin, issuesText, line, money, optional, phone, reason, te
 import { copiesForOrder, copyModelParts } from './design.js'
 import { MAX_MACHINES, serialNames } from './machine-count.js'
 import { designPartsOf, modelOf, ordersOf, SERIAL_PREFIX, serialLabel, suggestPrefix } from './models.js'
-import { withLockedState, type MachineRecord, type ModelRecord, type WorkflowState } from './state.js'
+import { withLockedState, type MachineRecord, type ModelRecord, type OrderPause, type WorkflowState } from './state.js'
+import { lifecycleOf, openHold } from './order-status.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 
@@ -98,10 +99,45 @@ export function modelsView(state: WorkflowState) {
 }
 
 /** Project history shows the fields people set, never the record's own bookkeeping. */
-const HIDDEN = ['revision', 'updatedAt', 'projectId', 'modelCode', 'orderNo', 'serials', 'createdAt', 'publishedAt', 'completedAt', 'codeLocked', 'phasePlan']
+const HIDDEN = ['revision', 'updatedAt', 'projectId', 'modelCode', 'orderNo', 'serials', 'createdAt', 'publishedAt', 'completedAt', 'codeLocked', 'phasePlan', 'pauses']
 const range = (from: number, count: number) => Array.from({ length: count }, (_, index) => from + index)
 
-export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'create' | 'edit' | 'publish' | 'complete', code: string, raw: unknown) {
+/** The Director's pause actions: hold and resume an Active order, delete any order and restore it. */
+export const PAUSE_ACTIONS = ['hold', 'resume', 'delete', 'restore'] as const
+export type PauseAction = (typeof PAUSE_ACTIONS)[number]
+const isPauseAction = (action: string): action is PauseAction => (PAUSE_ACTIONS as readonly string[]).includes(action)
+/** Hold and delete say why (hold reasons reach the teams, delete reasons stay with the Director); resume and restore need none. */
+const pausePayload = z.object({ revision: z.number().int().nonnegative(), reason: reason().optional() }).strict()
+
+/**
+ * Nothing about the order changes but its status and its pauses, so Resume and Restore carry on where it left off:
+ * a hold returns to Active, a delete to the stage it was deleted from (a deleted hold comes back on hold).
+ */
+export function pauseOrder(order: MachineRecord, action: PauseAction, why: string | undefined, actor: string, now: string): MachineRecord {
+  const pauses = order.pauses ?? []
+  const close = (kind: OrderPause['kind']) => pauses.map((pause) => pause.kind === kind && !pause.endedAt ? { ...pause, endedAt: now, endedBy: actor } : pause)
+  const required = () => { if (!why) throw new DomainError('invalid', reasonIssue('', 'Reason')!); return why }
+  switch (action) {
+    case 'hold':
+      if (order.status !== 'Active') throw new DomainError('conflict', 'Only an active order can be put on hold.')
+      return { ...order, status: 'On hold', pauses: [...pauses, { kind: 'hold', from: 'Active', at: now, by: actor, reason: required() }] }
+    case 'resume':
+      if (order.status !== 'On hold') throw new DomainError('conflict', 'This order is not on hold.')
+      return { ...order, status: 'Active', pauses: close('hold') }
+    case 'delete':
+      if (order.status === 'Deleted') throw new DomainError('conflict', 'This order is already deleted.')
+      return { ...order, status: 'Deleted', pauses: [...pauses, { kind: 'delete', from: order.status, at: now, by: actor, reason: required() }] }
+    case 'restore':
+      if (order.status !== 'Deleted') throw new DomainError('conflict', 'This order is not deleted.')
+      return { ...order, status: lifecycleOf(order), pauses: close('delete') }
+  }
+}
+
+const AUDIT_REASON: Record<PauseAction, (why?: string) => string> = {
+  hold: (why) => `Put on hold: ${why}`, resume: () => 'Project resumed', delete: (why) => `Deleted: ${why}`, restore: () => 'Project restored',
+}
+
+export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'create' | 'edit' | 'publish' | 'complete' | PauseAction, code: string, raw: unknown) {
   return withLockedState(pool, async (state, _, client) => {
     const before = state.machines.find((machine) => machine.code === code)
     if (action !== 'create' && !before) throw new DomainError('not_found', 'Project not found.')
@@ -112,6 +148,7 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
     let designParts = state.designParts ?? []
     const extra: { field: string; before: unknown; after: unknown }[] = []
     let codeReason: string | undefined
+    let auditReason: string | undefined
     const putModel = (model: ModelRecord, previous = model.code) => { models = [...models.filter((item) => item.code !== previous), model].sort((a, b) => a.code.localeCompare(b.code)) }
     const prefixTaken = (value: string, own?: string) => models.some((model) => model.serialPrefix === value && model.code !== own)
 
@@ -160,6 +197,7 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
       if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
       const input = parsed.data
       if (input.revision !== (before!.revision ?? 0)) throw new DomainError('conflict', 'Project changed. Reload before saving.')
+      if (before!.status === 'Deleted') throw new DomainError('conflict', 'Restore the order before editing it.')
       checkNewDelivery(input.expectedDeliveryDate, before!.expectedDeliveryDate)
       const model = modelOf(state, before!.modelCode ?? before!.code)
       if (!model) throw new DomainError('not_found', 'Model not found.')
@@ -188,8 +226,14 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
         revision: (before!.revision ?? 0) + 1, updatedAt: now,
       }
       // Published orders keep what publishing required.
-      const missing = next.status === 'Active' ? publishIssues(next) : []
+      const missing = next.status === 'Active' || next.status === 'On hold' ? publishIssues(next) : []
       if (missing.length) throw new DomainError('invalid', `An active order needs: ${missing.join(', ')}.`)
+    } else if (isPauseAction(action)) {
+      const parsed = pausePayload.safeParse(raw)
+      if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
+      if (parsed.data.revision !== (before!.revision ?? 0)) throw new DomainError('conflict', 'Project changed. Reload before saving.')
+      next = { ...pauseOrder(before!, action, parsed.data.reason, auth.displayName, now), revision: (before!.revision ?? 0) + 1, updatedAt: now }
+      auditReason = AUDIT_REASON[action](parsed.data.reason)
     } else {
       const parsed = z.object({ revision: z.number().int().nonnegative() }).strict().safeParse(raw)
       if (!parsed.success) throw new DomainError('invalid', 'Provide the project revision.')
@@ -204,12 +248,13 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
 
     const changes = [...Object.keys(next).filter((key) => !HIDDEN.includes(key) && canonical(before?.[key as keyof MachineRecord] ?? null) !== canonical(next[key as keyof MachineRecord]))
       .map((field) => ({ field, before: before?.[field as keyof MachineRecord] ?? null, after: field === 'code' ? next.modelCode ?? next.code : next[field as keyof MachineRecord] })), ...extra]
-    const event = { id: randomUUID(), projectId: next.projectId, machineCode: next.code, actor: auth.displayName, role: 'Director', at: now, reason: codeReason ? `Model code changed: ${codeReason}` : `Project ${action}`, changes }
+    const event = { id: randomUUID(), projectId: next.projectId, machineCode: next.code, actor: auth.displayName, role: 'Director', at: now, reason: codeReason ? `Model code changed: ${codeReason}` : auditReason ?? `Project ${action}`, changes }
     await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, 'Director', event.reason, JSON.stringify({ machineCode: next.code, changes }), event.at])
     const modelCode = next.modelCode ?? next.code
-    if (next.status !== before?.status && next.status === 'Active') await notify(client, handoffs.projectPublished(next, auth.displayName, designParts.some((part) => part.modelCode === modelCode)))
+    if (isPauseAction(action)) await notify(client, handoffs.orderPaused(next, action, auth.displayName, lifecycleOf(before!), openHold(next)?.reason))
+    else if (next.status !== before?.status && next.status === 'Active') await notify(client, handoffs.projectPublished(next, auth.displayName, designParts.some((part) => part.modelCode === modelCode)))
     if (next.status !== before?.status && next.status === 'Completed') {
-      const stillOpen = state.machines.some((order) => order.code !== next.code && (order.modelCode ?? order.code) === modelCode && order.status !== 'Completed')
+      const stillOpen = state.machines.some((order) => order.code !== next.code && (order.modelCode ?? order.code) === modelCode && order.status !== 'Completed' && order.status !== 'Deleted')
       await notify(client, handoffs.projectCompleted(next, auth.displayName, !stillOpen))
     }
     const machines = before ? state.machines.map((item) => item === before ? next : item) : [...state.machines, next]

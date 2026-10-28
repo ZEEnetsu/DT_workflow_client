@@ -25,7 +25,8 @@ export const PERMISSIONS = {
   'legacy:migrate': 'Review and import selected browser prototype data',
   'projects:read': 'View project details and client records',
   'projects:write': 'Create and edit projects',
-  'projects:publish': 'Publish and complete projects',
+  'projects:publish': 'Publish and complete projects, and put them on hold and resume them',
+  'projects:delete': 'Delete projects and restore deleted ones',
   // engineering (Designer)
   'machines:read': 'View machines and assemblies',
   'parts:read': 'View part lists',
@@ -69,7 +70,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: ['users:read', 'users:manage', 'legacy:migrate'],
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
   ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
-  director: ['projects:read', 'projects:write', 'projects:publish', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel'],
+  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel'],
   mechanist: [],
   quality: ['quality:read', 'quality:inspect', 'drawings:read'],
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],

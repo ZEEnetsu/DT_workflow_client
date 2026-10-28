@@ -133,9 +133,9 @@ export function verdictStamp(verdict: QualityVerdictView) {
   return [...counts, `by ${verdict.by}`, stampDay(verdict.at)].join(' · ')
 }
 
-export interface MachineSection { code: string; name: string; parts: QualityBoardPart[]; assemblies: AssemblySection[] }
+export interface MachineSection { code: string; name: string; status?: QualityBoard['machines'][number]['status']; parts: QualityBoardPart[]; assemblies: AssemblySection[] }
 export interface AssemblySection { key: string; machineCode: string; code: string; name: string; parts: QualityBoardPart[] }
-/** Every active machine with its parts grouped by assembly, in the server's order. */
+/** Every machine on the board (active, or on hold) with its parts grouped by assembly, in the server's order. */
 export function boardSections(machines: QualityBoard['machines'], parts: readonly QualityBoardPart[]): MachineSection[] {
   return machines.map((machine) => {
     const mine = parts.filter((part) => part.machineCode === machine.code)

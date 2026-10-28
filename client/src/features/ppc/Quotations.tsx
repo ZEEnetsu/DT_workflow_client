@@ -5,7 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } 
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
-import { isDirect, orderBlocker, orderReadOnly, partPriority, requiredPieces, unsentVendors } from '../../domain/model'
+import { isDirect, orderBlocker, orderLock, partPriority, requiredPieces, unsentVendors } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -68,7 +68,8 @@ export function QuotationPage() {
   const [showHistory, setShowHistory] = useState(false)
   const machineCode = state.selectedMachineCode
   // A completed order is read-only: no quotation changes and no emails.
-  const closed = orderReadOnly(state.machines, machineCode)
+  const lock = orderLock(state.machines, machineCode)
+  const closed = lock?.reason ?? null
   const columns = useMemo(() => lockedColumns(quoteColumns(state.vendors), closed), [state.vendors, closed])
   const unpricedConfirm = useUnpricedConfirm(state.vendors)
   const vendorParts = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor)
@@ -116,7 +117,7 @@ export function QuotationPage() {
         actions={<>
           <SheetSaveActions sheet={sheet} />
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History size={16} /> Sheet history</button>
-          {closed ? <StatusBadge tone="neutral">{closed}</StatusBadge> : <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('rfq')}><BusyIcon busy={batchSending === 'rfq'} icon={Send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>}
+          {closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('rfq')}><BusyIcon busy={batchSending === 'rfq'} icon={Send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>}
         </>}
         meta={<><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts · {groups.length} assemblies</span></SelectionHint><span className="inline-flex flex-wrap items-center gap-2">{notice && <StatusBadge tone={notice.tone}>{notice.text}</StatusBadge>}{waiting.length > 0 && <span>{waiting.length} waiting for an RFQ</span>}</span></>}
       />
@@ -153,11 +154,11 @@ export function QuotationPage() {
               {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
               <td>{closed && current !== 'Ordered' ? <StatusBadge tone="neutral">Not ordered</StatusBadge> : <StatusBadge tone={stageTone[current]}>{current === 'Awaiting prices' ? `${pricedCount(part)} of ${flow.selectedVendorCodes.length} priced` : current}</StatusBadge>}</td>
               <td>{closed && !flow.orderSentAt && !flow.rfqSentAt
-                ? <span className={tw("muted-cell")}>Order completed</span>
+                ? <span className={tw("muted-cell")}>{lock?.label}</span>
                 : isDirect(flow)
                 ? flow.orderSentAt
                   ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
-                  : closed ? <span className={tw("muted-cell")}>Order completed</span>
+                  : closed ? <span className={tw("muted-cell")}>{lock?.label}</span>
                   : <button className={tw("attachment-link")} type="button" disabled={!!orderRowBlocker} aria-label={`Send purchase order for ${part.partNo}`} title={orderRowBlocker ?? 'Email the purchase order to this vendor'} onClick={() => unpricedConfirm.confirm([part], () => void sendOrderForPart(part.id, demoUsers.ppc))}><BusyIcon busy={ordering} icon={Send} size={14} /> {ordering ? 'Sending…' : 'Send PO'}</button>
                 : unsent && !closed
                 ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => sendRfqForPart(part.id, demoUsers.ppc)}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>

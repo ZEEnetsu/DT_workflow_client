@@ -11,6 +11,7 @@ import { dayOf, istDay } from '../../notifications/domain/time.js'
 import { assemblyCodeOf, assemblySummary, changeBuild, raiseIssue, serialsOf } from '../application/quality.js'
 import { assemblyBoard, assemblyView } from '../application/quality-views.js'
 import { readState, withLockedState, type WorkflowState } from '../application/state.js'
+import { blockedReason, isPublished } from '../application/order-status.js'
 import { INSERT_EVENT, parseBody } from './quality.routes.js'
 
 const revision = z.number().int().nonnegative()
@@ -20,8 +21,9 @@ const issuePayload = z.object({ qualityRevision: revision, pieces: z.number().in
 
 /** The machine whose assemblies change: published (Draft projects are not on the board) and still active. */
 function activeMachine(state: WorkflowState, code: string) {
-  const machine = state.machines.find((item) => item.code === code && item.status !== 'Draft')
+  const machine = state.machines.find((item) => item.code === code && isPublished(item))
   if (!machine) throw new DomainError('not_found', 'Machine not found.')
+  if (machine.status === 'On hold') throw new DomainError('conflict', blockedReason(machine, 'built')!)
   if (machine.status !== 'Active') throw new DomainError('conflict', 'This project is not active, so its assemblies can no longer change.')
   return machine
 }

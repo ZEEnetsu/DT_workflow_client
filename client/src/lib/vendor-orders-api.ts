@@ -17,7 +17,7 @@ export interface CancelledOrder {
 }
 /** GET /api/projects/:code/vendor-orders, for the Director's order page. */
 export interface VendorOrders {
-  machineCode: string; status: 'Draft' | 'Active' | 'Completed'
+  machineCode: string; status: 'Draft' | 'Active' | 'On hold' | 'Completed' | 'Deleted'
   orders: VendorOrderGroup[]; chosen: VendorOrderGroup[]; rfqs: VendorOrderGroup[]; cancelled: CancelledOrder[]
 }
 export interface NoticeResult { dispatchId: string; status: string; to?: string; sentAt?: string; messageId?: string; error?: string }

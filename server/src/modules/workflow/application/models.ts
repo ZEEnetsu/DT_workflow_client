@@ -1,6 +1,7 @@
 import { DomainError } from '../../../shared/domain/errors.js'
 import { compareOrderKeys, modelCodeOf, orderLabel, parseOrderKey } from '../../../shared/domain/orders.js'
 import { dayOf } from '../../notifications/domain/time.js'
+import { lifecycleOf } from './order-status.js'
 import type { ArchivedOrder, ReworkBatch } from './quality.js'
 import type { AttachmentRecord, DesignPart, MachineRecord, ModelRecord, PartRecord, VendorFlow, WorkflowState } from './state.js'
 
@@ -34,8 +35,11 @@ export function suggestPrefix(name: string, taken: ReadonlySet<string>, code = '
 
 export const modelOf = (state: WorkflowState, code: string) => (state.models ?? []).find((model) => model.code === code)
 export const ordersOf = (state: WorkflowState, modelCode: string) => state.machines.filter((order) => (order.modelCode ?? modelCodeOf(order.code)) === modelCode).sort((a, b) => compareOrderKeys(a.code, b.code))
-/** Orders still taking design changes: Draft and Active. A completed order keeps what it was built with. */
-export const isOpen = (order: Pick<MachineRecord, 'status'>) => order.status !== 'Completed'
+/**
+ * Orders still taking design changes: Draft, Active and On hold, also while deleted, so a restored order carries on
+ * with the model's current list. A completed order keeps what it was built with.
+ */
+export const isOpen = (order: Pick<MachineRecord, 'status' | 'pauses'>) => lifecycleOf(order) !== 'Completed'
 export const openOrdersOf = (state: WorkflowState, modelCode: string) => ordersOf(state, modelCode).filter(isOpen)
 export const designPartsOf = (state: WorkflowState, modelCode: string) => (state.designParts ?? []).filter((part) => part.modelCode === modelCode)
 

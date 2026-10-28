@@ -139,6 +139,27 @@ export const handoffs = {
     title: 'Cancellation request declined', body: `${label(machine)}: ${actor} kept the vendor order for ${partNo}.`,
   }),
 
+  /**
+   * The Director paused or deleted an order, or brought it back. Teams hear only about orders they could see: PPC
+   * every published one, Quality and Assembly those on their boards, the Designer when a model's order leaves or returns.
+   * A hold's reason is shared; a delete's stays with the Director.
+   */
+  orderPaused: (machine: Machine, action: 'hold' | 'resume' | 'delete' | 'restore', actor: string, stage: 'Draft' | 'Active' | 'On hold' | 'Completed', holdReason?: string): Notice[] => {
+    if (stage === 'Draft') return []
+    const roles = [...(action === 'delete' || action === 'restore' ? ['designer'] as const : []), 'ppc' as const, ...(stage === 'Completed' ? [] : ['quality', 'assembly'] as const)]
+    const stillHeld = action === 'restore' && stage === 'On hold'
+    return roles.map((role) => ({
+      role, kind: 'update', type: `order-${action}`, severity: action === 'hold' || action === 'delete' ? 'warning' : 'info', link: `/${role}`, machineCode: machine.code,
+      title: { hold: `${label(machine)} is on hold`, resume: `${label(machine)} resumed`, delete: `${label(machine)} deleted`, restore: `${label(machine)} restored` }[action],
+      body: {
+        hold: `${actor} put this order on hold: ${holdReason}. Its parts are read-only until it resumes${role === 'ppc' ? '; deliveries can still be marked Received' : ''}.`,
+        resume: `${actor} resumed this order. Work carries on where it left off.`,
+        delete: `${actor} deleted this order, so it no longer appears in your lists.`,
+        restore: `${actor} restored this order. ${stillHeld ? `It is still on hold: ${holdReason}.` : 'Work carries on where it left off.'}`,
+      }[action],
+    }))
+  },
+
   /** A single-part send leaves no dispatch record to retry, so the failure is reported once. */
   sendFailed: (kind: 'RFQ' | 'ORDER', machineCode: string, partNo: string, vendors: string[], error: string): Notice => ({
     role: 'ppc', kind: 'update', type: 'mail-failed', severity: 'danger', link: kind === 'RFQ' ? '/ppc/quotations' : '/ppc/orders', machineCode,

@@ -2,6 +2,7 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { deliveryStage, effectiveDue, orderQuantity, requiredPieces, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type Cancellation } from './quality.js'
 import { defaultVendor, type MachineRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
+import { onBoard } from './order-status.js'
 
 /**
  * The Director's cancellations: (a) 'PO' a sent purchase order not yet received, (b) 'Winner' a chosen vendor
@@ -45,11 +46,14 @@ export function cancelKindOf(flow: VendorFlow | undefined, vendorCode: string): 
   return flow.rfqSentTo?.[vendorCode] ? 'RFQ' : undefined
 }
 
-/** Only an Active order's vendor work can be cancelled; a Draft has none and a Completed one is closed. */
+/**
+ * Only an Active order's vendor work can be cancelled, or one on hold (the Director may stop vendors while it waits);
+ * a Draft has none, and Completed and Deleted orders are closed.
+ */
 export function activeOrder(state: WorkflowState, machineCode: string): MachineRecord {
   const order = state.machines.find((item) => item.code === machineCode)
   if (!order) throw new DomainError('not_found', 'Project not found.')
-  if (order.status !== 'Active') throw new DomainError('conflict', `Vendor orders of a ${order.status.toLowerCase()} order cannot be cancelled.`)
+  if (!onBoard(order)) throw new DomainError('conflict', `Vendor orders of a ${order.status.toLowerCase()} order cannot be cancelled.`)
   return order
 }
 
@@ -117,7 +121,7 @@ export function vendorOrdersView(state: WorkflowState, machineCode: string, now 
   const order = state.machines.find((item) => item.code === machineCode)
   if (!order) throw new DomainError('not_found', 'Project not found.')
   const today = istDay(now)
-  const open = order.status === 'Active'
+  const open = onBoard(order)
   const vendorName = (code: string) => String(state.vendors.find((vendor) => vendor.code === code)?.name ?? code)
   const groups = { orders: new Map<string, VendorOrderGroup>(), chosen: new Map<string, VendorOrderGroup>(), rfqs: new Map<string, VendorOrderGroup>() }
   const add = (section: keyof typeof groups, key: string, group: Omit<VendorOrderGroup, 'lines' | 'vendorName'>, line: VendorOrderLine) => {

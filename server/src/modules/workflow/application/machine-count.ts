@@ -97,6 +97,8 @@ export async function changeMachineCount(pool: pg.Pool, auth: AuthContext, key: 
   return withLockedState(pool, async (state, _, client) => {
     const { order, model, serials } = orderOf(state, key)
     if (order.status === 'Completed') throw new DomainError('conflict', 'A completed order keeps its machines.')
+    if (order.status === 'On hold') throw new DomainError('conflict', 'Resume the order before changing its machines.')
+    if (order.status === 'Deleted') throw new DomainError('conflict', 'Restore the order before changing its machines.')
     if (revision !== (order.revision ?? 0)) throw new DomainError('conflict', 'Project changed. Reload before saving.')
     const impact = machineCountImpact(state, key, count)
     if (impact.blocked) throw new DomainError('conflict', impact.blocked)

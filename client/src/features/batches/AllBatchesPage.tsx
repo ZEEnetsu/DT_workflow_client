@@ -17,7 +17,7 @@ const clientOf = (batch: Batch) => batch.internal ? 'Internal' : batch.company ?
 const batchFilterFields: FilterField<Batch>[] = [
   { key: 'model', label: 'Model', values: (batch) => batchLine(batch).model },
   { key: 'client', label: 'Client', values: clientOf },
-  { key: 'status', label: 'Status', values: (batch) => batch.status, order: ['Active', 'Completed'] },
+  { key: 'status', label: 'Status', values: (batch) => batch.status, order: ['Active', 'On hold', 'Completed'] },
 ]
 
 /**
@@ -29,11 +29,11 @@ export function AllBatchesPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const back = safeBack(params.get('back'), profile?.workspaces[0]?.path ?? '/')
-  // Quality and Assembly work on active batches only.
+  // Quality and Assembly work on active batches only (and see those on hold, read-only).
   const activeOnly = /^\/(quality|assembly)(?:[/?#]|$)/.test(back)
   const batches = useLiveQuery(getBatches)
   const [search, setSearch] = useState('')
-  const all = useMemo(() => (batches.data ?? []).filter((batch) => !activeOnly || batch.status === 'Active').sort(compareBatches), [batches.data, activeOnly])
+  const all = useMemo(() => (batches.data ?? []).filter((batch) => !activeOnly || batch.status !== 'Completed').sort(compareBatches), [batches.data, activeOnly])
   const searched = useMemo(() => all.filter((batch) => matchesBatch(batch, search)), [all, search])
   const filters = useListFilters(batchFilterFields, searched)
   const visible = filters.apply(searched)
@@ -63,7 +63,7 @@ export function AllBatchesPage() {
               <td><strong className="text-ink">{batch.name}</strong></td>
               <td className={tw('number-col quantity-cell')}>{line.count}</td>
               <td>{batch.internal ? <StatusBadge tone="purple">Internal</StatusBadge> : batch.company ? <span className="text-ink">{batch.company}</span> : <span className={tw('muted-cell')}>—</span>}</td>
-              <td><StatusBadge tone={batch.status === 'Active' ? 'blue' : 'green'}>{batch.status}</StatusBadge></td>
+              <td><StatusBadge tone={batch.status === 'Active' ? 'blue' : batch.status === 'On hold' ? 'amber' : 'green'}>{batch.status}</StatusBadge></td>
               <td className={tw('action-col')}><button type="button" className={tw('table-action')} aria-label={`Pick batch ${line.text}`} onClick={(event) => { event.stopPropagation(); pick(batch.code) }}><ArrowUpRight size={15} aria-hidden="true" /></button></td>
             </tr>
           })}</tbody>

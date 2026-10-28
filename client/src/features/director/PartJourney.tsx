@@ -123,7 +123,7 @@ export function StepChip({ step, label, gap, direct = false }: { step: JourneySt
 }
 
 /** The batch's phase plan as a ruler of days, with the colour key; or the prompt to set one. */
-function PlanStrip({ plan, canEdit, onEdit }: { plan?: BatchPlan; canEdit: boolean; onEdit: () => void }) {
+function PlanStrip({ plan, paused = 0, canEdit, onEdit }: { plan?: BatchPlan; paused?: number; canEdit: boolean; onEdit: () => void }) {
   if (!plan) return <div className={tw('journey-plan journey-plan-empty')}>
     <CalendarClock size={20} aria-hidden="true" />
     <p><b>No phase plan yet.</b> Set the days for each phase to see which parts run late.</p>
@@ -142,6 +142,7 @@ function PlanStrip({ plan, canEdit, onEdit }: { plan?: BatchPlan; canEdit: boole
     {canEdit && <button type="button" className={tw('button button-secondary')} onClick={onEdit}><Pencil size={14} aria-hidden="true" />Edit plan</button>}
     <div className={tw('journey-legend')} aria-label="Colour key">
       <span><i data-tone="ok" />On time</span><span><i data-tone="warn" />Up to 2 days late</span><span><i data-tone="late" />Over 2 days late</span>
+      {paused > 0 && <span>Due days moved {dayCount(paused)} later for time on hold</span>}
     </div>
   </div>
 }
@@ -239,7 +240,7 @@ function JourneySheet({ code }: { code: string }) {
       <ListHeader title={<><RouteIcon size={17} aria-hidden="true" className="mr-2 inline align-[-3px] text-accent" />Part journey</>} count={parts.length}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no. or name" />} filters={filters}
         meta={data && narrowed ? <span><b>{visible.length}</b> of {parts.length} parts</span> : undefined} />
-      {data && <PlanStrip plan={data.plan} canEdit={has('projects:write')} onEdit={() => setPlanning(true)} />}
+      {data && <PlanStrip plan={data.plan} paused={data.pausedDays} canEdit={has('projects:write')} onEdit={() => setPlanning(true)} />}
       {body}
     </section>
     {planning && data && <PhasePlanDialog journey={data} onClose={() => setPlanning(false)} onSaved={() => { setPlanning(false); void journey.refresh() }} />}

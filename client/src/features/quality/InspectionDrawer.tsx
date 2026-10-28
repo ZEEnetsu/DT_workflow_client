@@ -53,6 +53,8 @@ interface InspectionProps {
   onSaved: (part: QualityBoardPart) => void
   onBusy: (busy: boolean) => void
   onStale: () => void
+  /** The order is on hold, for this reason: the part opens read-only. */
+  hold?: string
 }
 
 /**
@@ -70,7 +72,7 @@ export function InspectionDrawer({ part, arrivedByNext = false, ...props }: Insp
  * Everything Quality needs on one part: picture, view-only drawing, specs, each lot with its verdict,
  * findings and photos, and the verdict form for the lot being inspected. Locked parts open read-only.
  */
-function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, onClose, onSaved, onBusy, onStale, canClose, focusTitle }: InspectionProps & {
+function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, onClose, onSaved, onBusy, onStale, canClose, focusTitle, hold }: InspectionProps & {
   canClose: { current: () => boolean }
   /** Moved here with "Next to inspect": the title takes focus, as the button that moved it is gone. */
   focusTitle: boolean
@@ -142,6 +144,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
 
     <div className={tw('q-dbody')}>
       {saved && <p role="status" className={tw('q-saved')}><Stamp size={15} aria-hidden="true" />{saved}</p>}
+      {hold !== undefined && <p className={tw('attention-line')}>Order on hold{hold ? `: ${hold}` : ''}. Inspection waits until the Director resumes it.</p>}
 
       <div className={tw('q-dhero')}>
         <div className="grid content-start gap-3">

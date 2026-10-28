@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { ArrowUpRight, CheckCircle2, Clock, History, PackageCheck, RotateCcw, TriangleAlert, Truck } from "lucide-react";
 import { demoUsers } from "../../data/demo";
 import { dayLabel, istToday, validDay } from "../../domain/days";
-import { orderReadOnly, requiredPieces } from "../../domain/model";
+import { orderLock, RECEIVING_ON_HOLD, requiredPieces } from "../../domain/model";
 import { cancelledOrders, DELIVERY_TAB_LABEL, DELIVERY_TABS, deliveryState, inDeliveryTab, isDeliveryRow, poGroups, ppcParts, type CancelledOrder, type DeliveryTab } from "../../domain/ppc-stages";
 import { deliveryStage, dueRange } from "../../domain/receiving";
 import type { Cancellation, Part } from "../../domain/types";
@@ -77,9 +77,10 @@ export function ReceivingPage() {
   // A PO heading always speaks for the whole order; the rows under it follow the queue tab.
   const groups = queue ? poGroups(base, today).map((group) => ({ ...group, shown: group.parts.filter((part) => inDeliveryTab(stateOf(part), queue)) })).filter((group) => group.shown.length) : [];
 
-  // A completed order's receipts are read-only.
-  const closed = orderReadOnly(state.machines, machineCode);
-  const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed), [state.machinists, closed]);
+  // A completed order's receipts are read-only; on hold, deliveries are still recorded.
+  const lock = orderLock(state.machines, machineCode);
+  const closed = lock?.reason ?? null;
+  const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed, lock?.held ? RECEIVING_ON_HOLD : []), [state.machinists, closed, lock?.held]);
   const receivingColumns = useMemo(() => RECEIVING_COLUMNS.map((key) => columns.find((column) => column.key === key)!), [columns]);
   const sheet = useSheet({ sheet: "PPC", user: demoUsers.ppc, rows: groups.flatMap((group) => group.shown), columns: receivingColumns, allColumns: columns });
   const totals = { open: rows.filter((part) => !stateOf(part).received).length, late: rows.filter((part) => stateOf(part).late).length, soon: rows.filter((part) => stateOf(part).dueSoon).length, received: rows.filter((part) => stateOf(part).received).length };
@@ -110,7 +111,7 @@ export function ReceivingPage() {
         actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
         meta={<>{queue
           ? <SelectionHint sheet={sheet}><span><b>{groups.reduce((sum, group) => sum + group.shown.length, 0)}</b> of {rows.length} parts · {groups.length} {groups.length === 1 ? "purchase order" : "purchase orders"}</span></SelectionHint>
-          : <span><b>{shownCancelled.length}</b> of {cancelled.length} cancelled {cancelled.length === 1 ? "line" : "lines"}</span>}{closed && <StatusBadge tone="neutral">{closed}</StatusBadge>}</>}
+          : <span><b>{shownCancelled.length}</b> of {cancelled.length} cancelled {cancelled.length === 1 ? "line" : "lines"}</span>}{lock && <StatusBadge tone={lock.held ? "amber" : "neutral"}>{lock.receiving}</StatusBadge>}</>}
       />
       {queue ? <ScrollableTable>
         <table className={tw("data-table delivery-table")} {...sheet.tableProps}>
@@ -195,7 +196,7 @@ function CancelledOrders({ lines, total, vendorName }: { lines: CancelledOrder[]
           <td className={tw("number-col quantity-cell")}>{order.flow.orderQty ?? requiredPieces(part)}</td>
           <td>{day(order.archivedAt)}</td>
           <td>{cancellation.by}</td>
-          <td className="min-w-[200px] whitespace-normal">{cancellation.reason}</td>
+          <td className="min-w-50 whitespace-normal">{cancellation.reason}</td>
           <td>{email
             ? <span className="inline-flex flex-wrap items-center gap-2">
               <StatusBadge tone={EMAIL_STATUS[email.status].tone}>{EMAIL_STATUS[email.status].label}</StatusBadge>

@@ -6,6 +6,7 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { readState, vendorActive, withLockedState, type PartRecord, type VendorFlow, type WorkflowState } from '../application/state.js'
+import { isPublished } from '../application/order-status.js'
 import { deliveryStage, effectiveDue, orderQuantity, requiredPieces, type ArchivedOrder, vendorHistoryOf } from '../application/quality.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from '../application/pdf-access.js'
@@ -109,7 +110,7 @@ function activity(code: string, part: PartRecord, machineName: string, flow: Quo
 export function vendorProfile(state: WorkflowState, code: string, today = istDay(new Date())) {
   const vendor = state.vendors.find((item) => item.code === code)
   if (!vendor) throw new DomainError('not_found', 'Vendor not found.')
-  const machines = new Map(state.machines.filter((machine) => machine.status !== 'Draft').map((machine) => [machine.code, machine]))
+  const machines = new Map(state.machines.filter(isPublished).map((machine) => [machine.code, machine]))
   const parts = state.parts.flatMap((part) => {
     const machine = machines.get(part.machineCode)
     const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as QuoteFlow | undefined : undefined

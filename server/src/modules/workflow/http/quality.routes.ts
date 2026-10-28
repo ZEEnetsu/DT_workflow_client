@@ -17,6 +17,7 @@ import {
 } from '../application/quality.js'
 import { onQualityBoard, ppcPartView, qualityBoard, qualityBoardPart } from '../application/quality-views.js'
 import { readState, syncDeliveredNotice, withLockedState, type PartRecord, type WorkflowState } from '../application/state.js'
+import { assertWorkable } from '../application/order-status.js'
 import { imageType } from '../application/workbook-pictures.js'
 import { deletePrivate, getPrivate, putPrivate } from '../infrastructure/private-files.js'
 
@@ -77,7 +78,9 @@ function inspectable(state: WorkflowState, partId: string) {
   const index = state.parts.findIndex((part) => part.id === partId)
   const part = state.parts[index]
   if (!part || part.kind !== 'MFG' || !part.drawing) throw new DomainError('not_found', 'Part not found.')
-  if (!state.machines.some((machine) => machine.code === part.machineCode && machine.status === 'Active')) throw new DomainError('conflict', 'This project is not active, so its parts can no longer be inspected.')
+  const order = state.machines.find((machine) => machine.code === part.machineCode)
+  if (!order) throw new DomainError('not_found', 'Part not found.')
+  assertWorkable(order, 'inspected')
   return { index, part }
 }
 
@@ -86,7 +89,9 @@ function followUp(state: WorkflowState, partId: string) {
   const index = state.parts.findIndex((part) => part.id === partId)
   const part = state.parts[index]
   if (!part || part.kind !== 'MFG' || !part.drawing) throw new DomainError('not_found', 'Part not found.')
-  if (!state.machines.some((machine) => machine.code === part.machineCode && machine.status === 'Active')) throw new DomainError('conflict', 'This project is not active, so its quality returns can no longer change.')
+  const order = state.machines.find((machine) => machine.code === part.machineCode)
+  if (!order) throw new DomainError('not_found', 'Part not found.')
+  assertWorkable(order, 'followed up')
   return { index, part }
 }
 

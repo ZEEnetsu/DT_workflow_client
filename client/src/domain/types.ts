@@ -7,7 +7,7 @@ export type Route = 'Unassigned' | 'In-house' | 'Vendor'
 export type MaterialStatus = 'Needed' | 'Ordered' | 'Received'
 /** Ordered is set when the purchase order is sent; PPC marks Received. Delayed is derived (domain/receiving.ts). */
 export type DeliveryStatus = 'Not ordered' | 'Ordered' | 'Received'
-export type MachineStatus = 'Active' | 'Completed'
+export type MachineStatus = 'Active' | 'On hold' | 'Completed'
 
 /**
  * An order of a model (`code` 5069, 5069-2…) as a batch of machines (3-BPM5069 – 5-BPM5069). `company`, or `internal`
@@ -28,6 +28,8 @@ export interface Machine {
   since?: string
   company?: string
   internal?: boolean
+  /** On hold: since when and why. Its parts are read-only until the Director resumes it. */
+  hold?: { since: string; reason: string }
 }
 /** One batch as every picker lists it: an order and its machines. */
 export type Batch = Machine
@@ -246,9 +248,9 @@ export interface ModelSummary {
   code: string
   name: string
   serialPrefix: string
-  /** Active while an order of the model is active. */
+  /** Active while an order of the model is active; On hold while its open orders all wait. */
   status: MachineStatus
-  /** Active orders the parts list reaches now. */
+  /** Active and held orders the parts list reaches now. */
   openOrders: string[]
 }
 
@@ -500,7 +502,7 @@ export interface QualityBoardPart {
 }
 
 export interface QualityBoard {
-  /** Active orders only, as batches, newest first. */
+  /** Active orders, and those on hold (read-only), as batches, newest first. */
   machines: Batch[]
   /** MFG parts with a drawing, sorted by machine, assembly and part number. */
   parts: QualityBoardPart[]
@@ -613,7 +615,7 @@ export interface AssemblyBoardAssembly {
 }
 
 export interface AssemblyBoard {
-  /** Active orders only, each with its machines. */
+  /** Active orders, and those on hold (read-only), each with its machines. */
   machines: (Batch & { serials: { serial: number; name: string }[] })[]
   /** Sorted by order, then assembly code. */
   assemblies: AssemblyBoardAssembly[]

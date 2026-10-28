@@ -3,7 +3,7 @@ import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { priorityIssue, priorityOf } from '../../../shared/domain/design-rules.js'
 import { cleanLine, dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, reasonIssue, textIssue } from '../../../shared/domain/input-rules.js'
-import { orderLabel, partNumberPattern } from '../../../shared/domain/orders.js'
+import { partNumberPattern } from '../../../shared/domain/orders.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
@@ -13,6 +13,7 @@ import { assertDesignInSync, normalizeState } from './models.js'
 import { applyDelivery, hasLiveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
 import type { PhasePlan } from './phase-plan.js'
 import { partCorrections } from './reason-policy.js'
+import { assertWorkable } from './order-status.js'
 
 export interface PartRecord {
   id: string; machineCode: string; kind: 'MFG' | 'STD'; partNo: string; partName: string
@@ -74,8 +75,14 @@ export const FILE_FIELDS = ['drawing', 'step', 'dxf', 'preview'] as const
  * A customer order of a model (historically "machine" or "project"). `code` is the order key: the model code
  * for order #1, `${model}-${n}` after that. `name` mirrors the model's name.
  */
+export type OrderStatus = 'Draft' | 'Active' | 'On hold' | 'Completed' | 'Deleted'
+/**
+ * A spell the Director paused an order: `hold` (Active → On hold) or `delete` (any stage → Deleted). `from` is the
+ * stage it returns to; a hold stays open underneath a delete. Paused days do not count against the order's clocks.
+ */
+export interface OrderPause { kind: 'hold' | 'delete'; from: Exclude<OrderStatus, 'Deleted'>; at: string; by: string; reason: string; endedAt?: string; endedBy?: string }
 export interface MachineRecord {
-  projectId?: string; code: string; name: string; status: 'Draft' | 'Active' | 'Completed'; revision?: number
+  projectId?: string; code: string; name: string; status: OrderStatus; revision?: number
   modelCode?: string; orderNo?: number
   /** Model-level serial numbers of the machines this order builds (1 → 1-BPM5069). */
   serials?: number[]
@@ -85,6 +92,8 @@ export interface MachineRecord {
   createdAt?: string; updatedAt?: string; publishedAt?: string; completedAt?: string
   /** The Director's phase plan for this batch (phase-plan.ts); absent means it follows `phasePlanDefault`. */
   phasePlan?: PhasePlan
+  /** Holds and deletes, oldest first (order-status.ts). */
+  pauses?: OrderPause[]
 }
 /** A person PPC can assign in-house work to. Removed machinists stay on record for history. */
 export interface MachinistRecord { id: string; employeeId: string; name: string; addedAt: string; addedBy: string; removedAt?: string; removedBy?: string }
@@ -110,14 +119,13 @@ export interface WorkflowState {
 export const vendorActive = (vendor: Record<string, unknown> | undefined) => !!vendor && !vendor.deletedAt
 
 /**
- * PPC plans, emails and orders only on a published order that is still open: a Draft is not published yet
- * and a Completed order is closed, so their parts are read-only.
+ * PPC plans, emails and orders only on an Active order: a Draft is not published yet, an order on hold waits for
+ * the Director, and Completed and Deleted orders are closed, so their parts are read-only.
  */
 export function assertOrderActive(state: Pick<WorkflowState, 'machines'>, machineCode: string): MachineRecord {
   const order = state.machines.find((machine) => machine.code === machineCode)
   if (!order) throw new DomainError('not_found', 'Order not found.')
-  if (order.status === 'Draft') throw new DomainError('conflict', `Order ${orderLabel(machineCode)} is not published yet, so its parts cannot be planned, sent or ordered.`)
-  if (order.status === 'Completed') throw new DomainError('conflict', `Order ${orderLabel(machineCode)} is completed, so its parts can no longer be planned, sent or ordered.`)
+  assertWorkable(order)
   return order
 }
 export const demoMachines = [
@@ -474,6 +482,13 @@ function batchPriorityOf(before: PartRecord, proposed: PartRecord): PartRecord['
   return value === before.priority ? undefined : value
 }
 
+/** What a sheet save may change on an order on hold: whether the vendor's parts were received, and the vendor's revised day. */
+const RECEIVING_KEYS = ['deliveryStatus', 'revisedDate', 'receivedDate', 'cancelRequest']
+const withoutReceiving = (part: PartRecord) => ({
+  ...part, revision: undefined,
+  ppc: { ...part.ppc, vendor: record(part.ppc.vendor) && Object.fromEntries(Object.entries(record(part.ppc.vendor)!).filter(([key]) => !RECEIVING_KEYS.includes(key))) },
+})
+
 /** Parts in a vendor email being handed to the mail service right now (or whose send was cut off): their terms wait for its outcome. */
 async function partsBeingSent(client: pg.PoolClient) {
   const ids = new Set<string>()
@@ -486,7 +501,7 @@ async function partsBeingSent(client: pg.PoolClient) {
 
 /**
  * PPC and quotation sheet saves on an order's parts; the Designer saves model parts (design.ts saveDesignParts).
- * Only an Active order's parts change. Vendors, quotations and the winner need quotations:write; the route,
+ * Only an Active order's parts change, apart from receiving on an order on hold. Vendors, quotations and the winner need quotations:write; the route,
  * raw material and receiving need parts.planning:write.
  */
 export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet: 'PPC' | 'Quotation'; parts: PartRecord[]; reason: string }) {
@@ -510,7 +525,9 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       const before = parts[index]
       if ((proposed.revision ?? 0) !== (before.revision ?? 0)) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
       if (proposed.id !== before.id || proposed.machineCode !== before.machineCode || proposed.kind !== before.kind) throw new DomainError('invalid', 'A part cannot move between machines or lists.')
-      assertOrderActive(state, before.machineCode)
+      // Vendors are not told about a hold, so PPC still records what arrives on an order on hold; nothing else changes.
+      const held = state.machines.find((machine) => machine.code === before.machineCode)?.status === 'On hold'
+      if (!held) assertOrderActive(state, before.machineCode)
       // A view-only user round-trips public metadata; hidden Drive IDs remain server-owned.
       const visible = withoutPdfDownloads(before, auth)
       if (DESIGN_FIELDS.some((field) => !same(proposed[field], visible[field]) && !same(proposed[field], before[field]))) throw new DomainError('forbidden', 'PPC cannot edit Designer fields.')
@@ -527,6 +544,7 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       validatePart(candidate, parts, proposed.id)
       const changes = fieldChanges(before, candidate)
       if (!changes.length) continue
+      if (held && !same(withoutReceiving(before), withoutReceiving(candidate))) assertOrderActive(state, before.machineCode)
       const areas = changedAreas(before, candidate)
       for (const [changed, needed] of [[areas.quotation, 'quotations:write'], [areas.planning, 'parts.planning:write']] as const) {
         if (changed && !auth.permissions.includes(needed)) throw new DomainError('forbidden', `Missing permission: ${needed}.`)

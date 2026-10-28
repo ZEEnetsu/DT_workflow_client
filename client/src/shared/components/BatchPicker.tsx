@@ -22,7 +22,7 @@ function BatchMeta({ batch }: { batch: Batch }) {
   return <small className={tw('batch-meta')}>
     <span>Order #{line.orderNo}</span>
     {batch.internal ? <span className={tw('batch-internal')}>Internal</span> : batch.company && <span>· {batch.company}</span>}
-    {batch.status !== 'Active' && <span>· {batch.status}</span>}
+    {batch.status !== 'Active' && <span className={batch.status === 'On hold' ? 'text-warning-ink' : undefined}>· {batch.status}</span>}
   </small>
 }
 

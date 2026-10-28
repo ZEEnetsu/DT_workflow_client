@@ -1,7 +1,11 @@
 import type { AttachmentRef, ProjectAssembly } from '../../domain/types'
 
+/** Draft → Active → Completed; the Director can put an Active order On hold and delete any order (Deleted). */
+export type ProjectStatus = 'Draft' | 'Active' | 'On hold' | 'Completed' | 'Deleted'
+/** A hold or delete by the Director, oldest first; `from` is where a restore returns the order. */
+export interface OrderPause { kind: 'hold' | 'delete'; from: Exclude<ProjectStatus, 'Deleted'>; at: string; by: string; reason: string; endedAt?: string; endedBy?: string }
 export interface Project {
-  projectId?: string; code: string; name: string; status: 'Draft' | 'Active' | 'Completed'; revision: number; codeLocked: boolean
+  projectId?: string; code: string; name: string; status: ProjectStatus; revision: number; codeLocked: boolean
   expectedDeliveryDate?: string; estimatedBudget?: string; createdAt?: string; publishedAt?: string
   /** `kind` is set only for an internal order (built for Denso Tech's own use), which has no client details. */
   client?: { kind?: 'internal'; name: string; company: string; email: string; phone: string; gst: string; address: string }
@@ -9,6 +13,7 @@ export interface Project {
   modelCode?: string; orderNo?: number; serials?: number[]; machineCount?: number; serialPrefix?: string; machineNames?: string[]
   /** The model's serials are fixed once a machine started building; how many orders the model has. */
   prefixLocked?: boolean; modelOrders?: number
+  pauses?: OrderPause[]
 }
 /** A model with its orders (GET /api/models). */
 export interface ModelInfo {
@@ -56,7 +61,12 @@ export const listModels = (): Promise<{ models: ModelInfo[] }> => fetch('/api/mo
   if (!response.ok) throw new Error(value?.error ?? `Model request failed (${response.status}).`)
   return value
 })
-export const projectAction = (project: Project, action: 'publish' | 'complete'): Promise<Project> => request(`/${project.code}/${action}`, 'POST', { revision: project.revision })
+export type PauseAction = 'hold' | 'resume' | 'delete' | 'restore'
+/** Hold and delete carry the Director's reason. */
+export const projectAction = (project: Project, action: 'publish' | 'complete' | PauseAction, reason?: string): Promise<Project> =>
+  request(`/${encodeURIComponent(project.code)}/${action}`, 'POST', { revision: project.revision, ...(reason ? { reason } : {}) })
+/** The hold or delete still open on the order: what its page says it waits for. */
+export const openPause = (project: Pick<Project, 'pauses'>, kind: OrderPause['kind']) => [...(project.pauses ?? [])].reverse().find((pause) => pause.kind === kind && !pause.endedAt)
 /** The machines an order builds, each with its assembly progress. */
 export const projectMachines = (code: string): Promise<{ serialPrefix: string; machines: MachineProgress[] }> => request(`/${encodeURIComponent(code)}/machines`)
 /** What building `count` machines would change, before saving. */
@@ -100,6 +110,8 @@ export interface PartJourney {
   code: string; name: string; units: number
   /** The plan the batch is measured against (its own, or the default) and the default for new batches. */
   plan?: BatchPlan; defaultDays?: PhasePlan
+  /** Days the order spent on hold or deleted; due days moved later by them. */
+  pausedDays?: number
   assemblies: JourneyAssembly[]; parts: JourneyPart[]
 }
 /** Each MFG part's journey through the order, with the time each step was reached. */

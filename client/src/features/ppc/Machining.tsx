@@ -5,7 +5,7 @@ import { demoUsers } from "../../data/demo";
 import { istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
 import { assemblyLabel, orderLabel } from "../../domain/orders";
-import { orderReadOnly, partPriority, partStatus, requiredPieces } from "../../domain/model";
+import { orderLock, partPriority, partStatus, requiredPieces } from "../../domain/model";
 import { inMachiningTab, isMachiningRow, MACHINING_TAB_LABEL, MACHINING_TABS, machiningState, ppcParts, type MachiningTab } from "../../domain/ppc-stages";
 import type { Part } from "../../domain/types";
 import { useListFilters, type FilterField } from "../../shared/components/Filters";
@@ -54,7 +54,8 @@ export function MachiningPage() {
   const groups = groupPartsByAssembly(base.filter((part) => inMachiningTab(stateOf(part), tab)));
 
   // A completed order's machining is read-only.
-  const closed = orderReadOnly(state.machines, machineCode);
+  const lock = orderLock(state.machines, machineCode);
+  const closed = lock?.reason ?? null;
   const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed), [state.machinists, closed]);
   const materialColumns = useMemo(() => columns.filter((column) => column.key.startsWith("material.")), [columns]);
   const sheet = useSheet({ sheet: "PPC", user: demoUsers.ppc, rows: groups.flatMap((group) => group.parts), columns: materialColumns, allColumns: columns });
@@ -84,7 +85,7 @@ export function MachiningPage() {
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, supplier or machinist" />}
         filters={filters}
         actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
-        meta={<><SelectionHint sheet={sheet}><span><b>{groups.reduce((sum, group) => sum + group.parts.length, 0)}</b> of {rows.length} parts · {groups.length} {groups.length === 1 ? "assembly" : "assemblies"}</span></SelectionHint>{closed && <StatusBadge tone="neutral">{closed}</StatusBadge>}</>}
+        meta={<><SelectionHint sheet={sheet}><span><b>{groups.reduce((sum, group) => sum + group.parts.length, 0)}</b> of {rows.length} parts · {groups.length} {groups.length === 1 ? "assembly" : "assemblies"}</span></SelectionHint>{closed && <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge>}</>}
       />
       <ScrollableTable>
         <table className={tw("data-table machining-table")} {...sheet.tableProps}>

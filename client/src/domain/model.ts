@@ -149,8 +149,20 @@ export function routeLockReason(part: Part): string | null {
 /** The Director cancelled this vendor's order or RFQ for the part before; the vendor may still be chosen again. */
 export const cancelledEarlier = (part: Part, vendorCode: string) => !!vendorCode && (part.ppc.vendorHistory ?? []).some((order) => order.cancellation?.vendorCode === vendorCode)
 
-/** Why an order's PPC sheets are read-only, or null: a completed order is closed (the server refuses changes too). */
-export const orderReadOnly = (machines: Pick<Machine, 'code' | 'status'>[], code: string) => machines.find((machine) => machine.code === code)?.status === 'Completed' ? 'Order completed: its parts are read-only.' : null
+/**
+ * Why an order's PPC sheets are read-only and how its rows say so, or null: a completed order is closed and one on
+ * hold waits for the Director (the server refuses changes too).
+ */
+export function orderLock(machines: Pick<Machine, 'code' | 'status' | 'hold'>[], code: string): { reason: string; label: string; held: boolean; receiving: string } | null {
+  const machine = machines.find((item) => item.code === code)
+  if (machine?.status === 'Completed') return { reason: 'Order completed: its parts are read-only.', label: 'Order completed', held: false, receiving: 'Order completed: its parts are read-only.' }
+  if (machine?.status !== 'On hold') return null
+  const why = `Order on hold${machine.hold?.reason ? `: ${machine.hold.reason}` : ''}.`
+  return { reason: `${why} Its parts are read-only until the Director resumes it.`, label: 'Order on hold', held: true, receiving: `${why} Deliveries can still be marked Received.` }
+}
+export const orderReadOnly = (machines: Pick<Machine, 'code' | 'status' | 'hold'>[], code: string) => orderLock(machines, code)?.reason ?? null
+/** Vendors are not told about a hold, so Receiving still marks deliveries Received and records a vendor's revised day. */
+export const RECEIVING_ON_HOLD = ['vendor.deliveryStatus', 'vendor.revisedDate']
 
 /** A line PPC can ask the Director to cancel: a chosen vendor, or a sent purchase order not received yet. */
 export const cancellable = (part: Part) => !!chosenVendor(part) && part.ppc.vendor?.deliveryStatus !== 'Received'

@@ -457,7 +457,7 @@ describe('PPC quality returns over HTTP', () => {
     // Only parts on the PPC sheet, on active projects.
     expect((await post(reorderUrl('d'), { qualityRevision: 0, revision: 1 })).statusCode).toBe(404)
     expect((await post(reorderUrl('e'), { qualityRevision: 0, revision: 1 })).statusCode).toBe(404)
-    expect((await post(reorderUrl('f'), { qualityRevision: 0, revision: 1 })).json().error).toMatch(/not active/)
+    expect((await post(reorderUrl('f'), { qualityRevision: 0, revision: 1 })).json().error).toMatch(/is completed, so its parts can no longer be followed up/)
     // Part G was received before inspection tracking and has no lot yet: its pieces are not missing.
     expect((await post(reorderUrl('g'), { qualityRevision: 0, revision: 1 })).json().error).toMatch(/Nothing is waiting/)
     // Part H waits on its unsent replacement order; there is nothing more to re-order.

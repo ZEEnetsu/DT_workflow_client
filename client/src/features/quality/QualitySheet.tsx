@@ -30,16 +30,19 @@ const allDone = (parts: QualityBoardPart[]) => parts.every((part) => part.ledger
 
 /** A collapsible group heading: chevron, code, title with its part count, and the work waiting in it (or All OK). */
 /** `inline` puts the title and its count on one line, for the shorter assembly rows. */
-function GroupToggle({ groupKey, open, onToggle, mark, title, meta, parts, inline = false }: {
+function GroupToggle({ groupKey, open, onToggle, mark, title, meta, parts, inline = false, badge }: {
   groupKey: string; open: boolean; onToggle: (key: string, open: boolean) => void
   mark: ReactNode; title: string; meta: string; parts: QualityBoardPart[]; inline?: boolean
+  /** Shown instead of the waiting work, when set (null shows nothing): an order on hold has none to do now. */
+  badge?: ReactNode
 }) {
   const toInspect = parts.filter((part) => part.status === 'To inspect').length
   return <button type="button" data-row-nav data-group={groupKey} className={tw('q-group-toggle')} aria-expanded={open} onClick={() => onToggle(groupKey, !open)}>
     <ChevronRight size={17} aria-hidden="true" className={tw('q-group-chevron')} />
     {mark}
     <span className={tw('q-group-title')} data-inline={inline}><strong>{title}</strong><small>{meta}</small></span>
-    {toInspect > 0 ? <span className={tw('q-hot-chip')}><span className={tw('q-pulse')} aria-hidden="true" />{toInspect} to inspect</span>
+    {badge !== undefined ? badge
+      : toInspect > 0 ? <span className={tw('q-hot-chip')}><span className={tw('q-pulse')} aria-hidden="true" />{toInspect} to inspect</span>
       : allDone(parts) && <span className={tw('q-ready-chip')}><CheckCircle2 size={13} aria-hidden="true" />All OK</span>}
   </button>
 }
@@ -118,12 +121,12 @@ export function QualitySheet({ sections, showMachines, density, openId, today, i
     }
   }
 
-  const assemblyRows = (assembly: AssemblySection, nested: boolean) => {
+  const assemblyRows = (assembly: AssemblySection, nested: boolean, held = false) => {
     const key = assemblyKey(assembly.key)
     const open = isOpen(key, hot(assembly.parts))
     return [
       <tr key={key} className={tw('q-group-asm')} data-nested={nested}><td colSpan={columns}>
-        <GroupToggle groupKey={key} open={open} onToggle={onToggle} parts={assembly.parts} title={assembly.name} inline
+        <GroupToggle groupKey={key} open={open} onToggle={onToggle} parts={assembly.parts} title={assembly.name} inline badge={held ? null : undefined}
           mark={<span className={tw('q-asm-code')}>{assemblyLabel(assembly.machineCode, assembly.code)}</span>} meta={plural(assembly.parts.length, 'part')} />
       </td></tr>,
       ...(open ? assembly.parts.map((part) => <PartRow key={part.id} part={part} compact={compact} selected={openId === part.id} today={today} onOpen={onOpen} />) : []),
@@ -138,7 +141,8 @@ export function QualitySheet({ sections, showMachines, density, openId, today, i
         <th>Part</th><th className={tw('number-col')}>Qty</th><th className={tw('number-col')}>Batch qty</th><th>Pieces</th><th>Status</th>
       </tr></thead>
       <tbody>{sections.flatMap((section) => {
-        if (!showMachines) return section.assemblies.flatMap((assembly) => assemblyRows(assembly, false))
+        const held = section.status === 'On hold'
+        if (!showMachines) return section.assemblies.flatMap((assembly) => assemblyRows(assembly, false, held))
         const key = machineKey(section.code)
         const mark = <span className={tw('q-machine-mark')}>{orderLabel(section.code)}</span>
         if (!section.parts.length) return [<tr key={key} className={tw('q-group-machine')}><td colSpan={columns}>
@@ -147,10 +151,10 @@ export function QualitySheet({ sections, showMachines, density, openId, today, i
         const open = isOpen(key, hot(section.parts))
         return [
           <tr key={key} className={tw('q-group-machine')}><td colSpan={columns}>
-            <GroupToggle groupKey={key} open={open} onToggle={onToggle} parts={section.parts} title={section.name} mark={mark}
+            <GroupToggle groupKey={key} open={open} onToggle={onToggle} parts={section.parts} title={section.name} mark={mark} badge={held ? <StatusBadge tone="amber">On hold</StatusBadge> : undefined}
               meta={`${plural(section.parts.length, 'part')} · ${plural(section.assemblies.length, 'assembly', 'assemblies')}`} />
           </td></tr>,
-          ...(open ? section.assemblies.flatMap((assembly) => assemblyRows(assembly, true)) : []),
+          ...(open ? section.assemblies.flatMap((assembly) => assemblyRows(assembly, true, held)) : []),
         ]
       })}</tbody>
     </table>

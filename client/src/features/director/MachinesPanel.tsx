@@ -89,7 +89,8 @@ export function MachinesPanel({ project, canEdit, onChanged }: { project: Projec
     seen.current = project.revision
     void refresh()
   }, [current, project.revision, refresh])
-  const editable = canEdit && project.status !== 'Completed'
+  // A held or deleted order keeps its machines until it is resumed or restored.
+  const editable = canEdit && (project.status === 'Draft' || project.status === 'Active')
   const list = machines.data?.machines ?? []
 
   return <section className={`${tw('surface')} mt-6 p-5`} aria-labelledby="machines-title">

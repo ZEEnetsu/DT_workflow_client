@@ -215,6 +215,7 @@ const recipes = {
   'type-std': 'bg-positive-soft text-positive-ink',
   'machine-active': 'gap-1.5 rounded-full bg-positive-soft text-positive-ink before:size-1.5 before:rounded-full before:bg-current before:motion-safe:animate-pulse',
   'machine-completed': 'gap-1.5 rounded-full bg-neutral-soft text-neutral-ink before:size-1.5 before:rounded-full before:bg-current',
+  'machine-on-hold': 'gap-1.5 rounded-full bg-warning-soft text-warning-ink before:size-1.5 before:rounded-full before:bg-current',
   'table-action': tableAction,
   'mobile-row-action': `${tableAction} hidden max-[640px]:mt-1 max-[640px]:grid max-[640px]:size-7`,
   'attachment-link': `inline-flex max-w-[145px] cursor-pointer items-center gap-1.5 overflow-hidden border-0 bg-transparent py-1.5 text-[12px] font-bold text-ellipsis text-accent hover:enabled:underline disabled:cursor-default disabled:opacity-45 ${focusable}`,

@@ -10,6 +10,7 @@ import { handoffs } from '../../notifications/domain/handoffs.js'
 import type { Notice } from '../../notifications/domain/notice.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { DESIGN_FILE_FIELDS, DESIGN_TEXT_FIELDS, designPartsOf, mergeDesign, openOrdersOf, sameDesign } from './models.js'
+import { onBoard } from './order-status.js'
 import { assemblyCodeOf, checkAssemblyMove, settleQuantityChange, startedSerials } from './quality.js'
 import { partCorrections } from './reason-policy.js'
 import { validatePart, withLockedState, type DesignPart, type MachineRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
@@ -83,13 +84,13 @@ const ordered = (part: PartRecord) => {
 
 /**
  * PPC hears about a change to parts whose RFQ or purchase order had already gone out: one notice per Active
- * order, listing exactly the parts this change altered there (applyDesignChanges reports only real changes).
+ * order (or one on hold, whose vendors keep working), listing exactly the parts this change altered there (applyDesignChanges reports only real changes).
  */
 export function designChangeNotices(copies: readonly CopyChange[], actor: string, now: Date): Notice[] {
   const day = istDay(now)
   const changed = new Map<string, { order: MachineRecord; partNos: string[] }>()
   for (const { order, before, after } of copies) {
-    if (!before || order.status !== 'Active' || !ordered(before)) continue
+    if (!before || !onBoard(order) || !ordered(before)) continue
     const entry = changed.get(order.code) ?? { order, partNos: [] }
     entry.partNos.push(after.partNo)
     changed.set(order.code, entry)

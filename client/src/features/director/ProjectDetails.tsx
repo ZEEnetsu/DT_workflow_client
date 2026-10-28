@@ -5,12 +5,15 @@ import { tw } from '../../shared/styles/classes'
 import type { Project } from './api'
 import { formatBudget, formatDelivery } from './project-form'
 
+/** Each status's colour wherever the Director sees it. */
+export const projectTone = (status: Project['status']) => ({ Draft: 'neutral', Active: 'blue', 'On hold': 'amber', Completed: 'green', Deleted: 'red' } as const)[status]
+
 /** Saved project overview. The creation wizard keeps its own review and publishing checklist. */
 export function ProjectDetails({ project }: { project: Project }) {
   const client = project.client
   const internal = client?.kind === 'internal'
   const reachable = !!(client?.email || client?.phone)
-  const statusTone = project.status === 'Active' ? 'blue' : project.status === 'Completed' ? 'green' : 'neutral'
+  const statusTone = projectTone(project.status)
   const CodeIcon = project.codeLocked ? LockKeyhole : Info
 
   return <section aria-label="Project details" className={`${tw('surface')} overflow-hidden motion-safe:animate-[project-step-in_320ms_cubic-bezier(.22,1,.36,1)_both]`}>

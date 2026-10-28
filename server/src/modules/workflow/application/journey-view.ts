@@ -3,6 +3,7 @@ import { planOf, planTotal, type PhasePlan, type PlanPhase } from './phase-plan.
 import { assemblyCodeOf, assemblyCodesOf, assemblySummary, buildsOf, deliveryStage, effectiveDue, hasLiveLots, liveLots, orderRefOf, requiredPieces, serialsOf, vendorFlowOf } from './quality.js'
 import { attachmentRef, viewLedger, type AttachmentRef } from './quality-views.js'
 import type { MachineRecord, PartRecord, VendorFlow, WorkflowState } from './state.js'
+import { pausedDays } from './order-status.js'
 
 /**
  * The Director's part journey for one order: each MFG part's steps from import to Quality OK, and each
@@ -39,6 +40,8 @@ export interface PartJourney {
   code: string; name: string; units: number
   /** The plan the batch is measured against (its own, or the default) and the default for new batches. */
   plan?: { days: PhasePlan; source: 'batch' | 'default' }; defaultDays?: PhasePlan
+  /** Days the order spent on hold or deleted; its due days moved later by them. */
+  pausedDays?: number
   assemblies: JourneyAssembly[]; parts: JourneyPart[]
 }
 
@@ -134,24 +137,29 @@ function settle(steps: JourneyStep[]): JourneyStep[] {
 /** The plan's phase for each journey step; the import starts the clock. */
 const STEP_PHASE: Record<JourneyStepKey, PlanPhase | undefined> = { imported: undefined, drawing: 'drawing', rfq: 'rfq', vendor: 'vendor', po: 'po', received: 'received', quality: 'quality' }
 
-/** The step measured against the day it is due: done steps by the day they were reached, open ones by today. */
-export function timed(item: JourneyStep, due: string, today: string): JourneyStep {
+/**
+ * The step measured against the day it is due: done steps by the day they were reached, open ones by today.
+ * `paused` gives the days the order was on hold or deleted up to a day; they move the due day later.
+ */
+export function timed(item: JourneyStep, due: string, today: string, paused: (to: string) => number = () => 0): JourneyStep {
   if (item.state === 'skip') return item
   const reached = item.state === 'done' ? dayOf(item.at) : today
-  return reached ? { ...item, due, delay: Math.max(0, daysBetween(due, reached)) } : { ...item, due }
+  if (!reached) return { ...item, due }
+  const shifted = addDays(due, paused(reached))
+  return { ...item, due: shifted, delay: Math.max(0, daysBetween(shifted, reached)) }
 }
 
 /**
  * Each step is due its phase's running total of days after the start, so a skipped phase still uses its days
  * and an early delay carries into later phases.
  */
-export function applyPlan(steps: JourneyStep[], start: string, plan: PhasePlan, today: string): JourneyStep[] {
+export function applyPlan(steps: JourneyStep[], start: string, plan: PhasePlan, today: string, paused?: (to: string) => number): JourneyStep[] {
   let running = 0
   return steps.map((item, index) => {
     const phase = STEP_PHASE[JOURNEY_STEPS[index]]
     if (!phase) return item
     running += plan[phase]
-    return timed(item, addDays(start, running), today)
+    return timed(item, addDays(start, running), today, paused)
   })
 }
 
@@ -162,7 +170,7 @@ function partView(state: WorkflowState, part: PartRecord, order: MachineRecord, 
   const flow = vendorFlowOf(part)
   const settled = settle(rawSteps(state, part, order, imported, today, !!plan))
   const start = plan ? startOf(settled, order) : undefined
-  const steps = plan && start ? applyPlan(settled, start, plan, today) : settled
+  const steps = plan && start ? applyPlan(settled, start, plan, today, (to) => pausedDays(order, start, to)) : settled
   return {
     id: part.id, partNo: part.partNo, partName: part.partName, assemblyCode: assemblyCodeOf(part.partNo), material: part.material,
     quantity: part.quantity, batchQty: requiredPieces(part),
@@ -194,6 +202,8 @@ export function partJourney(state: WorkflowState, code: string, today = istDay(n
   if (!order) return undefined
   const imports = importTimes(state)
   const plan = planOf(state, order)
+  const opened = dayOf(order.publishedAt ?? order.createdAt)
+  const paused = opened ? pausedDays(order, opened, today) : 0
   const parts = state.parts.filter((part) => part.machineCode === code && part.kind === 'MFG').sort((a, b) => a.partNo.localeCompare(b.partNo))
   const views = parts.map((part) => partView(state, part, order, imports.get(part.designId ?? '') ?? imports.get(part.id), today, plan?.days))
   // An assembly is due the whole plan after the last of its parts joined the list.
@@ -205,11 +215,13 @@ export function partJourney(state: WorkflowState, code: string, today = istDay(n
   const assemblies = assemblyCodesOf(state, code).map((assemblyCode) => {
     const assembly = assemblyView(state, code, assemblyCode)
     const start = starts.get(assemblyCode)
-    return plan && start ? { ...assembly, build: timed(assembly.build, addDays(start, planTotal(plan.days)), today) } : assembly
+    return plan && start ? { ...assembly, build: timed(assembly.build, addDays(start, planTotal(plan.days)), today, (to) => pausedDays(order, start, to)) } : assembly
   })
   return {
     code, name: order.name, units: serialsOf(state, code).length,
     ...(plan ? { plan } : {}), ...(state.phasePlanDefault ? { defaultDays: state.phasePlanDefault } : {}),
+    // Days on hold or deleted so far: due days moved later by these.
+    ...(paused ? { pausedDays: paused } : {}),
     assemblies, parts: views,
   }
 }

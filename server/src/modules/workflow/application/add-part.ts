@@ -9,6 +9,7 @@ import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
 import { asPart, applyDesignChanges } from './design.js'
 import { designPartsOf, modelOf, ordersOf } from './models.js'
+import { isPublished } from './order-status.js'
 import { validatePart, withLockedState, type DesignPart, type WorkflowState } from './state.js'
 
 const pad = (value: number) => String(value).padStart(3, '0')
@@ -57,7 +58,7 @@ export async function addPart(pool: pg.Pool, auth: AuthContext, modelCode: strin
   const role = designer ? 'Designer' : 'Director'
   return withLockedState(pool, async (state, _, client) => {
     const model = modelOf(state, modelCode)
-    const published = ordersOf(state, modelCode).filter((order) => order.status !== 'Draft')
+    const published = ordersOf(state, modelCode).filter(isPublished)
     if (!model || !published.length) throw new DomainError('not_found', 'Publish the project before adding parts.')
     const code = input.partNo.split('-')[1] ?? ''
     const onModel = designPartsOf(state, modelCode)

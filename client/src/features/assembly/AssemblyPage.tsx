@@ -65,7 +65,11 @@ export function AssemblyPage() {
   const data = board.data
   const orders = useMemo(() => data ? orderSummaries(data) : [], [data])
   const order = orders.find((item) => item.code === orderCode) ?? orders[0]
-  const machines = data?.machines.find((item) => item.code === order?.code)?.serials ?? []
+  const batch = data?.machines.find((item) => item.code === order?.code)
+  const machines = batch?.serials ?? []
+  // An order on hold stays on the board read-only until the Director resumes it.
+  const held = batch?.status === 'On hold' ? batch.hold?.reason ?? '' : undefined
+  const canBuild = canWrite && held === undefined
   const all = useMemo(() => data?.assemblies ?? [], [data])
   const assemblies = useMemo(() => all.filter((assembly) => assembly.machineCode === order?.code), [all, order?.code])
   const query = search.trim().toLowerCase()
@@ -166,15 +170,16 @@ export function AssemblyPage() {
           <ul className={tw('q-legend')} aria-label="Piece colours">{LEGEND.map((item) => <li key={item.key}><i className={tw(`q-dot ${SEGMENT_CLASS[item.key]}`)} aria-hidden="true" />{item.label}</li>)}</ul>
         </>}
       />
+      {held !== undefined && <p className={`${tw('attention-line')} mx-4 mt-3`}>Order on hold{held ? `: ${held}` : ''}. Builds and part issues wait until the Director resumes it.</p>}
       {visible.length
-        ? <BuildMatrix assemblies={visible} machines={machines} canBuild={canWrite} onOpen={setOpenKey} onBuild={(assembly, cell, action) => setBuilding({ key: assembly.key, serial: cell.serial, action })} />
+        ? <BuildMatrix assemblies={visible} machines={machines} canBuild={canBuild} onOpen={setOpenKey} onBuild={(assembly, cell, action) => setBuilding({ key: assembly.key, serial: cell.serial, action })} />
         : <div className={tw('empty-table')}>{narrowed ? <>No assemblies match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'This order has no MFG parts yet.'}</div>}
     </section>
     {board.error && <p role="alert" className={tw('inline-error')}>{board.error}</p>}
     {gone && <div role="alert" className={tw('asm-gone')}><TriangleAlert size={15} aria-hidden="true" /><span>{gone}</span><button type="button" className={tw('asm-gone-close')} aria-label="Dismiss" onClick={() => setGone('')}><X size={16} /></button></div>}
     {flash && <p role="status" className={`${tw('q-saved')} mb-4`}><Stamp size={15} aria-hidden="true" />{flash}</p>}
 
-    {selected && <KitDrawer key={selected.key} assembly={selected} canWrite={canWrite} onBusy={setDrawerBusy} onRaise={(part, input) => submitIssue(selected, part, input)} onClose={() => { refusal.current = null; setOpenKey(null); setDrawerBusy(false) }} />}
+    {selected && <KitDrawer key={selected.key} assembly={selected} canWrite={canWrite && data?.machines.find((item) => item.code === selected.machineCode)?.status !== 'On hold'} onBusy={setDrawerBusy} onRaise={(part, input) => submitIssue(selected, part, input)} onClose={() => { refusal.current = null; setOpenKey(null); setDrawerBusy(false) }} />}
     {target && targetCell && building && <BuildConfirmDialog key={`${target.key}:${building.serial}:${building.action}`} assembly={target} cell={targetCell} action={building.action} onClose={() => { refusal.current = null; setBuilding(null) }} onConfirm={() => runBuild(target, targetCell, building.action)} />}
   </>
 }

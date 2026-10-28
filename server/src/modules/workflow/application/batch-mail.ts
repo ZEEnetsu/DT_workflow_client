@@ -14,6 +14,7 @@ import { dispatchReminder } from '../../notifications/domain/reminders.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { allocatePoNumber, assertOrderActive, readState, withLockedState, withWorkflowTransaction, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
 import { orderQuantity } from './quality.js'
+import { blockedReason } from './order-status.js'
 
 type Kind = 'RFQ' | 'ORDER'
 interface Flow {
@@ -245,7 +246,8 @@ export const knownRejection = (error: unknown) => {
 
 /** Why a prepared email may no longer go out, or undefined: its order closed, or its parts or terms changed. */
 function staleReason(state: WorkflowState, dispatch: Dispatch, batch: Pick<Batch, 'excluded_ids'>, deps: MailDeps): string | undefined {
-  if (!state.machines.some((machine) => machine.code === dispatch.machine_code && machine.status === 'Active')) return 'This order is no longer active, so nothing more is sent for it.'
+  const order = state.machines.find((machine) => machine.code === dispatch.machine_code)
+  if (order?.status !== 'Active') return order ? blockedReason(order, 'sent') : 'This order is no longer active, so nothing more is sent for it.'
   const current = candidates(state, dispatch.kind, { machineCode: dispatch.machine_code, requestId: dispatch.id, excludedPartIds: batch.excluded_ids }).groups.get(dispatch.vendor_code) ?? []
   const currentLines = current.filter((line) => dispatch.data.lines.some((old) => old.partId === line.partId))
   const vendor = state.vendors.find((vendor) => vendor.code === dispatch.vendor_code)
