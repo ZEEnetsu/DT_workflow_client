@@ -17,7 +17,7 @@ describe('adding a single part', () => {
     const { app } = await testApp({ pool: database.pool })
     try {
       let next = 5
-      for (const role of ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
+      for (const role of ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
         const headers = await signIn(app, role)
         const allowed = role === 'director' || role === 'designer'
         expect((await app.inject({ url: '/api/machines/5069/assemblies', headers })).statusCode).toBe(allowed ? 200 : 403)

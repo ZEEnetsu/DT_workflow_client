@@ -25,7 +25,7 @@ describe('role permissions (RBAC matrix)', () => {
     expect(permissionsFor(['director'])).not.toContain('machinists:write')
     // Only the Director cancels vendor orders; PPC sends them and may only ask for a cancellation.
     expect(permissionsFor(['director'])).toContain('orders:cancel')
-    for (const role of ['admin', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const) expect(permissionsFor([role])).not.toContain('orders:cancel')
+    for (const role of ['developer', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const) expect(permissionsFor([role])).not.toContain('orders:cancel')
     expect(permissionsFor(['director'])).not.toContain('orders:send')
     // The Director sees part previews on the Part journey, but never downloads original PDFs.
     expect(permissionsFor(['director'])).toContain('drawings:read')
@@ -55,7 +55,7 @@ describe('role permissions (RBAC matrix)', () => {
     // PPC confirms Quality returns but cannot inspect; nobody else touches either board.
     expect(permissionsFor(['ppc'])).toContain('quality.returns:write')
     expect(permissionsFor(['ppc'])).not.toContain('quality:inspect')
-    for (const role of ['admin', 'director', 'designer', 'mechanist', 'electrical'] as const) {
+    for (const role of ['developer', 'director', 'designer', 'mechanist', 'electrical'] as const) {
       expect(permissionsFor([role]).filter((permission) => permission.startsWith('quality') || permission.startsWith('assembly'))).toEqual([])
     }
     expect(workspacesFor(['quality']).map((workspace) => workspace.path)).toEqual(['/quality'])

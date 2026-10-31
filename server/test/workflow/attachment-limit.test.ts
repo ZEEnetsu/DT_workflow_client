@@ -60,19 +60,6 @@ describe('server drawing upload limits', () => {
     } finally { await app.close() }
   })
 
-  it('blocks oversized legacy migration files', async () => {
-    stored.mockClear()
-    const db = workflowPool(emptyState())
-    const { app } = await testApp({ pool: db.pool })
-    try {
-      const form = await multipart({ payload: '{}' }, [{ field: 'file:test-part:PDF', name: 'plate.pdf', content: content('PDF', MAX_DRAWING_BYTES + 1) }])
-      const response = await app.inject({ method: 'POST', url: '/api/setup/migration/preview', ...form, headers: { ...form.headers, ...await signIn(app, 'admin') } })
-      expect(response.statusCode).toBe(400)
-      expect(response.json().error).toContain('1 MB')
-      expect(stored).not.toHaveBeenCalled()
-    } finally { await app.close() }
-  })
-
   it('retains independent Excel and image limits', () => {
     expect(MAX_WORKBOOK_BYTES).toBe(25 * 1024 * 1024)
     expect(MAX_PICTURE_BYTES).toBe(5 * 1024 * 1024)

@@ -10,7 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app.js'
 import { loadConfig } from '../../src/config.js'
 import { IdentityService } from '../../src/modules/identity/application/identity-service.js'
-import { DrizzleAuthEventLog, DrizzleSessionRepository, DrizzleUserRepository } from '../../src/modules/identity/infrastructure/drizzle-repositories.js'
+import {
+  DrizzleAuthEventLog, DrizzleDeviceRepository, DrizzlePasswordHistory, DrizzleSessionRepository, DrizzleSettingsRepository, DrizzleUserRepository,
+} from '../../src/modules/identity/infrastructure/drizzle-repositories.js'
 import { plainTextHasher } from '../../src/modules/identity/infrastructure/memory-repositories.js'
 import { runNotificationJobs } from '../../src/modules/notifications/application/jobs.js'
 import { notify } from '../../src/modules/notifications/application/notify.js'
@@ -65,9 +67,13 @@ describe.skipIf(!safe)('notifications on PostgreSQL', () => {
     await database.db.execute(sql`drop schema if exists drizzle cascade`)
     await database.db.execute(sql`create schema public`)
     await migrate(database.db, { migrationsFolder: 'drizzle' })
-    identity = new IdentityService({ users: new DrizzleUserRepository(database.db), sessions: new DrizzleSessionRepository(database.db), events: new DrizzleAuthEventLog(database.db), hasher: plainTextHasher, clock: systemClock, sessionTtlHours: 12, defaultPassword: DEV_PASSWORD })
-    for (const [loginId, roles, email] of [['admin', ['admin'], 'admin@denso.test'], ['director', ['director'], 'Director@Denso.test'], ['designer', ['designer'], 'designer@denso.test'], ['ppc', ['ppc'], 'ppc@denso.test'], ['ppc2', ['ppc'], undefined]] as const) {
-      await identity.createUser({ loginId, displayName: `${loginId} user`, roles: [...roles], email })
+    identity = new IdentityService({
+      users: new DrizzleUserRepository(database.db), sessions: new DrizzleSessionRepository(database.db), events: new DrizzleAuthEventLog(database.db),
+      devices: new DrizzleDeviceRepository(database.db), settings: new DrizzleSettingsRepository(database.db), passwordHistory: new DrizzlePasswordHistory(database.db),
+      hasher: plainTextHasher, clock: systemClock, sessionTtlHours: 12, defaultPassword: DEV_PASSWORD,
+    })
+    for (const [loginId, roles, email] of [['developer', ['developer'], 'developer@denso.test'], ['director', ['director'], 'Director@Denso.test'], ['designer', ['designer'], 'designer@denso.test'], ['ppc', ['ppc'], 'ppc@denso.test'], ['ppc2', ['ppc'], undefined]] as const) {
+      await identity.createUser({ loginId, displayName: `${loginId} user`, roles: [...roles], email }, {}, { cli: true })
     }
     await database.pool.query('insert into workflow_state(id, data, version, updated_at) values(1, $1, 1, now())', [state])
     await database.pool.query(`insert into workflow_mail_dispatches(id, machine_code, kind, vendor_code, status, po_number, data) values('00000000-0000-4000-8000-0000000000d1', '5069', 'ORDER', 'VEN-001', 'failed', 'PO-26-00001', $1)`, [JSON.stringify({ recipient: { name: 'Apex Precision' }, lines: [{}, {}] })])
@@ -92,7 +98,7 @@ describe.skipIf(!safe)('notifications on PostgreSQL', () => {
       { role: 'director', dedupe_key: 'project-overdue:5069' },
       { role: 'ppc', dedupe_key: 'rfq-no-quote:5069:VEN-001' },
     ])
-    // Admin and the PPC account without an email get nothing; addresses are stored lower-case.
+    // The Developer and the PPC account without an email get nothing; addresses are stored lower-case.
     expect(mailer.sent.map((mail) => mail.to).sort()).toEqual(['designer@denso.test', 'director@denso.test', 'ppc@denso.test'])
     const designerMail = mailer.sent.find((mail) => mail.to === 'designer@denso.test')!
     expect(designerMail.subject).toBe('Workflow summary · 12 Oct: 1 needs attention, 1 update')
@@ -113,7 +119,7 @@ describe.skipIf(!safe)('notifications on PostgreSQL', () => {
   })
 
   it('shows each person their roles\' notices with their own read state', async () => {
-    const ppc = await signIn('ppc'), ppc2 = await signIn('ppc2'), designer = await signIn('designer'), admin = await signIn('admin')
+    const ppc = await signIn('ppc'), ppc2 = await signIn('ppc2'), designer = await signIn('designer'), admin = await signIn('developer')
     await notify(database.pool, handoffs.drawingsReady({ code: '5069', name: 'Bolt Press' }, 2, '2026-10-12'), { refresh: true })
     const list = await bell(ppc)
     expect(list.items.map((item: { type: string }) => item.type)).toEqual(['drawings-ready'])
@@ -139,7 +145,7 @@ describe.skipIf(!safe)('notifications on PostgreSQL', () => {
   })
 
   it('answers 304 while a person\'s list is unchanged and never lets it be cached', async () => {
-    const ppc = await signIn('ppc'), ppc2 = await signIn('ppc2'), admin = await signIn('admin')
+    const ppc = await signIn('ppc'), ppc2 = await signIn('ppc2'), admin = await signIn('developer')
     const first = await app.inject({ url: '/api/notifications', headers: ppc })
     expect(first.statusCode).toBe(200)
     expect(first.headers['cache-control']).toBe('private, no-store')

@@ -8,6 +8,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** The signed-in user, or null. Set for every request from the session cookie. */
     auth: AuthContext | null
+    /** The session is fine but its device must prove itself again first (Enforce mode). */
+    deviceProofRequired: boolean
   }
 }
 
@@ -15,6 +17,10 @@ export const SESSION_COOKIE = 'dt_session'
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 /** Sent by the client on polls from a hidden tab (lower-case: Node's header names). */
 export const BACKGROUND_HEADER = 'x-background'
+/** The re-proof itself and signing out work while a device proof is due. */
+const STALE_PROOF_OK = new Set(['/api/device/prove', '/api/auth/logout'])
+/** All a session that must change its password may do. */
+const RESTRICTED_OK = new Set(['/api/auth/me', '/api/auth/password', '/api/auth/logout', '/api/device/prove'])
 
 export interface AuthPluginOptions {
   identity: IdentityService | null
@@ -24,7 +30,7 @@ export interface AuthPluginOptions {
 
 export const sessionCookieOptions = (cookieSecure: boolean) => ({ path: '/', httpOnly: true, sameSite: 'lax' as const, secure: cookieSecure })
 
-export const requestInfo = (request: FastifyRequest): RequestInfo => ({ ip: request.ip, userAgent: request.headers['user-agent'] ?? null })
+export const requestInfo = (request: FastifyRequest): RequestInfo => ({ ip: request.ip, userAgent: request.headers['user-agent']?.slice(0, 400) ?? null })
 
 /**
  * Resolves the session cookie on every request. State-changing requests that carry the cookie
@@ -32,8 +38,10 @@ export const requestInfo = (request: FastifyRequest): RequestInfo => ({ ip: requ
  */
 export const authPlugin = fp<AuthPluginOptions>(async (app, options) => {
   app.decorateRequest('auth', null)
+  app.decorateRequest('deviceProofRequired', false)
   app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
     request.auth = null
+    request.deviceProofRequired = false
     const token = request.cookies[SESSION_COOKIE]
     const origin = request.headers.origin?.replace(/\/$/, '')
     if (!SAFE_METHODS.has(request.method) && ((origin && !options.allowedOrigins.includes(origin)) || (token && !origin))) {
@@ -44,9 +52,14 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, options) => {
     // A read the browser makes on its own from a hidden tab (the notification poll) must not keep the session alive.
     // The header can only give up renewal, never extend anything.
     const background = SAFE_METHODS.has(request.method) && request.headers[BACKGROUND_HEADER] === '1'
-    const result = await options.identity.authenticate(token, { renew: !background })
+    const route = request.routeOptions.url ?? request.url
+    const result = await options.identity.authenticate(token, { renew: !background, request: requestInfo(request), allowStaleProof: STALE_PROOF_OK.has(route) })
     if (!result) {
       reply.clearCookie(SESSION_COOKIE, sessionCookieOptions(options.cookieSecure))
+      return
+    }
+    if (result.proofRequired) {
+      request.deviceProofRequired = true
       return
     }
     request.auth = result.auth
@@ -55,7 +68,11 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, options) => {
 }, { name: 'identity-auth', dependencies: ['@fastify/cookie'] })
 
 export function requireAuth(request: FastifyRequest): AuthContext {
-  if (!request.auth) throw new DomainError('unauthenticated', 'Sign in first.')
+  if (!request.auth) {
+    if (request.deviceProofRequired) throw new DomainError('device_proof_required', 'This device must confirm itself again.')
+    throw new DomainError('unauthenticated', 'Sign in first.')
+  }
+  if (request.auth.restricted && !RESTRICTED_OK.has(request.routeOptions.url ?? '')) throw new DomainError('password_change_required', 'Choose a new password first.')
   return request.auth
 }
 

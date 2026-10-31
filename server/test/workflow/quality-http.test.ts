@@ -26,7 +26,7 @@ const storage = vi.hoisted(() => {
 })
 vi.mock('../../src/modules/workflow/infrastructure/private-files.js', () => ({ putPrivate: storage.putPrivate, getPrivate: storage.getPrivate, deletePrivate: storage.deletePrivate }))
 
-const ROLES = ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
+const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 1)])
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(24, 2)])
 const GIF = Buffer.from('GIF89a this is not allowed')
@@ -229,7 +229,7 @@ describe('Quality HTTP API', () => {
       expect(photo.rawPayload.equals(PNG)).toBe(true)
     }
     expect((await app.inject({ method: 'GET', url: `/api/quality/photos/${rejectPhoto.id}`, headers: headers.quality })).headers['content-type']).toBe('image/jpeg')
-    for (const role of ['admin', 'director', 'designer', 'mechanist', 'assembly', 'electrical'] as const) {
+    for (const role of ['developer', 'director', 'designer', 'mechanist', 'assembly', 'electrical'] as const) {
       expect((await app.inject({ method: 'GET', url: `/api/quality/photos/${reworkPhoto.id}`, headers: headers[role] })).statusCode).toBe(403)
     }
     // Only finding photos are served here; the part preview and malformed ids are not.

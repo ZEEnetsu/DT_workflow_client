@@ -13,10 +13,10 @@ const part = (kind: 'MFG' | 'STD', drawn: boolean): PartRecord => ({
 describe('workflow API access', () => {
   const pool = { query: async () => ({ rows: [{ data: { ...emptyState(), machines: [{ code: '5069', name: 'Test machine', status: 'Active' }], parts: [part('MFG', true), part('MFG', false), part('STD', false)] }, version: 1 }] }) } as unknown as pg.Pool
 
-  it('requires a session and prevents blank roles and Admin from reading parts', async () => {
+  it('requires a session and prevents blank roles and the Developer from reading parts', async () => {
     const { app } = await testApp({ pool })
     expect((await app.inject({ method: 'GET', url: '/api/workspace' })).statusCode).toBe(401)
-    for (const role of ['admin', 'director', 'mechanist', 'quality', 'assembly', 'electrical']) {
+    for (const role of ['developer', 'director', 'mechanist', 'quality', 'assembly', 'electrical']) {
       const response = await app.inject({ method: 'GET', url: '/api/workspace', headers: await signIn(app, role) })
       expect(response.statusCode).toBe(403)
     }
@@ -43,7 +43,6 @@ describe('workflow API access', () => {
     const ppc = await signIn(app, 'ppc')
     expect((await app.inject({ method: 'POST', url: '/api/mail/rfq', headers: designer, payload: { partId: 'MFG-true' } })).statusCode).toBe(403)
     expect((await app.inject({ method: 'POST', url: '/api/machines/5069/imports/preview?kind=MFG', headers: ppc })).statusCode).toBe(403)
-    expect((await app.inject({ method: 'POST', url: '/api/setup/migration/preview', headers: designer })).statusCode).toBe(403)
     expect((await app.inject({ method: 'POST', url: '/api/mail/rfq', headers: { ...ppc, origin: 'https://foreign.example' }, payload: { partId: 'MFG-true' } })).statusCode).toBe(403)
     expect((await app.inject({ method: 'POST', url: '/api/auth/login', headers: { origin: 'https://foreign.example' }, payload: { loginId: 'ppc', password: 'incorrect' } })).statusCode).toBe(403)
   })

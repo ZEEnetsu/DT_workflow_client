@@ -2,21 +2,21 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import type { IdentityService } from '../application/identity-service.js'
 import { requestInfo, requireAuth, SESSION_COOKIE, sessionCookieOptions } from './auth-plugin.js'
-import { emailInput, errorSchema, noContent, profileSchema } from './schemas.js'
+import { deviceProofSchema, emailInput, errorSchema, noContent, profileSchema } from './schemas.js'
 
 /** Sign in, sign out, current user and own password. Mounted at /api/auth. */
 export const authRoutes: FastifyPluginAsyncZod<{ identity: IdentityService; cookieSecure: boolean }> = async (app, { identity, cookieSecure }) => {
   app.post('/login', {
     schema: {
       tags: ['auth'],
-      summary: 'Sign in with login ID and password; sets the session cookie',
-      body: z.object({ loginId: z.string().min(1).max(64), password: z.string().min(1).max(256) }),
-      response: { 200: profileSchema, 401: errorSchema, 423: errorSchema },
+      summary: 'Sign in with login ID, password and the device proof; sets the session cookie',
+      body: z.object({ loginId: z.string().min(1).max(64), password: z.string().min(1).max(256), device: deviceProofSchema.optional() }),
+      response: { 200: profileSchema, 401: errorSchema, 403: errorSchema, 423: errorSchema },
     },
     // Slows password guessing per IP; accounts also lock after repeated failures.
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
   }, async (request, reply) => {
-    const { token, expiresAt, auth } = await identity.login(request.body.loginId, request.body.password, requestInfo(request))
+    const { token, expiresAt, auth } = await identity.login(request.body.loginId, request.body.password, requestInfo(request), request.body.device)
     reply.setCookie(SESSION_COOKIE, token, { ...sessionCookieOptions(cookieSecure), expires: expiresAt })
     return identity.profile(auth)
   })

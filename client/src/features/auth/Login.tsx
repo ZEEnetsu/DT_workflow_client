@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
-import { useAuth } from '../../state/auth'
+import { AuthError, useAuth } from '../../state/auth'
+import { useDevice } from '../device/DeviceContext'
 import { BrandLockup } from '../../shared/components/Brand'
 
 const legalLink = 'font-bold text-ink-soft underline decoration-line underline-offset-[3px] transition-colors hover:text-accent hover:decoration-current focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
 
 export function LoginPage() {
   const { status, profile, login } = useAuth()
+  const { recheck } = useDevice()
   const navigate = useNavigate()
   const location = useLocation()
   const switching = new URLSearchParams(location.search).has('switch')
@@ -17,7 +19,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  if (status === 'signed-in') return <Navigate to={profile?.workspaces[0]?.path ?? '/admin'} replace />
+  if (status === 'signed-in') return <Navigate to={profile?.workspaces[0]?.path ?? '/'} replace />
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -30,6 +32,8 @@ export function LoginPage() {
       navigate('/', { replace: true })
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Sign-in failed.')
+      // The device lost its approval meanwhile: the request screen takes over.
+      if (failure instanceof AuthError && failure.code === 'device_not_approved') void recheck()
     } finally { setBusy(false) }
   }
 

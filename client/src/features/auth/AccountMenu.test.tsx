@@ -49,7 +49,7 @@ describe('notification sound switch', () => {
   })
 
   it('is not offered to roles without notifications', async () => {
-    const sound = await openMenu(profile(['admin']))
+    const sound = await openMenu(profile(['developer']))
     expect(sound()).toBeNull()
   })
 })

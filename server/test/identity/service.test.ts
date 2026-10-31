@@ -82,32 +82,38 @@ describe('sign-in and sessions', () => {
   })
 })
 
-describe('admin user management', () => {
+describe('account management', () => {
   it('creates users with the shared default password and rejects duplicate login IDs', async () => {
     const { identity } = await setup()
     const user = await identity.createUser({ loginId: 'Neha.Joshi', displayName: 'Neha Joshi', roles: ['mechanist'] })
-    expect(user).toMatchObject({ loginId: 'neha.joshi', roles: ['mechanist'], status: 'active' })
+    expect(user).toMatchObject({ loginId: 'neha.joshi', roles: ['mechanist'], status: 'active', mustChangePassword: true })
     expect(await codeOf(identity.login('neha.joshi', DEV_PASSWORD))).toBe('ok')
     expect(await codeOf(identity.createUser({ loginId: 'neha.joshi', displayName: 'Another', roles: ['quality'] }))).toBe('conflict')
   })
 
-  it('protects the last active Admin', async () => {
+  it('changes Developer accounts only from the command line and protects the last one', async () => {
     const { identity, users } = await setup()
-    const admin = await users.findByLoginId('admin')
-    expect(await codeOf(identity.setStatus(admin!.id, 'disabled'))).toBe('conflict')
-    expect(await codeOf(identity.setRoles(admin!.id, ['ppc']))).toBe('conflict')
-    await identity.createUser({ loginId: 'admin2', displayName: 'Second Admin', roles: ['admin'] })
-    expect(await codeOf(identity.setStatus(admin!.id, 'disabled'))).toBe('ok')
+    const developer = await users.findByLoginId('developer')
+    expect(await codeOf(identity.setStatus(developer!.id, 'disabled'))).toBe('forbidden')
+    expect(await codeOf(identity.setStatus(developer!.id, 'disabled', {}, { cli: true }))).toBe('conflict')
+    expect(await codeOf(identity.setRoles(developer!.id, ['ppc'], {}, { cli: true }))).toBe('conflict')
+    expect(await codeOf(identity.createUser({ loginId: 'dev2', displayName: 'Second Developer', roles: ['developer', 'ppc'] }, {}, { cli: true }))).toBe('invalid')
+    await identity.createUser({ loginId: 'dev2', displayName: 'Second Developer', roles: ['developer'] }, {}, { cli: true })
+    expect(await codeOf(identity.setStatus(developer!.id, 'disabled', {}, { cli: true }))).toBe('ok')
   })
 
-  it('resets a password to the default, unlocks the account and signs it out', async () => {
+  it('resets a password to the default, unlocks the account, signs it out and asks for a new one', async () => {
     const { identity, users } = await setup()
     const { token } = await identity.login('designer', DEV_PASSWORD)
     for (let attempt = 0; attempt < 5; attempt++) await identity.login('designer', 'wrong').catch(() => undefined)
     const designer = await users.findByLoginId('designer')
     const reset = await identity.resetPassword(designer!.id, undefined)
-    expect(reset.lockedUntil).toBeNull()
+    expect(reset).toMatchObject({ lockedUntil: null, mustChangePassword: true })
     expect(await identity.authenticate(token)).toBeNull()
-    expect(await codeOf(identity.login('designer', DEV_PASSWORD))).toBe('ok')
+    const again = await identity.login('designer', DEV_PASSWORD)
+    expect(again.auth.restricted).toBe(true)
+    expect(await codeOf(identity.changePassword(again.auth, DEV_PASSWORD, DEV_PASSWORD))).toBe('invalid')
+    await identity.changePassword(again.auth, DEV_PASSWORD, 'designer-own-1')
+    expect(await identity.authenticate(again.token)).toMatchObject({ auth: { restricted: false } })
   })
 })

@@ -139,7 +139,7 @@ The standalone web server serves the static landing page and React build separat
 
 ## Individual accounts
 
-Create a unique password for each named person. Provision Director, Designer, PPC, Admin and other roles separately. Do not run the demo seed in production, and do not restore shared-password demo accounts for staff use without explicitly changing their passwords and revoking old sessions.
+Create a unique password for each named person. Provision Director, Designer, PPC, Developer and other roles separately. Do not run the demo seed in production, and do not restore shared-password demo accounts for staff use without explicitly changing their passwords and revoking old sessions.
 
 Example for the container deployment (Bash; password stays out of arguments/history):
 
@@ -151,7 +151,33 @@ printf '%s\n' "$account_password" | docker compose run --rm --no-deps -T api \
 unset account_password
 ```
 
-For native/SPanel use the same compiled CLI with `node --env-file=.env`, from `server/`, and pipe the password similarly. Repeat with the exact role names `admin`, `director`, `designer`, `ppc`, `mechanist`, `quality`, `assembly`, `electrical`. Existing Admin APIs can reset/provision accounts; no new Admin UI is introduced.
+For native/SPanel use the same compiled CLI with `node --env-file=.env`, from `server/`, and pipe the password similarly. Repeat with the exact role names `developer`, `director`, `designer`, `ppc`, `mechanist`, `quality`, `assembly`, `electrical`. A `developer` account can't hold another role. Business accounts can also be created from the Developer panel; Developer accounts only here.
+
+## Developer panel and device lock
+
+Every account, the Director's and the Developer's included, can be limited to the browsers ("devices") the Developer approved. A browser can't read a PC's MAC address, so a device is one browser profile on one PC: a fingerprint of the machine plus a key the browser can't export. Chrome and Edge on the same PC are two devices; clearing site data or a private window means approving it again.
+
+Going live (migration 0005 runs with the normal `start-workflow.sh`; existing `admin` accounts become `developer` accounts and the lock starts in **Watch**):
+
+1. Create the Developer account if there is none (the command above with `--role developer`). Sign in and set its email on the Accounts page: security alerts go there.
+2. Let everyone work for a few days. Watch never blocks; each PC appears under **Devices › Seen in Watch** with the accounts that used it, and the Security log shows what Enforce would refuse.
+3. **Approve as seen**, naming each device. Add allowed IPs or hours per account where wanted (the office IP is dynamic: blocked IPs get an "Allow this IP" button in the log).
+4. Make sure your own device is approved for your account, then switch **Security settings › Device lock** to **Enforce**. The panel lists the accounts that will be blocked and refuses the switch if it would lock you out.
+
+From then on an unapproved browser shows a request screen with a code; it appears in **Devices › Pending** and the Developer approves it for any accounts.
+
+Recovery and the first approval go through the server only (container shown; native: `node --env-file=.env dist/modules/identity/cli/security.js …` from `server/`):
+
+```bash
+security() { docker compose run --rm --no-deps -T api node --env-file=/run/secrets/app_env dist/modules/identity/cli/security.js "$@"; }
+security device:list
+security device:approve --code K7P-4QX --login zee.dev --name 'Zee laptop'   # request or changed device
+security mode --set watch                                                     # lift the lock
+read -r -s -p 'New password: ' pw; printf '\n'; printf '%s\n' "$pw" | security password --login zee.dev --password-stdin; unset pw
+security status --login zee.dev --set active
+```
+
+The IP rules rely on Nginx passing the real client address (`X-Forwarded-For $remote_addr` with the `TRUST_PROXY` setting). If Cloudflare or another proxy is put in front later, configure its real-IP handling first, or every request will appear to come from the proxy.
 
 ## Backups, certificates, and recovery
 

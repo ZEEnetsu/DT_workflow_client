@@ -17,6 +17,7 @@
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:seed": "tsx src/modules/identity/cli/seed.ts",
     "user:create": "tsx src/modules/identity/cli/create-user.ts",
+    "security": "tsx src/modules/identity/cli/security.ts",
     "google:auth": "tsx scripts/google-auth.ts",
     "mail:check": "tsx src/cli/mail-check.ts",
     "samples:export": "tsx scripts/export-sample-workbooks.ts",

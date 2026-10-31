@@ -43,7 +43,6 @@ import { LoginPage } from "../features/auth/Login";
 import { LegalPage } from "../features/auth/Legal";
 import { AccountMenu } from "../features/auth/AccountMenu";
 import { NotificationBell } from "../features/notifications/NotificationBell";
-import { MigrationPage } from "../features/setup/Migration";
 import { QualityPage } from "../features/quality/QualityPage";
 import { AssemblyPage } from "../features/assembly/AssemblyPage";
 import { AllBatchesPage } from "../features/batches/AllBatchesPage";
@@ -55,9 +54,19 @@ import { BrandLockup } from "../shared/components/Brand";
 import { useScrollEdges } from "../shared/components/useScrollEdges";
 import { useDemo } from "../state/store";
 import { PpcNav, ppcPageOf } from "./ppc-nav";
+import { DeveloperNav, developerPageOf } from "./developer-nav";
+import { ChangePasswordScreen } from "../features/auth/ChangePassword";
+import { deviceMode, useDevice } from "../features/device/DeviceContext";
+import { needsRequest, RequestScreen } from "../features/device/RequestScreen";
+import { useDeviceHeartbeat } from "../features/device/device-session";
+import { DevicesPage } from "../features/developer/DevicesPage";
+import { AccountsPage } from "../features/developer/AccountsPage";
+import { MatrixPage } from "../features/developer/MatrixPage";
+import { SettingsPage } from "../features/developer/SettingsPage";
+import { SecurityLogPage } from "../features/developer/SecurityLogPage";
 
 const blankRoles: { role: Role; label: string }[] = [
-  { role: 'admin', label: 'Admin' }, { role: 'mechanist', label: 'Mechanist' }, { role: 'electrical', label: 'Electrical' },
+  { role: 'mechanist', label: 'Mechanist' }, { role: 'electrical', label: 'Electrical' },
 ];
 const themeKey = "denso-tech-color-mode";
 type Theme = "light" | "dark";
@@ -116,10 +125,23 @@ export function App() {
 }
 
 function SessionApp() {
-  const { status, signOutIntent } = useAuth();
+  const { status, signOutIntent, profile } = useAuth();
   if (status === 'loading') return <main className="grid min-h-dvh place-items-center bg-page text-ink" role="status">Checking session…</main>;
-  if (status === 'signed-out') return <Routes><Route path="/login" element={<LoginPage />} /><Route path="*" element={<Navigate to={signOutIntent === 'switch' ? '/login?switch=1' : signOutIntent === 'logout' ? '/login?signed-out=1' : '/login'} replace />} /></Routes>;
+  if (status === 'signed-out') return <Routes><Route path="/login" element={<DeviceGate />} /><Route path="*" element={<Navigate to={signOutIntent === 'switch' ? '/login?switch=1' : signOutIntent === 'logout' ? '/login?signed-out=1' : '/login'} replace />} /></Routes>;
+  if (profile?.mustChangePassword) return <ChangePasswordScreen />;
   return <WorkspaceApp />;
+}
+
+/**
+ * Before sign-in: while the device lock is enforced, a browser that isn't an approved device gets the request
+ * screen, never the login form. The server refuses such a sign-in either way.
+ */
+function DeviceGate() {
+  const { check } = useDevice();
+  const [skipFailed, setSkipFailed] = useState(false);
+  if (check.status === 'checking') return <main className="grid min-h-dvh place-items-center bg-page text-ink" role="status">Checking this device…</main>;
+  if (needsRequest(check) || (check.status === 'failed' && !skipFailed)) return <RequestScreen onContinue={() => setSkipFailed(true)} />;
+  return <LoginPage />;
 }
 
 function NoPublishedMachine() { return <section className={tw('surface') + ' p-10 text-center'}><Factory size={32} className="mx-auto mb-4 text-accent" /><h1 className="text-xl font-bold">Waiting for a published project</h1><p className="mt-3 text-sm text-muted">The Director creates and publishes the machine first. Designer can then import its MFG and STD lists.</p></section> }
@@ -132,7 +154,10 @@ function WorkspaceApp() {
   const { profile, has } = useAuth();
   const canDesigner = has('parts.design:write');
   const canPpc = has('parts.planning:write');
-  const initialPath = profile?.workspaces[0]?.path ?? `/${profile?.user.roles[0] ?? 'admin'}`;
+  const initialPath = profile?.workspaces[0]?.path ?? `/${profile?.user.roles[0] ?? ''}`;
+  const isDeveloper = !!profile?.user.roles.includes('developer');
+  const { check } = useDevice();
+  useDeviceHeartbeat(deviceMode(check), true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<Theme>(savedTheme);
   const contentRef = useRef<HTMLElement>(null);
@@ -147,14 +172,15 @@ function WorkspaceApp() {
   const blankSection = blankRoles.find(({ role }) => location.pathname === `/${role}`)?.label;
   const ppcPage = inPpc ? ppcPageOf(location.pathname) : undefined;
   const onBatches = location.pathname === "/batches";
-  const section = location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? (location.pathname === '/setup/migrate' ? 'Browser migration' : isDesigner
+  const developerPage = developerPageOf(location.pathname);
+  const section = location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
     ? "Designer"
     : ppcPage?.item.label ?? "Production planning");
 
   // Breadcrumb: Workspace › role area › (PPC stage ›) page, with the page's own sidebar icon.
-  const area = inPpc ? "PPC" : isDesigner ? "Designer" : location.pathname.startsWith("/director") ? "Director" : undefined;
+  const area = inPpc ? "PPC" : isDesigner ? "Designer" : location.pathname.startsWith("/director") ? "Director" : developerPage ? "Developer" : undefined;
   const crumb = location.pathname.startsWith("/director/vendors") ? "Vendor directory" : /^\/director\/projects\/[^/]+\/journey$/.test(location.pathname) ? "Part journey" : section;
-  const SectionIcon = ppcPage?.item.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
+  const SectionIcon = ppcPage?.item.icon ?? developerPage?.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
   // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
   const allMachines = location.pathname === "/ppc/quality-returns" || onBatches;
   const showPicker = (canDesigner || canPpc) && !allMachines;
@@ -211,7 +237,7 @@ function WorkspaceApp() {
   // What waits at each PPC stage (Quality returns counts every active machine).
   const ppcCounts = ppcNavCounts(state, istToday());
   // An account whose only workspace is PPC gets the stages straight in the sidebar, without a PPC group to open.
-  const otherWorkspaces = canDesigner || has('projects:read') || has('vendors:create') || has('quality:read') || has('assembly:read') || has('legacy:migrate')
+  const otherWorkspaces = canDesigner || has('projects:read') || has('vendors:create') || has('quality:read') || has('assembly:read')
     || blankRoles.some(({ role }) => profile?.user.roles.includes(role));
   const ppcFlat = canPpc && !otherWorkspaces;
 
@@ -271,7 +297,8 @@ function WorkspaceApp() {
           className={tw("sidebar-nav")}
           aria-label="Primary navigation"
         >
-          {!ppcFlat && <div className={tw("nav-label")}>WORKSPACES</div>}
+          {!ppcFlat && <div className={tw("nav-label")}>{isDeveloper ? "DEVELOPER" : "WORKSPACES"}</div>}
+          {isDeveloper && <DeveloperNav has={has} />}
           {canDesigner && <NavLink
             to="/designer"
             title="Designer"
@@ -305,7 +332,6 @@ function WorkspaceApp() {
               <span>{label}</span>
             </NavLink>
           ))}
-          {has('legacy:migrate') && <NavLink to="/setup/migrate" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><ShieldCheck size={17} /><span>Import browser records</span></NavLink>}
         </nav>
           <span className={tw("nav-fade nav-fade-start")} aria-hidden="true" />
           <span className={tw("nav-fade nav-fade-end")} aria-hidden="true" />
@@ -369,7 +395,14 @@ function WorkspaceApp() {
             <Route path="/assembly" element={has('assembly:read') ? <AssemblyPage /> : <AccessDenied />} />
             <Route path="/batches" element={has('parts:read') || has('quality:read') || has('assembly:read') ? <AllBatchesPage /> : <AccessDenied />} />
             {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={profile?.user.roles.includes(role) ? <BlankWorkspace /> : <AccessDenied />} />)}
-            <Route path="/setup/migrate" element={has('legacy:migrate') ? <MigrationPage /> : <AccessDenied />} />
+            <Route path="/developer" element={isDeveloper ? <Navigate to="/developer/devices" replace /> : <AccessDenied />} />
+            {/* The Admin workspace became the Developer panel. */}
+            <Route path="/admin" element={<MovedTo to="/developer" />} />
+            <Route path="/developer/devices" element={has('devices:manage') ? <DevicesPage /> : <AccessDenied />} />
+            <Route path="/developer/accounts" element={has('users:read') ? <AccountsPage /> : <AccessDenied />} />
+            <Route path="/developer/matrix" element={has('devices:manage') ? <MatrixPage /> : <AccessDenied />} />
+            <Route path="/developer/settings" element={has('security:read') ? <SettingsPage /> : <AccessDenied />} />
+            <Route path="/developer/log" element={has('security:read') ? <SecurityLogPage /> : <AccessDenied />} />
             <Route
               path="*"
               element={

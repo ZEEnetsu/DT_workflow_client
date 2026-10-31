@@ -53,6 +53,7 @@
   --animate-fade-in: fade-in 220ms ease-out both;
   --animate-bar-in: bar-in 900ms cubic-bezier(.22, 1, .36, 1) both;
   --animate-shimmer: shimmer 2.6s linear infinite;
+  --animate-device-ping: device-ping 2.6s cubic-bezier(0, 0, .2, 1) infinite;
 }
 
 :root {
@@ -262,6 +263,12 @@
 @keyframes bar-in {
   from { clip-path: inset(0 100% 0 0 round 999px); }
   to { clip-path: inset(0 0 0 0 round 999px); }
+}
+
+/* Request screen: rings spreading from the device mark while it waits for the Developer. */
+@keyframes device-ping {
+  from { transform: scale(.7); opacity: .6; }
+  to { transform: scale(1.75); opacity: 0; }
 }
 
 /* Quality piece bar: a light sweep over the pieces waiting for inspection (a 250%-wide highlight layer). */

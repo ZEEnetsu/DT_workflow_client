@@ -1,7 +1,12 @@
 import { buildApp } from '../../src/app.js'
 import { loadConfig } from '../../src/config.js'
 import { IdentityService } from '../../src/modules/identity/application/identity-service.js'
-import { MemoryAuthEventLog, MemorySessionRepository, MemoryUserRepository, plainTextHasher } from '../../src/modules/identity/infrastructure/memory-repositories.js'
+import type { SecurityAlertSink } from '../../src/modules/identity/application/security-alerts.js'
+import type { SecurityAlert } from '../../src/modules/identity/domain/security-alert-email.js'
+import type { SecurityMode } from '../../src/modules/identity/domain/security-settings.js'
+import {
+  MemoryAuthEventLog, MemoryDeviceRepository, MemoryPasswordHistory, MemorySessionRepository, MemorySettingsRepository, MemoryUserRepository, plainTextHasher,
+} from '../../src/modules/identity/infrastructure/memory-repositories.js'
 import type { MailDeps } from '../../src/modules/procurement/application/send-mail.js'
 import type { DriveStore, FileInput, Mailer, OutgoingMail } from '../../src/modules/procurement/application/ports.js'
 import type pg from 'pg'
@@ -41,30 +46,43 @@ export class FakeDrive implements DriveStore {
   }
 }
 
-export function memoryIdentity(clock = new TestClock()) {
+/** Keeps every alert raised, as the mail sink would before its 15-minute window. */
+export class RecordingAlerts implements SecurityAlertSink {
+  alerts: SecurityAlert[] = []
+  raise(alert: SecurityAlert) { this.alerts.push(alert) }
+  async flush() {}
+}
+
+export function memoryIdentity(clock = new TestClock(), { mode = 'watch' }: { mode?: SecurityMode } = {}) {
   const users = new MemoryUserRepository()
   const sessions = new MemorySessionRepository()
   const events = new MemoryAuthEventLog()
+  const devices = new MemoryDeviceRepository()
+  const settings = new MemorySettingsRepository()
+  settings.value.mode = mode
+  const passwordHistory = new MemoryPasswordHistory()
+  const alerts = new RecordingAlerts()
   let next = 0
   const identity = new IdentityService({
-    users, sessions, events, clock, hasher: plainTextHasher, sessionTtlHours: 12, defaultPassword: DEV_PASSWORD,
+    users, sessions, events, devices, settings, passwordHistory, alerts, clock, hasher: plainTextHasher, sessionTtlHours: 12, defaultPassword: DEV_PASSWORD,
     newId: () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`,
   })
-  return { identity, users, sessions, events, clock }
+  return { identity, users, sessions, events, devices, settings, passwordHistory, alerts, clock }
 }
+
+export const SEEDED_ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
 
 /** Seeds one account per role (same as `pnpm db:seed`) into an in-memory identity. */
 export async function seedRoles(identity: IdentityService) {
-  const roles = ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
-  for (const role of roles) await identity.createUser({ loginId: role, displayName: `${role} user`, roles: [role] })
+  for (const role of SEEDED_ROLES) await identity.createUser({ loginId: role, displayName: `${role} user`, roles: [role] }, {}, { cli: true })
 }
 
-export async function testApp(options: { env?: Record<string, string>; redirectTo?: string; withIdentity?: boolean; pool?: pg.Pool; mail?: MailDeps; pdfPages?: PdfPages } = {}) {
+export async function testApp(options: { env?: Record<string, string>; redirectTo?: string; withIdentity?: boolean; pool?: pg.Pool; mail?: MailDeps; pdfPages?: PdfPages; mode?: SecurityMode } = {}) {
   const config = loadConfig({ DEFAULT_USER_PASSWORD: DEV_PASSWORD, MAIL_REQUIRES_AUTH: 'false', ...options.env }, 'test-root')
   const mailer = new FakeMailer()
   const drive = new FakeDrive()
   const mail: MailDeps = options.mail ?? { mode: 'google', mailer, drive, redirectTo: options.redirectTo }
-  const accounts = options.withIdentity === false ? null : memoryIdentity()
+  const accounts = options.withIdentity === false ? null : memoryIdentity(undefined, { mode: options.mode })
   if (accounts) await seedRoles(accounts.identity)
   const app = await buildApp({ config, mail, identity: accounts?.identity ?? null, pool: options.pool, pdfPages: options.pdfPages })
   return { app, mailer, drive, accounts }

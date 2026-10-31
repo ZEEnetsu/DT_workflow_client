@@ -454,7 +454,7 @@ describe('combined vendor mail', () => {
     const test = await setup([part(1)])
     const payload = { machineCode: '5069', requestId: randomUUID() }
     expect((await test.app.inject({ method: 'POST', url: '/api/mail/rfq/batch', payload })).statusCode).toBe(401)
-    for (const role of ['designer', 'admin', 'quality']) {
+    for (const role of ['designer', 'developer', 'quality']) {
       const headers = await signIn(test.app, role)
       expect((await test.app.inject({ method: 'POST', url: '/api/mail/order/batch', headers, payload })).statusCode).toBe(403)
     }

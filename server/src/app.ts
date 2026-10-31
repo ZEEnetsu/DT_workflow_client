@@ -19,7 +19,8 @@ import { assemblyRoutes } from './modules/workflow/http/assembly.routes.js'
 import { cancellationRoutes } from './modules/workflow/http/cancellation.routes.js'
 import { notificationRoutes } from './modules/notifications/http/routes.js'
 import { secureMailRoutes } from './modules/workflow/http/secure-mail.routes.js'
-import { adminUsersRoutes } from './modules/identity/http/admin-users.routes.js'
+import { developerRoutes } from './modules/identity/http/developer.routes.js'
+import { deviceRoutes } from './modules/identity/http/device.routes.js'
 import { authPlugin, SESSION_COOKIE } from './modules/identity/http/auth-plugin.js'
 import { authRoutes } from './modules/identity/http/auth.routes.js'
 import type { MailDeps } from './modules/procurement/application/send-mail.js'
@@ -52,7 +53,8 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
       info: { title: 'Denso Tech workflow API', version: '0.1.0', description: 'Sign in with POST /api/auth/login; the session cookie authorises the other calls.' },
       tags: [
         { name: 'auth', description: 'Sign-in, session and own account' },
-        { name: 'admin', description: 'User and role management (Admin)' },
+        { name: 'developer', description: 'Accounts, devices, sign-in rules, security settings and log (Developer)' },
+        { name: 'device', description: 'Device checks a browser makes about itself' },
         { name: 'mail', description: 'RFQ and purchase-order emails (PPC)' },
       ],
       components: { securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: SESSION_COOKIE } } },
@@ -93,11 +95,13 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
   })
   if (identity) {
     await app.register(authRoutes, { prefix: '/api/auth', identity, cookieSecure: config.identity.cookieSecure })
-    await app.register(adminUsersRoutes, { prefix: '/api/admin', identity })
+    await app.register(deviceRoutes, { prefix: '/api/device', identity })
+    await app.register(developerRoutes, { prefix: '/api/developer', identity })
   } else {
     const unavailable = async () => { throw new DomainError('unavailable', 'Accounts need a database: set DATABASE_URL in server/.env, then run pnpm db:create, db:migrate and db:seed.') }
     app.all('/api/auth/*', { schema: { hide: true } }, unavailable)
-    app.all('/api/admin/*', { schema: { hide: true } }, unavailable)
+    app.all('/api/device/*', { schema: { hide: true } }, unavailable)
+    app.all('/api/developer/*', { schema: { hide: true } }, unavailable)
   }
 
   // ---- procurement: RFQ and order emails ----

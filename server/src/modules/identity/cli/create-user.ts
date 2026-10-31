@@ -19,7 +19,7 @@ const { identity, close } = cliIdentity()
 try {
   if (values.password && values['password-stdin']) throw new Error('Choose --password or --password-stdin, not both.')
   const password = values['password-stdin'] ? await readPassword(process.stdin) : values.password
-  const user = await identity.createUser({ loginId: values.login, displayName: values.name, email: values.email, roles: values.role.split(',').map((role) => role.trim()), password }, { ip: 'cli' })
+  const user = await identity.createUser({ loginId: values.login, displayName: values.name, email: values.email, roles: values.role.split(',').map((role) => role.trim()), password }, { ip: 'cli' }, { cli: true })
   console.log(`Created ${user.loginId} (${user.displayName}) with roles: ${user.roles.join(', ')}`)
 } catch (error) {
   console.error(error instanceof Error ? error.message : error)

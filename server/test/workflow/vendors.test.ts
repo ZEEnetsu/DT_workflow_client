@@ -17,7 +17,7 @@ describe('Director vendor management', () => {
     try {
       expect((await app.inject({ method: 'GET', url: '/api/vendors' })).statusCode).toBe(401)
       expect((await app.inject({ method: 'POST', url: '/api/vendors', payload: fields })).statusCode).toBe(401)
-      for (const role of ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
+      for (const role of ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
         const headers = await signIn(app, role)
         expect((await app.inject({ method: 'GET', url: '/api/vendors', headers })).statusCode).toBe(['director', 'ppc'].includes(role) ? 200 : 403)
         expect((await app.inject({ method: 'POST', url: '/api/vendors', headers, payload: fields })).statusCode).toBe(role === 'director' ? 200 : 403)

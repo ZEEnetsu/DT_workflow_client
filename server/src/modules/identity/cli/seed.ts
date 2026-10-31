@@ -7,7 +7,7 @@ import type { Role } from '../domain/access.js'
 import { cliIdentity } from './context.js'
 
 const SEED_USERS: { loginId: string; displayName: string; roles: Role[] }[] = [
-  { loginId: 'admin', displayName: 'System Admin', roles: ['admin'] },
+  { loginId: 'developer', displayName: 'Developer', roles: ['developer'] },
   { loginId: 'director', displayName: 'Director', roles: ['director'] },
   { loginId: 'designer', displayName: 'Priya Nair', roles: ['designer'] },
   { loginId: 'ppc', displayName: 'Rahul Mehta', roles: ['ppc'] },
@@ -32,7 +32,7 @@ if (!config.identity.defaultPassword) {
 try {
   for (const user of SEED_USERS) {
     try {
-      await identity.createUser(user, { ip: 'seed' })
+      await identity.createUser(user, { ip: 'seed' }, { cli: true })
       console.log(`created  ${user.loginId.padEnd(11)} ${user.displayName} (${user.roles.join(', ')})`)
     } catch (error) {
       if (error instanceof DomainError && error.code === 'conflict') console.log(`exists   ${user.loginId}`)

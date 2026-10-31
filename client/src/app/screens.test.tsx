@@ -66,10 +66,23 @@ describe('role routes and visible controls', () => {
   })
 
   it('renders one empty component for unfinished role routes', () => {
-    const director: Profile = { ...profile, user: { ...profile.user, roles: ['admin'] }, permissions: [], workspaces: [{ key: 'admin', label: 'Admin', path: '/admin' }] }
-    const page = renderRoute('/admin', director)
+    const mechanist: Profile = { ...profile, user: { ...profile.user, roles: ['mechanist'] }, permissions: [], workspaces: [{ key: 'mechanist', label: 'Mechanist', path: '/mechanist' }] }
+    const page = renderRoute('/mechanist', mechanist)
     expect(page).toContain('aria-label="Empty workspace"')
     expect(page).not.toContain('Design control')
+  })
+  it('opens the Developer panel for a Developer and keeps everyone else out of it', () => {
+    const developer: Profile = { user: { ...profile.user, roles: ['developer'] }, permissions: ['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'], workspaces: [{ key: 'developer', label: 'Developer', path: '/developer' }], comingSoon: [] }
+    const page = renderRoute('/developer/devices', developer)
+    for (const link of ['/developer/devices', '/developer/accounts', '/developer/matrix', '/developer/settings', '/developer/log']) expect(page).toContain(`href="${link}"`)
+    expect(page).toContain('Loading devices')
+    expect(page).not.toContain('href="/designer"')
+    expect(renderRoute('/developer/settings', profile)).toContain('Access denied')
+  })
+  it('asks for a new password before any workspace opens', () => {
+    const page = renderRoute('/ppc', { ...profile, permissions: [], workspaces: [], mustChangePassword: true })
+    expect(page).toContain('Choose a new password')
+    expect(page).not.toContain('Production planning')
   })
   it('opens the Quality board for Quality without the workspace gate or machine picker', () => {
     const quality: Profile = { user: { ...profile.user, roles: ['quality'] }, permissions: ['quality:read', 'quality:inspect', 'drawings:read'], workspaces: [{ key: 'quality', label: 'Quality', path: '/quality' }], comingSoon: [] }

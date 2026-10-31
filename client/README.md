@@ -1,6 +1,6 @@
 # Denso Tech workflow client
 
-React, TypeScript, Tailwind, and Vite frontend for the Designer and PPC workspaces. A single `/login` page handles all eight roles. Director, Admin, Mechanist, Quality, Assembly, and Electrical currently share an intentionally blank protected workspace. Admins can separately open `/setup/migrate` to review selected records from the earlier browser prototype.
+React, TypeScript, Tailwind, and Vite frontend for the Designer and PPC workspaces. A single `/login` page handles all eight roles. While the device lock is enforced, a browser that isn't an approved device sees the request screen (name, note, then a code for the Developer) instead. The Developer panel lives under `/developer`. Mechanist and Electrical share an intentionally blank protected workspace.
 
 ## Run
 
@@ -11,7 +11,7 @@ pnpm install
 pnpm dev
 ```
 
-Vite proxies `/api` to the local API. Sign in with one of the seeded login IDs (`designer`, `ppc`, `admin`, `director`, `mechanist`, `quality`, `assembly`, `electrical`) and the shared **demo/staging** password configured on the server. The session uses a server-managed, HttpOnly cookie. Only the selected machine and light/dark preference remain in browser storage. The older local records and IndexedDB files are read only by the explicit migration wizard.
+Vite proxies `/api` to the local API. Sign in with one of the seeded login IDs (`designer`, `ppc`, `developer`, `director`, `mechanist`, `quality`, `assembly`, `electrical`) and the shared **demo/staging** password configured on the server. The session uses a server-managed, HttpOnly cookie. Only the selected machine and light/dark preference remain in browser storage, plus the device key in IndexedDB (`dt.device.v1`; its private half can't be read by script).
 
 Designer can download separate MFG and STD templates, upload a matching `.xlsx` or `.xls` workbook, review row errors and changes, and commit it with a reason. PDF and STEP attachments are uploaded per MFG part. PPC sees MFG parts only after a drawing is attached and can route them for in-house work or vendor quotations and orders. These screens read and write through the API, where role permissions, revisions, field ownership, and audit history are checked.
 

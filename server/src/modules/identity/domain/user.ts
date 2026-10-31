@@ -1,13 +1,14 @@
 import { addMinutes } from '../../../shared/domain/time.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { isRole, type Role } from './access.js'
+import { normalizeAllowedHours, normalizeAllowedIps, type AccountRules, type AllowedHours } from './account-rules.js'
 import type { IdentityEvent } from './events.js'
+import { DEFAULT_SECURITY_SETTINGS, type LockoutRules } from './security-settings.js'
 
 export type UserStatus = 'active' | 'disabled'
 
-/** Five failed sign-ins within 15 minutes lock the account for 15 minutes. */
-export const LOCKOUT = { maxFailedAttempts: 5, windowMinutes: 15, lockMinutes: 15 }
-export const PASSWORD_LENGTH = { min: 8, max: 128 }
+/** Default lockout: five failed sign-ins within 15 minutes lock the account for 15 minutes. The Developer can change it. */
+export const LOCKOUT: LockoutRules = DEFAULT_SECURITY_SETTINGS.lockout
 
 /** Login IDs are case-insensitive: stored lower-case, 3–32 of a–z, 0–9, dot, dash, underscore. */
 export function normalizeLoginId(raw: string): string {
@@ -30,17 +31,13 @@ export function normalizeEmail(raw: string): string | null {
   return email
 }
 
-export function assertPasswordPolicy(password: string): void {
-  if (password.length < PASSWORD_LENGTH.min || password.length > PASSWORD_LENGTH.max) {
-    throw new DomainError('invalid', `Password must be ${PASSWORD_LENGTH.min}–${PASSWORD_LENGTH.max} characters.`)
-  }
-}
-
 export function normalizeRoles(roles: readonly string[]): Role[] {
   const unique = [...new Set(roles)]
   const unknown = unique.filter((role) => !isRole(role))
   if (unknown.length) throw new DomainError('invalid', `Unknown role: ${unknown.join(', ')}.`)
   if (!unique.length) throw new DomainError('invalid', 'A user needs at least one role.')
+  // The Developer panel never shows business data, so a Developer account can't also be a business role.
+  if (unique.includes('developer') && unique.length > 1) throw new DomainError('invalid', "A Developer account can't hold any other role.")
   return unique as Role[]
 }
 
@@ -48,7 +45,7 @@ export interface UserProps {
   id: string
   loginId: string
   displayName: string
-  /** Where reminder digests go; null until the user (or an admin) sets it. */
+  /** Where reminder digests (and, for Developers, security alerts) go; null until set. */
   email: string | null
   roles: Role[]
   status: UserStatus
@@ -57,6 +54,11 @@ export interface UserProps {
   lastFailedAt: Date | null
   lockedUntil: Date | null
   passwordChangedAt: Date
+  /** Set by a Developer reset or a password that no longer meets the rules: the next session may only change it. */
+  mustChangePassword: boolean
+  /** Empty = any network. */
+  allowedIps: string[]
+  allowedHours: AllowedHours | null
   createdAt: Date
   updatedAt: Date
 }
@@ -67,7 +69,7 @@ export class User {
 
   private constructor(private props: UserProps) {}
 
-  static create(input: { id: string; loginId: string; displayName: string; email?: string; roles: readonly string[]; passwordHash: string; now: Date }): User {
+  static create(input: { id: string; loginId: string; displayName: string; email?: string; roles: readonly string[]; passwordHash: string; now: Date; mustChangePassword?: boolean }): User {
     const user = new User({
       id: input.id,
       loginId: normalizeLoginId(input.loginId),
@@ -80,6 +82,9 @@ export class User {
       lastFailedAt: null,
       lockedUntil: null,
       passwordChangedAt: input.now,
+      mustChangePassword: input.mustChangePassword ?? false,
+      allowedIps: [],
+      allowedHours: null,
       createdAt: input.now,
       updatedAt: input.now,
     })
@@ -88,7 +93,10 @@ export class User {
   }
 
   static restore(props: UserProps): User {
-    return new User({ ...props, email: props.email ?? null, roles: [...props.roles] })
+    return new User({
+      ...props, email: props.email ?? null, roles: [...props.roles], mustChangePassword: props.mustChangePassword ?? false,
+      allowedIps: [...(props.allowedIps ?? [])], allowedHours: props.allowedHours ?? null,
+    })
   }
 
   get id() { return this.props.id }
@@ -99,6 +107,9 @@ export class User {
   get status() { return this.props.status }
   get passwordHash() { return this.props.passwordHash }
   get lockedUntil() { return this.props.lockedUntil }
+  get passwordChangedAt() { return this.props.passwordChangedAt }
+  get mustChangePassword() { return this.props.mustChangePassword }
+  get rules(): AccountRules { return { allowedIps: [...this.props.allowedIps], allowedHours: this.props.allowedHours } }
 
   isLocked(now: Date): boolean {
     return !!this.props.lockedUntil && this.props.lockedUntil > now
@@ -108,15 +119,15 @@ export class User {
     return this.props.roles.includes(role)
   }
 
-  /** Counts a wrong password; the fifth inside the window locks the account. */
-  recordFailedLogin(now: Date): void {
-    const windowStart = addMinutes(now, -LOCKOUT.windowMinutes)
+  /** Counts a wrong password; the last allowed one inside the window locks the account. */
+  recordFailedLogin(now: Date, lockout: LockoutRules = LOCKOUT): void {
+    const windowStart = addMinutes(now, -lockout.windowMinutes)
     const attempts = this.props.lastFailedAt && this.props.lastFailedAt > windowStart ? this.props.failedAttempts + 1 : 1
     this.props.failedAttempts = attempts
     this.props.lastFailedAt = now
     this.record('LoginFailed', now, { attempts })
-    if (attempts >= LOCKOUT.maxFailedAttempts) {
-      this.props.lockedUntil = addMinutes(now, LOCKOUT.lockMinutes)
+    if (attempts >= lockout.maxFailedAttempts) {
+      this.props.lockedUntil = addMinutes(now, lockout.lockMinutes)
       this.props.failedAttempts = 0
       this.record('AccountLocked', now, { until: this.props.lockedUntil.toISOString() })
     }
@@ -129,11 +140,31 @@ export class User {
     this.touch(now)
   }
 
-  changePassword(passwordHash: string, now: Date, byAdmin = false): void {
+  /** A reset by a Developer (or on the server) unlocks the account and makes the next sign-in choose a new password. */
+  changePassword(passwordHash: string, now: Date, reset = false): void {
     this.props.passwordHash = passwordHash
     this.props.passwordChangedAt = now
-    if (byAdmin) this.clearLockout()
-    this.record('PasswordChanged', now, { byAdmin })
+    this.props.mustChangePassword = reset
+    if (reset) this.clearLockout()
+    this.record('PasswordChanged', now, { reset })
+    this.touch(now)
+  }
+
+  /** The typed password no longer meets the rules, or has expired. */
+  requirePasswordChange(reason: string, now: Date): void {
+    if (this.props.mustChangePassword) return
+    this.props.mustChangePassword = true
+    this.record('PasswordChangeRequired', now, { reason })
+    this.touch(now)
+  }
+
+  setRules(rules: { allowedIps: readonly string[]; allowedHours: AllowedHours | null }, now: Date): void {
+    const allowedIps = normalizeAllowedIps(rules.allowedIps)
+    const allowedHours = normalizeAllowedHours(rules.allowedHours)
+    if (JSON.stringify([allowedIps, allowedHours]) === JSON.stringify([this.props.allowedIps, this.props.allowedHours])) return
+    this.record('AccountRulesChanged', now, { from: this.rules, to: { allowedIps, allowedHours } })
+    this.props.allowedIps = allowedIps
+    this.props.allowedHours = allowedHours
     this.touch(now)
   }
 
@@ -168,7 +199,7 @@ export class User {
   }
 
   toProps(): UserProps {
-    return { ...this.props, roles: [...this.props.roles] }
+    return { ...this.props, roles: [...this.props.roles], allowedIps: [...this.props.allowedIps] }
   }
 
   private clearLockout() {

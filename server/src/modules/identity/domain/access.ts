@@ -3,11 +3,11 @@
  * RBAC: routes check permissions, never role names, so a role's reach changes here only.
  */
 
-export const ROLES = ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
+export const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
 export type Role = (typeof ROLES)[number]
 
 export const ROLE_LABELS: Record<Role, string> = {
-  admin: 'Admin',
+  developer: 'Developer',
   director: 'Director',
   designer: 'Designer',
   ppc: 'PPC',
@@ -22,7 +22,9 @@ export const PERMISSIONS = {
   // identity
   'users:read': 'View user accounts and roles',
   'users:manage': 'Create users, change roles, reset passwords, enable or disable accounts',
-  'legacy:migrate': 'Review and import selected browser prototype data',
+  'devices:manage': 'Approve, rename and revoke devices and choose which accounts each device may sign in',
+  'security:read': 'View security settings and the security log',
+  'security:manage': 'Change security settings and account sign-in rules, and force sign-outs',
   'projects:read': 'View project details and client records',
   'projects:write': 'Create and edit projects',
   'projects:publish': 'Publish and complete projects, and put them on hold and resume them',
@@ -62,12 +64,13 @@ export type Permission = keyof typeof PERMISSIONS
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[]
 
 /**
- * What each role may do. Mechanist and Electrical get permissions when their screens are built;
+ * What each role may do. The Developer runs the Developer panel only and never sees business data (a Developer
+ * account can't hold another role). Mechanist and Electrical get permissions when their screens are built;
  * until then they can sign in and see their dashboard as coming soon. Quality, Assembly and the Director
  * view drawings and previews through the page viewer only (no drawings:download) and never read the part sheets.
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  admin: ['users:read', 'users:manage', 'legacy:migrate'],
+  developer: ['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'],
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
   ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
   director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel'],
@@ -94,7 +97,7 @@ export interface Workspace {
 export const WORKSPACES: readonly Workspace[] = [
   { key: 'designer', label: 'Designer', path: '/designer', role: 'designer' },
   { key: 'ppc', label: 'PPC', path: '/ppc', role: 'ppc' },
-  { key: 'admin', label: 'Admin', path: '/admin', role: 'admin' },
+  { key: 'developer', label: 'Developer', path: '/developer', role: 'developer' },
   { key: 'director', label: 'Director', path: '/director', role: 'director' },
   { key: 'mechanist', label: 'Mechanist', path: '/mechanist', role: 'mechanist' },
   { key: 'quality', label: 'Quality', path: '/quality', role: 'quality' },

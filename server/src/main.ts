@@ -12,7 +12,8 @@ const mail = createMailDeps(config.mail, config.publicUrl)
 
 // Demo mode may expose the API while local PostgreSQL is being configured.
 const database = config.identity.databaseUrl ? createDatabase(config.identity.databaseUrl) : null
-const identity = database ? createIdentityService(database.db, config.identity) : null
+// Security alerts go to the active Developers through the same mailer as the digests.
+const identity = database ? createIdentityService(database.db, config.identity, { mailer: mail.mailer, publicUrl: config.publicUrl, redirectTo: config.mail.redirectTo }) : null
 let accounts = 'off (set DATABASE_URL in server/.env)'
 if (database) {
   try {
@@ -36,9 +37,12 @@ console.log(`Mail: ${config.mail.mode}${config.mail.redirectTo ? ` · test redir
 if (config.mail.mode === 'simulated') console.log('Simulated vendor messages are saved locally; no external emails are sent.');
 if (config.mail.mode === 'preview') console.log(`Preview emails are written to ${config.mail.outboxDir}; nothing is delivered.`)
 
-// Expired sessions are already refused; this just keeps the table small.
+// Expired sessions, device requests and nonces are already refused; this just keeps the tables small.
 const sweep = identity ? setInterval(() => identity.purgeExpiredSessions().catch(() => undefined), 60 * 60_000) : undefined
 sweep?.unref()
+// Alerts held back by the 15-minute window go out once it passes.
+const alertFlush = identity ? setInterval(() => identity.flushAlerts().catch(() => undefined), 60_000) : undefined
+alertFlush?.unref()
 
 // Reminders open and resolve every 15 minutes; the same run sends each day's digests from the configured hour.
 const notifyJobs = () => runNotificationJobs(database!.pool, mail.mailer, { digestHour: config.notifications.digestHour, publicUrl: config.publicUrl, redirectTo: config.mail.redirectTo, vendorMail: mail })
@@ -50,6 +54,7 @@ console.log(`Notifications: ${reminders ? `on · digest from ${String(config.not
 
 const shutdown = async () => {
   clearInterval(sweep)
+  clearInterval(alertFlush)
   clearInterval(reminders)
   await app.close()
   await database?.pool.end()

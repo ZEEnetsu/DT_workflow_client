@@ -12,7 +12,7 @@ describe('PPC machinist roster', () => {
     const { app } = await testApp({ pool: database.pool })
     try {
       expect((await app.inject({ method: 'GET', url: '/api/machinists' })).statusCode).toBe(401)
-      for (const role of ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
+      for (const role of ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
         const headers = await signIn(app, role)
         expect((await app.inject({ method: 'GET', url: '/api/machinists', headers })).statusCode).toBe(role === 'ppc' ? 200 : 403)
         expect((await app.inject({ method: 'POST', url: '/api/machinists', headers, payload: { employeeId: `E-${role}`, name: `Person ${role}` } })).statusCode).toBe(role === 'ppc' ? 200 : 403)

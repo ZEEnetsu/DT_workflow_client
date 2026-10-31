@@ -34,7 +34,6 @@ import { dayOf, istDay } from '../../notifications/domain/time.js'
 
 const kindOf = (value: unknown): Kind => value === 'MFG' || value === 'STD' ? value : (() => { throw new DomainError('invalid', 'Choose MFG or STD.') })()
 const machineOf = (value: unknown) => isOrderKey(value) ? value : (() => { throw new DomainError('invalid', 'Unknown model or order.') })()
-const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 /** A model code, or an order key standing for its model (the older /machines/:code routes and clients). */
 const modelCodeOfParam = (value: unknown) => isOrderKey(value) ? modelCodeOf(value) : (() => { throw new DomainError('invalid', 'Model code must contain four digits.') })()
 /** A model the Designer works on: it has an order that is published (Active, On hold or Completed). */
@@ -49,12 +48,6 @@ const legacyPart = z.object({
   batchPriority: z.preprocess((value) => typeof value === 'string' ? priorityOf(value) ?? value : value, z.enum(['Urgent', 'High', 'Normal'])).optional(),
   material: z.string().max(250), hardening: z.string().max(250), surfaceTreatment: z.string().max(250), drawnBy: z.string().max(250),
   drawing: legacyAttachment.optional(), step: legacyAttachment.optional(), dxf: legacyAttachment.optional(), preview: legacyAttachment.optional(), ppc: z.record(z.string(), z.unknown()), revision: z.number().int().nonnegative().optional(),
-})
-const legacyPayload = z.object({
-  parts: z.array(legacyPart).min(1).max(500),
-  machines: z.array(z.object({ code: z.string().regex(/^\d{4}$/), name: z.string().min(1).max(120), status: z.enum(['Active', 'Completed']) })).max(500),
-  vendors: z.array(z.object({ code: z.string().max(40), name: z.string().max(160), email: z.email(), phone: z.string().max(80), gstNumber: z.string().max(40), city: z.string().max(120), address: z.string().max(500) })).max(500),
-  audit: z.array(z.object({ id: z.string().max(120), batchId: z.string().max(120).optional(), partId: z.string().max(120), actor: z.string().max(120), role: z.enum(['Designer', 'PPC', 'System']), at: z.string().max(40), reason: z.string().max(1000), changes: z.array(z.object({ field: z.string().max(120), before: z.string().max(2000), after: z.string().max(2000), note: z.string().max(1000).optional() })).max(50) })).max(5000),
 })
 const attachmentRules = {
   PDF: { field: 'drawing', limit: MAX_DRAWING_BYTES },
@@ -408,91 +401,6 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       const machines = next.machines.map((machine) => machine.modelCode === modelCode ? { ...machine, codeLocked: true } : machine)
       const importedFiles = { ...state.importedFiles, [modelCode]: { ...state.importedFiles[modelCode], [batch.kind]: batch.filename } }
       return { state: { ...next, models, machines, importedFiles }, result: { addedOrUpdated: events.length, batchId: id } }
-    })
-  })
-
-  app.post('/setup/migration/preview', { preHandler: requirePermission('legacy:migrate') }, async (request) => {
-    const auth = requireAuth(request)
-    if (!request.isMultipart()) throw new DomainError('invalid', 'Send selected records and files as multipart data.')
-    let payload: { parts?: PartRecord[]; machines?: { code: string; name: string; status: 'Active' | 'Completed' }[]; vendors?: Record<string, unknown>[]; audit?: Record<string, unknown>[] } | null = null
-    const files: Record<string, Omit<AttachmentRecord, 'attachedAt'>> = {}
-    for await (const item of request.parts({ limits: { files: 100, fileSize: Math.max(MAX_DRAWING_BYTES, MAX_CAD_BYTES), fields: 1, fieldSize: 10 * 1024 * 1024 } })) {
-      if (item.type === 'field') {
-        if (item.fieldname !== 'payload' || typeof item.value !== 'string') throw new DomainError('invalid', 'Invalid migration payload.')
-        try { payload = JSON.parse(item.value) } catch { throw new DomainError('invalid', 'Migration payload is not valid JSON.') }
-      } else {
-        const match = /^file:([^:]+):(PDF|STEP|DXF)$/.exec(item.fieldname)
-        if (!match) throw new DomainError('invalid', 'Unexpected migration file field.')
-        const partId = match[1]
-        const type = match[2] as 'PDF' | 'STEP' | 'DXF'
-        if (files[`${partId}:${type}`]) throw new DomainError('invalid', 'Duplicate migration attachment.')
-        const data = await readAttachment(item, type === 'PDF' ? MAX_DRAWING_BYTES : MAX_CAD_BYTES)
-        const filename = item.filename.normalize('NFC').trim()
-        let prepared: Awaited<ReturnType<typeof prepareAttachment>>
-        try { prepared = await prepareAttachment(type, filename, data) } catch (error) { throw new DomainError('invalid', `${partId}: ${error instanceof Error ? error.message : `Invalid ${type} file.`}`) }
-        const key = await putPrivate(prepared.data, 'attachments', storageExtension(filename))
-        files[`${partId}:${type}`] = { id: key.split('/')[1], name: filename, type, ...(prepared.originalBytes !== undefined ? { originalBytes: prepared.originalBytes, storedBytes: prepared.storedBytes } : {}) }
-      }
-    }
-    const verified = legacyPayload.safeParse(payload)
-    if (!verified.success) throw new DomainError('invalid', `Invalid browser records: ${verified.error.issues[0]?.message ?? 'unknown issue'}`)
-    const selected = verified.data
-    if (!selected.parts.length || selected.parts.length > 500) throw new DomainError('invalid', 'Select between 1 and 500 parts per migration.')
-    const { state, version } = await readState(pool)
-    const issues: string[] = []
-    for (const machine of selected.machines) if (!/^\d{4}$/.test(machine.code) || !machine.name || !['Active', 'Completed'].includes(machine.status)) issues.push('Invalid machine record.')
-    const seen = new Set<string>()
-    for (const part of selected.parts) {
-      try { validatePart(part, [...state.parts, ...selected.parts.filter((other) => other !== part)], part.id) } catch (error) { issues.push(error instanceof Error ? error.message : 'Invalid part.') }
-      const key = `${part.machineCode}:${part.partNo}`
-      if (seen.has(key)) issues.push(`Duplicate selected part ${part.partNo}.`)
-      seen.add(key)
-      if (state.parts.some((existing) => existing.machineCode === part.machineCode && existing.partNo === part.partNo)) issues.push(`${part.partNo} already exists on the server.`)
-      for (const type of ['PDF', 'STEP', 'DXF'] as const) {
-        const attachment = type === 'PDF' ? part.drawing : type === 'STEP' ? part.step : part.dxf
-        if ((attachment || files[`${part.id}:${type}`]) && part.kind !== 'MFG') issues.push(`${part.partNo}: Only MFG parts accept drawings and CAD files.`)
-        if (attachment && !files[`${part.id}:${type}`]) issues.push(`${part.partNo}: ${type} file could not be read from this browser.`)
-      }
-    }
-    if (issues.length) return { id: null, issues, summary: { parts: selected.parts.length, files: Object.keys(files).length, vendors: selected.vendors.length, legacyEvents: selected.audit.length } }
-    const source = { ...selected, files }
-    const sourceKey = await putPrivate(Buffer.from(JSON.stringify(source)), 'imports', 'json')
-    const id = randomUUID(); const now = new Date()
-    await pool.query('insert into workflow_imports(id,machine_code,kind,actor_id,filename,sha256,source_key,rows,preview,state_version,status,created_at,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)', [id, 'legacy', 'LEGACY', auth.userId, 'browser-local', 'legacy', sourceKey, JSON.stringify(source), JSON.stringify({ selected: selected.parts.map((part) => part.partNo) }), version, 'preview', now, new Date(now.getTime() + 30 * 60_000)])
-    return { id, issues: [], summary: { parts: selected.parts.length, files: Object.keys(files).length, vendors: selected.vendors.length, legacyEvents: selected.audit.length } }
-  })
-
-  app.post('/setup/migration/:id/commit', { preHandler: requirePermission('legacy:migrate') }, async (request) => {
-    const auth = requireAuth(request)
-    const { id } = request.params as { id: string }
-    const reason = text((request.body as { reason?: string })?.reason)
-    if (!reason) throw new DomainError('invalid', 'Enter a reason for this migration.')
-    return withLockedState(pool, async (state, version, client) => {
-      const query = await client.query<{ actor_id: string; rows: { parts: PartRecord[]; machines: { code: string; name: string; status: 'Active' | 'Completed' }[]; vendors: Record<string, unknown>[]; audit: Record<string, unknown>[]; files: Record<string, Omit<AttachmentRecord, 'attachedAt'>> }; state_version: number; status: string; expires_at: Date }>('select * from workflow_imports where id=$1 and kind=$2 for update', [id, 'LEGACY'])
-      const batch = query.rows[0]
-      if (!batch) throw new DomainError('not_found', 'Migration preview not found.')
-      if (batch.actor_id !== auth.userId) throw new DomainError('forbidden', 'Only the reviewing Admin may commit this migration.')
-      if (batch.status !== 'preview' || batch.expires_at < new Date() || batch.state_version !== version) throw new DomainError('conflict', 'Migration preview is stale. Review again.')
-      const selected = batch.rows.parts.map((part) => {
-        const drawing = batch.rows.files[`${part.id}:PDF`]
-        const step = batch.rows.files[`${part.id}:STEP`]
-        const dxf = batch.rows.files[`${part.id}:DXF`]
-        return { ...part, id: randomUUID(), revision: 1, drawing: drawing ? { ...drawing, attachedAt: new Date().toISOString() } : undefined, step: step ? { ...step, attachedAt: new Date().toISOString() } : undefined, dxf: dxf ? { ...dxf, attachedAt: new Date().toISOString() } : undefined }
-      })
-      const legacyAudit = batch.rows.audit.map((event) => ({ ...event, id: randomUUID(), legacy: true, verified: false, source: 'browser-local', partId: selected[batch.rows.parts.findIndex((part) => part.id === event.partId)]?.id ?? null }))
-      const vendors = [...state.vendors]
-      for (const vendor of batch.rows.vendors) {
-        const index = vendors.findIndex((existing) => existing.code === vendor.code)
-        // An imported copy never brings back a vendor deleted on the server.
-        if (index >= 0) vendors[index] = vendors[index].deletedAt ? vendors[index] : vendor; else vendors.push(vendor)
-      }
-      const machines = [...state.machines]
-      for (const machine of batch.rows.machines) if (!machines.some((existing) => existing.code === machine.code)) machines.push(machine)
-      const changes = [{ field: 'Legacy migration', before: 'none', after: `${selected.length} parts, ${batch.rows.vendors.length} vendors, ${legacyAudit.length} legacy events` }]
-      const event = { id: randomUUID(), partId: null, actor: auth.displayName, role: 'Admin', at: new Date().toISOString(), reason, changes }
-      await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
-      await client.query('update workflow_imports set status=$2 where id=$1', [id, 'committed'])
-      return { state: { ...state, machines, parts: [...state.parts, ...selected], vendors, audit: [event, ...legacyAudit, ...state.audit] }, result: { imported: selected.length } }
     })
   })
 }

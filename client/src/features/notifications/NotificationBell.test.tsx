@@ -110,7 +110,7 @@ describe('notification bell', () => {
 
   it('stays hidden for roles without notifications', async () => {
     const fetcher = api()
-    await render(profile(['admin']), fetcher)
+    await render(profile(['developer']), fetcher)
     expect(button('Notifications')).toBeUndefined()
     expect(fetcher.mock.calls.some(([url]) => String(url).startsWith('/api/notifications'))).toBe(false)
   })

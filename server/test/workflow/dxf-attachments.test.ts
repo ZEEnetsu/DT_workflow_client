@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type pg from 'pg'
 import { describe, expect, it, vi } from 'vitest'
 import { emptyState, type PartRecord } from '../../src/modules/workflow/application/state.js'
 import { binaryDxfFixture, dxfFixture } from '../support/dxf-fixture.js'
-import { pdfFixture } from '../support/pdf-fixture.js'
 import { multipart, signIn, testApp } from '../support/harness.js'
 import { workflowPool } from '../support/workflow-pool.js'
 
@@ -70,47 +68,6 @@ describe('optional DXF attachments', () => {
       }
       expect(database.getState().parts[0].dxf).toEqual(old)
       expect(database.getState().audit).toEqual([])
-    } finally { await app.close() }
-  })
-
-  it('imports optional DXF alongside PDF/STEP, retains PDF size metadata and commits all three', async () => {
-    const database = workflowPool(emptyState())
-    let batch: Record<string, unknown> | undefined
-    const originalQuery = database.pool.query.bind(database.pool), originalConnect = database.pool.connect.bind(database.pool)
-    const capture = async (sql: string, values: unknown[], fallback: () => Promise<unknown>) => {
-      if (sql.startsWith('insert into workflow_imports')) {
-        batch = { id: values[0], actor_id: values[3], rows: JSON.parse(String(values[7])), state_version: values[9], status: values[10], expires_at: values[12] }
-        return { rows: [] }
-      }
-      if (sql.startsWith('select * from workflow_imports')) return { rows: batch ? [batch] : [] }
-      if (sql.startsWith('update workflow_imports')) { batch!.status = values[1]; return { rows: [] } }
-      return fallback()
-    }
-    database.pool.query = ((sql: string, values: unknown[] = []) => capture(sql, values, () => originalQuery(sql, values))) as typeof database.pool.query
-    database.pool.connect = (async () => {
-      const client = await originalConnect(), query = client.query.bind(client)
-      client.query = ((sql: string, values: unknown[] = []) => capture(sql, values, () => query(sql, values))) as typeof client.query
-      return client
-    }) as typeof database.pool.connect
-    const { app } = await testApp({ pool: database.pool as pg.Pool })
-    try {
-      const admin = await signIn(app, 'admin'), selected = { ...part('legacy', '5069'), dxf: old }
-      const payload = JSON.stringify({ parts: [selected], machines: [{ code: '5069', name: 'Press', status: 'Active' }], vendors: [], audit: [] })
-      const form = await multipart({ payload }, [
-        { field: 'file:legacy:PDF', name: 'drawing.pdf', content: pdfFixture(1) },
-        { field: 'file:legacy:STEP', name: 'model.STP', content: Buffer.from('ISO-10303-21;\nEND-ISO-10303-21;\n') },
-        { field: 'file:legacy:DXF', name: 'profile.DXF', content: dxfFixture() },
-      ])
-      const preview = await app.inject({ method: 'POST', url: '/api/setup/migration/preview', ...form, headers: { ...admin, ...form.headers } })
-      expect(preview.statusCode, preview.body).toBe(200)
-      expect(preview.json().issues).toEqual([])
-      expect(preview.json().summary.files).toBe(3)
-      const committed = await app.inject({ method: 'POST', url: `/api/setup/migration/${preview.json().id}/commit`, headers: admin, payload: { reason: 'Import verified local drawings' } })
-      expect(committed.statusCode, committed.body).toBe(200)
-      expect(database.getState().parts[0]).toMatchObject({
-        drawing: { type: 'PDF', name: 'drawing.pdf', originalBytes: pdfFixture(1).length, storedBytes: pdfFixture(1).length },
-        step: { type: 'STEP', name: 'model.STP' }, dxf: { type: 'DXF', name: 'profile.DXF' },
-      })
     } finally { await app.close() }
   })
 })

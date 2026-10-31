@@ -44,12 +44,6 @@ export async function commitImport(id: string, reason: string) {
   return checked(await fetch(`/api/imports/${encodeURIComponent(id)}/commit`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })).then((response) => response.json())
 }
 
-export async function previewLegacyMigration(form: FormData): Promise<{ id: string | null; issues: string[]; summary: { parts: number; files: number; vendors: number; legacyEvents: number } }> {
-  return checked(await fetch('/api/setup/migration/preview', { method: 'POST', credentials: 'same-origin', body: form })).then((response) => response.json())
-}
-export async function commitLegacyMigration(id: string, reason: string) {
-  return checked(await fetch(`/api/setup/migration/${encodeURIComponent(id)}/commit`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })).then((response) => response.json())
-}
 
 export interface AssemblyChoice { code: string; name: string; nextPartNo: string | null }
 export interface NewPart {

@@ -63,7 +63,7 @@ describe('server-only PDF views', () => {
   it('requires permission on manifests and pages for all roles and rechecks revoked sessions on cache hits', async () => {
     const { app } = await setup()
     const urls = [`/api/attachments/${drawingId}/pages`, `/api/attachments/${drawingId}/pages/1`]
-    const blocked = await Promise.all(['admin', 'mechanist', 'electrical'].map((role) => signIn(app, role)))
+    const blocked = await Promise.all(['developer', 'mechanist', 'electrical'].map((role) => signIn(app, role)))
     for (const url of urls) {
       expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401)
       for (const headers of blocked) expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(403)

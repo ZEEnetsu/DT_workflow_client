@@ -1,18 +1,30 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { clearDirectorDrafts } from '../features/director/project-draft'
+import { loginProof } from '../features/device/device-identity'
+import { useDevice } from '../features/device/DeviceContext'
+import { SESSION_ENDED } from '../features/device/device-session'
 
-export type Role = 'admin' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical'
+export type Role = 'developer' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical'
 export interface Profile {
   /** `email` receives the daily reminder digest; null when not set. */
   user: { id: string; loginId: string; displayName: string; email?: string | null; roles: Role[] }
   permissions: string[]
   workspaces: { key: string; label: string; path: string }[]
   comingSoon: { role: Role; label: string }[]
+  /** A reset, or rules the old password no longer meets: choose a new one before anything else. */
+  mustChangePassword?: boolean
+}
+
+/** A failed call's message, with the server's code (e.g. `device_not_approved`). */
+export class AuthError extends Error {
+  constructor(message: string, readonly code?: string) { super(message) }
 }
 
 type AuthState = { status: 'loading' | 'signed-out' | 'signed-in'; profile: Profile | null; signOutIntent?: 'switch' | 'logout' }
 interface AuthContextValue extends AuthState {
   login: (loginId: string, password: string) => Promise<void>
+  /** Your own password; afterwards the profile is read again (a forced change unlocks the workspaces). */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>
   logout: (intent?: 'switch' | 'logout') => Promise<void>
   /** Sets your own reminder email; blank clears it. */
   saveEmail: (email: string) => Promise<void>
@@ -29,6 +41,22 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
     ? { status: 'signed-in', profile: initialProfile }
     : { status: initialProfile === null ? 'signed-out' : 'loading', profile: null })
 
+  // The server ended the session mid-use: back to the sign-in, and ask again whether this device is still approved
+  // (a revoked or changed device gets the request screen instead).
+  const { recheck } = useDevice()
+  const status = useRef(auth.status)
+  status.current = auth.status
+  useEffect(() => {
+    const ended = () => {
+      if (status.current !== 'signed-in') return
+      status.current = 'signed-out'
+      setAuth({ status: 'signed-out', profile: null })
+      void recheck()
+    }
+    window.addEventListener(SESSION_ENDED, ended)
+    return () => window.removeEventListener(SESSION_ENDED, ended)
+  }, [recheck])
+
   useEffect(() => {
     if (initialProfile !== undefined) return
     let live = true
@@ -39,11 +67,22 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
     return () => { live = false }
   }, [initialProfile])
 
+  // The device proof goes with every sign-in; the server decides whether the lock needs it.
   const login = async (loginId: string, password: string) => {
-    const response = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ loginId, password }) })
+    const device = await loginProof()
+    const response = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ loginId, password, ...(device ? { device } : {}) }) })
     const body = await response.json().catch(() => null)
-    if (!response.ok) throw new Error(body?.error ?? 'Sign-in failed.')
+    if (!response.ok) throw new AuthError(body?.error ?? 'Sign-in failed.', body?.code)
     setAuth({ status: 'signed-in', profile: body as Profile })
+  }
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const response = await request('/api/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) })
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      throw new AuthError(body?.error ?? 'Could not change the password.', body?.code)
+    }
+    const me = await request('/api/auth/me')
+    if (me.ok) setAuth({ status: 'signed-in', profile: await me.json() as Profile })
   }
   const logout = async (intent: 'switch' | 'logout' = 'logout') => {
     const response = await request('/api/auth/logout', { method: 'POST' })
@@ -60,7 +99,7 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
     if (!response.ok) throw new Error(response.status === 400 ? 'Enter a valid email address.' : body?.error ?? 'Could not save the email.')
     setAuth((current) => ({ ...current, profile: body as Profile }))
   }
-  return <Context.Provider value={{ ...auth, login, logout, saveEmail, has: (permission) => !!auth.profile?.permissions.includes(permission) }}>{children}</Context.Provider>
+  return <Context.Provider value={{ ...auth, login, changePassword, logout, saveEmail, has: (permission) => !!auth.profile?.permissions.includes(permission) }}>{children}</Context.Provider>
 }
 
 export function useAuth() {

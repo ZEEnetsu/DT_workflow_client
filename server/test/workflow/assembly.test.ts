@@ -247,7 +247,7 @@ describe('board and Director projections', () => {
 
 // ---- HTTP ----
 
-const ROLES = ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
+const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
 const FORBIDDEN_KEYS = /vendor|poNumber|price|quotes|emails|driveFileId|assignedMachinist|orderRef|vendorCode/i
 const drawing = (n: number) => ({ id: `00000000-0000-4000-8000-0000000010${String(n).padStart(2, '0')}.pdf`, name: `drawing-${n}.pdf`, type: 'PDF' as const, attachedAt: '2026-10-01T00:00:00Z', driveFileId: `preview-00000000-0000-4000-8000-0000000020${String(n).padStart(2, '0')}` })
 const flow = (extra: Partial<VendorFlow> = {}): VendorFlow => ({

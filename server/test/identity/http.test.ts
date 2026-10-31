@@ -4,7 +4,7 @@ import { APP_ORIGIN, DEV_PASSWORD, signIn, testApp } from '../support/harness.js
 describe('auth routes', () => {
   it('accepts the shared demo password for all eight seeded roles', async () => {
     const { app } = await testApp()
-    for (const role of ['admin', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
+    for (const role of ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
       const response = await app.inject({ method: 'GET', url: '/api/auth/me', headers: await signIn(app, role) })
       expect(response.statusCode).toBe(200)
       expect(response.json().workspaces).toContainEqual(expect.objectContaining({ path: `/${role}` }))
@@ -72,36 +72,57 @@ describe('auth routes', () => {
   })
 })
 
-describe('admin routes', () => {
-  it('lets Admin manage users and keeps Designer and PPC out', async () => {
+describe('developer account routes', () => {
+  it('lets the Developer manage business accounts and keeps Designer and PPC out', async () => {
     const { app } = await testApp()
     for (const loginId of ['designer', 'ppc']) {
       const session = await signIn(app, loginId)
-      const response = await app.inject({ method: 'GET', url: '/api/admin/users', headers: session })
+      const response = await app.inject({ method: 'GET', url: '/api/developer/users', headers: session })
       expect([response.statusCode, response.json().error]).toEqual([403, 'Missing permission: users:read.'])
     }
-    const admin = await signIn(app, 'admin')
-    expect((await app.inject({ method: 'GET', url: '/api/admin/users', headers: admin })).json()).toHaveLength(8)
-    const created = await app.inject({ method: 'POST', url: '/api/admin/users', headers: admin, payload: { loginId: 'neha', displayName: 'Neha Joshi', roles: ['mechanist'] } })
+    const developer = await signIn(app, 'developer')
+    expect((await app.inject({ method: 'GET', url: '/api/developer/users', headers: developer })).json()).toHaveLength(8)
+    const created = await app.inject({ method: 'POST', url: '/api/developer/users', headers: developer, payload: { loginId: 'neha', displayName: 'Neha Joshi', roles: ['mechanist'] } })
     expect(created.statusCode).toBe(201)
+    expect(created.json()).toMatchObject({ mustChangePassword: true, allowedIps: [], allowedHours: null })
     const { id } = created.json()
-    const roles = await app.inject({ method: 'PUT', url: `/api/admin/users/${id}/roles`, headers: admin, payload: { roles: ['ppc'] } })
+    const roles = await app.inject({ method: 'PUT', url: `/api/developer/users/${id}/roles`, headers: developer, payload: { roles: ['ppc'] } })
     expect(roles.json().roles).toEqual(['ppc'])
+    // A new account chooses its own password before it sees anything.
     const neha = await signIn(app, 'neha')
-    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: neha })).json().workspaces).toEqual([{ key: 'ppc', label: 'PPC', path: '/ppc' }])
-    const disabled = await app.inject({ method: 'PUT', url: `/api/admin/users/${id}/status`, headers: admin, payload: { status: 'disabled' } })
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: neha })).json()).toMatchObject({ mustChangePassword: true, workspaces: [], permissions: [] })
+    expect((await app.inject({ method: 'GET', url: '/api/developer/users', headers: neha })).json().code).toBe('password_change_required')
+    expect((await app.inject({ method: 'POST', url: '/api/auth/password', headers: neha, payload: { currentPassword: DEV_PASSWORD, newPassword: 'neha-own-2026' } })).statusCode).toBe(204)
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: neha })).json()).toMatchObject({ mustChangePassword: false, workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }] })
+    const disabled = await app.inject({ method: 'PUT', url: `/api/developer/users/${id}/status`, headers: developer, payload: { status: 'disabled' } })
     expect(disabled.json().status).toBe('disabled')
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: neha })).statusCode).toBe(401)
-    const reset = await app.inject({ method: 'POST', url: `/api/admin/users/${id}/reset-password`, headers: admin })
-    expect(reset.statusCode).toBe(200)
+    const reset = await app.inject({ method: 'POST', url: `/api/developer/users/${id}/reset-password`, headers: developer })
+    expect(reset.json()).toMatchObject({ mustChangePassword: true })
+  })
+
+  it('leaves Developer accounts to the server command line', async () => {
+    const { app, accounts } = await testApp()
+    const developer = await signIn(app, 'developer')
+    const self = (await accounts!.users.findByLoginId('developer'))!
+    const designer = (await accounts!.users.findByLoginId('designer'))!
+    const refused = [
+      await app.inject({ method: 'POST', url: '/api/developer/users', headers: developer, payload: { loginId: 'dev2', displayName: 'Second', roles: ['developer'] } }),
+      await app.inject({ method: 'PUT', url: `/api/developer/users/${designer.id}/roles`, headers: developer, payload: { roles: ['developer'] } }),
+      await app.inject({ method: 'PUT', url: `/api/developer/users/${self.id}/roles`, headers: developer, payload: { roles: ['director'] } }),
+      await app.inject({ method: 'POST', url: `/api/developer/users/${self.id}/reset-password`, headers: developer }),
+      await app.inject({ method: 'PUT', url: `/api/developer/users/${self.id}/status`, headers: developer, payload: { status: 'disabled' } }),
+    ]
+    expect(refused.map((response) => [response.statusCode, response.json().error])).toEqual(Array(5).fill([403, 'Developer accounts are managed on the server (SSH).']))
   })
 
   it('publishes the role matrix and rejects unknown roles', async () => {
     const { app } = await testApp()
-    const admin = await signIn(app, 'admin')
-    const matrix = (await app.inject({ method: 'GET', url: '/api/admin/roles', headers: admin })).json()
+    const developer = await signIn(app, 'developer')
+    const matrix = (await app.inject({ method: 'GET', url: '/api/developer/roles', headers: developer })).json()
     expect(matrix.find((row: { role: string }) => row.role === 'ppc').permissions).toContain('orders:send')
-    const bad = await app.inject({ method: 'POST', url: '/api/admin/users', headers: admin, payload: { loginId: 'x-user', displayName: 'X', roles: ['owner'] } })
+    expect(matrix.find((row: { role: string }) => row.role === 'developer').permissions).toEqual(['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'])
+    const bad = await app.inject({ method: 'POST', url: '/api/developer/users', headers: developer, payload: { loginId: 'x-user', displayName: 'X', roles: ['owner'] } })
     expect(bad.statusCode).toBe(400)
   })
 })
@@ -120,7 +141,7 @@ describe('API documentation', () => {
   it('serves the OpenAPI description used for typed client hooks', async () => {
     const { app } = await testApp()
     const spec = (await app.inject({ method: 'GET', url: '/api/openapi.json' })).json()
-    expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(['/api/auth/login', '/api/auth/me', '/api/admin/users', '/api/mail/rfq']))
+    expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(['/api/auth/login', '/api/auth/me', '/api/developer/users', '/api/developer/devices', '/api/device/hello', '/api/mail/rfq']))
     expect(spec.components.securitySchemes.session).toMatchObject({ type: 'apiKey', in: 'cookie', name: 'dt_session' })
   })
 })
