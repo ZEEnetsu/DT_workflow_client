@@ -7,6 +7,7 @@
  *   pnpm security mode --set off|watch|enforce
  *   pnpm security password --login zee.dev --password-stdin     (reset; the next sign-in must choose a new one)
  *   pnpm security status --login zee.dev --set active|disabled
+ *   pnpm security rules --login zee.dev --clear                    (any network, any time again)
  *
  * In production: docker compose exec api node dist/modules/identity/cli/security.js <command> ...
  */
@@ -22,12 +23,13 @@ const USAGE = `Usage:
   security device:approve --code <code> --login <id>[,<id>] [--name "<device name>"]
   security mode --set ${SECURITY_MODES.join('|')}
   security password --login <id> --password-stdin
-  security status --login <id> --set active|disabled`
+  security status --login <id> --set active|disabled
+  security rules --login <id> --clear`
 
 const [command, ...rest] = process.argv.slice(2)
 const { values } = parseArgs({
   args: rest,
-  options: { code: { type: 'string' }, login: { type: 'string' }, name: { type: 'string' }, set: { type: 'string' }, 'password-stdin': { type: 'boolean' } },
+  options: { code: { type: 'string' }, login: { type: 'string' }, name: { type: 'string' }, set: { type: 'string' }, 'password-stdin': { type: 'boolean' }, clear: { type: 'boolean' } },
 })
 const fail = (message: string) => {
   console.error(message)
@@ -71,6 +73,11 @@ try {
     const user = await userOf(values.login)
     await identity.setStatus(user.id, values.set, { ip: 'cli' }, { cli: true })
     console.log(`${user.loginId} is now ${values.set}.`)
+  } else if (command === 'rules') {
+    if (!values.clear) throw new Error('Pass --clear to remove the account\'s network and hours rules.')
+    const user = await userOf(values.login)
+    await identity.developer.clearRulesFromServer(user.loginId)
+    console.log(`${user.loginId} may sign in from any network at any time again.`)
   } else {
     throw new Error(`Unknown command "${command}".\n${USAGE}`)
   }

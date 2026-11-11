@@ -175,6 +175,7 @@ security device:approve --code K7P-4QX --login zee.dev --name 'Zee laptop'   # r
 security mode --set watch                                                     # lift the lock
 read -r -s -p 'New password: ' pw; printf '\n'; printf '%s\n' "$pw" | security password --login zee.dev --password-stdin; unset pw
 security status --login zee.dev --set active
+security rules --login zee.dev --clear                                        # remove network/hours rules
 ```
 
 The IP rules rely on Nginx passing the real client address (`X-Forwarded-For $remote_addr` with the `TRUST_PROXY` setting). If Cloudflare or another proxy is put in front later, configure its real-IP handling first, or every request will appear to come from the proxy.

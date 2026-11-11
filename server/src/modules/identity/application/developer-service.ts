@@ -225,6 +225,15 @@ export class DeveloperService {
     return this.settingsView(actor)
   }
 
+  /** For the command line's recovery: lets the account sign in from any network at any time again. */
+  async clearRulesFromServer(loginId: string) {
+    const user = await this.deps.users.findByLoginId(loginId)
+    if (!user) throw new DomainError('not_found', `No account "${loginId}".`)
+    user.setRules({ allowedIps: [], allowedHours: null }, this.deps.clock.now())
+    await this.identity.persist(user, { ip: 'cli' })
+    return user.loginId
+  }
+
   /** For the command line's recovery: no actor, no self-lockout guard. */
   async setModeFromServer(mode: SecurityMode) {
     const before = await this.identity.settings()

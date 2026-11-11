@@ -253,6 +253,10 @@ describe('account rules', () => {
     expect(await identity.authenticate(token, { request: OFFICE })).toBeNull()
     expect(events.events.filter((event) => event.type === 'SessionEnded').map((event) => event.detail?.reason)).toEqual(['outside allowed hours'])
     expect(await messageOf(identity.login('ppc', DEV_PASSWORD, OFFICE))).toBe('This account can sign in only Mon–Sat, 08:00–20:00 IST.')
+    // Recovery on the server: the rules are gone and the change is audited.
+    await identity.developer.clearRulesFromServer('ppc')
+    expect(await codeOf(identity.login('ppc', DEV_PASSWORD, { ip: '198.51.100.1' }))).toBe('ok')
+    expect(events.events.filter((event) => event.type === 'AccountRulesChanged').at(-1)).toMatchObject({ ip: 'cli', detail: { to: { allowedIps: [], allowedHours: null } } })
   })
 })
 
