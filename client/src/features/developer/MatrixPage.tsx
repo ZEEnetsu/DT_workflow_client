@@ -53,7 +53,7 @@ export function MatrixPage() {
     {(error || query.error) && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error || query.error}</p>}
     {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
     <section className={tw('surface table-surface')}>
-      <ListHeader title="Who may sign in where" count={devices.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search account or role" />} />
+      <ListHeader title="Who may sign in where" count={devices.length} download={data && devices.length ? { name: 'Sign-in matrix', blocked: draft.size ? 'Save or discard your changes first' : undefined } : undefined} search={<SearchBox value={search} onChange={setSearch} placeholder="Search account or role" />} />
       {!data ? <p role="status" className="p-8 text-center text-sm text-muted">Loading…</p> : !devices.length ? <p className="p-8 text-center text-sm text-muted">No approved devices yet. Approve one on the Devices page first.</p> : <ScrollableTable><table className={tw('data-table')}>
         <thead><tr>
           <th className={tw('sticky-col sticky-head')}>Account</th>

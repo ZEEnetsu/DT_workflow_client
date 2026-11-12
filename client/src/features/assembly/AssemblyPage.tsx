@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Boxes, CircleCheckBig, Hammer, PackageCheck, RefreshCw, Stamp, TriangleAlert, X } from 'lucide-react'
 import { ASSEMBLY_STATUSES, assemblyKpis, WITH_ISSUE, type KitSegment } from '../../domain/assembly'
 import { assemblyLabel } from '../../domain/orders'
+import { batchFileLabel } from '../../domain/batches'
 import type { AssemblyBoard, AssemblyBoardAssembly, AssemblyBoardPart, AssemblyCell } from '../../domain/types'
 import { AssemblyRequestError, changeBuild, getAssemblyBoard, raiseIssue } from '../../lib/assembly-api'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
@@ -163,6 +164,7 @@ export function AssemblyPage() {
       <ListHeader
         title="Build matrix"
         count={assemblies.length}
+        download={visible.length ? { name: `Build matrix ${batchFileLabel(orders, order.code)}` } : undefined}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search assembly or part" />}
         filters={filters}
         meta={<>

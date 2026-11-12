@@ -42,7 +42,7 @@ export function AllBatchesPage() {
   return <>
     <PageHeading eyebrow="WORKSPACE / BATCHES" title="All batches" aside={<Link className={tw('button button-secondary')} to={back}><ArrowLeft size={15} aria-hidden="true" />Back</Link>} />
     <section className={tw('surface table-surface')} aria-label="All batches">
-      <ListHeader title="Batches" count={all.length}
+      <ListHeader title="Batches" count={all.length} download={{ name: 'Batches' }}
         actions={<button type="button" className={tw('button button-secondary')} disabled={batches.loading} onClick={() => void batches.refresh()}><RefreshCw size={14} aria-hidden="true" className={batches.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh</button>}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search batches" />} filters={filters}
         meta={<span><b>{visible.length}</b> of {all.length} batches</span>} />
@@ -54,7 +54,7 @@ export function AllBatchesPage() {
           {all.length > 0 && <button type="button" className={`${tw('text-link')} mt-3`} onClick={() => { setSearch(''); filters.clear() }}>Clear search and filters</button>}
         </div>
         : <ScrollableTable><table className={tw('data-table')}>
-          <thead><tr><th className={tw('sticky-col sticky-head')}>First serial</th><th>Model</th><th>Machine name</th><th className={tw('number-col')}>Machines</th><th>Client</th><th>Status</th><th className={tw('action-col')}>Pick</th></tr></thead>
+          <thead><tr><th className={tw('sticky-col sticky-head')}>First serial</th><th>Model</th><th>Machine name</th><th className={tw('number-col')}>Machines</th><th>Client</th><th>Status</th><th className={tw('action-col')} data-export="skip">Pick</th></tr></thead>
           <tbody>{visible.map((batch) => {
             const line = batchLine(batch)
             return <tr key={batch.code} className={`${tw('part-row')} cursor-pointer`} onClick={() => pick(batch.code)}>

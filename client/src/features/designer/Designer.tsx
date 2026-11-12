@@ -102,6 +102,7 @@ export function DesignerPage() {
       <ListHeader
         title="Design lists"
         count={list.length}
+        download={{ name: `${modelCodeOf(machineCode)} ${kind === 'MERGED' ? 'merged' : kind} list`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined }}
         tabs={<div className={tw("segmented")} role="tablist" aria-label="Design lists">
           {(['MFG', 'STD', 'MERGED'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={kind === item} onClick={() => setKind(item)}>{item === 'MERGED' ? 'Merged list' : `${item} list`} <span>{state.parts.filter((part) => part.machineCode === machineCode && (item === 'MERGED' || part.kind === item)).length}</span></button>)}
         </div>}
@@ -138,7 +139,7 @@ export function DesignerPage() {
       />
       <ScrollableTable>
         <table className={tw(`data-table designer-table ${kind === 'MERGED' ? 'designer-table-merged' : kind === 'STD' ? 'designer-table-std' : ''}`)} {...sheet.tableProps}>
-          <thead><tr><SheetHeader sheet={sheet} column={partNoColumn} className="sticky-col sticky-head" /><SheetHeader sheet={sheet} column={previewColumn} />{kind === 'MERGED' && <th>Type</th>}{dataColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} className={column.fileColumns ? 'other-files-col' : undefined} />)}<th className={tw("action-col")}>Action</th></tr></thead>
+          <thead><tr><SheetHeader sheet={sheet} column={partNoColumn} className="sticky-col sticky-head" /><SheetHeader sheet={sheet} column={previewColumn} />{kind === 'MERGED' && <th>Type</th>}{dataColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} className={column.fileColumns ? 'other-files-col' : undefined} />)}<th className={tw("action-col")} data-export="skip">Action</th></tr></thead>
           <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={columnCount}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => <tr className={tw(`part-row ${selectedId === part.id ? 'selected-row' : ''}`)} data-selected={selectedId === part.id ? 'true' : 'false'} key={part.id}>
             <SheetCell sheet={sheet} part={part} column={partNoColumn} className="sticky-col sticky-body" suffix={<RowButton part={part} open={selectedId === part.id} onToggle={toggleRow} mobile />} />
             {[previewColumn, ...dataColumns].map((column, index) => <Fragment key={column.key}>
@@ -172,7 +173,7 @@ export function DesignerPage() {
 const fileValue = (value: unknown) => value instanceof File ? value : undefined
 
 function RowButton({ part, open, onToggle, mobile = false }: { part: Part; open: boolean; onToggle: (id: string) => void; mobile?: boolean }) {
-  return <button className={tw(mobile ? 'mobile-row-action' : 'table-action')} type="button" aria-label={`${open ? 'Close' : 'Open'} ${part.partNo} row`} title={open ? 'Close part history' : 'Open part history'} aria-expanded={open} onMouseDown={(event) => event.stopPropagation()} onClick={() => onToggle(part.id)}>{open ? <X size={mobile ? 14 : 15} /> : <Pencil size={mobile ? 14 : 15} />}</button>
+  return <button className={tw(mobile ? 'mobile-row-action' : 'table-action')} type="button" data-export="skip" aria-label={`${open ? 'Close' : 'Open'} ${part.partNo} row`} title={open ? 'Close part history' : 'Open part history'} aria-expanded={open} onMouseDown={(event) => event.stopPropagation()} onClick={() => onToggle(part.id)}>{open ? <X size={mobile ? 14 : 15} /> : <Pencil size={mobile ? 14 : 15} />}</button>
 }
 
 function PartPanel({ part, onClose }: { part: Part; onClose: () => void }) {

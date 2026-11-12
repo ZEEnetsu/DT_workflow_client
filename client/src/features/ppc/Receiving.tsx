@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { orderLabel } from '../../domain/orders'
+import { batchFileLabel } from '../../domain/batches'
 import { Link, useSearchParams } from "react-router";
 import { ArrowUpRight, CheckCircle2, Clock, History, PackageCheck, RotateCcw, TriangleAlert, Truck } from "lucide-react";
 import { demoUsers } from "../../data/demo";
@@ -105,6 +106,7 @@ export function ReceivingPage() {
       <ListHeader
         title="Receipt tracking"
         count={rows.length}
+        download={{ name: `${queue ? "Receiving" : "Cancelled orders"} ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined }}
         tabs={<QueueTabs label="Receiving queues" tabs={RECEIVING_TABS} labels={RECEIVING_TAB_LABEL} counts={counts} tones={tones} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, PO or vendor" />}
         filters={queue ? filters : undefined}
@@ -118,7 +120,7 @@ export function ReceivingPage() {
           <thead><tr>
             <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Order date</th>
             <SheetHeader sheet={sheet} column={dueColumn} /><SheetHeader sheet={sheet} column={statusColumn} />
-            <th>Receiving date</th><th>Quality</th><th className={tw("action-col")}>Open</th>
+            <th>Receiving date</th><th>Quality</th><th className={tw("action-col")} data-export="skip">Open</th>
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
             <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={12}><span className={tw("group-row-label")}>

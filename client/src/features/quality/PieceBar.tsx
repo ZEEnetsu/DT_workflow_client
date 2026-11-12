@@ -40,7 +40,7 @@ export function PieceBar({ totals, size = 'row', label }: {
   label?: string
 }) {
   const shown = SEGMENTS.filter((key) => totals[key] > 0)
-  return <span className={tw(`q-bar q-bar-${size}`)} role="img" aria-label={label ? `${label}: ${summary(totals)}` : summary(totals)}>
+  return <span className={tw(`q-bar q-bar-${size}`)} role="img" aria-label={label ? `${label}: ${summary(totals)}` : summary(totals)} data-export-value={summary(totals)}>
     {shown.map((key) => <span key={key} data-seg={key} className={tw(`q-seg-${key}`)} style={{ flexGrow: totals[key] }} title={`${SEGMENT_LABEL[key]}: ${totals[key]} pcs`} />)}
   </span>
 }

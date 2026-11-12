@@ -73,10 +73,11 @@ export function MachinistsPage() {
         <ListHeader
           title="Roster"
           count={counts.active}
+          download={{ name: view === 'removed' ? 'Removed machinists' : 'Machinists' }}
           tabs={<div className={tw('segmented')} role="tablist" aria-label="Machinist status">{(['active', 'removed'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Removed'} <span>{counts[item]}</span></button>)}</div>}
           search={<SearchBox value={search} onChange={setSearch} placeholder="Search name or employee ID" />}
         />
-        <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Employee ID</th><th>Name</th><th>{view === 'removed' ? 'Removed' : 'Added'}</th><th className={tw('number-col')}>Assigned parts</th>{view === 'active' && <th className={tw('action-col')}>Action</th>}</tr></thead><tbody>{visible.map((person) => <tr key={person.id}>
+        <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Employee ID</th><th>Name</th><th>{view === 'removed' ? 'Removed' : 'Added'}</th><th className={tw('number-col')}>Assigned parts</th>{view === 'active' && <th className={tw('action-col')} data-export="skip">Action</th>}</tr></thead><tbody>{visible.map((person) => <tr key={person.id}>
           <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{person.employeeId}</span></td>
           <td><strong>{person.name}</strong></td>
           <td>{person.removedAt ? `${shortDate(person.removedAt)} · ${person.removedBy ?? ''}` : `${shortDate(person.addedAt)} · ${person.addedBy}`}</td>

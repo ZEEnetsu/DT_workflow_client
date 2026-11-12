@@ -17,6 +17,7 @@ import { machinistRoutes } from './modules/workflow/http/machinist.routes.js'
 import { qualityRoutes } from './modules/workflow/http/quality.routes.js'
 import { assemblyRoutes } from './modules/workflow/http/assembly.routes.js'
 import { cancellationRoutes } from './modules/workflow/http/cancellation.routes.js'
+import { exportRoutes } from './modules/workflow/http/export.routes.js'
 import { notificationRoutes } from './modules/notifications/http/routes.js'
 import { secureMailRoutes } from './modules/workflow/http/secure-mail.routes.js'
 import { developerRoutes } from './modules/identity/http/developer.routes.js'
@@ -115,6 +116,7 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
     await app.register(qualityRoutes, { prefix: '/api', pool })
     await app.register(assemblyRoutes, { prefix: '/api', pool })
     await app.register(cancellationRoutes, { prefix: '/api', pool, deps: mail })
+    await app.register(exportRoutes, { prefix: '/api', pool })
     await app.register(notificationRoutes, { prefix: '/api/notifications', pool })
   }
 

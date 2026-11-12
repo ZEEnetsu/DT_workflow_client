@@ -5,6 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } 
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
+import { batchFileLabel } from '../../domain/batches'
 import { isDirect, orderBlocker, orderLock, partPriority, requiredPieces, unsentVendors } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
@@ -112,6 +113,7 @@ export function QuotationPage() {
       <ListHeader
         title="Vendor quotations"
         count={vendorParts.length}
+        download={{ name: `Get quotation ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined }}
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
         actions={<>
@@ -131,7 +133,7 @@ export function QuotationPage() {
               <SheetHeader sheet={sheet} column={columns[0]} rowSpan={2} />
               {VENDOR_SLOTS.map((slot) => <th key={slot} colSpan={2} className={tw("quote-group-head")}>Vendor {slot + 1}</th>)}
               <th colSpan={2} className={tw("quote-group-head")}>Winning quotation</th>
-              <th rowSpan={2}>Quote status</th><th rowSpan={2}>Email</th><th rowSpan={2} className={tw("action-col")}>Open</th>
+              <th rowSpan={2}>Quote status</th><th rowSpan={2}>Email</th><th rowSpan={2} className={tw("action-col")} data-export="skip">Open</th>
             </tr>
             <tr>{columns.slice(1).map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.key.startsWith('vendor.') ? 'Vendor' : column.key.startsWith('price.') ? 'Unit price ₹' : column.label} className={`thead-sub ${column.className?.includes('quote-slot') ? 'quote-slot' : ''}`} />)}</tr>
           </thead>

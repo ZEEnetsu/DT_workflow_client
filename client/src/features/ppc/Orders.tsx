@@ -5,6 +5,7 @@ import { ArrowUpRight, Award, CheckCircle2, PackageCheck, RotateCcw, Send, Truck
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
+import { batchFileLabel } from '../../domain/batches'
 import { isDirect, orderBlocker, orderLock, partPriority, requiredPieces, winningQuote } from '../../domain/model'
 import { deliveryStage, effectiveDue } from '../../domain/receiving'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
@@ -97,6 +98,7 @@ export function OrderPage() {
       <ListHeader
         title="Purchase orders"
         count={vendorParts.length}
+        download={{ name: `Purchase orders ${batchFileLabel(state.machines, machineCode)}` }}
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
         actions={closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <>
@@ -109,7 +111,7 @@ export function OrderPage() {
       <BatchMailSummary kind="order" />
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
-          <thead><tr><th className={tw("sticky-col sticky-head")}><input type="checkbox" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")}>Open</th></tr></thead>
+          <thead><tr><th className={tw("sticky-col sticky-head")}><input type="checkbox" data-export="skip" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")} data-export="skip">Open</th></tr></thead>
           <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={13}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const quote = winningQuote(flow)
@@ -122,7 +124,7 @@ export function OrderPage() {
             const state = orderState(part), status = closed && state === 'Ready to order' ? 'Not ordered' : state
             return <tr className={tw("part-row")} key={part.id}>
               <td className={tw("sticky-col sticky-body")}><span className="inline-flex items-center gap-2">{direct
-                ? <input type="checkbox" className="accent-accent" aria-label={`Tick ${part.partNo} for a direct order`} checked={selected.has(part.id)} onChange={() => toggle(part.id)} />
+                ? <input type="checkbox" data-export="skip" className="accent-accent" aria-label={`Tick ${part.partNo} for a direct order`} checked={selected.has(part.id)} onChange={() => toggle(part.id)} />
                 : <span className="inline-block size-[13px]" aria-hidden="true" />}<span className={tw("part-code")}>{part.partNo}</span></span></td>
               <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
@@ -140,7 +142,7 @@ export function OrderPage() {
                 ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
                 : closed ? <span className={tw("muted-cell")}>{lock?.label}</span>
                 : direct
-                  ? <button className={tw("attachment-link")} type="button" disabled={mailBusy} aria-label={`Direct order for ${part.partNo}`} title="Order from one vendor without quotations" onClick={() => setOrdering([part])}><Zap size={14} /> Direct order</button>
+                  ? <button className={tw("attachment-link")} type="button" data-export="skip" disabled={mailBusy} aria-label={`Direct order for ${part.partNo}`} title="Order from one vendor without quotations" onClick={() => setOrdering([part])}><Zap size={14} /> Direct order</button>
                   : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => unpricedConfirm.confirm([part], () => void sendOrderForPart(part.id, demoUsers.ppc))}><BusyIcon busy={busy} icon={failed.has(part.id) ? RotateCcw : Send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>

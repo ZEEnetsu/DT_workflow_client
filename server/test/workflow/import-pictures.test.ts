@@ -30,6 +30,19 @@ function placeInCell(workbook: Buffer, ref: string, data: Buffer) {
   return Buffer.from(XLSX.CFB.write(zip, { type: 'buffer', fileType: 'zip', compression: true }))
 }
 
+/** Rewrites embedPictures' one-cell anchors as two-cell anchors over the given boxes: [row, rowOff] pairs, zero-based. */
+function asTwoCell(workbook: Buffer, boxes: { from: [number, number]; to: [number, number] }[]) {
+  const zip = XLSX.CFB.read(workbook, { type: 'buffer' })
+  const path = '/xl/drawings/drawing1.xml'
+  const cell = (tag: string, [row, offset]: [number, number]) => `<xdr:${tag}><xdr:col>${tag === 'from' ? 6 : 7}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${offset}</xdr:rowOff></xdr:${tag}>`
+  let index = 0
+  const xml = Buffer.from(XLSX.CFB.find(zip, path)!.content).toString('utf8')
+    .replace(/<xdr:oneCellAnchor><xdr:from>[\s\S]*?<\/xdr:from><xdr:ext [^>]*\/>/g, () => { const box = boxes[index++]; return `<xdr:twoCellAnchor>${cell('from', box.from)}${cell('to', box.to)}` })
+    .replaceAll('</xdr:oneCellAnchor>', '</xdr:twoCellAnchor>')
+  XLSX.CFB.utils.cfb_add(zip, path, Buffer.from(xml))
+  return Buffer.from(XLSX.CFB.write(zip, { type: 'buffer', fileType: 'zip', compression: true }))
+}
+
 describe('workbook preview pictures', () => {
   it('matches floating pictures to the rows they sit in, wherever the Preview column is', async () => {
     const workbook = embedPictures(book([part(1), part(2), part(3)]), [
@@ -54,6 +67,19 @@ describe('workbook preview pictures', () => {
     const parsed = await parseWorkbook(book([part(1)], 'none'), 'std.xlsx', 'STD', '5069')
     expect(parsed.issues).toEqual([])
     expect(parsed.rows[0].picture).toBeUndefined()
+  })
+
+  it('ignores a picture squashed to nothing at a row boundary, as Excel leaves one when a row is deleted', async () => {
+    const pin = samplePreview('Pin')
+    const workbook = asTwoCell(embedPictures(book([part(1), part(2)]), [
+      { row: 1, col: 6, data: png, width: 76, height: 57 },
+      { row: 2, col: 6, data: png, width: 76, height: 57 },
+      { row: 2, col: 6, data: pin, width: 76, height: 57 },
+    ]), [{ from: [1, 6350], to: [2, 0] }, { from: [2, 0], to: [2, 635] }, { from: [2, 6350], to: [3, 635] }])
+    const parsed = await parseWorkbook(workbook, 'std.xlsx', 'STD', '5069')
+    expect(parsed.issues).toEqual([])
+    expect(parsed.rows[0].picture?.data.equals(png)).toBe(true)
+    expect(parsed.rows[1].picture?.data.equals(pin)).toBe(true)
   })
 
   it('reports stray, doubled and non-PNG/JPEG pictures by row', async () => {

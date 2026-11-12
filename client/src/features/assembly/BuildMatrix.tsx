@@ -20,9 +20,9 @@ function MatrixCell({ assembly, cell, canBuild, onBuild }: { assembly: AssemblyB
   const label = `${cell.name} · ${assemblyLabel(assembly.machineCode, assembly.code)} ${assembly.name}`
   return <div className={tw('asm-cell')} data-status={COLUMN_KEY[cell.status]} data-issue={cell.issue}>
     <span className={tw('asm-cell-state')}><Icon size={14} aria-hidden="true" />{SHORT_STATUS[cell.status]}{cell.issue && <TriangleAlert size={14} className="ml-auto text-danger" aria-label="Flagged" />}</span>
-    {cell.status === 'Ready to build' && canBuild && <button type="button" className={tw('asm-cell-btn asm-cell-start')} aria-label={`Start ${label}`} onClick={() => onBuild('start')}><Play size={14} aria-hidden="true" />Start</button>}
+    {cell.status === 'Ready to build' && canBuild && <button type="button" data-export="skip" className={tw('asm-cell-btn asm-cell-start')} aria-label={`Start ${label}`} onClick={() => onBuild('start')}><Play size={14} aria-hidden="true" />Start</button>}
     {cell.status === 'In build' && <>
-      {canBuild && <button type="button" className={tw('asm-cell-btn asm-cell-complete')} aria-label={`Complete ${label}`} disabled={!cell.canComplete} title={block ?? undefined} onClick={() => onBuild('complete')}><Flag size={14} aria-hidden="true" />Complete</button>}
+      {canBuild && <button type="button" data-export="skip" className={tw('asm-cell-btn asm-cell-complete')} aria-label={`Complete ${label}`} disabled={!cell.canComplete} title={block ?? undefined} onClick={() => onBuild('complete')}><Flag size={14} aria-hidden="true" />Complete</button>}
       {block ? <small className={tw('asm-cell-why')}>{block}</small> : cell.build && <small className={tw('asm-cell-by')}>{cell.build.startedBy} · {stampDay(cell.build.startedAt)}</small>}
     </>}
     {cell.status === 'Completed' && cell.build && <small className={tw('asm-cell-by')}>{cell.build.completedBy ?? cell.build.startedBy} · {stampDay(cell.build.completedAt ?? cell.build.startedAt)}</small>}

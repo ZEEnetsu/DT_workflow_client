@@ -18,6 +18,7 @@ import { demoUsers } from "../../data/demo";
 import { dayLabel, istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
 import { assemblyLabel, orderLabel } from "../../domain/orders";
+import { batchFileLabel } from "../../domain/batches";
 import { machiningState, ppcStatus } from "../../domain/ppc-stages";
 import { isDirect, unsentVendors } from "../../domain/model";
 import { deliveryDelay, effectiveDue } from "../../domain/receiving";
@@ -202,6 +203,7 @@ export function PpcPage() {
         <ListHeader
           title="MFG part routing"
           count={ready.length}
+          download={{ name: `Production planning ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined }}
           search={<SearchBox value={search} onChange={setSearch} />}
           filters={filters}
           actions={
@@ -252,7 +254,7 @@ export function PpcPage() {
                 <th>Received on</th>
                 <th>Delay</th>
                 <th>Quality</th>
-                <th className={tw("open-col")}>Open</th>
+                <th className={tw("open-col")} data-export="skip">Open</th>
               </tr>
             </thead>
             <tbody>
@@ -424,6 +426,7 @@ function RowButton({ part, onOpen, mobile = false }: { part: Part; onOpen: (id: 
     <button
       className={tw(mobile ? "mobile-row-action" : "open-action")}
       type="button"
+      data-export="skip"
       aria-label={`Open ${part.partNo} details`}
       aria-haspopup="dialog"
       title="Open part details"

@@ -45,11 +45,12 @@ export function AccountsPage() {
       <ListHeader
         title="Accounts"
         count={counts.active}
+        download={{ name: view === 'disabled' ? 'Disabled accounts' : 'Accounts' }}
         tabs={<div className={tw('segmented')} role="tablist" aria-label="Account status">{(['active', 'disabled'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Disabled'} <span>{counts[item]}</span></button>)}</div>}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search login ID, name or role" />}
       />
       {query.loading && !query.data ? <p role="status" className="p-8 text-center text-sm text-muted">Loading accounts…</p> : <ScrollableTable><table className={tw('data-table')}>
-        <thead><tr><th className={tw('sticky-col sticky-head')}>Account</th><th>Roles</th><th>Approved devices</th><th>Sign-in rules</th><th>State</th><th className={tw('action-col')}>Open</th></tr></thead>
+        <thead><tr><th className={tw('sticky-col sticky-head')}>Account</th><th>Roles</th><th>Approved devices</th><th>Sign-in rules</th><th>State</th><th className={tw('action-col')} data-export="skip">Open</th></tr></thead>
         <tbody>{rows.map((account) => {
           const ready = approvedDevices(account)
           return <tr key={account.id} className="cursor-pointer" onClick={() => setOpenId(account.id)}>

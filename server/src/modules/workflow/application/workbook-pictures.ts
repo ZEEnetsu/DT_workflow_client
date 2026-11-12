@@ -45,6 +45,18 @@ function relationships(book: WorkbookPackage, source: string) {
   return map
 }
 
+const EMU_PER_PX = 9525
+
+/** True when a two-cell anchor's box is under one pixel tall or wide (same row or column, offsets almost equal). */
+function collapsed(from: string, to: string) {
+  const read = (block: string, name: string) => Number([...block.matchAll(blockPattern(name))][0]?.[2])
+  const flat = (cell: string, offset: string) => {
+    const [a, b, c, d] = [read(from, cell), read(to, cell), read(from, offset), read(to, offset)]
+    return [a, b, c, d].every(Number.isFinite) && a === b && d - c < EMU_PER_PX
+  }
+  return flat('row', 'rowOff') || flat('col', 'colOff')
+}
+
 /** Floating pictures: worksheet → drawing → anchor `from` cell → blip → media. */
 function floatingPictures(book: WorkbookPackage, sheet: string): LocatedPicture[] {
   const found: LocatedPicture[] = []
@@ -53,11 +65,13 @@ function floatingPictures(book: WorkbookPackage, sheet: string): LocatedPicture[
     // Alternate-content fallbacks repeat the same picture for old readers.
     const xml = (book.parts[rel.target] ?? '').replace(blockPattern('Fallback'), '')
     const media = relationships(book, rel.target)
-    for (const [anchor] of xml.matchAll(/<(?:[\w-]+:)?(twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/(?:[\w-]+:)?\1>/g)) {
+    for (const [anchor, kind] of xml.matchAll(/<(?:[\w-]+:)?(twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/(?:[\w-]+:)?\1>/g)) {
       const from = [...anchor.matchAll(blockPattern('from'))][0]?.[2] ?? ''
       const row = Number([...from.matchAll(blockPattern('row'))][0]?.[2])
       const col = Number([...from.matchAll(blockPattern('col'))][0]?.[2])
       if (!Number.isInteger(row) || !Number.isInteger(col)) continue
+      // Deleting a row in Excel squashes its picture to nothing at the row boundary; Excel shows none, so neither do we.
+      if (kind === 'twoCellAnchor' && collapsed(from, [...anchor.matchAll(blockPattern('to'))][0]?.[2] ?? '')) continue
       for (const [blip] of anchor.matchAll(tagPattern('blip'))) {
         const target = media.get(attrs(blip).embed ?? '')?.target
         if (target) found.push({ row, col, media: target })
@@ -105,9 +119,7 @@ export function imageType(data: Buffer): { mime: 'image/png' | 'image/jpeg'; ext
 
 export interface EmbeddedPicture { row: number; col: number; data: Buffer; width: number; height: number }
 
-const EMU_PER_PX = 9525
-
-/** Adds PNG pictures anchored to cells (zero-based) to a single-sheet .xlsx written by SheetJS. */
+/** Adds PNG or JPEG pictures anchored to cells (zero-based) to a single-sheet .xlsx written by SheetJS. */
 export function embedPictures(workbook: Buffer, pictures: EmbeddedPicture[]): Buffer {
   if (!pictures.length) return workbook
   const zip = XLSX.CFB.read(workbook, { type: 'buffer' })
@@ -126,9 +138,11 @@ export function embedPictures(workbook: Buffer, pictures: EmbeddedPicture[]): Bu
       + `<xdr:blipFill><a:blip r:embed="rId${index + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
       + `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`
   })
-  pictures.forEach((picture, index) => write(`xl/media/image${index + 1}.png`, picture.data))
+  // SheetJS's content types already cover .png and .jpg media.
+  const files = pictures.map((picture, index) => `image${index + 1}.${imageType(picture.data)?.ext ?? 'png'}`)
+  pictures.forEach((picture, index) => write(`xl/media/${files[index]}`, picture.data))
   write('xl/drawings/drawing1.xml', `${xml}<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${anchors.join('')}</xdr:wsDr>`)
-  write('xl/drawings/_rels/drawing1.xml.rels', rels(pictures.map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${index + 1}.png"/>`)))
+  write('xl/drawings/_rels/drawing1.xml.rels', rels(pictures.map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${files[index]}"/>`)))
   write('xl/worksheets/_rels/sheet1.xml.rels', rels(['<Relationship Id="rIdPictures" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>']))
   write('xl/worksheets/sheet1.xml', read('xl/worksheets/sheet1.xml').replace('</worksheet>', '<drawing r:id="rIdPictures"/></worksheet>'))
   write('[Content_Types].xml', read('[Content_Types].xml').replace('</Types>', '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>'))

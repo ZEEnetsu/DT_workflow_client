@@ -98,7 +98,7 @@ function planNote(step: JourneyStep) {
 export function StepChip({ step, label, gap, direct = false }: { step: JourneyStep; label: string; gap?: string; direct?: boolean }) {
   const tone = delayTone(step)
   const plan = planNote(step)
-  if (step.state === 'todo' && !step.note && !step.delay) return <span className={tw('journey-dot')} role="img" aria-label={[`${label}: not reached yet`, plan].filter(Boolean).join(' · ')} title={plan} />
+  if (step.state === 'todo' && !step.note && !step.delay) return <span className={tw('journey-dot')} role="img" data-export-value="" aria-label={[`${label}: not reached yet`, plan].filter(Boolean).join(' · ')} title={plan} />
   if (step.state === 'done') {
     const stamp = step.at ? stampParts(step.at) : undefined
     const title = [label, stamp?.full, step.note, plan].filter(Boolean).join(' · ')
@@ -179,8 +179,8 @@ function AssemblyRow({ code, assembly, parts, qualityDone }: { code: string; ass
 /** "Received 28/40 · 3 late": done of the visible parts the step applies to, and how many run past the plan. */
 function StepHead({ label, done, total, late = 0, worst = 0 }: { label: string; done: number; total: number; late?: number; worst?: number }) {
   return <th className={tw('journey-th')}><span>{label}</span>
-    <span className={tw('journey-count')} data-all={total > 0 && done === total} aria-label={`${done} of ${total} done`}>{done}/{total}</span>
-    {late > 0 && <span className={tw('journey-late-count')} data-tone={worst > 2 ? 'late' : 'warn'}>{late} late</span>}
+    <span className={tw('journey-count')} data-export="skip" data-all={total > 0 && done === total} aria-label={`${done} of ${total} done`}>{done}/{total}</span>
+    {late > 0 && <span data-export="skip" className={tw('journey-late-count')} data-tone={worst > 2 ? 'late' : 'warn'}>{late} late</span>}
   </th>
 }
 
@@ -237,7 +237,7 @@ function JourneySheet({ code }: { code: string }) {
     <PageHeading eyebrow={`DIRECTOR / ${orderLabel(code)}`} title={data?.name ?? 'Part journey'}
       aside={<Link className={tw('button button-secondary')} to={`/director/projects/${encodeURIComponent(code)}`}><ArrowLeft size={15} aria-hidden="true" />Project</Link>} />
     <section className={tw('surface')} aria-label="Part journey">
-      <ListHeader title={<><RouteIcon size={17} aria-hidden="true" className="mr-2 inline align-[-3px] text-accent" />Part journey</>} count={parts.length}
+      <ListHeader title={<><RouteIcon size={17} aria-hidden="true" className="mr-2 inline align-[-3px] text-accent" />Part journey</>} count={parts.length} download={{ name: `Part journey ${orderLabel(code).replace(' · ', ' ')}` }}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no. or name" />} filters={filters}
         meta={data && narrowed ? <span><b>{visible.length}</b> of {parts.length} parts</span> : undefined} />
       {data && <PlanStrip plan={data.plan} paused={data.pausedDays} canEdit={has('projects:write')} onEdit={() => setPlanning(true)} />}

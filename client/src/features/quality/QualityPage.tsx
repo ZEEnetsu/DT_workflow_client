@@ -16,6 +16,7 @@ import { InspectionDrawer } from './InspectionDrawer'
 import { MachineSwitcher } from './MachineSwitcher'
 import { assemblyKey, machineKey, QualitySheet } from './QualitySheet'
 import { assemblyLabel } from '../../domain/orders'
+import { batchFileLabel } from '../../domain/batches'
 import { useQualityView, type Density } from './useQualityView'
 import { usePickedBatch } from '../../shared/hooks/usePickedBatch'
 
@@ -158,6 +159,7 @@ export function QualityPage() {
       <ListHeader
         title="Inspection sheet"
         count={scoped.length}
+        download={{ name: `Quality inspection ${machine === 'all' ? 'all batches' : batchFileLabel(machines, machine)}` }}
         tabs={<QueueTabs tab={view.tab} counts={counts} onChange={pickTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no., name, assembly or vendor  ( / )" />}
         filters={filters}

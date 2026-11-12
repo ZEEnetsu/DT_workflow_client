@@ -96,7 +96,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     } : undefined}
   >
     {prefix}{content}{suffix}
-    {issue && <span className={tw('cell-error')}>{issue}</span>}
+    {issue && <span className={tw('cell-error')} data-export="skip">{issue}</span>}
     {editing?.mode === 'select' && <DropdownMenu
       anchor={cell.current}
       label={`${column.label} for ${part.partNo}`}

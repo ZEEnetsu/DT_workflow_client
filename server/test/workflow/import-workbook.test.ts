@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
-import { HEADERS, parseWorkbook } from '../../src/modules/workflow/application/import-workbook.js'
+import { HEADERS, parseWorkbook, splitPartCell } from '../../src/modules/workflow/application/import-workbook.js'
 import { sampleWorkbook } from '../../src/modules/workflow/application/sample-workbooks.js'
 
 function book(kind: 'MFG' | 'STD', rows: unknown[][], format: 'xlsx' | 'xls' = 'xlsx') {
@@ -159,5 +160,69 @@ describe('reviewed workbook parsing', () => {
     for (const [content, name] of [[zip, 'parts.xlsx'], [ole, 'parts.xlsx'], [ole, 'parts.xls'], [truncated, 'parts.xlsx'], [Buffer.from('Part no.,Part name\n'), 'parts.xlsx']] as const) {
       await expect(parseWorkbook(content, name, 'STD', '5069')).rejects.toThrow(/^This file is not a readable Excel workbook \(\.xlsx\)\.$/)
     }
+  })
+})
+
+/** A workbook as SolidWorks exports it: number and name in one Part name cell, the preview column first, an empty column J. */
+function solidworks(kind: 'MFG' | 'STD', rows: unknown[][], header: string[] = ['DOCUMENT PREVIEW', 'Part Name', ...HEADERS[kind].slice(2).map((name) => name.toUpperCase()), '']) {
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([header, ...rows]), kind)
+  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+}
+const details = ['Main frame', 'HIGH', 2, 'EN8', 'N/A', '', 'MOHIT']
+
+describe('SolidWorks parts lists (part number and name in one cell)', () => {
+  it('splits the cell at its first space and stores number and name separately', async () => {
+    const parsed = await parseWorkbook(solidworks('MFG', [['', '5069-001-001 BASE \nPLATE', ...details], ['', '5069-001-002   Pin', ...details]]), '5069 MFG LIST.xlsx', 'MFG', '5069')
+    expect(parsed.issues).toEqual([])
+    expect(parsed.partNoColumn).toBe('Part name')
+    expect(parsed.rows.map(({ part }) => [part.partNo, part.partName, part.priority, part.hardening])).toEqual([['5069-001-001', 'BASE PLATE', 'High', 'N/A'], ['5069-001-002', 'Pin', 'High', 'N/A']])
+  })
+
+  it('reads STD lists the same way', async () => {
+    const parsed = await parseWorkbook(solidworks('STD', [['', '5069-002-001 M8 bolt', 'Main frame', 'Normal', 4, 'Steel']]), 'std.xlsx', 'STD', '5069')
+    expect(parsed.issues).toEqual([])
+    expect(parsed.rows[0].part).toMatchObject({ kind: 'STD', partNo: '5069-002-001', partName: 'M8 bolt' })
+  })
+
+  it('reports a cell without a part number, a number without a name, another model and duplicates under Part name', async () => {
+    const parsed = await parseWorkbook(solidworks('MFG', [
+      ['', 'PANEL', ...details],
+      ['', '5069-001-003', ...details],
+      ['', '5070-001-004 Bolt', ...details],
+      ['', '5069-001-005 Rib', ...details],
+      ['', '5069-001-005 Rib copy', ...details],
+    ]), 'mfg.xlsx', 'MFG', '5069')
+    expect(parsed.issues).toEqual([
+      { row: 2, column: 'Part name', message: 'Start the cell with the part number, then a space and the name: 5069-001-001 BASE PLATE.' },
+      { row: 3, column: 'Part name', message: 'Add the part name after the part number.' },
+      { row: 4, column: 'Part name', message: 'Part number must start with 5069, the selected model.' },
+      { row: 6, column: 'Part name', message: 'Duplicate part number in workbook.' },
+    ])
+    expect(parsed.rows[0].part).toMatchObject({ partNo: '', partName: 'PANEL' })
+  })
+
+  it('refuses hidden characters in the combined cell', () => {
+    expect(splitPartCell('5069-001-001​ Rib', '5069')).toEqual({ partNo: '', partName: '', issue: 'Part name contains hidden characters. Retype it.' })
+  })
+
+  it('refuses a column that holds values but has no heading, and any other header row', async () => {
+    const extra = solidworks('MFG', [['', '5069-001-001 Rib', ...details, 'stray note']])
+    await expect(parseWorkbook(extra, 'mfg.xlsx', 'MFG', '5069')).rejects.toThrow('Column J has values but no heading. Give it a heading or delete it.')
+    const wrong = solidworks('MFG', [['', '5069-001-001 Rib', ...details]], ['Preview', 'Part', ...HEADERS.MFG.slice(2)])
+    await expect(parseWorkbook(wrong, 'mfg.xlsx', 'MFG', '5069')).rejects.toThrow(/^Header row must be: Part no\., Part name, .*one Part name cell \("5069-001-001 BASE PLATE"\)/)
+  })
+
+  it('imports the real 5070 hydraulic press export: every row and preview read, only MEDIUM and the unnumbered PANEL refused', async () => {
+    const parsed = await parseWorkbook(readFileSync(new URL('../fixtures/solidworks-5070-mfg.xlsx', import.meta.url)), '5070- HYDRAULIC PRESS MFG. LIST.xlsx', 'MFG', '5070')
+    expect(parsed.rows).toHaveLength(28)
+    expect(parsed.rows.filter(({ picture }) => picture)).toHaveLength(28)
+    expect(parsed.rows[0].part).toMatchObject({ partNo: '5070-005-015', partName: 'RIB-4', assemblyName: 'FRAME ASSEMBLY', priority: 'High', quantity: 3, material: 'MS' })
+    expect(parsed.rows[4].part).toMatchObject({ partNo: '5070-005-004', partName: 'BACK PLATE' })
+    const medium = Array.from({ length: 13 }, (_, index) => index + 17)
+    expect(parsed.issues).toEqual(medium.flatMap((row) => [
+      ...(row === 23 ? [{ row, column: 'Part name', message: 'Start the cell with the part number, then a space and the name: 5070-001-001 BASE PLATE.' }] : []),
+      { row, column: 'Priority', message: 'Choose Urgent, High or Normal.' },
+    ]))
   })
 })

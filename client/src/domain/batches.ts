@@ -29,6 +29,11 @@ export function batchLine(batch: Batch) {
   return { serial, model, name: batch.name, count, client, orderNo: orderNoOf(batch), text: `${serial} │ ${model} │ ${batch.name} ×${count}` }
 }
 
+/** A batch as a downloaded sheet names it: its first serial (1-BPM5069), or "5069 #2" before it has serials. */
+export function batchFileLabel(batches: readonly Pick<Batch, 'code' | 'firstSerial'>[], code: string) {
+  return batches.find((batch) => batch.code === code)?.firstSerial ?? orderLabel(code).replace(' · ', ' ')
+}
+
 /** Search matches any serial of the batch (not just the first), the model, the name, the order and the client. */
 export function matchesBatch(batch: Batch, query: string) {
   const text = query.trim().toLowerCase()

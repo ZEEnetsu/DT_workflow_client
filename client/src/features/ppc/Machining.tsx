@@ -5,6 +5,7 @@ import { demoUsers } from "../../data/demo";
 import { istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
 import { assemblyLabel, orderLabel } from "../../domain/orders";
+import { batchFileLabel } from "../../domain/batches";
 import { orderLock, partPriority, partStatus, requiredPieces } from "../../domain/model";
 import { inMachiningTab, isMachiningRow, MACHINING_TAB_LABEL, MACHINING_TABS, machiningState, ppcParts, type MachiningTab } from "../../domain/ppc-stages";
 import type { Part } from "../../domain/types";
@@ -81,6 +82,7 @@ export function MachiningPage() {
       <ListHeader
         title="Material and machinists"
         count={rows.length}
+        download={{ name: `In-house machining ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined }}
         tabs={<QueueTabs label="In-house queues" tabs={MACHINING_TABS} labels={MACHINING_TAB_LABEL} counts={counts} tones={TAB_TONES} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, supplier or machinist" />}
         filters={filters}
@@ -92,7 +94,7 @@ export function MachiningPage() {
           <thead><tr>
             <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Material</th>
             {materialColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} />)}
-            <th>Status</th><th>Quality</th><th className={tw("action-col")}>Open</th>
+            <th>Status</th><th>Quality</th><th className={tw("action-col")} data-export="skip">Open</th>
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
             <tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={15}>

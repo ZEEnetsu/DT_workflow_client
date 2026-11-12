@@ -143,12 +143,18 @@ export async function attachmentPreviewUrl(attachment: Attachment): Promise<stri
 }
 
 export async function openSavedAttachment(attachment: Attachment): Promise<void> {
-  const url = await attachmentPreviewUrl(attachment)
+  saveUrl(await attachmentPreviewUrl(attachment), attachment.name)
+}
+
+/** Has the browser save a URL under `name`; a blob URL is released once the download has started. */
+export function saveUrl(url: string, name: string) {
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = attachment.name
+  anchor.download = name
   document.body.append(anchor)
   anchor.click()
   anchor.remove()
   if (url.startsWith('blob:')) window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
+
+export const saveBlob = (blob: Blob, name: string) => saveUrl(URL.createObjectURL(blob), name)

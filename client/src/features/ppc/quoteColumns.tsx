@@ -103,7 +103,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
       while (codes.length && !codes[codes.length - 1]) codes.pop()
       return withVendor(part, { selectedVendorCodes: codes })
     },
-    display: (part) => slotCode(part, slot) ? vendorChip(slotCode(part, slot), part, true) : <span className={tw('muted-cell')}>Select vendor</span>,
+    display: (part) => slotCode(part, slot) ? vendorChip(slotCode(part, slot), part, true) : <span className={tw('muted-cell')} data-export="skip">Select vendor</span>,
   })
 
   const priceColumn = (slot: number): SheetColumn => ({
@@ -147,7 +147,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     set: (part, value) => withVendor(part, { winningVendorCode: String(value) || undefined }),
     display: (part) => winnerOf(part)
       ? <StatusBadge tone={part.ppc.vendor?.orderSentAt ? 'green' : 'purple'}>{vendors.find((vendor) => vendor.code === winnerOf(part))?.name ?? winnerOf(part)}</StatusBadge>
-      : <span className={tw('muted-cell')}>{direct(part) ? 'Choose the vendor' : 'Choose winner'}</span>,
+      : <span className={tw('muted-cell')} data-export="skip">{direct(part) ? 'Choose the vendor' : 'Choose winner'}</span>,
   }
 
   const deliveryColumn: SheetColumn = {

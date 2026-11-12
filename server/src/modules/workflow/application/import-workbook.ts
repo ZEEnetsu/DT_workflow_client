@@ -16,6 +16,15 @@ export const HEADERS = {
 } as const
 /** Optional column holding each part's preview picture (the SolidWorks thumbnail). */
 export const PREVIEW_HEADER = 'Preview'
+/** Headings the preview column may carry; SolidWorks exports it as "Document preview". */
+const PREVIEW_HEADERS = [PREVIEW_HEADER, 'Document preview']
+/**
+ * SolidWorks exports the part number and name in one "Part name" cell, separated by a space
+ * ("5070-005-015 RIB-4"). Such a workbook has no Part no. column; the importer splits the cell and stores both
+ * fields separately, exactly as from the two-column template.
+ */
+export const COMBINED_HEADER = 'Part name'
+const PART_NUMBER = /^\d{4}-\d{3}-\d{3}$/
 export const MAX_WORKBOOK_BYTES = 25 * 1024 * 1024
 export const MAX_PICTURE_BYTES = 5 * 1024 * 1024
 export const MAX_WORKBOOK_ROWS = 20_000
@@ -131,7 +140,19 @@ function quantityOf(cell: RawCell | null): { quantity: number; issue?: string } 
   return { quantity: Number(digits), issue: quantityIssue(Number(digits)) }
 }
 
-export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind, machineCode: string): Promise<{ rows: ImportedRow[]; issues: ImportIssue[]; sha256: string }> {
+/** Splits a SolidWorks "Part name" cell at its first space: the part number, then the part name. */
+export function splitPartCell(text: string, modelCode: string): { partNo: string; partName: string; issue?: string } {
+  if (hasHidden(text)) return { partNo: '', partName: '', issue: 'Part name contains hidden characters. Retype it.' }
+  const clean = cleanLine(text)
+  const space = clean.indexOf(' ')
+  const partNo = space < 0 ? clean : clean.slice(0, space)
+  const partName = space < 0 ? '' : clean.slice(space + 1)
+  if (!PART_NUMBER.test(partNo)) return { partNo: '', partName: clean, issue: `Start the cell with the part number, then a space and the name: ${modelCode}-001-001 BASE PLATE.` }
+  if (!partName) return { partNo, partName, issue: 'Add the part name after the part number.' }
+  return { partNo, partName, issue: partNoIssue(partNo, modelCode) }
+}
+
+export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind, machineCode: string): Promise<{ rows: ImportedRow[]; issues: ImportIssue[]; sha256: string; partNoColumn: string }> {
   if (buffer.length > MAX_WORKBOOK_BYTES || !buffer.length) throw new DomainError('invalid', 'Workbook must be 1 byte to 25 MiB.')
   const nameIssue = fileNameIssue(filename, ['xlsx', 'xls'])
   if (nameIssue) throw new DomainError('invalid', nameIssue)
@@ -142,13 +163,22 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
   const other = kind === 'MFG' ? 'STD' : 'MFG'
   if (book.sheet.toUpperCase() === other) throw new DomainError('invalid', `This is an ${other} list (its sheet is named ${other}). Open the ${other} list tab, then upload it there.`)
   if (book.sheet.toUpperCase() !== kind) throw new DomainError('invalid', `The only worksheet must be named ${kind}.`)
-  const expected = HEADERS[kind]
+  const model = modelCodeOf(machineCode)
+  const separate = HEADERS[kind] as readonly string[]
+  const combined = [COMBINED_HEADER, ...separate.slice(2)]
   const header = (book.rows[0] ?? []).map((cell) => cleanLine(raw(cell)))
+  // Exporters leave empty styled columns behind; a column with neither a heading nor values is not part of the list.
+  const used = header.map((_, index) => index).filter((index) => header[index] || book.rows.some((cells) => !blank(cells[index] ?? null)))
+  const unnamed = used.find((index) => !header[index])
+  if (unnamed !== undefined) throw new DomainError('invalid', `Column ${columnLetter(unnamed)} has values but no heading. Give it a heading or delete it.`)
   // The Preview column may sit anywhere; the other columns keep the template order.
-  const previewAt = header.findIndex((name) => normalizeHeader(name) === normalizeHeader(PREVIEW_HEADER))
-  const columns = header.map((_, index) => index).filter((index) => index !== previewAt)
-  if (columns.length !== expected.length || expected.some((name, index) => normalizeHeader(header[columns[index]]) !== normalizeHeader(name))) throw new DomainError('invalid', `Header row must be: ${expected.join(', ')}. A ${PREVIEW_HEADER} column for part pictures is optional.`)
-  const nameOf = (column: number) => column === previewAt ? PREVIEW_HEADER : expected[columns.indexOf(column)] ?? columnLetter(column)
+  const previewAt = used.find((index) => PREVIEW_HEADERS.some((name) => normalizeHeader(name) === normalizeHeader(header[index]))) ?? -1
+  const columns = used.filter((index) => index !== previewAt)
+  const matches = (names: readonly string[]) => columns.length === names.length && names.every((name, index) => normalizeHeader(header[columns[index]]) === normalizeHeader(name))
+  const layout = matches(separate) ? 'separate' : matches(combined) ? 'combined' : null
+  if (!layout) throw new DomainError('invalid', `Header row must be: ${separate.join(', ')}. A SolidWorks export may instead hold the part number and name in one ${COMBINED_HEADER} cell ("${model}-001-001 BASE PLATE"): ${combined.join(', ')}. A ${PREVIEW_HEADER} column for part pictures is optional.`)
+  const labels = layout === 'separate' ? separate : combined
+  const nameOf = (column: number) => column === previewAt ? PREVIEW_HEADER : labels[columns.indexOf(column)] ?? columnLetter(column)
   const issues: ImportIssue[] = []; const rows: ImportedRow[] = []; const seen = new Set<string>()
   // What Excel shows is what gets imported: merged cells hide values, hidden rows and columns hide whole entries.
   for (const merge of book.merges) issues.push({ row: merge.s.r + 1, column: nameOf(merge.s.c), message: `Merged cells (${merge.ref}) are not accepted. Unmerge them and fill each cell.` })
@@ -156,8 +186,6 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
   for (const column of book.hiddenCols) {
     if (book.rows.some((cells) => !blank(cells[column] ?? null))) issues.push({ row: 1, column: nameOf(column), message: 'This column is hidden in Excel. Unhide it and check its values, or delete it.' })
   }
-  const model = modelCodeOf(machineCode)
-  const labels = expected as readonly string[]
   for (let index = 1; index < book.rows.length; index++) {
     const cells = columns.map((column) => book.rows[index][column] ?? null)
     if (cells.every(blank)) continue
@@ -167,14 +195,18 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
     labels.forEach((column, at) => { if (cells[at]?.f) issue(column, 'Formulas are not accepted; enter a fixed value.') })
     const value = (column: string) => labels.includes(column) ? raw(cells[labels.indexOf(column)]) : ''
     // Every cell is checked as typed (hidden characters, length) and stored cleaned.
-    const partNo = cleanLine(value('Part no.'))
-    const partNoProblem = partNoIssue(value('Part no.'), model) ?? (cells[0]?.t !== 's' && cells[0]?.t !== 'str' ? 'Part number must be stored as text to preserve leading zeros.' : undefined)
+    const split = layout === 'combined' ? splitPartCell(value(COMBINED_HEADER), model) : undefined
+    const partNo = split ? split.partNo : cleanLine(value('Part no.'))
+    const partNoProblem = split ? split.issue : partNoIssue(value('Part no.'), model) ?? (cells[0]?.t !== 's' && cells[0]?.t !== 'str' ? 'Part number must be stored as text to preserve leading zeros.' : undefined)
     if (partNoProblem) issue(labels[0], partNoProblem)
     else if (seen.has(partNo)) issue(labels[0], 'Duplicate part number in workbook.')
     seen.add(partNo)
     const texts = Object.fromEntries(DESIGN_TEXT.map((field) => [field.key, value(field.label)])) as Record<DesignTextKey, string>
+    if (split) texts.partName = split.partName
     const { quantity, issue: quantityProblem } = quantityOf(cells[labels.indexOf('Quantity')])
     for (const found of designIssues({ kind, partNo, priority: value('Priority'), quantity, ...texts }, model, DESIGN_TEXT.map((field) => field.key))) {
+      // A combined cell already refused gets no second message about the name it holds.
+      if (split?.issue && found.key === 'partName') continue
       issue(DESIGN_TEXT.find((field) => field.key === found.key)!.label, found.message)
     }
     const priorityText = value('Priority')
@@ -189,13 +221,13 @@ export async function parseWorkbook(buffer: Buffer, filename: string, kind: Kind
     }
     rows.push({ row, part })
   }
-  if (!rows.length) issues.push({ row: 2, column: 'Part no.', message: 'Workbook contains no parts.' })
+  if (!rows.length) issues.push({ row: 2, column: labels[0], message: 'Workbook contains no parts.' })
   // A workbook made for another model fails on every row; say so once instead.
-  const models = new Set(rows.map(({ part }) => /^(\d{4})-\d{3}-\d{3}$/.exec(part.partNo)?.[1]))
+  const models = new Set(rows.map(({ part }) => PART_NUMBER.exec(part.partNo)?.[0].slice(0, 4)))
   const [listed] = models
   if (models.size === 1 && listed && listed !== model) throw new DomainError('invalid', `This workbook lists parts for model ${listed}, but model ${model} is selected. Choose model ${listed} in the picker, then upload it again.`)
   issues.push(...attachPictures(book, rows))
-  return { rows, issues, sha256: sha256(buffer) }
+  return { rows, issues, sha256: sha256(buffer), partNoColumn: labels[0] }
 }
 
 /** Gives each part row the picture anchored in it; a row without one keeps its current preview. */

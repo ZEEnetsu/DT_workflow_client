@@ -19,6 +19,7 @@ import { sampleWorkbook } from '../application/sample-workbooks.js'
 import { readState, saveParts, validatePart, withLockedState, type AttachmentRecord, type DesignPart, type PartRecord, type WorkflowState } from '../application/state.js'
 import { isPublished, onBoard } from '../application/order-status.js'
 import { imageType } from '../application/workbook-pictures.js'
+import { attachmentFor } from '../application/attachment-access.js'
 import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
@@ -62,7 +63,6 @@ const attachmentQuery = z.object({
 }).strict()
 const importPreviewQuery = z.object({ kind: z.enum(['MFG', 'STD'], 'Choose MFG or STD.') }).strict()
 const importCommitPayload = z.object({ reason: z.string('Reason must be text.').max(2000, 'Reason can be at most 500 characters.').default('') }).strict()
-const fileOf = (part: PartRecord, id: string) => [part.drawing, part.step, part.dxf, part.preview].find((file) => file?.id === id)
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 /** History shows file names for file fields rather than stored attachment records. */
 const historyValue = (field: string, value: unknown) => ['drawing', 'step', 'dxf', 'preview'].includes(field) ? (value as AttachmentRecord | undefined)?.name ?? null : value
@@ -193,14 +193,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
   app.get('/attachments/:id', { preHandler: requirePermission('drawings:read') }, async (request, reply) => {
     const { id } = request.params as { id: string }
     const { state } = await readState(pool)
-    // The same file sits on the model's part and on every order's copy; any holder the user may see grants it.
     const auth = requireAuth(request)
-    const designer = auth.permissions.includes('parts.design:write')
-    const holders = [...state.parts, ...(designer ? (state.designParts ?? []).map(asPart) : [])].filter((item) => fileOf(item, id))
-    if (!holders.length) throw new DomainError('not_found', 'Attachment not found.')
-    const part = designer ? holders[0] : holders.find((item) => item.kind === 'MFG' && item.drawing)
-    if (!part) throw new DomainError('forbidden', 'Attachment is not available.')
-    const file = fileOf(part, id)!
+    const { part, file } = attachmentFor(state, auth.permissions, id)
     if ((file === part.drawing || file.type === 'PDF') && !auth.permissions.includes('drawings:download')) throw new DomainError('forbidden', 'Original PDF downloads are restricted to Designer. Use the drawing viewer.')
     const buffer = await getPrivate(`attachments/${id}`)
     reply.header('Cache-Control', 'private, no-store')
@@ -317,12 +311,12 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     for (const { row, part } of parsed.rows) {
       const conflict = conflicts.get(part)
       // A row whose part number is already refused gets no second, confusing assembly message.
-      if (conflict && !parsed.issues.some((issue) => issue.row === row && issue.column === 'Part no.')) issues.push({ row, column: conflict.key === 'assemblyName' ? 'Assembly name' : 'Part no.', message: conflict.message })
+      if (conflict && !parsed.issues.some((issue) => issue.row === row && issue.column === parsed.partNoColumn)) issues.push({ row, column: conflict.key === 'assemblyName' ? 'Assembly name' : parsed.partNoColumn, message: conflict.message })
     }
     const matches = parsed.rows.map(({ part }) => existing.find((item) => item.partNo === part.partNo))
     const preview = parsed.rows.map(({ row, part, picture }, index) => {
       const match = matches[index]
-      if (match && match.kind !== kind) issues.push({ row, column: 'Part no.', message: 'This number belongs to the other list.' })
+      if (match && match.kind !== kind) issues.push({ row, column: parsed.partNoColumn, message: 'This number belongs to the other list.' })
       const fields = ['partName', 'assemblyName', 'priority', 'quantity', 'material', 'hardening', 'surfaceTreatment', 'drawnBy'] as const
       const changes: { field: string; before: unknown; after: unknown }[] = match ? fields.filter((field) => part[field] !== match[field]).map((field) => ({ field, before: match[field], after: part[field] })) : []
       if (match && picture && picture.sha256 !== match.preview?.sha256) changes.push({ field: 'preview', before: match.preview?.name ?? '', after: `${part.partNo}.${picture.ext}` })

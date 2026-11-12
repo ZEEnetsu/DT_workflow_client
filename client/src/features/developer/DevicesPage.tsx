@@ -58,6 +58,7 @@ export function DevicesPage() {
       <ListHeader
         title="Devices"
         count={data?.devices.length ?? 0}
+        download={{ name: `Devices ${tab}` }}
         actions={tab === 'seen' && counts.seen > 0 ? <button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setBulk(true) }}><CheckCheck size={16} />Approve as seen</button> : undefined}
         tabs={<div className={tw('segmented')} role="tablist" aria-label="Device status">{TABS.map((item) => <button key={item.key} type="button" role="tab" aria-selected={tab === item.key} onClick={() => setParams({ tab: item.key }, { replace: true })}>{item.label} <span>{counts[item.key]}</span></button>)}</div>}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search name, code, IP or account" />}
@@ -69,7 +70,7 @@ export function DevicesPage() {
           <th>{tab === 'changed' ? 'What changed' : 'Browser'}</th>
           <th>IP</th>
           <th>{tab === 'pending' ? 'Requested' : tab === 'revoked' ? 'Revoked' : 'Last seen'}</th>
-          <th className={tw('action-col')}>Open</th>
+          <th className={tw('action-col')} data-export="skip">Open</th>
         </tr></thead>
         <tbody>{rows.map((device) => <tr key={device.id} className="cursor-pointer" onClick={() => setOpenId(device.id)}>
           <td className={tw('sticky-col sticky-body')}>

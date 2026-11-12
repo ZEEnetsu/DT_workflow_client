@@ -56,6 +56,22 @@ function importPool() {
 }
 
 describe('HTTP workbook preview and commit', () => {
+  it('stores a SolidWorks list (number and name in one cell) as separate part number and name', async () => {
+    const database = importPool()
+    const { app } = await testApp({ pool: database.pool })
+    const designer = await signIn(app, 'designer')
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['DOCUMENT PREVIEW', 'Part Name', 'Assembly Name', 'Priority', 'Quantity', 'MATERIAL', 'Hardening', 'Surface Treatment', 'Drawn by'],
+      ['', '5069-001-001 BASE \nPLATE', 'Main frame', 'HIGH', 2, 'EN8', 'N/A', 'N/A', 'MOHIT'],
+    ]), 'MFG')
+    const upload = await multipart({}, [{ field: 'file', name: '5069 MFG LIST.xlsx', content: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer }])
+    const preview = await app.inject({ method: 'POST', url: '/api/models/5069/imports/preview?kind=MFG', headers: { ...designer, ...upload.headers }, payload: upload.payload })
+    expect(preview.json()).toMatchObject({ issues: [], preview: [{ row: 2, partNo: '5069-001-001', action: 'add' }] })
+    expect((await app.inject({ method: 'POST', url: `/api/imports/${preview.json().id}/commit`, headers: designer, payload: {} })).statusCode).toBe(200)
+    expect(database.getState().parts).toEqual([expect.objectContaining({ partNo: '5069-001-001', partName: 'BASE PLATE', priority: 'High', drawnBy: 'MOHIT' })])
+  })
+
   it.each([['5069', 'MFG'], ['5069', 'STD'], ['5070', 'MFG'], ['5070', 'STD']] as const)('stores and commits %s %s rows as JSONB values', async (machineCode, kind) => {
     const database = importPool()
     const { app } = await testApp({ pool: database.pool })

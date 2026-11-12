@@ -56,6 +56,7 @@ export function SecurityLogPage() {
       <ListHeader
         title="Events"
         count={page?.total ?? 0}
+        download={{ name: 'Security log' }}
         tabs={<div className={tw('segmented')} role="tablist" aria-label="Event kind">{GROUPS.map((item) => <button key={item.key} type="button" role="tab" aria-selected={group === item.key} onClick={() => pick(() => setGroup(item.key))}>{item.label}</button>)}</div>}
         search={<select className={`${tw('field-control')} max-w-72`} aria-label="Account" value={userId} onChange={(event) => pick(() => setUserId(event.target.value))}>
           <option value="">All accounts</option>

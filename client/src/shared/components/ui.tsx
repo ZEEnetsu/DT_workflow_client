@@ -204,7 +204,7 @@ export function AttachmentButton({ attachment, label }: { attachment?: Attachmen
       setPreviewUrl(url)
     } catch (error) { window.alert(error instanceof Error ? error.message : 'Unable to open this file.') }
     finally { setLoading(false) }
-  }} title={attachment.name}>
+  }} title={attachment.name} data-export-value={attachment.name}>
     {attachment.type === 'PDF' ? <FileText size={15} /> : <Paperclip size={15} />}
     {label ?? (attachment.type === 'PDF' ? 'View PDF' : `${attachment.type} file`)}
   </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} binary={binary} onClose={() => setPreviewUrl(null)} />}</>
@@ -235,7 +235,7 @@ export function PartPreview({ part, pending, downloadable = true }: { part: Pick
   if (!attachment || !src || failed === src) return <span className={tw("muted-cell")} title={failed === src ? 'Preview could not be loaded' : undefined}>—</span>
   return <>
     <button className={tw("part-preview")} type="button" title={`${attachment.name} · click to enlarge`} aria-label={`Enlarge preview of ${part.partNo}`} onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClick={() => setOpen(true)}>
-      <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} />
+      <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} data-export-picture={pending ? undefined : attachment.id} />
     </button>
     {open && <FilePreviewDialog attachment={attachment} url={src} downloadable={downloadable} onClose={() => setOpen(false)} />}
   </>
