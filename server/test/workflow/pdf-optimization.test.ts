@@ -67,6 +67,30 @@ function qpdfTransform(input: Buffer, args: string[]): Buffer {
   return result.stdout
 }
 
+const qpdfCheckHelper = String.raw`
+let logs=[];console.log=()=>{};console.error=(...v)=>{logs.push(v.join(' '))};
+const {default:create}=await import('@neslinesli93/qpdf-wasm');
+const q=await create({noInitialRun:true});
+const chunks=[];for await(const c of process.stdin)chunks.push(c);
+q.FS.writeFile('/in.pdf',Buffer.concat(chunks));
+const code=q.callMain(['/in.pdf','--suppress-recovery','--check']);
+process.stdout.write(JSON.stringify({code,warnings:logs}));`
+
+function qpdfCheck(input: Buffer): { code: number; warnings: string[] } {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', qpdfCheckHelper], { input, windowsHide: true, timeout: 12_000 })
+  return JSON.parse(result.stdout.toString())
+}
+
+/** Like SolidWorks exports: a valid linearized file whose Fast Web View hint table is wrong. */
+function brokenFastWebView(source: Buffer): Buffer {
+  const linear = qpdfTransform(source, ['--linearize', '--stream-data=uncompress'])
+  const [, offset] = /\/H \[ (\d+) \d+ \]/.exec(linear.toString('latin1'))!
+  const hint = linear.indexOf('stream\n', Number(offset)) + 'stream\n'.length
+  // The page offset hint table starts with the least object count per page (4 bytes, big-endian).
+  const broken = Buffer.from(linear); broken[hint + 3] ^= 1
+  return broken
+}
+
 async function snapshots(data: Buffer) {
   const library = await PDFiumLibrary.init(), document = await library.loadDocument(data)
   try {
@@ -80,13 +104,13 @@ async function snapshots(data: Buffer) {
   } finally { document.destroy(); library.destroy() }
 }
 
-function simulatedWorker(validated: boolean, action: 'timeout' | 'failure' | 'overflow' | 'larger') {
+function simulatedWorker(validated: boolean, action: 'timeout' | 'failure' | 'overflow' | 'larger', rewritten = false) {
   spawnWorker.mockImplementationOnce(() => {
     const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill: vi.fn() })
     child.stdin.resume()
     child.kill.mockImplementation(() => { child.emit('close', null); return true })
     child.stdin.on('finish', () => queueMicrotask(() => {
-      if (validated) child.emit('message', { validated: true })
+      if (validated) child.emit('message', { validated: true, rewritten, note: rewritten ? 'hint table' : '' })
       if (action === 'failure') { child.stdout.write('%PDF-partial'); child.emit('close', 2) }
       if (action === 'overflow') child.stdout.write(Buffer.alloc(1024 * 1024 + 1))
       if (action === 'larger') { child.stdout.write(Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(128 * 1024)])); child.emit('close', 0) }
@@ -154,6 +178,40 @@ describe('lossless drawing preparation', () => {
   it('rejects damaged xrefs instead of treating a renderer repair as a valid source', async () => {
     const source = Buffer.from(precisionDrawing().toString('latin1').replace(/startxref\n\d+/, 'startxref\n0'), 'latin1')
     await expect(preparePdf(source)).rejects.toMatchObject({ code: 'invalid' })
+  })
+
+  it('drops a wrong Fast Web View hint table (SolidWorks exports) without changing the drawing', async () => {
+    const plain = precisionDrawing(), broken = brokenFastWebView(plain)
+    const before = qpdfCheck(broken)
+    expect(before.code).toBe(3)
+    expect(before.warnings.join('\n')).toMatch(/hint table/)
+    const result = await preparePdf(broken)
+    expect(result.originalBytes).toBe(broken.length)
+    expect(result.data.toString('latin1')).not.toContain('/Linearized')
+    expect(qpdfCheck(result.data)).toEqual({ code: 0, warnings: [] })
+    const original = await snapshots(broken), stored = await snapshots(result.data)
+    expect(stored).toHaveLength(original.length)
+    for (const [n, page] of stored.entries()) {
+      const { data: pixels, ...details } = page, { data: originalPixels, ...originalDetails } = original[n]
+      expect(details).toEqual(originalDetails)
+      expect(pixels.equals(originalPixels)).toBe(true)
+    }
+  })
+
+  it('keeps rejecting signed files whose hint table is wrong, because a rewrite breaks the signature', async () => {
+    await expect(preparePdf(brokenFastWebView(precisionDrawing(true)))).rejects.toMatchObject({ code: 'invalid' })
+  })
+
+  it('never stores the original of a rewritten file when the worker fails or times out', async () => {
+    const source = precisionDrawing()
+    simulatedWorker(true, 'failure', true)
+    await expect(preparePdf(source)).rejects.toMatchObject({ code: 'unavailable' })
+    vi.useFakeTimers()
+    simulatedWorker(true, 'timeout', true)
+    const pending = preparePdf(source)
+    const outcome = expect(pending).rejects.toMatchObject({ code: 'unavailable' })
+    await vi.advanceTimersByTimeAsync(12_000)
+    await outcome
   })
 
   it('rejects corrupt compressed streams before small-file or signature bypasses can accept them', async () => {
