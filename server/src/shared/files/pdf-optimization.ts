@@ -18,7 +18,7 @@ export interface PreparedPdf {
 // also see dictionaries in compressed object streams. If those hooks change, keep the original.
 const worker = String.raw`
 import {createHash} from 'node:crypto';
-const chunks=[];let size=0,validated=false;
+const chunks=[];let size=0,validated=false,stage='unavailable',note='';
 process.stdin.on('data',c=>{size+=c.length;if(size>${MAX_PDF_BYTES})process.exit(2);chunks.push(c)});
 process.stdin.on('end',async()=>{
  const input=Buffer.concat(chunks);let library,doc;
@@ -27,18 +27,21 @@ process.stdin.on('end',async()=>{
  try {
   // This pinned build binds console directly. Never allow diagnostics into binary stdout.
   console.log=(...v)=>{logBytes+=v.join(' ').length;if(logBytes>65536)throw Error('log limit')};
-  console.error=(...v)=>{warnings++;logBytes+=v.join(' ').length;if(logBytes>65536)throw Error('log limit')};
+  console.error=(...v)=>{warnings++;const line=v.join(' ');if(!note)note=line.slice(0,300);logBytes+=line.length;if(logBytes>65536)throw Error('log limit')};
   const {default:createModule}=await import('@neslinesli93/qpdf-wasm');
   const qpdf=await createModule({noInitialRun:true});
   const run=(args)=>{const before=warnings,code=qpdf.callMain(args);if(code!==0||warnings!==before)throw Error('qpdf warning/error')};
+  stage='damaged';
   qpdf.FS.writeFile('/input.pdf',input);
   // PDFium can repair a malformed file or ignore corrupt streams. Check every source stream
   // strictly before allowing any original-file fallback, including small and signed PDFs.
   run(['/input.pdf','--suppress-recovery','--check']);
   const {PDFiumLibrary}=await import('@hyzyla/pdfium');
-  library=await PDFiumLibrary.init();doc=await library.loadDocument(input);
+  stage='unavailable';library=await PDFiumLibrary.init();
+  stage='damaged';doc=await library.loadDocument(input);
   const count=doc.getPageCount();
-  if(!Number.isInteger(count)||count<1||count>${MAX_PDF_PAGES})throw Error('pages');
+  if(!Number.isInteger(count)||count<1||count>${MAX_PDF_PAGES}){stage='pages';note=String(count);throw Error('pages')}
+  stage='page';
   const native=doc.module;
   const rotationAvailable=typeof native?._FPDFPage_GetRotation==='function';
   const signatureAvailable=typeof native?._FPDF_GetSignatureCount==='function';
@@ -141,9 +144,42 @@ process.stdin.on('end',async()=>{
   // Every page is checked, including tiny text, annotations, geometry, and page rotation.
   if(await snapshot(input)!==await snapshot(output))throw Error('drawing changed');
   process.stdout.write(output);
- }catch{if(validated)original();else process.exitCode=2}
+ }catch(e){
+  if(validated)original();
+  else{
+   process.exitCode=2;
+   // Encryption metadata is never compressed (trailer or xref-stream dictionary).
+   if(stage==='damaged'&&/\/Encrypt\b/.test(input.toString('latin1')))stage='encrypted';
+   if(!note)note=String(e?.message||e).slice(0,300);
+   process.stderr.write(JSON.stringify({stage,note}));
+  }
+ }
  finally{console.log=previousLog;console.error=previousError;doc?.destroy();library?.destroy();if(process.connected)process.disconnect()}
 });`
+
+interface Diagnostics { stage: string; note: string }
+
+function parseDiagnostics(text: string): Diagnostics {
+  try {
+    const value = JSON.parse(text) as Partial<Diagnostics>
+    return { stage: String(value.stage ?? 'unknown'), note: String(value.note ?? '') }
+  } catch { return { stage: 'unknown', note: text.slice(0, 300) } }
+}
+
+/** Says which check failed, so a file that cannot leave its source machine can still be diagnosed. */
+function rejection({ stage, note }: Diagnostics, bytes: number): DomainError {
+  console.warn(`[pdf-upload] rejected: stage=${stage} bytes=${bytes} note=${JSON.stringify(note)}`)
+  const resave = 'Open it, choose Print → Save as PDF (or Microsoft Print to PDF), and upload the new copy.'
+  switch (stage) {
+    case 'encrypted': return new DomainError('invalid', `This PDF is password- or rights-protected, so it cannot be checked or previewed. ${resave} If printing is blocked too, ask for an unprotected export.`)
+    case 'damaged': return new DomainError('invalid', `This PDF has internal structure errors that other viewers silently repair. ${resave}`)
+    case 'pages': return new DomainError('invalid', `This PDF has ${note} pages; the limit is ${MAX_PDF_PAGES}. Upload only the drawing pages.`)
+    case 'page': return new DomainError('invalid', `This PDF has a page with an invalid size or rotation. ${resave}`)
+    case 'timeout': return new DomainError('unavailable', 'Checking this PDF took too long. Please try again; if it keeps failing, upload a simpler copy.')
+    case 'unavailable': return new DomainError('unavailable', 'PDF validation is unavailable on the server. Please contact the administrator.')
+    default: return new DomainError('invalid', 'Upload a valid, unencrypted PDF with at most 40 pages and a maximum size of 1 MiB.')
+  }
+}
 
 function runWorker(data: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -152,11 +188,13 @@ function runWorker(data: Buffer): Promise<Buffer> {
     ], {
       cwd: fileURLToPath(new URL('../../../', import.meta.url)),
       windowsHide: true,
-      stdio: ['pipe', 'pipe', 'ignore', 'ipc'],
+      stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
       env: { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '' },
     })
     let validated = false; let stopped = false; let size = 0
     const output: Buffer[] = []
+    let diagnostics = ''
+    child.stderr?.on('data', (chunk: Buffer) => { if (diagnostics.length < 2048) diagnostics += chunk.toString('utf8') })
     const timer = setTimeout(() => { stopped = true; child.kill() }, TIMEOUT_MS)
     child.on('message', (message) => {
       if (message && typeof message === 'object' && 'validated' in message && message.validated === true) validated = true
@@ -174,7 +212,7 @@ function runWorker(data: Buffer): Promise<Buffer> {
     child.on('close', (code) => {
       clearTimeout(timer)
       if (!validated) {
-        reject(new DomainError('invalid', 'Upload a valid, unencrypted PDF with at most 40 pages and a maximum size of 1 MiB.'))
+        reject(rejection(stopped ? { stage: 'timeout', note: '' } : parseDiagnostics(diagnostics), data.length))
         return
       }
       const result = Buffer.concat(output)
