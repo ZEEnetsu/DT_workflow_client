@@ -105,4 +105,45 @@ describe('user rules', () => {
     expect(user.pullEvents().map((event) => event.type)).toEqual(['UserCreated', 'UserRolesChanged', 'UserStatusChanged'])
     expect(user.pullEvents()).toEqual([])
   })
+
+  it('normalizes profile changes, audits the old login ID and skips an unchanged profile', () => {
+    const user = newUser()
+    user.pullEvents()
+    user.setProfile({ loginId: '  RAHUL.Mehta ', displayName: ' Rahul   Kumar ' }, at(1))
+    expect(user.toProps()).toMatchObject({ loginId: 'rahul.mehta', displayName: 'Rahul Kumar', updatedAt: at(1) })
+    expect(user.pullEvents()).toEqual([{
+      type: 'UserProfileChanged', userId: 'u1', loginId: 'ppc', at: at(1),
+      detail: { from: { loginId: 'ppc', displayName: 'Rahul Mehta' }, to: { loginId: 'rahul.mehta', displayName: 'Rahul Kumar' } },
+    }])
+    user.setProfile({ loginId: ' RAHUL.MEHTA ', displayName: 'Rahul  Kumar' }, at(2))
+    expect(user.pullEvents()).toEqual([])
+    expect(user.toProps().updatedAt).toEqual(at(1))
+    expect(() => user.setProfile({ loginId: 'invalid id', displayName: 'Name' }, at(3))).toThrow(/Login ID/)
+    expect(() => user.setProfile({ loginId: 'valid-id', displayName: '   ' }, at(3))).toThrow(/Name/)
+    expect(user.loginId).toBe('rahul.mehta')
+  })
+
+  it('unlocks a reset without requiring a change and retains the existing password-change defaults', () => {
+    const user = newUser()
+    for (let i = 0; i < 5; i++) user.recordFailedLogin(at(1))
+    user.pullEvents()
+    user.changePassword('permanent-hash', at(2), { reset: true, mustChange: false })
+    expect(user.toProps()).toMatchObject({ passwordHash: 'permanent-hash', mustChangePassword: false, lockedUntil: null, failedAttempts: 0 })
+    expect(user.pullEvents()[0]).toMatchObject({ type: 'PasswordChanged', detail: { reset: true, mustChange: false } })
+    user.changePassword('temporary-hash', at(3), { reset: true })
+    expect(user.toProps().mustChangePassword).toBe(true)
+    user.changePassword('own-hash', at(4))
+    expect(user.toProps().mustChangePassword).toBe(false)
+  })
+
+  it('returns the deletion event without changing account state', () => {
+    const user = newUser()
+    user.pullEvents()
+    const before = user.toProps()
+    expect(user.deleted(at(1))).toEqual([{
+      type: 'UserDeleted', userId: 'u1', loginId: 'ppc', at: at(1), detail: { displayName: 'Rahul Mehta', roles: ['ppc'], email: null },
+    }])
+    expect(user.toProps()).toEqual(before)
+    expect(user.pullEvents()).toEqual([])
+  })
 })

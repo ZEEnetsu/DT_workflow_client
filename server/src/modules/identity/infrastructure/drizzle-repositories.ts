@@ -38,6 +38,12 @@ export class DrizzleUserRepository implements UserRepository {
     })
   }
 
+  async delete(id: string) {
+    // Foreign keys cascade to roles, sessions, device links, sightings, password history and notification reads;
+    // auth_events, devices and settings keep their rows with the reference set to null.
+    await this.db.delete(users).where(eq(users.id, id))
+  }
+
   async countActiveDevelopers() {
     const [result] = await this.db
       .select({ count: sql<number>`count(distinct ${users.id})::int` })

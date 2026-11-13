@@ -155,6 +155,8 @@ For native/SPanel use the same compiled CLI with `node --env-file=.env`, from `s
 
 ## Developer panel and device lock
 
+The Accounts page can rename a business account's display name and login ID; changing the login ID signs it out everywhere, so give the holder the new ID. To permanently delete an account, disable it first, then type its login ID in the delete confirmation. Its sessions, device links and password history are removed, while business history and the security log remain. Creating an account and resetting its password both default to requiring a new password at the next sign-in; untick that option to let the holder keep the password provided. Developer accounts remain managed through SSH only for these account changes.
+
 Every account, the Director's and the Developer's included, can be limited to the browsers ("devices") the Developer approved. A browser can't read a PC's MAC address, so a device is one browser profile on one PC: a fingerprint of the machine plus a key the browser can't export. Chrome and Edge on the same PC are two devices; clearing site data or a private window means approving it again.
 
 Going live (migration 0005 runs with the normal `start-workflow.sh`; existing `admin` accounts become `developer` accounts and the lock starts in **Watch**):

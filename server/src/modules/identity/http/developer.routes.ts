@@ -5,7 +5,7 @@ import { DEVICE_NAME_MAX } from '../domain/device.js'
 import { IDENTITY_EVENT_TYPES } from '../domain/events.js'
 import { SECURITY_MODES } from '../domain/security-settings.js'
 import { requestInfo, requireAuth, requirePermission } from './auth-plugin.js'
-import { emailInput, errorSchema, roleMatrixSchema, roleSchema, userSummarySchema } from './schemas.js'
+import { emailInput, errorSchema, noContent, roleMatrixSchema, roleSchema, userSummarySchema } from './schemas.js'
 
 const idParams = z.object({ id: z.uuid() })
 const failures = { 401: errorSchema, 403: errorSchema }
@@ -72,11 +72,30 @@ export const developerRoutes: FastifyPluginAsyncZod<{ identity: IdentityService 
     preHandler: requirePermission('users:manage'),
     schema: {
       tags: ['developer'],
-      summary: 'Create a business account; it chooses its own password at first sign-in',
-      body: z.object({ loginId: z.string().min(1).max(64), displayName: z.string().min(1).max(80), email: emailInput.optional(), roles: z.array(roleSchema).min(1), password: z.string().max(256).optional() }),
+      summary: 'Create a business account; it chooses its own password at first sign-in unless mustChangePassword is false',
+      body: z.object({
+        loginId: z.string().min(1).max(64), displayName: z.string().min(1).max(80), email: emailInput.optional(), roles: z.array(roleSchema).min(1), password: z.string().max(256).optional(),
+        mustChangePassword: z.boolean().optional(),
+      }),
       response: { 201: userSummarySchema, ...changeFailures },
     },
   }, async (request, reply) => reply.status(201).send(await identity.createUser(request.body, requestInfo(request), source(request))))
+
+  app.put('/users/:id/profile', {
+    preHandler: requirePermission('users:manage'),
+    schema: {
+      tags: ['developer'], summary: 'Rename a business account; a new login ID signs it out everywhere', params: idParams,
+      body: z.object({ loginId: z.string().min(1).max(64), displayName: z.string().min(1).max(80) }), response: { 200: userSummarySchema, ...changeFailures },
+    },
+  }, async (request) => identity.setProfile(request.params.id, request.body, requestInfo(request), source(request)))
+
+  app.delete('/users/:id', {
+    preHandler: requirePermission('users:manage'),
+    schema: { tags: ['developer'], summary: 'Permanently delete a disabled business account', params: idParams, response: { 204: noContent, ...changeFailures } },
+  }, async (request, reply) => {
+    await identity.deleteUser(request.params.id, requestInfo(request), source(request))
+    return reply.status(204).send(null)
+  })
 
   app.put('/users/:id/roles', {
     preHandler: requirePermission('users:manage'),
@@ -86,11 +105,11 @@ export const developerRoutes: FastifyPluginAsyncZod<{ identity: IdentityService 
   app.post('/users/:id/reset-password', {
     preHandler: requirePermission('users:manage'),
     schema: {
-      tags: ['developer'], summary: 'Reset a password (to the shared default when none is given), unlock, sign out; the next sign-in must choose a new one', params: idParams,
-      body: z.object({ password: z.string().max(256).optional() }).nullish(),
+      tags: ['developer'], summary: 'Set a password (the shared default when none is given), unlock, sign out; the next sign-in must choose a new one unless mustChangePassword is false', params: idParams,
+      body: z.object({ password: z.string().max(256).optional(), mustChangePassword: z.boolean().optional() }).nullish(),
       response: { 200: userSummarySchema, ...changeFailures },
     },
-  }, async (request) => identity.resetPassword(request.params.id, request.body?.password, requestInfo(request), source(request)))
+  }, async (request) => identity.resetPassword(request.params.id, request.body?.password, requestInfo(request), source(request), request.body?.mustChangePassword ?? true))
 
   app.put('/users/:id/email', {
     preHandler: requirePermission('users:manage'),

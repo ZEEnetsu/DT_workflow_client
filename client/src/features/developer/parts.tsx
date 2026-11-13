@@ -97,6 +97,8 @@ export const EVENT_LABEL: Record<string, { label: string; tone: 'neutral' | 'blu
   LoggedOut: { label: 'Signed out', tone: 'neutral' },
   SessionEnded: { label: 'Session ended', tone: 'neutral' },
   UserCreated: { label: 'Account created', tone: 'blue' },
+  UserProfileChanged: { label: 'Profile changed', tone: 'blue' },
+  UserDeleted: { label: 'Account deleted', tone: 'red' },
   UserRolesChanged: { label: 'Roles changed', tone: 'blue' },
   PasswordChanged: { label: 'Password changed', tone: 'blue' },
   PasswordChangeRequired: { label: 'Must change password', tone: 'amber' },
@@ -124,7 +126,13 @@ export function eventSummary(row: LogRow): string {
     case 'AccountLocked': return detail.until ? `Until ${new Date(String(detail.until)).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })} IST` : ''
     case 'UserRolesChanged': return `${list(detail.from)} → ${list(detail.to)}`
     case 'UserCreated': return list(detail.roles)
-    case 'PasswordChanged': return detail.reset ? 'Reset; must choose a new one' : 'By the account'
+    case 'UserProfileChanged': {
+      const from = (detail.from ?? {}) as { loginId?: string; displayName?: string }
+      const to = (detail.to ?? {}) as { loginId?: string; displayName?: string }
+      return [from.loginId !== to.loginId ? `${from.loginId ?? '—'} → ${to.loginId ?? '—'}` : '', from.displayName !== to.displayName ? `Name: ${from.displayName ?? '—'} → ${to.displayName ?? '—'}` : ''].filter(Boolean).join(' · ')
+    }
+    case 'UserDeleted': return [detail.displayName, roleList(Array.isArray(detail.roles) ? detail.roles : [])].filter(Boolean).join(' · ')
+    case 'PasswordChanged': return detail.reset ? detail.mustChange === false ? 'Reset; password can be kept' : 'Reset; must choose a new one' : 'By the account'
     case 'UserStatusChanged': return String(detail.status ?? '')
     case 'EmailChanged': return String(detail.email ?? 'cleared')
     case 'AccountRulesChanged': {

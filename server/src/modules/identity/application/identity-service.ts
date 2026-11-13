@@ -328,15 +328,18 @@ export class IdentityService {
     return ROLES.map((role) => ({ role, label: ROLE_LABELS[role], permissions: [...ROLE_PERMISSIONS[role]] }))
   }
 
-  /** The panel's new accounts choose their own password at first sign-in; the command line's keep the one given. */
-  async createUser(input: { loginId: string; displayName: string; email?: string; roles: string[]; password?: string }, request: RequestInfo = {}, source: ChangeSource = {}) {
+  /**
+   * The panel's new accounts choose their own password at first sign-in unless the Developer unticks it
+   * (`mustChangePassword: false`); the command line's keep the one given.
+   */
+  async createUser(input: { loginId: string; displayName: string; email?: string; roles: string[]; password?: string; mustChangePassword?: boolean }, request: RequestInfo = {}, source: ChangeSource = {}) {
     if (input.roles.includes('developer') && !source.cli) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
     const password = await this.passwordOrDefault(input.password)
     const loginId = normalizeLoginId(input.loginId)
     if (await this.deps.users.findByLoginId(loginId)) throw new DomainError('conflict', `Login ID "${loginId}" is already taken.`)
     const user = User.create({
       id: this.newId(), loginId, displayName: input.displayName, email: input.email, roles: input.roles, passwordHash: await this.deps.hasher.hash(password),
-      now: this.deps.clock.now(), mustChangePassword: !source.cli,
+      now: this.deps.clock.now(), mustChangePassword: input.mustChangePassword ?? !source.cli,
     })
     await this.persist(user, this.context(request, source))
     return this.summary(user)
@@ -351,17 +354,50 @@ export class IdentityService {
     return this.summary(user)
   }
 
-  /** Sets a new password (the shared default when none is given), unlocks the account, signs it out everywhere and makes the next sign-in choose a new one. */
-  async resetPassword(userId: string, password: string | undefined, request: RequestInfo = {}, source: ChangeSource = {}) {
+  /**
+   * Sets a new password (the shared default when none is given), unlocks the account and signs it out everywhere.
+   * The next sign-in must choose a new one unless `mustChange` is false.
+   */
+  async resetPassword(userId: string, password: string | undefined, request: RequestInfo = {}, source: ChangeSource = {}, mustChange = true) {
     const user = await this.requireUser(userId)
     if (user.hasRole('developer') && !source.cli) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
     const now = this.deps.clock.now()
     const hash = await this.deps.hasher.hash(await this.passwordOrDefault(password))
     await this.deps.passwordHistory.add(user.id, user.passwordHash, now)
-    user.changePassword(hash, now, true)
+    user.changePassword(hash, now, { reset: true, mustChange })
     await this.persist(user, this.context(request, source))
     await this.deps.sessions.deleteForUser(user.id)
     return this.summary(user)
+  }
+
+  /** Renames a business account. A new login ID signs it out everywhere, so it signs in again under the new one. */
+  async setProfile(userId: string, input: { loginId: string; displayName: string }, request: RequestInfo = {}, source: ChangeSource = {}) {
+    const user = await this.requireUser(userId)
+    if (user.hasRole('developer') && !source.cli) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
+    const loginId = normalizeLoginId(input.loginId)
+    const renamed = loginId !== user.loginId
+    if (renamed) {
+      const holder = await this.deps.users.findByLoginId(loginId)
+      if (holder && holder.id !== user.id) throw new DomainError('conflict', `Login ID "${loginId}" is already taken.`)
+    }
+    user.setProfile({ loginId, displayName: input.displayName }, this.deps.clock.now())
+    await this.persist(user, this.context(request, source))
+    if (renamed) await this.deps.sessions.deleteForUser(user.id)
+    return this.summary(user)
+  }
+
+  /**
+   * Permanently removes a disabled business account with its sessions, device links and password history.
+   * Business history keeps the name it was saved with; the security log keeps the login ID and a UserDeleted record.
+   */
+  async deleteUser(userId: string, request: RequestInfo = {}, source: ChangeSource = {}) {
+    const user = await this.requireUser(userId)
+    if (user.hasRole('developer') && !source.cli) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
+    if (source.actor?.userId === user.id) throw new DomainError('conflict', "You can't delete your own account.")
+    if (user.status !== 'disabled') throw new DomainError('conflict', 'Disable the account before deleting it.')
+    await this.deps.events.record(user.deleted(this.deps.clock.now()), this.context(request, source))
+    await this.deps.sessions.deleteForUser(user.id)
+    await this.deps.users.delete(user.id)
   }
 
   async setEmail(userId: string, email: string, request: RequestInfo = {}, source: ChangeSource = {}) {

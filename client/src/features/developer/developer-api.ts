@@ -88,10 +88,12 @@ export const signOutDevice = (id: string) => call<{ sessionsEnded: number }>(`/d
 export const saveMatrix = (changes: { deviceId: string; userId: string; assigned: boolean }[]) => call<Overview>('/matrix', 'PUT', { changes })
 
 export const loadAccounts = () => call<Account[]>('/users')
-export const createAccount = (input: { loginId: string; displayName: string; email: string; roles: Role[]; password: string }) =>
+export const createAccount = (input: { loginId: string; displayName: string; email: string; roles: Role[]; password: string; mustChangePassword?: boolean }) =>
   call<Account>('/users', 'POST', { ...input, email: input.email.trim(), password: input.password || undefined })
 export const setRoles = (id: string, roles: Role[]) => call<Account>(`/users/${id}/roles`, 'PUT', { roles })
-export const resetPassword = (id: string, password: string) => call<Account>(`/users/${id}/reset-password`, 'POST', password ? { password } : {})
+export const setProfile = (id: string, profile: { loginId: string; displayName: string }) => call<Account>(`/users/${id}/profile`, 'PUT', profile)
+export const deleteAccount = (id: string) => call<void>(`/users/${id}`, 'DELETE')
+export const resetPassword = (id: string, password: string, mustChangePassword = true) => call<Account>(`/users/${id}/reset-password`, 'POST', { password: password || undefined, mustChangePassword })
 export const setEmail = (id: string, email: string) => call<Account>(`/users/${id}/email`, 'PUT', { email: email.trim() })
 export const setStatus = (id: string, status: 'active' | 'disabled') => call<Account>(`/users/${id}/status`, 'PUT', { status })
 export const setUserDevices = (id: string, deviceIds: string[]) => call<Account>(`/users/${id}/devices`, 'PUT', { deviceIds })

@@ -1,6 +1,10 @@
 /** Things that happened to an account or a device; each one is written to the auth_events audit log. */
 export const IDENTITY_EVENT_TYPES = [
   'UserCreated',
+  /** Login ID or display name changed by a Developer. */
+  'UserProfileChanged',
+  /** Written just before the account row is removed; its user_id then becomes null, login_id and detail stay. */
+  'UserDeleted',
   'UserRolesChanged',
   'PasswordChanged',
   'PasswordChangeRequired',

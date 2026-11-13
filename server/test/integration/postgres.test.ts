@@ -5,7 +5,7 @@
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDatabase } from '../../src/shared/infrastructure/db/client.js'
@@ -15,7 +15,8 @@ import { argon2Hasher } from '../../src/modules/identity/infrastructure/argon2-h
 import {
   DrizzleAuthEventLog, DrizzleDeviceRepository, DrizzlePasswordHistory, DrizzleSessionRepository, DrizzleSettingsRepository, DrizzleUserRepository,
 } from '../../src/modules/identity/infrastructure/drizzle-repositories.js'
-import { authEvents } from '../../src/modules/identity/infrastructure/schema.js'
+import { authEvents, devices as deviceRows } from '../../src/modules/identity/infrastructure/schema.js'
+import { notificationDigests, notificationReads, notifications } from '../../src/modules/notifications/infrastructure/schema.js'
 import { normalizeRequestCode } from '../../src/shared/domain/device-proof.js'
 import { TestBrowser } from '../support/device.js'
 
@@ -98,5 +99,38 @@ describe.skipIf(!safe)('identity on PostgreSQL', () => {
     await expect(identity.setStatus(developer.id, 'disabled', {}, { cli: true })).rejects.toThrow(/last active Developer/)
     const events = await database.db.select().from(authEvents)
     expect(events.map((event) => event.type)).toEqual(expect.arrayContaining(['UserCreated', 'LoginSucceeded', 'DeviceSeen', 'DeviceRequested', 'UserRolesChanged', 'PasswordChanged']))
+  })
+
+  it('cascades account deletion while preserving audit and notification history', async () => {
+    const user = await identity.createUser({ loginId: 'delete.test', displayName: 'Deleted Person', email: 'person@example.test', roles: ['quality'], mustChangePassword: false })
+    const pc = await TestBrowser.create()
+    const login = await identity.login(user.loginId, 'denso-dev-2026', {}, await pc.proof(identity, 'login'))
+    const deviceId = login.auth.deviceId!
+    const now = new Date()
+    await devices.changeAssignments({ add: [{ deviceId, userId: user.id }], remove: [] }, user.id, now)
+    await database.db.update(deviceRows).set({ approvedBy: user.id, revokedBy: user.id }).where(eq(deviceRows.id, deviceId))
+    await identity.resetPassword(user.id, 'delete-fixed-2026', {}, {}, false)
+    const notificationId = '00000000-0000-4000-8000-000000000099'
+    await database.db.insert(notifications).values({ id: notificationId, role: 'quality', kind: 'update', type: 'test', severity: 'info', title: 'Business history', body: 'Still retained', link: '/quality', createdAt: now })
+    await database.db.insert(notificationReads).values({ notificationId, userId: user.id, readAt: now })
+    await database.db.insert(notificationDigests).values({ userId: user.id, day: '2026-11-13', status: 'sent', sentAt: now })
+    await identity.setStatus(user.id, 'disabled')
+    // Reproduce a stale session to exercise the deletion cascade, not only disable's sign-out.
+    await sessions.create({ id: 'stale-delete-test', userId: user.id, createdAt: now, expiresAt: new Date(now.getTime() + 60_000), lastUsedAt: now, deviceId, deviceProvedAt: now, restricted: false, ip: null, userAgent: null })
+    await new DrizzleAuthEventLog(database.db).record([{ type: 'EmailChanged', loginId: 'admin', at: now }], { actorId: user.id })
+    await identity.deleteUser(user.id, {}, { cli: true })
+    expect(await users.findById(user.id)).toBeNull()
+    for (const table of ['user_roles', 'sessions', 'device_accounts', 'device_sightings', 'password_history', 'notification_reads', 'notification_digests']) {
+      const { rows } = await database.pool.query(`select count(*)::int as count from ${table} where user_id = $1`, [user.id])
+      expect(rows[0].count, table).toBe(0)
+    }
+    const audit = await database.db.select().from(authEvents).where(eq(authEvents.loginId, 'delete.test'))
+    expect(audit.length).toBeGreaterThan(0)
+    expect(audit.every((row) => row.userId === null)).toBe(true)
+    expect(audit.find((row) => row.type === 'UserDeleted')).toMatchObject({ detail: { displayName: 'Deleted Person', roles: ['quality'], email: 'person@example.test' } })
+    expect((await devices.findById(deviceId))).toMatchObject({ approvedBy: null, revokedBy: null })
+    expect((await database.db.select().from(authEvents)).some((row) => row.actorUserId === user.id)).toBe(false)
+    expect(await database.db.select().from(notifications).where(eq(notifications.id, notificationId))).toHaveLength(1)
+    expect((await identity.createUser({ loginId: 'delete.test', displayName: 'Replacement', roles: ['quality'] })).id).not.toBe(user.id)
   })
 })

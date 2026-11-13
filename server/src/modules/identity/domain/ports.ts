@@ -28,6 +28,8 @@ export interface UserRepository {
   list(): Promise<User[]>
   /** Inserts or updates the user and its roles together. */
   save(user: User): Promise<void>
+  /** Removes the account; its roles, sessions, device links and password history go with it. */
+  delete(id: string): Promise<void>
   countActiveDevelopers(): Promise<number>
 }
 

@@ -54,13 +54,19 @@ export class RecordingAlerts implements SecurityAlertSink {
 }
 
 export function memoryIdentity(clock = new TestClock(), { mode = 'watch' }: { mode?: SecurityMode } = {}) {
-  const users = new MemoryUserRepository()
   const sessions = new MemorySessionRepository()
   const events = new MemoryAuthEventLog()
   const devices = new MemoryDeviceRepository()
   const settings = new MemorySettingsRepository()
   settings.value.mode = mode
   const passwordHistory = new MemoryPasswordHistory()
+  // What the foreign keys do in Postgres when an account is deleted.
+  const users = new MemoryUserRepository(async (userId) => {
+    await sessions.deleteForUser(userId)
+    devices.deleteForUser(userId)
+    passwordHistory.deleteForUser(userId)
+    events.clearUserReferences(userId)
+  })
   const alerts = new RecordingAlerts()
   let next = 0
   const identity = new IdentityService({

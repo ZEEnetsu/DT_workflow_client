@@ -112,8 +112,43 @@ describe('developer account routes', () => {
       await app.inject({ method: 'PUT', url: `/api/developer/users/${self.id}/roles`, headers: developer, payload: { roles: ['director'] } }),
       await app.inject({ method: 'POST', url: `/api/developer/users/${self.id}/reset-password`, headers: developer }),
       await app.inject({ method: 'PUT', url: `/api/developer/users/${self.id}/status`, headers: developer, payload: { status: 'disabled' } }),
+      await app.inject({ method: 'PUT', url: `/api/developer/users/${self.id}/profile`, headers: developer, payload: { loginId: 'root', displayName: 'Root' } }),
+      await app.inject({ method: 'DELETE', url: `/api/developer/users/${self.id}`, headers: developer }),
     ]
-    expect(refused.map((response) => [response.statusCode, response.json().error])).toEqual(Array(5).fill([403, 'Developer accounts are managed on the server (SSH).']))
+    expect(refused.map((response) => [response.statusCode, response.json().error])).toEqual(Array(7).fill([403, 'Developer accounts are managed on the server (SSH).']))
+  })
+
+  it('renames, sets a lasting password and deletes a business account', async () => {
+    const { app } = await testApp()
+    const developer = await signIn(app, 'developer')
+    const created = await app.inject({
+      method: 'POST', url: '/api/developer/users', headers: developer,
+      payload: { loginId: 'kiran', displayName: 'Kiran', roles: ['electrical'], password: 'kiran-start-2026', mustChangePassword: false },
+    })
+    expect(created.json()).toMatchObject({ mustChangePassword: false })
+    const { id } = created.json()
+    const taken = await app.inject({ method: 'PUT', url: `/api/developer/users/${id}/profile`, headers: developer, payload: { loginId: 'ppc', displayName: 'Kiran' } })
+    expect(taken.statusCode).toBe(409)
+    const renamed = await app.inject({ method: 'PUT', url: `/api/developer/users/${id}/profile`, headers: developer, payload: { loginId: 'kiran.s', displayName: 'Kiran Shah' } })
+    expect(renamed.json()).toMatchObject({ loginId: 'kiran.s', displayName: 'Kiran Shah' })
+    const reset = await app.inject({ method: 'POST', url: `/api/developer/users/${id}/reset-password`, headers: developer, payload: { password: 'kiran-fixed-2026', mustChangePassword: false } })
+    expect(reset.json()).toMatchObject({ mustChangePassword: false })
+    const active = await app.inject({ method: 'DELETE', url: `/api/developer/users/${id}`, headers: developer })
+    expect([active.statusCode, active.json().error]).toEqual([409, 'Disable the account before deleting it.'])
+    await app.inject({ method: 'PUT', url: `/api/developer/users/${id}/status`, headers: developer, payload: { status: 'disabled' } })
+    const ppc = await signIn(app, 'ppc')
+    expect((await app.inject({ method: 'PUT', url: `/api/developer/users/${id}/profile`, headers: ppc, payload: { loginId: 'unauthorized', displayName: 'No' } })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'DELETE', url: `/api/developer/users/${id}`, headers: ppc })).statusCode).toBe(403)
+    expect((await app.inject({ method: 'DELETE', url: `/api/developer/users/${id}`, headers: developer })).statusCode).toBe(204)
+    const list = (await app.inject({ method: 'GET', url: '/api/developer/users', headers: developer })).json() as { id: string }[]
+    expect(list.some((account) => account.id === id)).toBe(false)
+    const log = (await app.inject({ method: 'GET', url: '/api/developer/log?type=UserDeleted', headers: developer })).json()
+    expect(log.rows[0]).toMatchObject({ type: 'UserDeleted', loginId: 'kiran.s', user: null, actor: { loginId: 'developer' } })
+    const reused = await app.inject({ method: 'POST', url: '/api/developer/users', headers: developer, payload: { loginId: 'kiran.s', displayName: 'Replacement', roles: ['quality'] } })
+    expect(reused.statusCode).toBe(201)
+    expect(reused.json().mustChangePassword).toBe(true)
+    const forced = await app.inject({ method: 'POST', url: `/api/developer/users/${reused.json().id}/reset-password`, headers: developer, payload: { password: 'forced-change-2026', mustChangePassword: true } })
+    expect(forced.json().mustChangePassword).toBe(true)
   })
 
   it('publishes the role matrix and rejects unknown roles', async () => {

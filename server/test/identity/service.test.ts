@@ -116,4 +116,85 @@ describe('account management', () => {
     await identity.changePassword(again.auth, DEV_PASSWORD, 'designer-own-1')
     expect(await identity.authenticate(again.token)).toMatchObject({ auth: { restricted: false } })
   })
+  it('renames an account and signs it out when the login ID changes', async () => {
+    const { identity, users, events } = await setup()
+    const { token } = await identity.login('quality', DEV_PASSWORD)
+    const elsewhere = await identity.login('quality', DEV_PASSWORD)
+    const quality = (await users.findByLoginId('quality'))!
+    expect(await codeOf(identity.setProfile(quality.id, { loginId: 'PPC', displayName: 'Q' }))).toBe('conflict')
+    const named = await identity.setProfile(quality.id, { loginId: 'quality', displayName: '  Asha   Rao ' })
+    expect(named).toMatchObject({ loginId: 'quality', displayName: 'Asha Rao' })
+    expect(await identity.authenticate(token)).not.toBeNull()
+    await identity.setProfile(quality.id, { loginId: 'Asha.Rao', displayName: 'Asha Rao' })
+    expect(await identity.authenticate(token)).toBeNull()
+    expect(await identity.authenticate(elsewhere.token)).toBeNull()
+    expect(await codeOf(identity.login('quality', DEV_PASSWORD))).toBe('unauthenticated')
+    expect(await codeOf(identity.login('asha.rao', DEV_PASSWORD))).toBe('ok')
+    const renamed = events.events.filter((event) => event.type === 'UserProfileChanged')
+    expect(renamed.map((event) => [event.loginId, event.detail])).toEqual([
+      ['quality', { from: { loginId: 'quality', displayName: 'quality user' }, to: { loginId: 'quality', displayName: 'Asha Rao' } }],
+      ['quality', { from: { loginId: 'quality', displayName: 'Asha Rao' }, to: { loginId: 'asha.rao', displayName: 'Asha Rao' } }],
+    ])
+    const developer = (await users.findByLoginId('developer'))!
+    expect(await codeOf(identity.setProfile(developer.id, { loginId: 'developer', displayName: 'Dev' }))).toBe('forbidden')
+    expect(await codeOf(identity.setProfile(developer.id, { loginId: 'developer', displayName: 'Dev' }, {}, { cli: true }))).toBe('ok')
+  })
+
+  it('deletes only disabled business accounts, keeps an audit record and frees the login ID', async () => {
+    const { identity, users, events, devices, passwordHistory, sessions } = await setup()
+    const designer = (await users.findByLoginId('designer'))!
+    const developer = (await users.findByLoginId('developer'))!
+    await devices.changeAssignments({ add: [{ deviceId: 'device-1', userId: designer.id }], remove: [] }, null, new Date())
+    await devices.recordSighting('device-1', designer.id, new Date())
+    await identity.resetPassword(designer.id, undefined)
+    const actor = { userId: developer.id, deviceId: null } as never
+    expect(await codeOf(identity.deleteUser(designer.id, {}, { actor }))).toBe('conflict')
+    await identity.setStatus(designer.id, 'disabled')
+    // A stale session must also be removed by the repository cascade itself.
+    await sessions.create({ id: 'stale', userId: designer.id, createdAt: new Date(), expiresAt: new Date(), lastUsedAt: new Date(), ip: null, userAgent: null, deviceId: null, deviceProvedAt: null, restricted: false })
+    expect(await codeOf(identity.deleteUser(developer.id, {}, { actor }))).toBe('forbidden')
+    await identity.deleteUser(designer.id, { ip: '10.0.0.9' }, { actor })
+    expect(await users.findById(designer.id)).toBeNull()
+    expect([...devices.links.values()].some((link) => link.userId === designer.id)).toBe(false)
+    expect([...devices.seen.values()].some((sighting) => sighting.userId === designer.id)).toBe(false)
+    expect([...sessions.rows.values()].some((session) => session.userId === designer.id)).toBe(false)
+    expect(passwordHistory.rows.some((row) => row.userId === designer.id)).toBe(false)
+    expect(events.events.find((event) => event.type === 'UserDeleted')).toMatchObject({
+      loginId: 'designer', actorId: developer.id, ip: '10.0.0.9', detail: { displayName: 'designer user', roles: ['designer'], email: null },
+    })
+    expect(events.events.some((event) => event.userId === designer.id)).toBe(false)
+    expect(await codeOf(identity.deleteUser(designer.id))).toBe('not_found')
+    expect(await codeOf(identity.createUser({ loginId: 'designer', displayName: 'New Designer', roles: ['designer'] }))).toBe('ok')
+  })
+
+  it('lets the Developer set a password that need not be changed', async () => {
+    const { identity, users, passwordHistory } = await setup()
+    const created = await identity.createUser({ loginId: 'ravi', displayName: 'Ravi', roles: ['assembly'], password: 'ravi-start-2026', mustChangePassword: false })
+    expect(created.mustChangePassword).toBe(false)
+    expect((await identity.login('ravi', 'ravi-start-2026')).auth.restricted).toBe(false)
+    const ppc = (await users.findByLoginId('ppc'))!
+    const { token } = await identity.login('ppc', DEV_PASSWORD)
+    for (let attempt = 0; attempt < 5; attempt++) await identity.login('ppc', 'wrong').catch(() => undefined)
+    expect(await codeOf(identity.resetPassword(ppc.id, 'short', {}, {}, false))).toBe('invalid')
+    const kept = await identity.resetPassword(ppc.id, 'ppc-fixed-2026', {}, {}, false)
+    expect(kept).toMatchObject({ mustChangePassword: false, lockedUntil: null })
+    expect(await identity.authenticate(token)).toBeNull()
+    expect(await passwordHistory.recent(ppc.id, 3)).toContain(ppc.passwordHash)
+    expect((await identity.login('ppc', 'ppc-fixed-2026')).auth.restricted).toBe(false)
+  })
+
+  it('permits deleting a disabled Developer only through the CLI and clears actor references', async () => {
+    const { identity, users, events, devices } = await setup()
+    const developer = (await users.findByLoginId('developer'))!
+    const second = await identity.createUser({ loginId: 'dev.second', displayName: 'Second Developer', roles: ['developer'] }, {}, { cli: true })
+    await identity.setStatus(second.id, 'disabled', {}, { cli: true })
+    await devices.changeAssignments({ add: [{ deviceId: 'device-1', userId: developer.id }], remove: [] }, second.id, new Date())
+    await events.record([{ type: 'EmailChanged', userId: developer.id, loginId: 'developer', at: new Date() }], { actorId: second.id })
+    expect(await codeOf(identity.deleteUser(second.id))).toBe('forbidden')
+    await identity.deleteUser(second.id, {}, { cli: true })
+    expect(await users.findById(second.id)).toBeNull()
+    expect(events.events.find((event) => event.type === 'UserDeleted')).toMatchObject({ loginId: 'dev.second', detail: { roles: ['developer'] } })
+    expect(events.events.some((event) => event.actorId === second.id)).toBe(false)
+    expect((await devices.assignments())[0]?.assignedBy).toBeNull()
+  })
 })

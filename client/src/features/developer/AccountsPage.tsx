@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Clock, History, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Network, Plus, ShieldCheck, UserCog, UserRound, X } from 'lucide-react'
+import { Clock, History, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Network, Plus, ShieldCheck, Trash2, UserCog, UserRound, X } from 'lucide-react'
 import { Drawer } from '../../shared/components/Drawer'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -9,7 +9,7 @@ import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { useAuth, type Role } from '../../state/auth'
 import {
-  BUSINESS_ROLES, createAccount, DAY_NAMES, deviceName, istDateTime, loadAccounts, loadLog, loadOverview, resetPassword, setEmail, setRoles, setRules, setStatus,
+  BUSINESS_ROLES, createAccount, DAY_NAMES, deleteAccount, deviceName, istDateTime, loadAccounts, loadLog, loadOverview, resetPassword, setEmail, setProfile, setRoles, setRules, setStatus,
   setUserDevices, signOutAccount, type Account, type AllowedHours, type LogRow, type Overview,
 } from './developer-api'
 import { DeviceStatusBadge, EVENT_LABEL, eventSummary, ModeBadge, ModeNotice, roleList, SaveButton, Section } from './parts'
@@ -69,19 +69,21 @@ export function AccountsPage() {
       </table></ScrollableTable>}
       {query.data && !rows.length && <p className="p-8 text-center text-sm text-muted">{search ? 'No matching accounts.' : view === 'disabled' ? 'No disabled accounts.' : 'No accounts yet.'}</p>}
     </section>
-    {open && query.data && <AccountDrawer key={open.id} account={open} overview={query.data.overview} onBusy={setBusy} onClose={() => setOpenId(null)} onSaved={() => void query.refresh()} />}
-    {creating && <NewAccountDialog onClose={() => setCreating(false)} onCreated={(account) => { setCreating(false); setNotice(`${account.loginId} created. They choose their own password at first sign-in; assign a device so they can sign in under Enforce.`); void query.refresh(); setOpenId(account.id) }} />}
+    {open && query.data && <AccountDrawer key={open.id} account={open} overview={query.data.overview} onBusy={setBusy} onClose={() => setOpenId(null)} onSaved={() => void query.refresh()} onDeleted={() => { setOpenId(null); setNotice(`${open.loginId} deleted.`); void query.refresh() }} />}
+    {creating && <NewAccountDialog onClose={() => setCreating(false)} onCreated={(account) => { setCreating(false); setNotice(`${account.loginId} created. ${account.mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Assign a device so they can sign in under Enforce.`); void query.refresh(); setOpenId(account.id) }} />}
   </>
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join()
 
-function AccountDrawer({ account, overview, onBusy, onClose, onSaved }: { account: Account; overview: Overview; onBusy: (busy: boolean) => void; onClose: () => void; onSaved: () => void }) {
+function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted }: { account: Account; overview: Overview; onBusy: (busy: boolean) => void; onClose: () => void; onSaved: () => void; onDeleted: () => void }) {
   const { profile } = useAuth()
   const self = account.id === profile?.user.id
   const developer = account.roles.includes('developer')
   // Another Developer's account is changed on the server; your own takes devices, rules and email here.
   const locked = developer && !self
+  const [loginId, setLoginId] = useState(account.loginId)
+  const [displayName, setDisplayName] = useState(account.displayName)
   const [roles, setRoleDraft] = useState<Role[]>(account.roles)
   const [deviceIds, setDeviceIds] = useState(account.deviceIds)
   const [ips, setIps] = useState(account.allowedIps.join('\n'))
@@ -89,6 +91,8 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved }: { accoun
   const [hours, setHours] = useState<AllowedHours>(account.allowedHours ?? { days: [1, 2, 3, 4, 5, 6], from: '08:00', to: '20:00' })
   const [email, setEmailDraft] = useState(account.email ?? '')
   const [password, setPassword] = useState('')
+  const [mustChangePassword, setMustChangePassword] = useState(true)
+  const [deleting, setDeleting] = useState(false)
   const [busy, setBusy] = useState('')
   const [saved, setSaved] = useState('')
   const [error, setError] = useState('')
@@ -96,7 +100,8 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved }: { accoun
   const [activity, setActivity] = useState<LogRow[] | null>(null)
   const ipList = ips.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean)
   const rulesDirty = !sameList(ipList, account.allowedIps) || JSON.stringify(hoursOn ? hours : null) !== JSON.stringify(account.allowedHours)
-  const dirty = !sameList(roles, account.roles) || !sameList(deviceIds, account.deviceIds) || rulesDirty || email !== (account.email ?? '')
+  const profileDirty = loginId !== account.loginId || displayName !== account.displayName
+  const dirty = profileDirty || !!password || deleting || !sameList(roles, account.roles) || !sameList(deviceIds, account.deviceIds) || rulesDirty || email !== (account.email ?? '')
   useEffect(() => { onBusy(!!busy || dirty) }, [busy, dirty, onBusy])
   useEffect(() => () => onBusy(false), [onBusy])
   useEffect(() => { let live = true; loadLog({ userId: account.id, limit: 8 }).then((page) => { if (live) setActivity(page.rows) }).catch(() => { if (live) setActivity([]) }); return () => { live = false } }, [account.id])
@@ -124,7 +129,16 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved }: { accoun
       <div className={tw('q-dbody')}>
         {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
         {message && <p role="status" className="rounded-xl bg-positive-soft p-3 text-sm text-positive-ink">{message}</p>}
-        {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-[12px] text-muted"><Lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your roles, password reset and status are changed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
+        {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-[12px] text-muted"><Lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your profile, roles, password reset, status and deletion are managed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
+
+        {!developer && <Section title="Profile" icon={<UserCog size={16} />}>
+          <Field label="Name"><input className={fieldClass} maxLength={80} value={displayName} disabled={!!busy} onChange={(event) => setDisplayName(event.target.value)} /></Field>
+          <Field label="Login ID" hint="Changing it signs them out; tell them the new ID."><input className={fieldClass} maxLength={32} autoComplete="off" spellCheck={false} value={loginId} disabled={!!busy} onChange={(event) => setLoginId(event.target.value)} /></Field>
+          <div className="flex justify-end"><SaveButton busy={busy === 'profile'} saved={saved === 'profile'} disabled={!!busy || !profileDirty || !loginId.trim() || !displayName.trim()} onClick={() => void run('profile', async () => {
+            const updated = await setProfile(account.id, { loginId, displayName })
+            setLoginId(updated.loginId); setDisplayName(updated.displayName)
+          }, loginId.trim().toLowerCase() !== account.loginId ? 'Profile saved. The account is signed out everywhere; tell them the new login ID.' : 'Profile saved.')} /></div>
+        </Section>}
 
         {!developer && <Section title="Roles" icon={<UserRound size={16} />}>
           <div className="flex flex-wrap gap-2">{BUSINESS_ROLES.map(({ role, label }) => {
@@ -177,13 +191,14 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved }: { accoun
 
         {!developer && <Section title="Password and access" icon={<KeyRound size={16} />}>
           {account.lockedUntil && <p className="m-0 rounded-xl bg-danger-soft p-3 text-[12px] text-danger-ink">Locked after wrong passwords until {istDateTime(account.lockedUntil)}. A reset unlocks it.</p>}
-          <Field label="Temporary password" hint="They must choose their own at the next sign-in. Leave empty to use the shared development password (not available in production).">
+          <Field label="Password" hint="Leave empty to use the shared development password (not available in production).">
             <input className={fieldClass} type="text" autoComplete="off" spellCheck={false} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} />
           </Field>
+          <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} disabled={!!busy} />
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutAccount(account.id); setMessage(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended.`) })}><BusyIcon busy={busy === 'signout'} icon={LogOut} />Sign out everywhere</button>
             <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('status', () => setStatus(account.id, account.status === 'active' ? 'disabled' : 'active'), account.status === 'active' ? 'Account disabled and signed out.' : 'Account enabled.')}><BusyIcon busy={busy === 'status'} icon={ShieldCheck} />{account.status === 'active' ? 'Disable' : 'Enable'}</button>
-            <button type="button" className={tw('button button-primary')} disabled={!!busy} onClick={() => void run('reset', () => resetPassword(account.id, password), 'Password reset: the account is unlocked, signed out, and chooses a new password at the next sign-in.')}><BusyIcon busy={busy === 'reset'} icon={KeyRound} />Reset password</button>
+            <button type="button" className={tw('button button-primary')} disabled={!!busy} onClick={() => void run('reset', async () => { await resetPassword(account.id, password, mustChangePassword); setPassword('') }, mustChangePassword ? 'Password reset: the account is unlocked, signed out, and chooses a new password at the next sign-in.' : 'Password set: the account is unlocked and signed out. They can keep this password at the next sign-in.')}><BusyIcon busy={busy === 'reset'} icon={KeyRound} />Reset password</button>
           </div>
         </Section>}
 
@@ -193,7 +208,18 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved }: { accoun
             <span className="text-muted">{eventSummary(row)}</span>{row.device && <span className="text-ink">{row.device.name ?? 'device'}</span>}<span className="ml-auto text-muted">{istDateTime(row.at)}</span>
           </li>)}</ul> : <p className="m-0 text-[12px] text-muted">Nothing recorded yet.</p>}
         </Section>
+
+        {!developer && <Section title="Danger zone" icon={<Trash2 size={16} />}>
+          {account.status === 'active' ? <>
+            <p className="m-0 text-[12px] text-muted">Disable the account first to delete it.</p>
+            <div className="flex justify-end"><button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('status', () => setStatus(account.id, 'disabled'), 'Account disabled and signed out.')}><BusyIcon busy={busy === 'status'} icon={ShieldCheck} />Disable account</button></div>
+          </> : <>
+            <p className="m-0 text-[12px] text-muted">Permanently remove this account. Business history and the security log stay.</p>
+            <div className="flex justify-end"><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={!!busy} onClick={() => setDeleting(true)}><Trash2 size={15} />Delete account</button></div>
+          </>}
+        </Section>}
       </div>
+      {deleting && <DeleteAccountDialog account={account} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </div>
   </Drawer>
 }
@@ -201,16 +227,17 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved }: { accoun
 function NewAccountDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (account: Account) => void }) {
   const [form, setForm] = useState({ loginId: '', displayName: '', email: '', password: '' })
   const [roles, setRoleDraft] = useState<Role[]>([])
+  const [mustChangePassword, setMustChangePassword] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const modal = useModal(onClose, busy)
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) => setForm((value) => ({ ...value, [key]: event.target.value }))
   return <dialog {...modal} aria-labelledby="new-account-title" className={`${dialogClass} max-w-[560px]`}>
-    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-xs font-bold tracking-widest text-accent uppercase">Accounts</span><h2 id="new-account-title" className="mt-2 text-xl font-bold">New account</h2><p className="mt-2 text-sm text-muted">They choose their own password at first sign-in. Developer accounts are created on the server.</p></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></div>
+    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-xs font-bold text-accent">Accounts</span><h2 id="new-account-title" className="mt-2 text-xl font-bold">New account</h2><p className="mt-2 text-sm text-muted">{mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Developer accounts are created on the server.</p></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></div>
     <form onSubmit={async (event) => {
       event.preventDefault()
       setBusy(true); setError('')
-      try { onCreated({ ...(await createAccount({ ...form, roles })), deviceIds: [] }) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not create the account.') } finally { setBusy(false) }
+      try { onCreated({ ...(await createAccount({ ...form, roles, mustChangePassword })), deviceIds: [] }) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not create the account.') } finally { setBusy(false) }
     }}>
       <fieldset disabled={busy} className="grid gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -222,10 +249,37 @@ function NewAccountDialog({ onClose, onCreated }: { onClose: () => void; onCreat
           const on = roles.includes(role)
           return <label key={role} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-bold ${on ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line text-ink-soft'}`}><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={on} onChange={() => setRoleDraft((list) => on ? list.filter((item) => item !== role) : [...list, role])} />{label}</label>
         })}</div></div>
-        <Field label="Temporary password" hint="Tell it to them; they replace it at first sign-in."><input className={fieldClass} type="text" autoComplete="off" spellCheck={false} maxLength={128} value={form.password} onChange={set('password')} /></Field>
+        <Field label="Password" hint="Give this password to the account holder."><input className={fieldClass} type="text" autoComplete="off" spellCheck={false} maxLength={128} value={form.password} onChange={set('password')} /></Field>
+        <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} />
       </fieldset>
       {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
       <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={tw('button button-primary')} disabled={busy || !roles.length}><BusyIcon busy={busy} icon={Plus} />{busy ? 'Creating…' : 'Create account'}</button></div>
+    </form>
+  </dialog>
+}
+
+function PasswordChangeChoice({ checked, onChange, disabled }: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+  return <label className="flex items-start gap-2 text-[12px] leading-relaxed text-ink-soft"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />Must choose a new password at next sign-in</label>
+}
+
+function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account; onClose: () => void; onDeleted: () => void }) {
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const modal = useModal(onClose, busy)
+  const confirmed = confirmation === account.loginId
+  return <dialog {...modal} aria-labelledby="delete-account-title" aria-describedby="delete-account-description" className={`${dialogClass} max-w-[480px]`}>
+    <h2 id="delete-account-title" className="m-0 text-xl font-bold">Delete account</h2>
+    <p id="delete-account-description" className="my-4 text-sm leading-relaxed text-muted">Permanently delete <strong className="break-all text-ink">{account.loginId}</strong> ({account.displayName})? Sessions, device links and password history will be removed. Business history and the security log stay. This cannot be undone.</p>
+    <form onSubmit={async (event) => {
+      event.preventDefault()
+      if (!confirmed || busy) return
+      setBusy(true); setError('')
+      try { await deleteAccount(account.id); onDeleted() } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete the account.') } finally { setBusy(false) }
+    }}>
+      <Field label={`Type ${account.loginId} to confirm`}><input className={fieldClass} autoComplete="off" spellCheck={false} value={confirmation} disabled={busy} onChange={(event) => setConfirmation(event.target.value)} /></Field>
+      {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+      <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={`${tw('button status-red')} border-transparent`} disabled={!confirmed || busy}><BusyIcon busy={busy} icon={Trash2} />{busy ? 'Deleting…' : 'Delete account'}</button></div>
     </form>
   </dialog>
 }

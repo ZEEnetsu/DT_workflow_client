@@ -21,7 +21,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const PERMISSIONS = {
   // identity
   'users:read': 'View user accounts and roles',
-  'users:manage': 'Create users, change roles, reset passwords, enable or disable accounts',
+  'users:manage': 'Create, rename and delete users, change roles, set passwords, enable or disable accounts',
   'devices:manage': 'Approve, rename and revoke devices and choose which accounts each device may sign in',
   'security:read': 'View security settings and the security log',
   'security:manage': 'Change security settings and account sign-in rules, and force sign-outs',

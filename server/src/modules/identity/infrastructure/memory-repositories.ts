@@ -12,6 +12,9 @@ import { User } from '../domain/user.js'
 export class MemoryUserRepository implements UserRepository {
   private rows = new Map<string, ReturnType<User['toProps']>>()
 
+  /** `cascade` plays the database's ON DELETE CASCADE for the other in-memory stores. */
+  constructor(private cascade: (id: string) => void | Promise<void> = () => {}) {}
+
   async findById(id: string) {
     const props = this.rows.get(id)
     return props ? User.restore(props) : null
@@ -28,6 +31,11 @@ export class MemoryUserRepository implements UserRepository {
 
   async save(user: User) {
     this.rows.set(user.id, user.toProps())
+  }
+
+  async delete(id: string) {
+    this.rows.delete(id)
+    await this.cascade(id)
   }
 
   async countActiveDevelopers() {
@@ -133,6 +141,16 @@ export class MemoryDeviceRepository implements DeviceRepository {
   async sightings() {
     return [...this.seen.values()].map((sighting) => ({ ...sighting }))
   }
+  deleteForUser(userId: string) {
+    for (const [key, link] of this.links) {
+      if (link.userId === userId) this.links.delete(key)
+      else if (link.assignedBy === userId) this.links.set(key, { ...link, assignedBy: null })
+    }
+    for (const [key, sighting] of this.seen) if (sighting.userId === userId) this.seen.delete(key)
+    for (const [key, device] of this.rows) this.rows.set(key, {
+      ...device, approvedBy: device.approvedBy === userId ? null : device.approvedBy, revokedBy: device.revokedBy === userId ? null : device.revokedBy,
+    })
+  }
 }
 
 export class MemorySettingsRepository implements SettingsRepository {
@@ -148,10 +166,17 @@ export class MemoryPasswordHistory implements PasswordHistoryRepository {
     return this.rows.filter((row) => row.userId === userId).sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, count).map((row) => row.passwordHash)
   }
   async add(userId: string, passwordHash: string, now: Date) { this.rows.push({ userId, passwordHash, at: now }) }
+  deleteForUser(userId: string) { this.rows.splice(0, this.rows.length, ...this.rows.filter((row) => row.userId !== userId)) }
 }
 
 export class MemoryAuthEventLog implements AuthEventLog {
   readonly events: (IdentityEvent & EventContext & { id: string })[] = []
+  clearUserReferences(userId: string) {
+    for (const event of this.events) {
+      if (event.userId === userId) delete event.userId
+      if (event.actorId === userId) event.actorId = null
+    }
+  }
   async record(events: readonly IdentityEvent[], context: EventContext = {}) {
     this.events.push(...events.map((event) => ({ ...event, ...context, deviceId: event.deviceId ?? context.deviceId, id: randomUUID() })))
   }

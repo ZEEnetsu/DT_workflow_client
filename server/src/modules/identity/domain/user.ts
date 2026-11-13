@@ -140,13 +140,16 @@ export class User {
     this.touch(now)
   }
 
-  /** A reset by a Developer (or on the server) unlocks the account and makes the next sign-in choose a new password. */
-  changePassword(passwordHash: string, now: Date, reset = false): void {
+  /**
+   * A reset by a Developer (or on the server) unlocks the account and, unless `mustChange` is false, makes the next
+   * sign-in choose a new password.
+   */
+  changePassword(passwordHash: string, now: Date, { reset = false, mustChange = reset }: { reset?: boolean; mustChange?: boolean } = {}): void {
     this.props.passwordHash = passwordHash
     this.props.passwordChangedAt = now
-    this.props.mustChangePassword = reset
+    this.props.mustChangePassword = mustChange
     if (reset) this.clearLockout()
-    this.record('PasswordChanged', now, { reset })
+    this.record('PasswordChanged', now, reset ? { reset, mustChange } : { reset })
     this.touch(now)
   }
 
@@ -181,6 +184,23 @@ export class User {
     this.record('EmailChanged', now, { email })
     this.props.email = email
     this.touch(now)
+  }
+
+  /** Renames the account. The event carries the old login ID, so the log still finds it under the name it had. */
+  setProfile(input: { loginId: string; displayName: string }, now: Date): void {
+    const loginId = normalizeLoginId(input.loginId)
+    const displayName = normalizeDisplayName(input.displayName)
+    if (loginId === this.props.loginId && displayName === this.props.displayName) return
+    this.record('UserProfileChanged', now, { from: { loginId: this.props.loginId, displayName: this.props.displayName }, to: { loginId, displayName } })
+    this.props.loginId = loginId
+    this.props.displayName = displayName
+    this.touch(now)
+  }
+
+  /** The audit record written just before the account is removed: who it was, since the row itself goes. */
+  deleted(now: Date): IdentityEvent[] {
+    this.record('UserDeleted', now, { displayName: this.props.displayName, roles: [...this.props.roles], email: this.props.email })
+    return this.pullEvents()
   }
 
   setStatus(status: UserStatus, now: Date): void {
