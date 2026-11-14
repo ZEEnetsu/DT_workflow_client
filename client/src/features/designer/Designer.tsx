@@ -145,7 +145,7 @@ export function DesignerPage() {
             {[previewColumn, ...dataColumns].map((column, index) => <Fragment key={column.key}>
               {index === 1 && kind === 'MERGED' && <td><span className={tw(`type-badge type-${part.kind.toLowerCase()}`)}>{part.kind}</span></td>}
               <SheetCell sheet={sheet} part={part} column={column} className={column.fileColumns ? 'other-files-col' : undefined}>
-                {column.fileType && <div className={column.fileColumns ? tw('other-files-stack') : undefined}>{(column.fileColumns ?? [column]).map((fileColumn) => <InlineFileCell key={fileColumn.key} part={part} type={fileColumn.fileType!} pending={fileValue(sheet.pendingValue(part.id, fileColumn.key))} onPick={(file) => sheet.setCell(part.id, fileColumn.key, file)} />)}</div>}
+                {column.fileType && <div className={column.fileColumns ? tw('other-files-stack') : undefined}>{(column.fileColumns ?? [column]).map((fileColumn) => <InlineFileCell key={fileColumn.key} part={part} type={fileColumn.fileType!} pending={fileValue(sheet.pendingValue(part.id, fileColumn.key))} removed={sheet.pendingValue(part.id, fileColumn.key) === ''} onPick={(file) => sheet.setCell(part.id, fileColumn.key, file)} onRemove={fileColumn.removeBlocked ? () => sheet.setCell(part.id, fileColumn.key, '') : undefined} removeBlocked={fileColumn.removeBlocked?.(part)} />)}</div>}
               </SheetCell>
             </Fragment>)}
             <td className={tw("action-col")}><RowButton part={part} open={selectedId === part.id} onToggle={toggleRow} /></td>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { changesBetween, chosenVendor, reasonOwner, requiresReason, validatePart, type FieldIssue } from '../../domain/model'
 import { reasonIssue } from '../../domain/input-rules'
-import { uploadServerAttachment } from '../../lib/workflow-api'
+import { removeServerAttachment, uploadServerAttachment } from '../../lib/workflow-api'
 import { firstUploadIssue, pendingUploads, savedSummary, uploadAll, withoutSaved } from './upload-sequence'
 import { countCells, useDemo, type CellValue, type PatchMap, type SheetId } from '../../state/store'
 import type { Attachment, Change, DemoUser, Part } from '../../domain/types'
@@ -29,6 +29,8 @@ export interface SheetColumn {
   className?: string
   fileType?: Attachment['type']
   attach?: (part: Part, attachment: Attachment) => Part
+  /** File columns that can be deleted: why this row's file can't be (a message), or null. */
+  removeBlocked?: (part: Part) => string | null
   /** Logical file fields rendered together in this cell, still saved and audited independently. */
   fileColumns?: SheetColumn[]
   /** DOM cell to reveal for a logical field sharing another column. */
@@ -549,7 +551,9 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
       const uploads = pendingUploads(pendingRows, allColumns)
       const problem = (saveReason ? reasonIssue(saveReason) : undefined) ?? await firstUploadIssue(uploads)
       if (problem) { notify('error', problem); return false }
-      const { parts: candidates, saved, error } = await uploadAll(pendingRows.map((item) => item.candidate), uploads, allColumns, (item, part) => uploadServerAttachment(part.id, item.type, item.file, saveReason, part.revision ?? 0))
+      const { parts: candidates, saved, error } = await uploadAll(pendingRows.map((item) => item.candidate), uploads, allColumns,
+        (item, part) => uploadServerAttachment(part.id, item.type, item.file, saveReason, part.revision ?? 0),
+        (item, part) => removeServerAttachment(part.id, item.type, saveReason, part.revision ?? 0))
       if (error) {
         // Files stored before the failure stay stored: drop them from the draft and reload so revisions match.
         if (saved.length) { setPatches(sheet, withoutSaved(patches, saved), saved); await refresh().catch(() => undefined) }

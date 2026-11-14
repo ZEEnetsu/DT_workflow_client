@@ -218,7 +218,7 @@ const recipes = {
   'machine-on-hold': 'gap-1.5 rounded-full bg-warning-soft text-warning-ink before:size-1.5 before:rounded-full before:bg-current',
   'table-action': tableAction,
   'mobile-row-action': `${tableAction} hidden max-[640px]:mt-1 max-[640px]:grid max-[640px]:size-7`,
-  'attachment-link': `inline-flex max-w-[145px] cursor-pointer items-center gap-1.5 overflow-hidden border-0 bg-transparent py-1.5 text-[12px] font-bold text-ellipsis text-accent hover:enabled:underline disabled:cursor-default disabled:opacity-45 ${focusable}`,
+  'attachment-link': `inline-flex max-w-[145px] cursor-pointer items-center gap-1.5 overflow-hidden border-0 bg-transparent py-1.5 text-[12px] font-bold text-ellipsis text-accent hover:enabled:underline [&>svg]:shrink-0 [&>span]:truncate disabled:cursor-default disabled:opacity-45 ${focusable}`,
   'muted-cell': 'text-muted',
   // Part picture: a 64 × 48 frame that sets the 60px sheet row height (48px plus 6px above and below).
   'part-preview': `grid h-12 w-16 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-md border border-line-soft bg-surface-soft p-0.5 hover:border-line [&_img]:size-full [&_img]:object-contain ${focusable}`,
@@ -267,6 +267,9 @@ const recipes = {
   'next-step-text': '!cursor-default !text-ink-soft hover:!no-underline',
   'inline-file-cell': 'min-w-[132px] py-1 [&_button]:max-w-none',
   'inline-file-actions': 'flex items-center gap-1.5',
+  // A saved file's name as its link: the icon stays, a long name ends in an ellipsis (full name in the tooltip).
+  'file-name': 'min-w-0 [&>button]:!max-w-[180px]',
+  'file-delete': 'hover:text-danger-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted',
   'inline-upload-confirm': 'grid w-[205px] gap-1.5 pt-2 pb-2.5 whitespace-normal [&_strong]:truncate [&_strong]:text-[9px] [&_strong]:text-ink [&_input]:h-7 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-input [&_input]:px-2 [&_input]:text-[10px] [&_input]:text-ink [&_input]:outline-none [&_input:focus]:border-[var(--focus-line)] [&_input:focus]:shadow-[0_0_0_2px_var(--accent-soft)] [&>div]:flex [&>div]:gap-1 [&_button]:inline-flex [&_button]:cursor-pointer [&_button]:items-center [&_button]:rounded-md [&_button]:border-0 [&_button]:bg-[#0a21c0] [&_button]:px-2 [&_button]:py-1 [&_button]:text-[9px] [&_button]:font-extrabold [&_button]:text-white [&_button:last-child]:bg-surface-soft [&_button:last-child]:text-ink-soft [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-40',
   'file-cell-error': 'block whitespace-normal text-[11px] text-[#b64650]',
   'editor-surface': 'mt-5 px-5 pb-5 [scroll-margin-top:20px] max-[640px]:px-3.5 max-[640px]:pb-4',

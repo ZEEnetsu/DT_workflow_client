@@ -1,6 +1,6 @@
 import { tw } from '../../shared/styles/classes'
 import { useRef, useState } from 'react'
-import { RefreshCw, Upload } from 'lucide-react'
+import { RefreshCw, Trash2, Upload } from 'lucide-react'
 import { uploadFileIssue } from '../../lib/attachment-upload'
 import type { Attachment, Part } from '../../domain/types'
 import { AttachmentButton, PartPreview } from '../../shared/components/ui'
@@ -12,20 +12,30 @@ const fileKinds = {
   IMAGE: { field: 'preview', short: 'PNG', accept: '.png,.jpg,.jpeg,image/png,image/jpeg' },
 } as const
 
-/** File column content. A chosen file stays pending in the sheet until Save all. */
-export function InlineFileCell({ part, type, pending, onPick }: { part: Part; type: Attachment['type']; pending?: File; onPick: (file: File) => void }) {
+interface InlineFileCellProps {
+  part: Part
+  type: Attachment['type']
+  /** A picked file waiting for Save all. */
+  pending?: File
+  /** The saved file is deleted on Save all. */
+  removed?: boolean
+  onPick: (file: File) => void
+  /** Drawings and CAD files only: deletes the file on Save all (or drops a picked one). */
+  onRemove?: () => void
+  /** Why this file can't be deleted, shown on the disabled delete icon. */
+  removeBlocked?: string | null
+}
+
+/** File column content. A chosen file, or a deletion, stays pending in the sheet until Save all. */
+export function InlineFileCell({ part, type, pending, removed = false, onPick, onRemove, removeBlocked }: InlineFileCellProps) {
   const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const kind = fileKinds[type]
-  const attachment = part[kind.field]
+  const attachment = removed ? undefined : part[kind.field]
   const hasFile = !!attachment || !!pending
-  // The picture itself fills the preview cell, so its replace control is icon-only.
-  const compact = type === 'IMAGE' && hasFile
-
-  const bytes = (value: number) => `${Number((value / 1024).toFixed(1))} KB`
-  const pdfSize = type === 'PDF' && !pending && attachment?.originalBytes !== undefined && attachment.storedBytes !== undefined
-    ? attachment.storedBytes < attachment.originalBytes ? `${bytes(attachment.originalBytes)} → ${bytes(attachment.storedBytes)}` : `${bytes(attachment.storedBytes)} · Original quality preserved`
-    : null
+  // `part` is the row as saved. Deleting always removes its saved file, so the block applies whenever there is one;
+  // a file picked into an empty cell can always be dropped.
+  const blocked = part[kind.field] ? removeBlocked : null
 
   return <div className={tw("inline-file-cell")} data-file-field={kind.field}>
     <div className={tw("inline-file-actions")}>
@@ -33,10 +43,13 @@ export function InlineFileCell({ part, type, pending, onPick }: { part: Part; ty
         ? hasFile && <PartPreview part={part} pending={pending} />
         : pending
           ? <span className={tw("pending-file")} title={pending.name}>{pending.name}</span>
-          : attachment && <AttachmentButton attachment={attachment} label={`View ${kind.short}`} />}
+          : attachment && <span className={tw("file-name")}><AttachmentButton attachment={attachment} label={attachment.name} /></span>}
       <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" data-export="skip" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 1 MB' : ''}`}>
-        {hasFile ? <RefreshCw size={14} /> : <Upload size={15} />}{compact ? null : hasFile ? 'Replace' : `Upload ${kind.short}`}
+        {hasFile ? <RefreshCw size={14} /> : <><Upload size={15} />{`Upload ${kind.short}`}</>}
       </button>
+      {hasFile && onRemove && type !== 'IMAGE' && <button className={tw('file-upload-button replace file-delete')} type="button" data-export="skip" disabled={!!blocked} onClick={onRemove} aria-label={`Delete ${kind.short} for ${part.partNo}`} title={blocked ?? `Delete ${kind.short} (on Save all)`}>
+        <Trash2 size={14} />
+      </button>}
       <input ref={input} className={tw("sr-only")} type="file" tabIndex={-1} accept={kind.accept} aria-label={`Choose ${kind.short} for ${part.partNo}`} onChange={async (event) => {
         const file = event.target.files?.[0]
         event.target.value = ''
@@ -47,8 +60,7 @@ export function InlineFileCell({ part, type, pending, onPick }: { part: Part; ty
         if (!issue) onPick(file)
       }} />
     </div>
-    {type !== 'IMAGE' && <span data-export="skip" className="mt-1 block max-w-[240px] whitespace-normal text-[10px] leading-tight text-muted">{type === 'DXF' ? 'Optional · ' : ''}1 MB max{type === 'PDF' ? ' · Optimized on save when safe' : ''}</span>}
-    {pdfSize && <span data-export="skip" className="mt-1 block whitespace-normal text-[10px] leading-tight text-muted">{pdfSize}</span>}
+    {type !== 'IMAGE' && !hasFile && <span data-export="skip" className="mt-1 block max-w-[240px] whitespace-normal text-[10px] leading-tight text-muted">{type === 'DXF' ? 'Optional · ' : ''}1 MB max</span>}
     {error && <span role="alert" data-export="skip" className={tw("file-cell-error")}>{error}</span>}
   </div>
 }

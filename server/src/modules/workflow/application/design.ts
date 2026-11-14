@@ -77,9 +77,21 @@ export function applyDesignChanges(state: WorkflowState, writes: readonly Design
   return { state: { ...state, designParts, parts }, copies }
 }
 
+const vendorFlow = (part: PartRecord) => part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
 const ordered = (part: PartRecord) => {
-  const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
+  const flow = vendorFlow(part)
   return !!flow && (!!flow.orderSentAt || !!flow.rfqSentAt || Object.keys(flow.rfqSentTo ?? {}).length > 0)
+}
+
+/**
+ * How far a model part's copies on open orders went with vendors: 'PO' once a purchase order went out, 'RFQ' once
+ * only quotation requests did. Its files can then be replaced but not deleted (an RFQ carries the PDF, a PO the CAD files too).
+ */
+export function sentToVendor(state: WorkflowState, design: Pick<DesignPart, 'id' | 'modelCode'>): 'RFQ' | 'PO' | undefined {
+  const open = new Set(openOrdersOf(state, design.modelCode).map((order) => order.code))
+  const copies = state.parts.filter((part) => part.designId === design.id && open.has(part.machineCode))
+  if (copies.some((part) => !!vendorFlow(part)?.orderSentAt)) return 'PO'
+  return copies.some(ordered) ? 'RFQ' : undefined
 }
 
 /**
@@ -164,7 +176,7 @@ export async function saveDesignParts(pool: pg.Pool, auth: AuthContext, input: {
     }
     const next = { ...applied.state, audit: [...events, ...state.audit] }
     await notify(client, designChangeNotices(applied.copies, auth.displayName, new Date(at)), { refresh: true })
-    return { state: next, result: { parts: input.parts.map((part) => designs.find((saved) => saved.id === part.id)).map((part) => part && asPart(part)), events } }
+    return { state: next, result: { parts: input.parts.map((part) => designs.find((saved) => saved.id === part.id)).map((part) => part && designerView(next, part)), events } }
   })
 }
 
@@ -176,5 +188,11 @@ export const copiesForOrder = (state: WorkflowState, order: MachineRecord): Part
 export const copyModelParts = (state: WorkflowState, from: string, to: string): DesignPart[] =>
   designPartsOf(state, from).map((design) => ({ ...design, id: randomUUID(), modelCode: to, partNo: `${to}${design.partNo.slice(from.length)}`, revision: 1 }))
 
+/** A model part as the Designer's sheet shows it, marked once it went out to a vendor. */
+export function designerView(state: WorkflowState, design: DesignPart): PartRecord & { sentToVendor?: 'RFQ' | 'PO' } {
+  const sent = sentToVendor(state, design)
+  return sent ? { ...asPart(design), sentToVendor: sent } : asPart(design)
+}
+
 /** Model parts of models with a published order, as the Designer's sheet shows them. */
-export const designerParts = (state: WorkflowState, models: ReadonlySet<string>) => (state.designParts ?? []).filter((part) => models.has(part.modelCode)).map(asPart)
+export const designerParts = (state: WorkflowState, models: ReadonlySet<string>) => (state.designParts ?? []).filter((part) => models.has(part.modelCode)).map((part) => designerView(state, part))

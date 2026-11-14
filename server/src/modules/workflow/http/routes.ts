@@ -24,7 +24,7 @@ import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
 import { addPart, assembliesOf } from '../application/add-part.js'
-import { applyDesignChanges, asPart, changeReason, designChangeNotices, designerParts, designRevision, saveDesignParts, type DesignWrite } from '../application/design.js'
+import { applyDesignChanges, asPart, changeReason, designChangeNotices, designerParts, designRevision, saveDesignParts, sentToVendor, type DesignWrite } from '../application/design.js'
 import { DESIGN_TEXT_FIELDS, designFrom, designPartsOf, modelOf, openOrdersOf, ordersOf } from '../application/models.js'
 import { ppcPartView } from '../application/quality-views.js'
 import { batchesOf } from '../application/batches.js'
@@ -187,6 +187,40 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       }
       await notify(client, designChangeNotices(applied.copies, auth.displayName, new Date(at)), { refresh: true })
       return { state: next, result: { attachment, revision: after.revision } }
+    })
+  })
+
+  // Removes a drawing or CAD file so the Designer can upload again. The stored file stays: history and sent emails name it.
+  app.delete('/parts/:id/attachments', { preHandler: requirePermission('drawings:upload') }, async (request) => {
+    const auth = requireAuth(request)
+    const { id } = request.params as { id: string }
+    const query = attachmentQuery.safeParse(request.query ?? {})
+    if (!query.success) throw new DomainError('invalid', query.error.issues[0]?.message ?? 'Invalid request.')
+    const { type } = query.data
+    if (type === 'IMAGE') throw new DomainError('invalid', 'Replace the preview picture instead.')
+    const field = attachmentRules[type].field
+    const reason = changeReason(query.data.reason)
+    const revision = Number(query.data.revision)
+    return withLockedState(pool, async (state, _, client) => {
+      const before = (state.designParts ?? []).find((part) => part.id === id)
+      if (!before) throw new DomainError('not_found', 'Part not found.')
+      if (!publishedModel(state, before.modelCode)) throw new DomainError('not_found', 'Publish the project before changing files.')
+      if (before.kind !== 'MFG') throw new DomainError('invalid', 'Only MFG parts have drawings.')
+      if (before.revision !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
+      const removed = before[field]
+      if (!removed) throw new DomainError('invalid', `${before.partNo} has no ${type} to delete.`)
+      if (!reason) throw new DomainError('invalid', 'Enter a reason before deleting this file.')
+      const sent = sentToVendor(state, before)
+      if (sent && (type === 'PDF' || sent === 'PO')) throw new DomainError('forbidden', `${before.partNo} was already sent to a vendor. Replace the ${type} instead.`)
+      const at = new Date().toISOString()
+      const { [field]: _removed, ...rest } = before
+      const after: DesignPart = { ...rest, revision: before.revision + 1 }
+      const applied = applyDesignChanges(state, [{ before, after }], at)
+      const changes = [{ field, before: removed.name, after: '' }]
+      const event = { id: randomUUID(), partId: id, modelCode: before.modelCode, actor: auth.displayName, role: 'Designer', at, reason, changes }
+      await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
+      await notify(client, designChangeNotices(applied.copies, auth.displayName, new Date(at)), { refresh: true })
+      return { state: { ...applied.state, audit: [event, ...state.audit] }, result: { revision: after.revision } }
     })
   })
 

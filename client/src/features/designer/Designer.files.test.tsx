@@ -47,6 +47,12 @@ async function render(extra: Partial<Part> = {}, failDxf = false, audit: AppStat
       if (type === 'DXF' && rejectDxf) { rejectDxf = false; return reply({ error: 'DXF storage temporarily unavailable.' }, 503) }
       const part = state.current.parts[0]
       if (Number(query.get('revision')) !== part.revision) return reply({ error: 'Revision conflict.' }, 409)
+      if (init?.method === 'DELETE') {
+        const field = ({ PDF: 'drawing', STEP: 'step', DXF: 'dxf', IMAGE: 'preview' } as const)[type]
+        const { [field]: _removed, ...rest } = part
+        state.current.parts[0] = { ...rest, revision: (part.revision ?? 0) + 1 }
+        return reply({ revision: state.current.parts[0].revision })
+      }
       const file = (init!.body as FormData).get('file') as File
       const saved = attachment(type, file.name)
       const revision = (part.revision ?? 0) + 1
@@ -196,14 +202,70 @@ describe('Designer PDF and separate CAD attachments', () => {
     expect(host.querySelector('[data-cell="a::partNo"]')?.getAttribute('tabindex')).toBe('-1')
   })
 
-  it('shows saved PDF sizes without promising a compression target', async () => {
-    await render({ drawing: { ...attachment('PDF', 'plate.pdf'), originalBytes: 102400, storedBytes: 61440 } })
+  it('shows a saved file by its name with icon-only Replace and Delete, and no size or limit notes', async () => {
+    await render({ drawing: { ...attachment('PDF', 'plate-rev-B.pdf'), originalBytes: 102400, storedBytes: 61440 } })
     const pdfCell = host.querySelector('[data-cell="a::drawing"]')!
-    expect(pdfCell.textContent).toContain('100 KB → 60 KB')
-    expect(pdfCell.textContent).toContain('1 MB max · Optimized on save when safe')
-    expect(pdfCell.textContent).not.toContain('50 KB')
+    expect(pdfCell.textContent).toContain('plate-rev-B.pdf')
+    expect(pdfCell.textContent).not.toMatch(/KB|1 MB max|Optimized/)
+    expect(button('plate-rev-B.pdf', pdfCell)).toBeTruthy()
+    expect(button(`Replace PDF for ${basePart.partNo}`).textContent).toBe('')
+    expect(button(`Delete PDF for ${basePart.partNo}`).textContent).toBe('')
+    expect(host.textContent).not.toContain('View PDF')
+    // An empty cell still says what it takes.
+    expect(cadCell().textContent).toContain('1 MB max')
+    expect(cadCell().textContent).toContain('Optional · 1 MB max')
     await pick('PDF', new File(['not a PDF'], 'drawing.pdf'))
     expect(pdfCell.querySelector('[role="alert"]')?.textContent).toContain('This file is not a PDF')
     expect(context.drafts.Designer.patches).toEqual({})
+  })
+
+  it('deletes a saved file on Save all with a reason, and undo brings it back first', async () => {
+    const { state, fetcher } = await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', 'plate.STP') })
+    await click(button(`Delete STEP for ${basePart.partNo}`))
+    expect(context.drafts.Designer.patches).toEqual({ a: { step: '' } })
+    expect(button(`Upload STEP for ${basePart.partNo}`)).toBeTruthy()
+    expect(cadCell().textContent).not.toContain('plate.STP')
+    await click(button('Undo'))
+    expect(context.drafts.Designer.patches).toEqual({})
+    expect(cadCell().textContent).toContain('plate.STP')
+
+    await click(button(`Delete STEP for ${basePart.partNo}`))
+    await click(button('Save (1)'))
+    const dialog = document.querySelector('dialog')!
+    expect([...dialog.querySelectorAll('li > b')].map((item) => item.textContent)).toEqual(['STEP file'])
+    const reason = dialog.querySelector<HTMLTextAreaElement>('textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, 'Wrong model was attached to this part')
+      reason.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await flush()
+    const removal = fetcher.mock.calls.find(([url, init]) => url.startsWith('/api/parts/a/attachments?') && init?.method === 'DELETE')!
+    const query = new URL(removal[0], 'http://test').searchParams
+    expect([query.get('type'), query.get('revision'), query.get('reason')]).toEqual(['STEP', '3', 'Wrong model was attached to this part'])
+    expect(state.current.parts[0].step).toBeUndefined()
+    expect(state.current.parts[0].drawing?.name).toBe('plate.pdf')
+    expect(context.drafts.Designer.patches).toEqual({})
+  })
+
+  it('drops a picked file from an empty cell without calling the server', async () => {
+    const { fetcher } = await render()
+    await pick('DXF', dxfFile())
+    await click(button(`Delete DXF for ${basePart.partNo}`))
+    expect(context.drafts.Designer.patches).toEqual({})
+    expect(button(`Upload DXF for ${basePart.partNo}`)).toBeTruthy()
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+  })
+
+  it('keeps sent files: PDF delete locks after the RFQ, CAD delete only after the purchase order', async () => {
+    await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', 'plate.STP'), sentToVendor: 'RFQ' })
+    const pdfDelete = button(`Delete PDF for ${basePart.partNo}`)
+    expect(pdfDelete.disabled).toBe(true)
+    expect(pdfDelete.title).toBe('Already sent to a vendor. Use Replace instead.')
+    expect(button(`Replace PDF for ${basePart.partNo}`).disabled).toBe(false)
+    expect(button(`Delete STEP for ${basePart.partNo}`).disabled).toBe(false)
+    await act(async () => root.unmount()); root = createRoot(host)
+    await render({ step: attachment('STEP', 'plate.STP'), sentToVendor: 'PO' })
+    expect(button(`Delete STEP for ${basePart.partNo}`).disabled).toBe(true)
   })
 })

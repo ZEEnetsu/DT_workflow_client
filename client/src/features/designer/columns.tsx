@@ -17,11 +17,22 @@ const text = (key: TextKey, field: string, label: string, extra: Partial<SheetCo
   ...extra,
 })
 
+/** A drawing went out with the RFQ, CAD files only with the purchase order; sent files can be replaced, not deleted. */
+const SENT_FILE = 'Already sent to a vendor. Use Replace instead.'
+const sentLock = (type: Attachment['type']) => (part: Part) => part.sentToVendor && (type === 'PDF' || part.sentToVendor === 'PO') ? SENT_FILE : null
+
+/** A pending File uploads on Save all; a pending '' deletes the saved file. */
 const file = (key: 'drawing' | 'step' | 'dxf' | 'preview', field: string, label: string, type: Attachment['type'], applies = mfgOnly): SheetColumn => ({
   key, field, label, kind: 'file', fileType: type, applies,
   get: (part) => part[key]?.name ?? '',
-  set: (part, value) => value instanceof File ? { ...part, [key]: { id: `pending:${value.name}`, name: value.name, type, attachedAt: new Date(value.lastModified).toISOString() } } : part,
+  set: (part, value) => {
+    if (value instanceof File) return { ...part, [key]: { id: `pending:${value.name}`, name: value.name, type, attachedAt: new Date(value.lastModified).toISOString() } }
+    if (value !== '') return part
+    const { [key]: _removed, ...rest } = part
+    return rest
+  },
   attach: (part, attachment) => ({ ...part, [key]: attachment }),
+  ...(type === 'IMAGE' ? {} : { removeBlocked: sentLock(type) }),
 })
 
 const partNo = text('partNo', 'Part number', 'Part no.', { display: (part) => <span className={tw('part-code')}>{part.partNo}</span> })

@@ -206,7 +206,7 @@ export function AttachmentButton({ attachment, label }: { attachment?: Attachmen
     finally { setLoading(false) }
   }} title={attachment.name} data-export-value={attachment.name}>
     {attachment.type === 'PDF' ? <FileText size={15} /> : <Paperclip size={15} />}
-    {label ?? (attachment.type === 'PDF' ? 'View PDF' : `${attachment.type} file`)}
+    <span>{label ?? (attachment.type === 'PDF' ? 'View PDF' : `${attachment.type} file`)}</span>
   </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} binary={binary} onClose={() => setPreviewUrl(null)} />}</>
 }
 

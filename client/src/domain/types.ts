@@ -241,6 +241,8 @@ export interface Part {
   designId?: string
   /** Server-owned: how many machines the part's order builds; `quantity` is per machine. */
   units?: number
+  /** Designer view, server-owned: an RFQ or purchase order already went out, so its files can be replaced but not deleted. */
+  sentToVendor?: 'RFQ' | 'PO'
 }
 
 /** A model the Designer works on: its one parts list reaches every open order (GET /api/workspace). */

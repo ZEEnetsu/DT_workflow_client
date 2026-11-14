@@ -28,6 +28,11 @@ export async function uploadServerAttachment(partId: string, type: Attachment['t
   const query = new URLSearchParams({ type, reason, revision: String(revision) })
   return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/attachments?${query}`, { method: 'POST', credentials: 'same-origin', body: form })).then((response) => response.json())
 }
+/** Deletes a part's drawing or CAD file (the Designer can then upload a new one). */
+export async function removeServerAttachment(partId: string, type: Attachment['type'], reason: string, revision: number): Promise<{ revision: number }> {
+  const query = new URLSearchParams({ type, reason, revision: String(revision) })
+  return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/attachments?${query}`, { method: 'DELETE', credentials: 'same-origin' })).then((response) => response.json())
+}
 export interface ImportPreview {
   id: string | null
   requiresReason?: boolean
