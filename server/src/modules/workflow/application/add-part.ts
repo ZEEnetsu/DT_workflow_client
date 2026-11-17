@@ -38,9 +38,15 @@ export function assembliesOf(state: WorkflowState, modelCode: string) {
     entry.last = Math.max(entry.last, Number(number) || 0)
     found.set(code, entry)
   }
+  for (const part of state.stdCatalog ?? []) {
+    if (part.modelCode !== modelCode) continue
+    const [, code, number] = part.partNo.split('-')
+    const entry = found.get(code)
+    if (entry) entry.last = Math.max(entry.last, Number(number) || 0)
+  }
   const assemblies = [...found.values()].sort((a, b) => a.code.localeCompare(b.code))
     .map(({ code, name, last }) => ({ code, name, nextPartNo: last < 999 ? `${modelCode}-${code}-${pad(last + 1)}` : null }))
-  const highest = Math.max(0, ...assemblies.map((assembly) => Number(assembly.code) || 0))
+  const highest = Math.max(0, ...assemblies.map((assembly) => Number(assembly.code) || 0), ...(state.stdCatalog ?? []).filter((part) => part.modelCode === modelCode).map((part) => Number(part.partNo.split('-')[1]) || 0))
   return { assemblies, nextAssemblyCode: highest < 999 ? pad(highest + 1) : null }
 }
 
@@ -51,6 +57,7 @@ export function assembliesOf(state: WorkflowState, modelCode: string) {
 export async function addPart(pool: pg.Pool, auth: AuthContext, modelCode: string, raw: unknown) {
   const parsed = addPartPayload.safeParse(raw)
   if (!parsed.success) throw new DomainError('invalid', parsed.error.issues[0]?.message ?? 'Invalid part.')
+  if (parsed.data.kind === 'STD') throw new DomainError('forbidden', 'Electrical Head imports STD parts.')
   const issue = designIssues(parsed.data, modelCode)[0]
   if (issue) throw new DomainError('invalid', issue.message)
   const input = cleanDesign(parsed.data)
@@ -62,6 +69,8 @@ export async function addPart(pool: pg.Pool, auth: AuthContext, modelCode: strin
     if (!model || !published.length) throw new DomainError('not_found', 'Publish the project before adding parts.')
     const code = input.partNo.split('-')[1] ?? ''
     const onModel = designPartsOf(state, modelCode)
+    if ((state.stdCatalog ?? []).some((part) => part.modelCode === modelCode && part.partNo === input.partNo)) throw new DomainError('conflict', `${input.partNo} already exists in the STD catalogue.`)
+    if ((state.stdCatalog ?? []).some((part) => part.modelCode === modelCode && part.partNo.split('-')[1] === code) && !onModel.some((part) => part.partNo.split('-')[1] === code)) throw new DomainError('invalid', 'This assembly code is reserved for STD parts.')
     // An assembly number has one name, and a name one number, as the import enforces.
     const conflict = assemblyConflict(input, onModel)
     if (conflict) throw new DomainError('invalid', conflict.message)

@@ -91,7 +91,7 @@ afterEach(async () => {
 })
 
 describe('Designer PDF and separate CAD attachments', () => {
-  it('stacks STEP then optional DXF in one column, retaining merged and STD table alignment', async () => {
+  it('stacks STEP then optional DXF in one MFG column', async () => {
     await render()
     const inputs = [...cadCell().querySelectorAll('input[type="file"]')]
     expect(inputs.map((input) => input.getAttribute('accept'))).toEqual(['.step,.stp', '.dxf'])
@@ -100,13 +100,9 @@ describe('Designer PDF and separate CAD attachments', () => {
     expect(cadCell().textContent).toContain('Optional · 1 MB max')
     const headerCount = host.querySelectorAll('th').length
     expect(host.querySelector('[data-cell="a::partNo"]')!.parentElement!.children.length).toBe(headerCount)
-    await click(button('Merged list 2'))
-    expect(host.querySelectorAll('th').length).toBe(headerCount + 1)
-    expect(host.querySelector('[data-cell="a::partNo"]')!.parentElement!.children.length).toBe(headerCount + 1)
-    expect(host.querySelector('[data-cell="std::step"]')!.textContent).toBe('—')
-    await click(button('STD list 1'))
-    expect(host.querySelector('[data-cell="std::step"]')).toBeNull()
-    expect(host.textContent).not.toContain('Upload DXF')
+    expect(button('STD list 1')).toBeUndefined()
+    expect(button('Merged list 2')).toBeUndefined()
+    expect(host.textContent).toContain('Upload DXF')
   })
 
   it('keeps picks and undo independent, including long pending DXF names', async () => {

@@ -72,7 +72,7 @@ describe('HTTP workbook preview and commit', () => {
     expect(database.getState().parts).toEqual([expect.objectContaining({ partNo: '5069-001-001', partName: 'BASE PLATE', priority: 'High', drawnBy: 'MOHIT' })])
   })
 
-  it.each([['5069', 'MFG'], ['5069', 'STD'], ['5070', 'MFG'], ['5070', 'STD']] as const)('stores and commits %s %s rows as JSONB values', async (machineCode, kind) => {
+  it.each([['5069', 'MFG'], ['5070', 'MFG']] as const)('stores and commits %s %s rows as JSONB values', async (machineCode, kind) => {
     const database = importPool()
     const { app } = await testApp({ pool: database.pool })
     const designer = await signIn(app, 'designer')
@@ -219,10 +219,10 @@ describe('HTTP workbook preview and commit', () => {
     expect(database.getState().parts[0].ppc.route).toBe('In-house')
   })
 
-  /** A one-sheet STD workbook of the given rows. */
+  /** A one-sheet MFG workbook of the given rows. */
   const stdBook = (rows: unknown[][]) => {
     const book = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Part no.', 'Part name', 'Assembly name', 'Priority', 'Quantity', 'Material'], ...rows]), 'STD')
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Part no.', 'Part name', 'Assembly name', 'Priority', 'Quantity', 'Material', 'Hardening', 'Surface treatment', 'Drawn by'], ...rows]), 'MFG')
     return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer
   }
   async function importer() {
@@ -231,7 +231,7 @@ describe('HTTP workbook preview and commit', () => {
     const headers = await signIn(app, 'designer')
     const preview = async (buffer: Buffer) => {
       const form = await multipart({}, [{ field: 'file', name: 'parts.xlsx', content: buffer }])
-      return app.inject({ method: 'POST', url: '/api/models/5069/imports/preview?kind=STD', headers: { ...headers, ...form.headers }, payload: form.payload })
+      return app.inject({ method: 'POST', url: '/api/models/5069/imports/preview?kind=MFG', headers: { ...headers, ...form.headers }, payload: form.payload })
     }
     const commit = (id: string, payload: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: `/api/imports/${id}/commit`, headers, payload })
     return { app, database, headers, preview, commit }
@@ -243,7 +243,7 @@ describe('HTTP workbook preview and commit', () => {
       const reviewed = await preview(stdBook([['5069-001-001', 'Bolt', 'Frame', 'High', 4, 'Steel']]))
       expect(reviewed.statusCode, reviewed.body).toBe(200)
       // Another model gains a part meanwhile: the workspace changed, this model's parts list did not.
-      const other = await app.inject({ method: 'POST', url: '/api/models/5070/parts', headers, payload: { kind: 'STD', partNo: '5070-001-001', partName: 'Bolt', assemblyName: 'Frame', priority: 'High', quantity: 4, material: 'Steel', hardening: '', surfaceTreatment: '', drawnBy: '' } })
+      const other = await app.inject({ method: 'POST', url: '/api/models/5070/parts', headers, payload: { kind: 'MFG', partNo: '5070-001-001', partName: 'Bolt', assemblyName: 'Frame', priority: 'High', quantity: 4, material: 'Steel', hardening: '', surfaceTreatment: '', drawnBy: '' } })
       expect(other.statusCode, other.body).toBe(200)
       const committed = await commit(reviewed.json().id)
       expect(committed.statusCode, committed.body).toBe(200)
@@ -290,7 +290,7 @@ describe('HTTP workbook preview and commit', () => {
       expect(response.statusCode).toBe(400)
       expect(response.json().error).toBe('This file is not a readable Excel workbook (.xlsx).')
       const form = await multipart({}, [{ field: 'file', name: 'parts.xlsx', content: stdBook([['5069-001-001', 'Bolt', 'Frame', 'High', 4, 'Steel']]) }])
-      const extra = await app.inject({ method: 'POST', url: '/api/models/5069/imports/preview?kind=STD&sheet=2', headers: { ...headers, ...form.headers }, payload: form.payload })
+      const extra = await app.inject({ method: 'POST', url: '/api/models/5069/imports/preview?kind=MFG&sheet=2', headers: { ...headers, ...form.headers }, payload: form.payload })
       expect(extra.statusCode).toBe(400)
       expect(extra.json().error).toContain('Unrecognized key')
     } finally { await app.close() }

@@ -51,6 +51,6 @@ export function ProjectDetails({ project }: { project: Project }) {
         </dl>}
       </section>
     </div>
-    {project.status === 'Active' && <footer className="flex items-start gap-2.5 border-t border-line-soft bg-accent/5 px-5 py-3 lg:px-6"><Workflow size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-accent" /><p className="text-xs leading-relaxed text-ink-soft">Designer imports the MFG and STD lists from their workspace. PDF and STEP files are attached there separately.</p></footer>}
+    {project.status === 'Active' && <footer className="flex items-start gap-2.5 border-t border-line-soft bg-accent/5 px-5 py-3 lg:px-6"><Workflow size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-accent" /><p className="text-xs leading-relaxed text-ink-soft">Designer imports MFG; Electrical Head imports STD. Designer attaches PDF and STEP files separately.</p></footer>}
   </section>
 }

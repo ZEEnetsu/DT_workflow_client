@@ -33,7 +33,7 @@ import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
 
-const kindOf = (value: unknown): Kind => value === 'MFG' || value === 'STD' ? value : (() => { throw new DomainError('invalid', 'Choose MFG or STD.') })()
+const kindOf = (value: unknown): Kind => value === 'MFG' ? value : (() => { throw new DomainError('invalid', 'Designer imports MFG only. Electrical Head imports STD parts.') })()
 const machineOf = (value: unknown) => isOrderKey(value) ? value : (() => { throw new DomainError('invalid', 'Unknown model or order.') })()
 /** A model code, or an order key standing for its model (the older /machines/:code routes and clients). */
 const modelCodeOfParam = (value: unknown) => isOrderKey(value) ? modelCodeOf(value) : (() => { throw new DomainError('invalid', 'Model code must contain four digits.') })()
@@ -61,7 +61,7 @@ const attachmentQuery = z.object({
   reason: z.string('Reason must be text.').max(2000, 'Reason can be at most 500 characters.').default(''),
   revision: z.string('A current part revision is required.').regex(/^\d{1,9}$/, 'A current part revision is required.'),
 }).strict()
-const importPreviewQuery = z.object({ kind: z.enum(['MFG', 'STD'], 'Choose MFG or STD.') }).strict()
+const importPreviewQuery = z.object({ kind: z.literal('MFG') }).strict()
 const importCommitPayload = z.object({ reason: z.string('Reason must be text.').max(2000, 'Reason can be at most 500 characters.').default('') }).strict()
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 /** History shows file names for file fields rather than stored attachment records. */
@@ -73,8 +73,8 @@ const withLedger = ppcPartView
 
 export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPages }> = async (app, { pool, pdfPages }) => {
   app.get('/workspace', { preHandler: requirePermission('parts:read') }, async (request) => {
-    const { state: { models: storedModels, designParts: _designParts, ...stored } } = await readState(pool)
-    const full = { ...stored, models: storedModels, designParts: _designParts }
+    const { state: { models: storedModels, designParts: _designParts, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches, legacyStdParts: _legacyStdParts, legacyStdDesignParts: _legacyStdDesignParts, ...stored } } = await readState(pool)
+    const full = { ...stored, models: storedModels, designParts: _designParts, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches }
     // Published orders as batches, newest first. Other teams tell them apart by serials and the client's company
     // (or Internal); no other client details leave the Director.
     const machines = batchesOf(full, isPublished)
@@ -92,7 +92,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       })
       const design = { models, designParts: designerParts(full, new Set(models.map((model) => model.code))) }
       if (auth.permissions.includes('parts.planning:write')) return { ...state, ...design, parts: state.parts.map(withLedger) }
-      return { ...state, ...design, parts: [], vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => event.role === 'Designer' || (event.role === 'Director' && !!event.partId)) }
+      return { ...state, ...design, parts: [], vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => !event.std && (event.role === 'Designer' || (event.role === 'Director' && !!event.partId))) }
     }
     const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing).map(withLedger)
     const ids = new Set(parts.map((part) => part.id))
@@ -131,7 +131,10 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const { sheet, reason } = parsed.data
     const parts = parsed.data.parts as PartRecord[]
     // The Designer edits the model's parts list; PPC edits one order's copies.
-    if (sheet === 'Designer') return saveDesignParts(pool, auth, { parts, reason })
+    if (sheet === 'Designer') {
+      if (parts.some((part) => part.kind === 'STD')) throw new DomainError('forbidden', 'Electrical Head owns STD parts.')
+      return saveDesignParts(pool, auth, { parts, reason })
+    }
     const saved = await saveParts(pool, auth, { sheet, parts, reason })
     return { ...saved, parts: saved.parts.map((part) => part && withLedger(part)) }
   })
@@ -339,6 +342,11 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const filename = upload.filename.normalize('NFC').trim()
     const existing = designPartsOf(state, modelCode)
     const issues = [...parsed.issues]
+    for (const { row, part } of parsed.rows) {
+      const code = part.partNo.split('-')[1]
+      if ((state.stdCatalog ?? []).some((item) => item.modelCode === modelCode && item.partNo === part.partNo)) issues.push({ row, column: 'Part no.', message: 'This number belongs to the STD catalogue.' })
+      if ((state.stdCatalog ?? []).some((item) => item.modelCode === modelCode && item.partNo.split('-')[1] === code) && !existing.some((item) => item.partNo.split('-')[1] === code)) issues.push({ row, column: 'Part no.', message: 'This assembly code is reserved for STD parts.' })
+    }
     // Rows replace the saved parts they number; every other saved part stays and keeps its assembly.
     const listed = new Set(parsed.rows.map(({ part }) => part.partNo))
     const conflicts = assemblyConflicts(parsed.rows.map(({ part }) => part), existing.filter((part) => !listed.has(part.partNo)))
@@ -388,6 +396,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       const query = await client.query<{ machine_code: string; kind: Kind; actor_id: string; filename: string; rows: { row: number; part: PartRecord }[]; preview: { designRevision?: string } | unknown[]; status: string; expires_at: Date }>('select * from workflow_imports where id=$1 for update', [id])
       const batch = query.rows[0]
       if (!batch) throw new DomainError('not_found', 'Import preview not found.')
+      if (batch.kind !== 'MFG') throw new DomainError('not_found', 'MFG import preview not found.')
       if (batch.actor_id !== auth.userId) throw new DomainError('forbidden', 'Only the previewing Designer may commit this import.')
       if (batch.status !== 'preview' || batch.expires_at < new Date()) throw new DomainError('conflict', 'Import preview expired or was already committed.')
       const modelCode = batch.machine_code

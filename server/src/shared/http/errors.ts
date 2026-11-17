@@ -1,11 +1,13 @@
 import type { FastifyError, FastifyInstance } from 'fastify'
 import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod'
+import { ZodError } from 'zod'
 import { DomainError, STATUS_BY_CODE } from '../domain/errors.js'
 
 /** Every error leaves as `{ error, code }` JSON; only unexpected failures hide their details. */
 export function registerErrorHandler(app: FastifyInstance) {
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error instanceof DomainError) return reply.status(STATUS_BY_CODE[error.code]).send({ error: error.message, code: error.code })
+    if (error instanceof ZodError) return reply.status(400).send({ error: `Invalid request: ${error.issues.map((issue) => `${issue.path.join('.') || 'body'} ${issue.message}`).join('; ')}`, code: 'invalid' })
     if (hasZodFastifySchemaValidationErrors(error)) {
       const issues = error.validation.map((issue) => ({ path: issue.instancePath || '/', message: issue.message ?? 'Invalid value' }))
       return reply.status(400).send({ error: `Invalid request: ${issues.map((issue) => `${issue.path} ${issue.message}`).join('; ')}`, code: 'invalid', issues })

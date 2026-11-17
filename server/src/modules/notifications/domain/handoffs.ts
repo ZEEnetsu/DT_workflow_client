@@ -16,7 +16,7 @@ export const handoffs = {
     title: `New order ${label(machine)}`, body: `Published by ${actor}. Its parts list is in place: plan the MFG parts.`,
   } : {
     role: 'designer', kind: 'update', type: 'project-published', severity: 'info', link: '/designer', machineCode: machine.code,
-    title: `New project ${label(machine)}`, body: `Published by ${actor}. Import the MFG and STD part lists.`,
+    title: `New project ${label(machine)}`, body: `Published by ${actor}. Designer imports MFG; Electrical Head imports STD.`,
   }],
 
   /** The Designer hears only when the model has no open order left. */

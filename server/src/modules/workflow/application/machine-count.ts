@@ -70,7 +70,15 @@ export function machineCountImpact(state: WorkflowState, key: string, count: num
     const before = part.quantity * serials.length, after = part.quantity * count
     const ordered = flow.orderQty ?? before
     return before === after ? [] : [{ partNo: part.partNo, partName: part.partName, before, after, ordered, short: Math.max(0, after - ordered), spare: Math.max(0, ordered - after) }]
-  }).sort((a, b) => a.partNo.localeCompare(b.partNo))
+  })
+  for (const line of (state.stdLines ?? []).filter((item) => item.orderCode === key && item.poSentAt)) {
+    const catalog = (state.stdCatalog ?? []).find((item) => item.id === line.catalogId)
+    if (!catalog) continue
+    const before = Math.max(0, line.reqQtyPerMachine * serials.length - line.inStock)
+    const after = Math.max(0, line.reqQtyPerMachine * count - line.inStock)
+    if (before !== after) parts.push({ partNo: catalog.partNo, partName: catalog.description, before, after, ordered: line.orderQty, short: Math.max(0, after - line.orderQty), spare: Math.max(0, line.orderQty - after) })
+  }
+  parts.sort((a, b) => a.partNo.localeCompare(b.partNo))
   return {
     from: serials.length, to: count,
     added: added.map((serial) => serialLabel(model.serialPrefix, model.code, serial)), removed: removed.map((serial) => serialLabel(model.serialPrefix, model.code, serial)),
@@ -119,7 +127,13 @@ export async function changeMachineCount(pool: pg.Pool, auth: AuthContext, key: 
     const event = { id: randomUUID(), projectId: order.projectId, machineCode: key, actor: auth.displayName, role: 'Director', at, reason: why || 'Machines changed', changes }
     await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, 'Director', event.reason, JSON.stringify({ machineCode: key, changes }), at])
     if (order.status === 'Active') await notify(client, handoffs.machinesChanged(next, serials.length, nextSerials.length, impact.parts.filter((part) => part.short > 0).length, auth.displayName))
-    const updated: WorkflowState = { ...state, models, machines: state.machines.map((item) => item.code === key ? next : item), audit: [event, ...state.audit] }
+    const stdLines = (state.stdLines ?? []).map((line) => {
+      if (line.orderCode !== key || line.poSentAt) return line
+      const orderQty = Math.max(0, line.reqQtyPerMachine * nextSerials.length - line.inStock)
+      if (orderQty === line.orderQty) return line
+      return { ...line, orderQty, revision: line.revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
+    })
+    const updated: WorkflowState = { ...state, models, machines: state.machines.map((item) => item.code === key ? next : item), stdLines, audit: [event, ...state.audit] }
     return { state: updated, result: { order: next, impact } }
   })
 }

@@ -18,6 +18,15 @@ const legacy = (): WorkflowState => ({
 })
 
 describe('workspace upgrade to models', () => {
+  it('archives legacy STD records and carries their sent purchase details into the new order line', () => {
+    const old = part('legacy-std', '5069', '5069-003-001', { kind: 'STD', partName: 'Relay', quantity: 2, ppc: { route: 'Vendor', vendor: { selectedVendorCodes: ['VEN-001'], rfqSubject: 'Old RFQ', rfqBody: 'Old body', quotes: [{ vendorCode: 'VEN-001', price: '50', expectedDate: '2026-11-20' }], winningVendorCode: 'VEN-001', orderSentAt: '2026-11-16T10:00:00Z', orderDate: '2026-11-16', deliveryStatus: 'Received', receivedDate: '2026-11-21', poNumber: 'PO-26-00001' } } })
+    const upgraded = normalizeState({ ...emptyState(), machines: [{ code: '5069', name: 'Bolt press', status: 'Active', serials: [1, 2] }], parts: [old] })
+    expect(upgraded.parts).toEqual([])
+    expect(upgraded.legacyStdParts?.[0]).toMatchObject({ id: 'legacy-std', ppc: { vendor: { poNumber: 'PO-26-00001' } } })
+    expect(upgraded.stdCatalog?.[0]).toMatchObject({ partNo: '5069-003-001', description: 'Relay' })
+    expect(upgraded.stdLines?.[0]).toMatchObject({ orderQty: 4, poNumber: 'PO-26-00001', poSentAt: '2026-11-16T10:00:00Z', expectedAt: '2026-11-20', receipts: [{ quantity: 4, receivedAt: '2026-11-21' }] })
+    expect(normalizeState(upgraded)).toBe(upgraded)
+  })
   it('turns each saved machine into a model with order #1 and makes its parts the model parts list', () => {
     const state = normalizeState(legacy())
     // Prefixes come from the names; the second BPM in code order gets a digit.

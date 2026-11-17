@@ -97,6 +97,28 @@ export interface MachineRecord {
 }
 /** A person PPC can assign in-house work to. Removed machinists stay on record for history. */
 export interface MachinistRecord { id: string; employeeId: string; name: string; addedAt: string; addedBy: string; removedAt?: string; removedBy?: string }
+/** A stable STD item identity on a model. Stock and procurement never live here. */
+export interface StdCatalogPart {
+  id: string; modelCode: string; partNo: string; assemblyName: string; category: string
+  description: string; modelNo: string; make: string
+}
+export interface StdQuote { vendorCode: string; price: string; expectedAt: string }
+export interface StdReceipt { id: string; quantity: number; receivedAt: string; actorId: string; actor: string }
+export interface StdDispatch {
+  id: string; lineId: string; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string
+  status: 'sending' | 'sent' | 'failed' | 'uncertain' | 'superseded'; signature: string
+  to: string; poNumber?: string; sentAt?: string; error?: string
+}
+/** One machine order's independently approved stock and purchasing record. */
+export interface StdOrderLine {
+  id: string; catalogId: string; orderCode: string; reqQtyPerMachine: number; inStock: number; orderQty: number
+  revision: number; approvedById?: string; approvedBy?: string; approvedAt?: string
+  assigneeId?: string; assigneeName?: string
+  sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>
+  quotes?: StdQuote[]; chosenVendorCode?: string
+  poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string
+  receipts?: StdReceipt[]; cancelledAt?: string; cancelledBy?: string
+}
 export interface WorkflowState {
   version: 3; selectedMachineCode: string; machines: MachineRecord[]; vendors: Record<string, unknown>[]
   importedFiles: Record<string, Record<string, string>>; parts: PartRecord[]
@@ -112,6 +134,12 @@ export interface WorkflowState {
   /** Filled by normalizeState for workspaces saved before models existed. */
   models?: ModelRecord[]
   designParts?: DesignPart[]
+  stdCatalog?: StdCatalogPart[]
+  stdLines?: StdOrderLine[]
+  stdDispatches?: StdDispatch[]
+  /** Original legacy STD records remain available for audit after the workflow migration. */
+  legacyStdParts?: PartRecord[]
+  legacyStdDesignParts?: DesignPart[]
   /** The phase plan a new batch starts with; batches without their own plan follow it too. */
   phasePlanDefault?: PhasePlan
 }

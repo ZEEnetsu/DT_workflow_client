@@ -1,0 +1,39 @@
+import { useEffect, useState } from 'react'
+import { PageHeading } from '../../shared/components/ui'
+import { tw } from '../../shared/styles/classes'
+import { cancellableStd, showDateTime, stdAction } from './std-api'
+
+type Line = Awaited<ReturnType<typeof cancellableStd>>['lines'][number]
+
+export function StdCancellation() {
+  const [lines, setLines] = useState<Line[]>([])
+  const [reasons, setReasons] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = async () => setLines((await cancellableStd()).lines)
+  useEffect(() => { void load().catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load STD orders.')) }, [])
+  const run = async (action: () => Promise<unknown>, message: string) => {
+    setBusy(true); setError(''); setNotice('')
+    try { await action(); await load(); setNotice(message) }
+    catch (cause) { await load().catch(() => undefined); setError(cause instanceof Error ? cause.message : 'Action failed.') }
+    finally { setBusy(false) }
+  }
+  return <>
+    <PageHeading eyebrow="DIRECTOR / STD" title="Cancel STD purchase orders" />
+    {error && <p role="alert" className="mb-4 text-danger-ink">{error}</p>}
+    {notice && <p role="status" className="mb-4">{notice}</p>}
+    <p className="mb-4 text-sm text-muted">Only sent orders without receipts can be cancelled. Electrical Head can then correct stock and approve the new shortage.</p>
+    <section className={`${tw('surface')} p-5`}>
+      {!lines.length && <p className="text-sm text-muted">No cancellable STD purchase orders.</p>}
+      <div className="grid gap-4">{lines.map((line) => {
+        const pending = line.dispatches.find((dispatch) => dispatch.status === 'sending' || dispatch.status === 'uncertain')
+        return <div key={line.id} className="rounded-lg border border-line p-4">
+          <h2 className="font-bold">{line.part.partNo} · {line.part.description}</h2>
+          <p className="text-sm text-muted">{line.orderCode} · {line.poNumber} · {line.orderQty} parts · sent {showDateTime(line.poSentAt)}</p>
+          {pending ? <div className="mt-3"><p className="text-sm text-danger-ink">Cancellation email delivery is uncertain. Check the sending mailbox before choosing its outcome.</p><div className="mt-2 flex flex-wrap gap-2"><button className={tw('button button-secondary')} disabled={busy} onClick={() => void run(() => stdAction(`dispatches/${pending.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'not-sent' }), 'Marked email not sent. You may retry cancellation.')}>Not sent</button><button className={tw('button button-primary')} disabled={busy} onClick={() => void run(() => stdAction(`dispatches/${pending.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'sent' }), 'Cancellation confirmed sent.')}>Sent</button></div></div> : <div className="mt-3 flex flex-wrap items-end gap-2"><label className="grid min-w-64 flex-1 gap-1 text-xs text-muted">Reason<input className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" value={reasons[line.id] ?? ''} onChange={(event) => setReasons({ ...reasons, [line.id]: event.target.value })} /></label><button className={tw('button button-primary')} disabled={busy || !(reasons[line.id] ?? '').trim()} onClick={() => void run(() => stdAction(`lines/${line.id}/cancel`, 'POST', { revision: line.revision, reason: reasons[line.id], requestId: crypto.randomUUID() }), 'Cancellation sent to vendor.')}>Cancel PO</button></div>}
+        </div>
+      })}</div>
+    </section>
+  </>
+}

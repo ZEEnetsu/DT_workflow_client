@@ -175,7 +175,7 @@ describe('private storage adapters', () => {
     await expect(cloudinaryStorage(config, download).get(legacyKey)).rejects.toMatchObject({ code: 'upstream' })
     expect(download).toHaveBeenCalledTimes(1)
   })
-  it.each(['xlsx', 'xls'] as const)('previews STD .%s workbooks using their original extensions', async (extension) => {
+  it.each(['xlsx', 'xls'] as const)('previews MFG .%s workbooks using their original extensions', async (extension) => {
     activateCloudinary()
     const db = workflowPool({ ...emptyState(), machines: [{ code: '5069', name: 'Test machine', status: 'Active' }] })
     const query = db.pool.query.bind(db.pool)
@@ -185,25 +185,25 @@ describe('private storage adapters', () => {
     }) as typeof db.pool.query)
     const { app } = await testApp({ pool: db.pool })
     try {
-      const sample = sampleWorkbook('5069', 'STD')!
+      const sample = sampleWorkbook('5069', 'MFG')!
       const workbook = extension === 'xlsx' ? sample : XLSX.write(XLSX.read(sample, { type: 'buffer' }), { type: 'buffer', bookType: 'xls' }) as Buffer
-      const form = await multipart({}, [{ field: 'file', name: `STD-5069.${extension}`, content: workbook }])
-      const result = await app.inject({ method: 'POST', url: '/api/machines/5069/imports/preview?kind=STD', ...form, headers: { ...form.headers, ...await signIn(app, 'designer') } })
+      const form = await multipart({}, [{ field: 'file', name: `MFG-5069.${extension}`, content: workbook }])
+      const result = await app.inject({ method: 'POST', url: '/api/machines/5069/imports/preview?kind=MFG', ...form, headers: { ...form.headers, ...await signIn(app, 'designer') } })
       expect(result.statusCode).toBe(200)
       expect(upload).toHaveBeenCalled()
       for (const [options] of upload.mock.calls) expect(options).toMatchObject({ public_id: expect.stringMatching(new RegExp(`/(${extension === 'xlsx' ? 'imports/[0-9a-f-]+\\.xlsx|attachments/[0-9a-f-]+\\.png' : 'imports/[0-9a-f-]+\\.xls'})$`)), resource_type: 'raw', type: 'authenticated', overwrite: false })
       expect(upload.mock.calls.some(([options]) => options.public_id.includes('/imports/'))).toBe(true)
     } finally { await app.close() }
   })
-  it('returns an actionable storage error and does not create an import when STD upload is denied', async () => {
+  it('returns an actionable storage error and does not create an import when MFG upload is denied', async () => {
     activateCloudinary()
     upload.mockImplementation((_options, callback) => new Writable({ write(_chunk, _encoding, done) { callback({ http_code: 403, message: config.apiSecret }); done() } }))
     const db = workflowPool({ ...emptyState(), machines: [{ code: '5069', name: 'Test machine', status: 'Active' }] })
     const query = vi.spyOn(db.pool, 'query')
     const { app } = await testApp({ pool: db.pool })
     try {
-      const form = await multipart({}, [{ field: 'file', name: 'STD-5069.xlsx', content: sampleWorkbook('5069', 'STD')! }])
-      const result = await app.inject({ method: 'POST', url: '/api/machines/5069/imports/preview?kind=STD', ...form, headers: { ...form.headers, ...await signIn(app, 'designer') } })
+      const form = await multipart({}, [{ field: 'file', name: 'MFG-5069.xlsx', content: sampleWorkbook('5069', 'MFG')! }])
+      const result = await app.inject({ method: 'POST', url: '/api/machines/5069/imports/preview?kind=MFG', ...form, headers: { ...form.headers, ...await signIn(app, 'designer') } })
       expect(result.statusCode).toBe(502)
       expect(result.json().error).toContain('permission to create assets')
       expect(result.body).not.toContain(config.apiSecret)

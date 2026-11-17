@@ -164,7 +164,7 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
     const name = `Model ${model.code} · ${model.name}`
     if (!parts.length && !Object.keys(state.importedFiles[model.code] ?? {}).length) reminders.push({
       role: 'designer', kind: 'reminder', type: 'import-pending', severity: 'warning', link: '/designer', machineCode: model.code, dedupeKey: `import-pending:${model.code}`,
-      title: 'Part lists not imported', body: `${name} was published ${since}. Import the MFG and STD part lists.`,
+      title: 'Part lists not imported', body: `${name} was published ${since}. Designer imports MFG; Electrical Head imports STD.`,
     })
     const pending = parts.filter((part) => part.kind === 'MFG' && !part.drawing).length
     if (pending) reminders.push({

@@ -1,0 +1,204 @@
+import { randomUUID } from 'node:crypto'
+import type { FastifyPluginAsync } from 'fastify'
+import type pg from 'pg'
+import * as XLSX from 'xlsx'
+import { z } from 'zod'
+import { DomainError } from '../../../shared/domain/errors.js'
+import { readAttachment } from '../../../shared/http/attachment-upload.js'
+import type { AuthContext, IdentityService } from '../../identity/application/identity-service.js'
+import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
+import { commitStdImport, MAX_STD_WORKBOOK_BYTES, parseStdWorkbook, prepareStdImport, STD_HEADERS, type PreparedStdRow } from '../application/std-import.js'
+import { assertOrderActive, readState, withLockedState, type StdOrderLine, type WorkflowState } from '../application/state.js'
+import { putPrivate } from '../infrastructure/private-files.js'
+import { stdMailRoutes } from './std-mail.routes.js'
+import type { MailDeps } from '../../procurement/application/send-mail.js'
+
+const revision = z.number().int().nonnegative()
+const lineAction = z.object({ revision }).strict()
+const stockAction = z.object({ revision, inStock: z.number().int().min(0).max(100_000_000), reason: z.string().trim().min(1).max(1000) }).strict()
+const assignAction = z.object({ revision, purchaseUserId: z.uuid() }).strict()
+const quote = z.object({ vendorCode: z.string().min(1), price: z.string().trim().max(30), expectedAt: z.string().max(30) })
+const sourcingAction = z.object({ revision, sourcing: z.enum(['RFQ', 'Direct']), rfqVendorCodes: z.array(z.string().min(1)).max(5).default([]), quotes: z.array(quote).max(5).default([]), chosenVendorCode: z.string().optional() }).strict()
+const expectedAction = z.object({ revision, revisedExpectedAt: z.string(), reason: z.string().trim().min(1).max(1000) }).strict()
+const receiptAction = z.object({ revision, quantity: z.number().int().positive(), receivedAt: z.string(), reason: z.string().trim().max(1000).default('') }).strict()
+const rowOf = (state: WorkflowState, id: string) => {
+  const line = (state.stdLines ?? []).find((item) => item.id === id)
+  if (!line) throw new DomainError('not_found', 'STD part not found.')
+  return line
+}
+const purchaseLine = (line: StdOrderLine, auth: AuthContext) => {
+  if (!auth.permissions.includes('std:purchase') || line.assigneeId !== auth.userId) throw new DomainError('forbidden', 'This STD part is assigned to another Purchase account.')
+}
+const current = (line: StdOrderLine, expected: number) => {
+  if (line.revision !== expected) throw new DomainError('conflict', 'STD part changed. Refresh before saving.')
+}
+const mailPending = (state: WorkflowState, lineId: string) => {
+  if ((state.stdDispatches ?? []).some((item) => item.lineId === lineId && (item.status === 'sending' || item.status === 'uncertain'))) throw new DomainError('conflict', 'Settle the pending vendor email before changing this part.')
+}
+const orderFor = (state: WorkflowState, code: string) => {
+  const order = state.machines.find((item) => item.code === code)
+  if (!order || order.status === 'Draft' || order.status === 'Deleted') throw new DomainError('not_found', 'Published machine order not found.')
+  return order
+}
+const isoAt = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) throw new DomainError('invalid', 'Enter an India date and time.')
+  const date = new Date(`${value}:00+05:30`)
+  if (Number.isNaN(date.getTime())) throw new DomainError('invalid', 'Enter a real India date and time.')
+  const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date).replace(' ', 'T')
+  if (local !== value) throw new DomainError('invalid', 'Enter a real India date and time.')
+  return date.toISOString()
+}
+const event = async (client: pg.PoolClient, state: WorkflowState, auth: AuthContext, partId: string | null, reason: string, field: string, before: unknown, after: unknown) => {
+  const role = auth.permissions.includes('std:import') ? 'Electrical Head' : auth.permissions.includes('std:cancel') ? 'Director' : 'Purchase'
+  const record = { id: randomUUID(), partId, actor: auth.displayName, actorId: auth.userId, role, at: new Date().toISOString(), reason, changes: [{ field, before, after }], std: true }
+  await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [record.id, partId, auth.userId, auth.displayName, role, reason, JSON.stringify(record.changes), record.at])
+  return { ...state, audit: [record, ...state.audit] }
+}
+const activeVendor = (state: WorkflowState, code: string) => {
+  const vendor = state.vendors.find((item) => item.code === code)
+  if (!vendor || vendor.deletedAt || !String(vendor.email ?? '').includes('@')) throw new DomainError('invalid', `Choose an active vendor with an email for ${code}.`)
+  return vendor
+}
+const view = (state: WorkflowState, auth: AuthContext, code: string) => {
+  const order = orderFor(state, code)
+  const catalog = new Map((state.stdCatalog ?? []).map((item) => [item.id, item]))
+  const lines = (state.stdLines ?? []).filter((line) => line.orderCode === code && (auth.permissions.includes('std:import') || line.assigneeId === auth.userId))
+    .map((line) => ({ ...line, part: catalog.get(line.catalogId), receivedQty: (line.receipts ?? []).reduce((sum, receipt) => sum + receipt.quantity, 0) }))
+    .filter((line) => !!line.part)
+    .sort((a, b) => a.part!.partNo.localeCompare(b.part!.partNo))
+  const ids = new Set(lines.map((line) => line.id))
+  if (!auth.permissions.includes('std:import') && !ids.size) throw new DomainError('not_found', 'No assigned STD parts on this order.')
+  return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1 }, lines, vendors: auth.permissions.includes('std:purchase') ? state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email })) : [], dispatches: (state.stdDispatches ?? []).filter((item) => ids.has(item.lineId)), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
+}
+
+export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentityService; deps: MailDeps }> = async (app, { pool, identity, deps }) => {
+  await app.register(stdMailRoutes, { pool, deps })
+  app.get('/std/orders', { preHandler: requirePermission('std:read') }, async (request) => {
+    const auth = requireAuth(request), { state } = await readState(pool)
+    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => line.orderCode === order.code && line.assigneeId === auth.userId))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1 })) }
+  })
+  app.get('/std/orders/:code', { preHandler: requirePermission('std:read') }, async (request) => view((await readState(pool)).state, requireAuth(request), (request.params as { code: string }).code))
+  app.get('/std/cancellable', { preHandler: requirePermission('std:cancel') }, async () => {
+    const { state } = await readState(pool)
+    const catalog = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))
+    return { lines: (state.stdLines ?? []).filter((line) => line.poSentAt && !(line.receipts ?? []).length).map((line) => ({ id: line.id, revision: line.revision, orderCode: line.orderCode, poNumber: line.poNumber, poSentAt: line.poSentAt, orderQty: line.orderQty, part: catalog.get(line.catalogId), dispatches: (state.stdDispatches ?? []).filter((item) => item.lineId === line.id && item.kind === 'CANCEL') })).filter((line) => line.part) }
+  })
+  app.get('/std/purchase-accounts', { preHandler: requirePermission('std:assign') }, async () => ({ accounts: (await identity.listUsers()).filter((user) => user.status === 'active' && user.roles.includes('purchase')).map((user) => ({ id: user.id, name: user.displayName, loginId: user.loginId })) }))
+  app.get('/std/orders/:code/template', { preHandler: requirePermission('std:import') }, async (request, reply) => {
+    const code = (request.params as { code: string }).code
+    const { state } = await readState(pool)
+    const { lines } = view(state, requireAuth(request), code)
+    const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS], ...lines.map((line) => [line.part!.assemblyName, line.part!.category, line.part!.partNo, line.part!.description, line.part!.modelNo, line.part!.make, line.reqQtyPerMachine, line.inStock])])
+    const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'BOP LIST')
+    reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    reply.header('Content-Disposition', `attachment; filename="${code}-STD-BOP.xlsx"`)
+    return reply.send(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer)
+  })
+  app.post('/std/orders/:code/imports/preview', { preHandler: requirePermission('std:import') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code
+    const { state, version } = await readState(pool)
+    assertOrderActive(state, code)
+    const upload = await request.file({ limits: { fileSize: MAX_STD_WORKBOOK_BYTES, files: 1 } })
+    if (!upload) throw new DomainError('invalid', 'Choose a BOP LIST workbook.')
+    const buffer = await readAttachment(upload, MAX_STD_WORKBOOK_BYTES)
+    const parsed = parseStdWorkbook(buffer, upload.filename)
+    const prepared = parsed.issues.length ? { rows: [] as PreparedStdRow[], issues: parsed.issues } : prepareStdImport(state, code, parsed.rows)
+    if (prepared.issues.length) return { id: null, issues: prepared.issues, rows: prepared.rows }
+    const sourceKey = await putPrivate(buffer, 'imports', 'xlsx')
+    const id = randomUUID()
+    await pool.query('insert into workflow_imports(id,machine_code,kind,actor_id,filename,sha256,source_key,rows,preview,state_version,status,created_at,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now(),now()+interval \'30 minutes\')', [id, code, 'STD_BOP', auth.userId, upload.filename, parsed.sha256, sourceKey, JSON.stringify(prepared.rows), JSON.stringify({ count: prepared.rows.length }), version, 'preview'])
+    return { id, issues: [], rows: prepared.rows }
+  })
+  app.post('/std/imports/:id/commit', { preHandler: requirePermission('std:import') }, async (request) => {
+    const auth = requireAuth(request), id = (request.params as { id: string }).id
+    return withLockedState(pool, async (state, version, client) => {
+      const batch = (await client.query<{ machine_code: string; actor_id: string; rows: PreparedStdRow[]; state_version: number; status: string; expires_at: Date; filename: string }>('select * from workflow_imports where id=$1 and kind=$2 for update', [id, 'STD_BOP'])).rows[0]
+      if (!batch) throw new DomainError('not_found', 'STD import preview not found.')
+      if (batch.actor_id !== auth.userId) throw new DomainError('forbidden', 'Only the previewing Electrical Head may commit this import.')
+      if (batch.status !== 'preview' || batch.expires_at < new Date() || batch.state_version !== version) throw new DomainError('conflict', 'Import preview is stale. Upload the workbook again.')
+      assertOrderActive(state, batch.machine_code)
+      const next = commitStdImport(state, batch.machine_code, batch.rows)
+      await client.query('update workflow_imports set status=$2 where id=$1', [id, 'committed'])
+      return { state: await event(client, next, auth, null, `Imported ${batch.filename}`, 'STD BOP import', null, `${batch.rows.length} rows`), result: { count: batch.rows.length } }
+    })
+  })
+  app.patch('/std/lines/:id/stock', { preHandler: requirePermission('std:approve') }, async (request) => {
+    const auth = requireAuth(request), { revision: expected, inStock, reason } = stockAction.parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
+      if (line.poSentAt) throw new DomainError('conflict', 'Cancel the sent PO before correcting stock.')
+      const machineCount = orderFor(state, line.orderCode).serials?.length ?? 1
+      const next = { ...line, inStock, orderQty: Math.max(line.reqQtyPerMachine * machineCount - inStock, 0), revision: line.revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
+      return { state: await event(client, changed, auth, line.id, reason, 'IN STOCK', line.inStock, inStock), result: { line: next } }
+    })
+  })
+  app.post('/std/lines/:id/approve', { preHandler: requirePermission('std:approve') }, async (request) => {
+    const auth = requireAuth(request), { revision: expected } = lineAction.parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
+      if (line.poSentAt) throw new DomainError('conflict', 'A sent PO cannot be approved again.')
+      const next = { ...line, revision: line.revision + 1, approvedById: auth.userId, approvedBy: auth.displayName, approvedAt: new Date().toISOString(), cancelledAt: undefined, cancelledBy: undefined }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
+      return { state: await event(client, changed, auth, line.id, 'Verified calculated order quantity', 'APPROVED BY', line.approvedBy ?? null, auth.displayName), result: { line: next } }
+    })
+  })
+  app.post('/std/lines/:id/assign', { preHandler: requirePermission('std:assign') }, async (request) => {
+    const auth = requireAuth(request), { revision: expected, purchaseUserId } = assignAction.parse(request.body)
+    const account = (await identity.listUsers()).find((user) => user.id === purchaseUserId && user.status === 'active' && user.roles.includes('purchase'))
+    if (!account) throw new DomainError('invalid', 'Choose an active Purchase account.')
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
+      if (!line.approvedAt && !line.poSentAt) throw new DomainError('invalid', 'Approve the order quantity before assigning Purchase.')
+      if (line.assigneeId === account.id) throw new DomainError('conflict', 'This Purchase account is already responsible for the part.')
+      const next = { ...line, revision: line.revision + 1, assigneeId: account.id, assigneeName: account.displayName }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
+      return { state: await event(client, changed, auth, line.id, 'Routed to Purchase', 'RESPONSIBLE PERSON', line.assigneeName ?? null, account.displayName), result: { line: next } }
+    })
+  })
+  app.put('/std/lines/:id/sourcing', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), input = sourcingAction.parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, (request.params as { id: string }).id); purchaseLine(line, auth); current(line, input.revision); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
+      if (!line.approvedAt || !line.orderQty || line.poSentAt) throw new DomainError('conflict', 'This STD part is not ready for sourcing.')
+      if (input.sourcing === 'RFQ' && (!input.rfqVendorCodes.length || new Set(input.rfqVendorCodes).size !== input.rfqVendorCodes.length)) throw new DomainError('invalid', 'Choose one to five distinct RFQ vendors.')
+      if (input.sourcing === 'Direct' && (!input.chosenVendorCode || input.rfqVendorCodes.length)) throw new DomainError('invalid', 'Direct order uses one chosen vendor.')
+      const codes = input.sourcing === 'RFQ' ? input.rfqVendorCodes : [input.chosenVendorCode!]
+      codes.forEach((code) => activeVendor(state, code))
+      if (new Set(input.quotes.map((item) => item.vendorCode)).size !== input.quotes.length) throw new DomainError('invalid', 'Each vendor may have one quotation per STD part.')
+      if (input.quotes.some((item) => !codes.includes(item.vendorCode) || item.price && (!/^\d+(\.\d{1,2})?$/.test(item.price) || Number(item.price) <= 0) || item.expectedAt && !isoAt(item.expectedAt))) throw new DomainError('invalid', 'Check vendor prices and expected delivery times.')
+      if (input.chosenVendorCode && !codes.includes(input.chosenVendorCode)) throw new DomainError('invalid', 'The chosen vendor must be in the RFQ list.')
+      if (input.sourcing === 'RFQ' && input.chosenVendorCode && !line.rfqSentTo?.[input.chosenVendorCode]) throw new DomainError('invalid', 'Send the RFQ before choosing its quotation.')
+      const quotes = input.quotes.map((item) => ({ ...item, expectedAt: item.expectedAt ? isoAt(item.expectedAt) : '' }))
+      if (input.chosenVendorCode) {
+        const chosen = quotes.find((item) => item.vendorCode === input.chosenVendorCode)
+        if (!chosen?.expectedAt || !chosen.price) throw new DomainError('invalid', 'The chosen vendor needs an agreed price and expected delivery time.')
+      }
+      const next: StdOrderLine = { ...line, revision: line.revision + 1, sourcing: input.sourcing, rfqVendorCodes: input.sourcing === 'RFQ' ? codes : [], quotes, chosenVendorCode: input.chosenVendorCode, rfqSentTo: input.sourcing === 'RFQ' ? line.rfqSentTo : undefined }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
+      return { state: await event(client, changed, auth, line.id, 'Saved STD sourcing', 'Quotation', line.chosenVendorCode ?? null, input.chosenVendorCode ?? null), result: { line: next } }
+    })
+  })
+  app.patch('/std/lines/:id/expected', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), input = expectedAction.parse(request.body), revisedExpectedAt = isoAt(input.revisedExpectedAt)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, (request.params as { id: string }).id); purchaseLine(line, auth); current(line, input.revision); mailPending(state, line.id)
+      if (!line.poSentAt) throw new DomainError('invalid', 'Send the PO before revising its delivery time.')
+      const next = { ...line, revisedExpectedAt, revision: line.revision + 1 }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
+      return { state: await event(client, changed, auth, line.id, input.reason, 'EXPECTED DATE', line.revisedExpectedAt ?? line.expectedAt, revisedExpectedAt), result: { line: next } }
+    })
+  })
+  app.post('/std/lines/:id/receipts', { preHandler: requirePermission('std:receive') }, async (request) => {
+    const auth = requireAuth(request), input = receiptAction.parse(request.body), receivedAt = isoAt(input.receivedAt)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, (request.params as { id: string }).id); purchaseLine(line, auth); current(line, input.revision); mailPending(state, line.id)
+      if (!line.poSentAt || line.cancelledAt) throw new DomainError('invalid', 'A live sent PO is required before receiving.')
+      const received = (line.receipts ?? []).reduce((sum, item) => sum + item.quantity, 0)
+      if (received + input.quantity > line.orderQty) throw new DomainError('invalid', 'Receipt exceeds the ordered quantity.')
+      const next = { ...line, revision: line.revision + 1, receipts: [...line.receipts ?? [], { id: randomUUID(), quantity: input.quantity, receivedAt, actorId: auth.userId, actor: auth.displayName }] }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
+      return { state: await event(client, changed, auth, line.id, input.reason || 'STD delivery received', 'RECEIVED DATE / INSTOCK CHECK DATE', received, received + input.quantity), result: { line: next } }
+    })
+  })
+}

@@ -486,10 +486,10 @@ describe('Assembly HTTP API', () => {
     const into = await design('g', { partNo: '5069-004-002', assemblyName: 'Assembly 004' })
     expect(into.statusCode).toBe(409)
     expect(into.json().error).toBe('5069 · #1: Assembly 004 is completed, so 5069-003-001 cannot move into it.')
-    // A new number within the assembly, a move between assemblies that never started, and STD parts are fine.
+    // A new MFG number within the assembly and a move between assemblies that never started are fine. STD edits belong to Electrical Head.
     expect((await design('c', { partNo: '5069-002-005' })).statusCode).toBe(200)
     expect((await design('g', { partNo: '5069-005-001', assemblyName: 'Assembly 005' })).statusCode).toBe(200)
-    expect((await design('s', { partNo: '5069-002-009', assemblyName: 'Assembly 002' })).statusCode).toBe(200)
+    expect((await design('s', { partNo: '5069-002-009', assemblyName: 'Assembly 002' })).statusCode).toBe(400)
     // Builds saved before machines had serials belong to the order's first machine.
     expect(Object.keys(database.getState().assemblyBuilds!).sort()).toEqual(['5069:002:1', '5069:004:1'])
     expect(await assembly('5069:002')).toMatchObject({ status: 'In build', serials: [{ serial: 1, revision: 1 }], parts: [{ partNo: '5069-002-002' }, { partNo: '5069-002-005' }] })

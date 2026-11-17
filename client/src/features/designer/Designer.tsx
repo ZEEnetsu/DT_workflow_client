@@ -1,6 +1,6 @@
 import { tw } from '../../shared/styles/classes'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, FileCheck2, FilePlus2, History, Info, Layers3, Pencil, Plus, UploadCloud, X } from 'lucide-react'
+import { FileCheck2, FilePlus2, History, Info, Layers3, Pencil, Plus, UploadCloud, X } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { designerFilterFields, selectDesignerParts, type ListView } from './designer-list'
 import { groupPartsByAssembly } from '../../domain/grouping'
@@ -27,7 +27,7 @@ type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
 
 export function DesignerPage() {
   const { state, refresh, notify } = useDemo()
-  const [kind, setKind] = useState<ListView>('MFG')
+  const [kind] = useState<ListView>('MFG')
   const [search, setSearch] = useState('')
   const [panel, setPanel] = useState<Panel>(null)
   const [adding, setAdding] = useState(false)
@@ -82,7 +82,7 @@ export function DesignerPage() {
   const jumpToCell = (partId: string, field: string) => {
     const part = state.parts.find((item) => item.id === partId)
     if (!part) return
-    if (kind !== 'MERGED' && part.kind !== kind) setKind(part.kind)
+    if (part.kind !== 'MFG') return
     setSearch('')
     filters.clear()
     sheet.revealCell(partId, field)
@@ -95,7 +95,6 @@ export function DesignerPage() {
       <StatCard icon={<Layers3 size={19} />} label="MFG parts" value={mfg.length} detail="Manufacturing list" />
       <StatCard icon={<FileCheck2 size={19} />} label="Drawings attached" value={mfg.filter((part) => !!part.drawing).length} detail="Available to PPC" tone="green" />
       <StatCard icon={<FilePlus2 size={19} />} label="Pending drawings" value={mfg.filter((part) => !part.drawing).length} detail="Designer action needed" tone="amber" animatedPending />
-      <StatCard icon={<CheckCircle2 size={19} />} label="STD parts" value={state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'STD').length} detail="Standard items list" tone="purple" />
     </div>
 
     <section className={tw("surface table-surface")}>
@@ -104,7 +103,7 @@ export function DesignerPage() {
         count={list.length}
         download={{ name: `${modelCodeOf(machineCode)} ${kind === 'MERGED' ? 'merged' : kind} list`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined }}
         tabs={<div className={tw("segmented")} role="tablist" aria-label="Design lists">
-          {(['MFG', 'STD', 'MERGED'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={kind === item} onClick={() => setKind(item)}>{item === 'MERGED' ? 'Merged list' : `${item} list`} <span>{state.parts.filter((part) => part.machineCode === machineCode && (item === 'MERGED' || part.kind === item)).length}</span></button>)}
+          <button type="button" role="tab" aria-selected="true">MFG list <span>{mfg.length}</span></button>
         </div>}
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
@@ -157,11 +156,10 @@ export function DesignerPage() {
     <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
     {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}
     {selected && <PartPanel key={selected.id} part={selected} onClose={() => setPanel(null)} />}
-    {adding && <AddPartDialog machineCode={machineCode} kind={kind === 'MERGED' ? undefined : kind} onClose={() => setAdding(false)} onCreated={(part) => {
+    {adding && <AddPartDialog machineCode={machineCode} kind="MFG" onClose={() => setAdding(false)} onCreated={(part) => {
       setAdding(false)
       notify('success', part.kind === 'MFG' ? `${part.partNo} added. Attach its PDF drawing to send it to PPC.` : `${part.partNo} added.`)
       // The sheet reveals the row once the refreshed list contains it.
-      if (kind !== 'MERGED' && part.kind !== kind) setKind(part.kind)
       setSearch('')
       filters.clear()
       sheet.revealCell(part.id, 'Part number')

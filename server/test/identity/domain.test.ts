@@ -35,11 +35,13 @@ describe('role permissions (RBAC matrix)', () => {
     expect(ppc).not.toContain('drawings:download')
   })
 
-  it('leaves roles without screens empty, so their dashboards show as coming soon', () => {
-    for (const role of ['mechanist', 'electrical'] as const) expect(ROLE_PERMISSIONS[role]).toEqual([])
+  it('keeps Mechanist pending and grants Electrical Head and Purchase their STD workspaces', () => {
+    expect(ROLE_PERMISSIONS.mechanist).toEqual([])
+    expect(ROLE_PERMISSIONS.electrical).toEqual(['std:read', 'std:import', 'std:approve', 'std:assign'])
+    expect(ROLE_PERMISSIONS.purchase).toContain('std:purchase')
     expect(comingSoonFor(['mechanist'])).toEqual([{ role: 'mechanist', label: 'Mechanist' }])
     expect(comingSoonFor(['quality', 'assembly'])).toEqual([])
-    expect(ROLES).toHaveLength(8)
+    expect(ROLES).toHaveLength(9)
   })
 
   it('gives Quality and Assembly their boards and view-only drawings, never the part sheets or PDF downloads', () => {

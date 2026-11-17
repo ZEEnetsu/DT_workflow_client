@@ -4,7 +4,7 @@ import { loginProof } from '../features/device/device-identity'
 import { useDevice } from '../features/device/DeviceContext'
 import { SESSION_ENDED } from '../features/device/device-session'
 
-export type Role = 'developer' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical'
+export type Role = 'developer' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical' | 'purchase'
 export interface Profile {
   /** `email` receives the daily reminder digest; null when not set. */
   user: { id: string; loginId: string; displayName: string; email?: string | null; roles: Role[] }

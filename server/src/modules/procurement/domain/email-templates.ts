@@ -8,6 +8,8 @@ export interface PartDetails {
   assemblyName: string
   quantity: number
   material: string
+  modelNo?: string
+  make?: string
   hardening?: string
   surfaceTreatment?: string
 }
@@ -80,11 +82,15 @@ const lineAmount = (line: CombinedLine) => {
 }
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })
 const longDate = (value: string) => {
+  if (value.includes('T')) {
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).format(date)
+  }
   const date = new Date(`${value}T00:00:00`)
   return Number.isNaN(date.getTime()) ? value : dateFormat.format(date)
 }
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-const specsOf = (part: PartDetails) => [part.material, ...(filled(part.hardening) ? [shown(part.hardening)] : []), ...(filled(part.surfaceTreatment) ? [shown(part.surfaceTreatment)] : [])]
+const specsOf = (part: PartDetails) => part.modelNo || part.make ? [`Model No. ${shown(part.modelNo)}`, `Make ${shown(part.make)}`] : [part.material, ...(filled(part.hardening) ? [shown(part.hardening)] : []), ...(filled(part.surfaceTreatment) ? [shown(part.surfaceTreatment)] : [])]
 
 interface EmailInput {
   kind: Kind
@@ -200,7 +206,7 @@ ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" wid
 <div style="font-size:12px;font-weight:700;letter-spacing:.08em;color:${INK};">${esc(COMPANY.name.toUpperCase())}</div>
 <div>${esc(COMPANY.address)}</div>
 <div>${phoneLinks} &nbsp;&middot;&nbsp; <a href="mailto:${COMPANY.email}" style="color:${MUTED};text-decoration:none;">${COMPANY.email}</a> &nbsp;&middot;&nbsp; <a href="${COMPANY.website}" style="color:${accent};text-decoration:none;font-weight:600;">${website}</a></div>
-<div style="margin-top:10px;font-size:11px;color:#9ca3af;">This ${order ? 'purchase order' : 'request'} and its drawing links are intended for ${esc(vendorName)} only. Please do not forward them.</div>
+<div style="margin-top:10px;font-size:11px;color:#9ca3af;">This ${order ? 'purchase order' : 'request'}${sorted.some((line) => line.links.length) ? ' and its drawing links' : ''} ${sorted.some((line) => line.links.length) ? 'are' : 'is'} intended for ${esc(vendorName)} only. Please do not forward ${sorted.some((line) => line.links.length) ? 'them' : 'it'}.</div>
 </td></tr>
 </table></td></tr></table></body></html>`
 
@@ -219,7 +225,7 @@ ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" wid
       return [
         `${index + 1}. ${line.part.partNo} · ${line.part.partName}`,
         `   Assembly: ${line.part.assemblyName} · Model: ${vendorOrderLabel(line.part.machineCode)}`,
-        `   Material: ${line.part.material} · Hardening: ${shown(line.part.hardening)} · Surface treatment: ${shown(line.part.surfaceTreatment)}`,
+        line.part.modelNo || line.part.make ? `   Model No.: ${shown(line.part.modelNo)} · Make: ${shown(line.part.make)}` : `   Material: ${line.part.material} · Hardening: ${shown(line.part.hardening)} · Surface treatment: ${shown(line.part.surfaceTreatment)}`,
         `   Quantity: ${line.part.quantity}`,
         ...(order ? [...(priced ? [`   Unit price: ${line.price ? rupees(line.price) : '—'} · Amount: ${amount === undefined ? '—' : money(amount)}`] : []), ...(line.expectedDate ? [`   Required delivery: ${longDate(line.expectedDate)}`] : [])] : []),
         ...line.links.map((file) => `   - ${file.label}: ${file.url}`),
@@ -239,7 +245,7 @@ ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" wid
     `Phone: ${COMPANY.phones.join(' · ')}`,
     `Email: ${COMPANY.email}`,
     `Web: ${COMPANY.website}`,
-    `This ${order ? 'purchase order' : 'request'} and its drawing links are intended for ${vendorName} only. Please do not forward them.`,
+    `This ${order ? 'purchase order' : 'request'}${sorted.some((line) => line.links.length) ? ' and its drawing links' : ''} ${sorted.some((line) => line.links.length) ? 'are' : 'is'} intended for ${vendorName} only. Please do not forward ${sorted.some((line) => line.links.length) ? 'them' : 'it'}.`,
   ].join('\n')
   return { html, text }
 }

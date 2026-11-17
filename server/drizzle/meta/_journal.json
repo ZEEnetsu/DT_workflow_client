@@ -43,6 +43,13 @@
       "when": 1793434842333,
       "tag": "0005_developer_device_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794820000000,
+      "tag": "0006_std_purchase_role",
+      "breakpoints": true
     }
   ]
 }

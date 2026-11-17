@@ -29,9 +29,11 @@ import {
 } from "lucide-react";
 import { DirectorPage } from "../features/director/Director";
 import { PartJourneyPage } from "../features/director/PartJourney";
+import { StdCancellation } from '../features/std/StdCancellation';
 import { DirectorVendorsPage } from '../features/director/Vendors';
 import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
+import { StdWorkspace } from "../features/std/StdWorkspace";
 import { PpcPage } from "../features/ppc/Ppc";
 import { ReceivingPage } from "../features/ppc/Receiving";
 import { MachiningPage } from "../features/ppc/Machining";
@@ -66,7 +68,7 @@ import { SettingsPage } from "../features/developer/SettingsPage";
 import { SecurityLogPage } from "../features/developer/SecurityLogPage";
 
 const blankRoles: { role: Role; label: string }[] = [
-  { role: 'mechanist', label: 'Mechanist' }, { role: 'electrical', label: 'Electrical' },
+  { role: 'mechanist', label: 'Mechanist' },
 ];
 const themeKey = "denso-tech-color-mode";
 type Theme = "light" | "dark";
@@ -144,7 +146,7 @@ function DeviceGate() {
   return <LoginPage />;
 }
 
-function NoPublishedMachine() { return <section className={tw('surface') + ' p-10 text-center'}><Factory size={32} className="mx-auto mb-4 text-accent" /><h1 className="text-xl font-bold">Waiting for a published project</h1><p className="mt-3 text-sm text-muted">The Director creates and publishes the machine first. Designer can then import its MFG and STD lists.</p></section> }
+function NoPublishedMachine() { return <section className={tw('surface') + ' p-10 text-center'}><Factory size={32} className="mx-auto mb-4 text-accent" /><h1 className="text-xl font-bold">Waiting for a published project</h1><p className="mt-3 text-sm text-muted">The Director creates and publishes the machine first. Designer then imports MFG; Electrical Head imports STD.</p></section> }
 
 function BlankWorkspace() { return <div className="min-h-full" aria-label="Empty workspace" /> }
 /** A renamed page: old links (and saved notices) land on the new path with their query and hash intact. */
@@ -154,6 +156,7 @@ function WorkspaceApp() {
   const { profile, has } = useAuth();
   const canDesigner = has('parts.design:write');
   const canPpc = has('parts.planning:write');
+  const canStd = has('std:read');
   const initialPath = profile?.workspaces[0]?.path ?? `/${profile?.user.roles[0] ?? ''}`;
   const isDeveloper = !!profile?.user.roles.includes('developer');
   const { check } = useDevice();
@@ -173,7 +176,7 @@ function WorkspaceApp() {
   const ppcPage = inPpc ? ppcPageOf(location.pathname) : undefined;
   const onBatches = location.pathname === "/batches";
   const developerPage = developerPageOf(location.pathname);
-  const section = location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
+  const section = location.pathname.startsWith('/electrical') ? 'Electrical Head' : location.pathname.startsWith('/purchase') ? 'Purchase' : location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
     ? "Designer"
     : ppcPage?.item.label ?? "Production planning");
 
@@ -237,7 +240,7 @@ function WorkspaceApp() {
   // What waits at each PPC stage (Quality returns counts every active machine).
   const ppcCounts = ppcNavCounts(state, istToday());
   // An account whose only workspace is PPC gets the stages straight in the sidebar, without a PPC group to open.
-  const otherWorkspaces = canDesigner || has('projects:read') || has('vendors:create') || has('quality:read') || has('assembly:read')
+  const otherWorkspaces = canDesigner || canStd || has('projects:read') || has('vendors:create') || has('quality:read') || has('assembly:read')
     || blankRoles.some(({ role }) => profile?.user.roles.includes(role));
   const ppcFlat = canPpc && !otherWorkspaces;
 
@@ -317,6 +320,9 @@ function WorkspaceApp() {
             </span>
           </NavLink>}
           {canPpc && <PpcNav flat={ppcFlat} open={ppcOpen} active={inPpc} counts={ppcCounts} has={has} onToggle={() => setPpcOpen((value) => !value)} pathname={location.pathname} userId={profile?.user.id} collapsed={sidebarCollapsed} />}
+          {has('std:import') && <NavLink to="/electrical" title="Electrical Head" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Electrical Head</span></NavLink>}
+          {has('std:purchase') && <NavLink to="/purchase" title="Purchase" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Purchase</span></NavLink>}
+          {has('std:cancel') && <NavLink to="/director/std-orders" title="STD orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>STD orders</span></NavLink>}
           {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
           {has('vendors:create') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Building2 size={17} /><span>Vendors</span></NavLink>}
           {has('quality:read') && <NavLink to="/quality" title="Quality" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><BadgeCheck size={17} /><span>Quality</span></NavLink>}
@@ -375,12 +381,15 @@ function WorkspaceApp() {
             <Route path="/" element={<Navigate to={initialPath} replace />} />
             <Route path="/login" element={<Navigate to={initialPath} replace />} />
             <Route path="/director/*" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
+            <Route path="/director/std-orders" element={has('std:cancel') ? <StdCancellation /> : <AccessDenied />} />
             <Route path="/director/vendors" element={has('vendors:create') ? <DirectorVendorsPage /> : <AccessDenied />} />
             <Route path="/director/vendors/:code" element={has('vendors:create') ? <DirectorVendorsPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code/edit" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code/journey" element={has('projects:read') ? <PartJourneyPage /> : <AccessDenied />} />
             <Route path="/designer" element={canDesigner ? (state.machines.length ? <DesignerPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/electrical" element={has('std:import') ? <StdWorkspace /> : <AccessDenied />} />
+            <Route path="/purchase" element={has('std:purchase') ? <StdWorkspace /> : <AccessDenied />} />
             <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />

@@ -97,11 +97,11 @@ describe('POST /api/exports/sheet', () => {
     expect(tooMany.statusCode).toBe(400)
     expect(tooMany.json().error).toMatch(/at most 20,000 rows/)
     expect((await app.inject({ method: 'POST', url: '/api/exports/sheet', headers: quality, payload: body(['x', { picture: '../attachments/x.png' }]) })).statusCode).toBe(400)
-    // A STD part's preview is the Designer's; a drawing is never embedded; a developer has no drawings:read.
-    expect((await app.inject({ method: 'POST', url: '/api/exports/sheet', headers: quality, payload: body(['x', { picture: 'pic-part2.png' }]) })).statusCode).toBe(403)
+    // Legacy STD previews are no longer exposed through the MFG sheet; drawings are never embedded.
+    expect((await app.inject({ method: 'POST', url: '/api/exports/sheet', headers: quality, payload: body(['x', { picture: 'pic-part2.png' }]) })).statusCode).toBe(404)
     expect((await app.inject({ method: 'POST', url: '/api/exports/sheet', headers: quality, payload: body(['x', { picture: 'pdf-part1.pdf' }]) })).statusCode).toBe(403)
     expect((await app.inject({ method: 'POST', url: '/api/exports/sheet', headers: await signIn(app, 'developer'), payload: body(['x', { picture: 'pic-part1.png' }]) })).statusCode).toBe(403)
-    expect((await app.inject({ method: 'POST', url: '/api/exports/sheet', headers: await signIn(app, 'designer'), payload: body(['x', { picture: 'pic-part2.png' }]) })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'POST', url: '/api/exports/sheet', headers: await signIn(app, 'designer'), payload: body(['x', { picture: 'pic-part2.png' }]) })).statusCode).toBe(404)
   })
 
   it('names the file after the sheet and the IST minute it was downloaded', () => {

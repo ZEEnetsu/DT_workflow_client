@@ -27,7 +27,10 @@ describe('workflow API access', () => {
     const designer = (await app.inject({ method: 'GET', url: '/api/workspace', headers: await signIn(app, 'designer') })).json()
     // The Designer reads the model's parts list, never an order's planning.
     expect(designer.parts).toEqual([])
-    expect(designer.designParts).toHaveLength(3)
+    expect(designer.designParts).toHaveLength(2)
+    expect(designer).not.toHaveProperty('stdCatalog')
+    expect(designer).not.toHaveProperty('stdLines')
+    expect(designer).not.toHaveProperty('stdDispatches')
     expect(designer.vendors).toEqual([])
     expect(designer.designParts[0].ppc).toEqual({ route: 'Unassigned' })
     expect(designer.models).toEqual([{ code: '5069', name: 'Test machine', serialPrefix: 'TM', status: 'Active', openOrders: ['5069'] }])

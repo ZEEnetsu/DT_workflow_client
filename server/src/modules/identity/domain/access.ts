@@ -3,7 +3,7 @@
  * RBAC: routes check permissions, never role names, so a role's reach changes here only.
  */
 
-export const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical'] as const
+export const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical', 'purchase'] as const
 export type Role = (typeof ROLES)[number]
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -14,7 +14,8 @@ export const ROLE_LABELS: Record<Role, string> = {
   mechanist: 'Mechanist',
   quality: 'Quality',
   assembly: 'Assembly',
-  electrical: 'Electrical',
+  electrical: 'Electrical Head',
+  purchase: 'Purchase',
 }
 
 /** Permission catalog, grouped by bounded context: `resource:action`. */
@@ -33,7 +34,7 @@ export const PERMISSIONS = {
   'machines:read': 'View machines and assemblies',
   'parts:read': 'View part lists',
   'parts.design:write': 'Edit design fields of parts (number, name, assembly, material, treatment)',
-  'parts:import': 'Import MFG and STD lists',
+  'parts:import': 'Import MFG lists',
   'parts:create': 'Add a single part to a published project',
   'drawings:read': 'Open PDF drawings and STEP files',
   'drawings:download': 'Download original PDF drawings',
@@ -53,6 +54,14 @@ export const PERMISSIONS = {
   'orders:send': 'Email purchase orders',
   'orders:cancel': 'Cancel vendor purchase orders, chosen vendors and RFQs, and email the vendor',
   'quality.returns:write': 'Confirm Quality returns, track rework at the vendor and start re-orders',
+  // standard parts
+  'std:read': 'View standard parts for the assigned workspace',
+  'std:import': 'Import standard parts for a machine order',
+  'std:approve': 'Approve standard-part shortages and correct stock before ordering',
+  'std:assign': 'Assign standard parts to Purchase accounts',
+  'std:purchase': 'Source and order assigned standard parts',
+  'std:receive': 'Record receipts of assigned standard parts',
+  'std:cancel': 'Cancel standard-part purchase orders',
   // quality
   'quality:read': 'View the Quality inspection board and finding photos',
   'quality:inspect': 'Record OK, Rework and Reject verdicts on received parts',
@@ -65,19 +74,20 @@ export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[]
 
 /**
  * What each role may do. The Developer runs the Developer panel only and never sees business data (a Developer
- * account can't hold another role). Mechanist and Electrical get permissions when their screens are built;
- * until then they can sign in and see their dashboard as coming soon. Quality, Assembly and the Director
+ * account can't hold another role). Mechanist can sign in while its workspace is still being built.
+ * Quality, Assembly and the Director
  * view drawings and previews through the page viewer only (no drawings:download) and never read the part sheets.
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   developer: ['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'],
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
   ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
-  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel'],
+  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'std:cancel'],
   mechanist: [],
   quality: ['quality:read', 'quality:inspect', 'drawings:read'],
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],
-  electrical: [],
+  electrical: ['std:read', 'std:import', 'std:approve', 'std:assign'],
+  purchase: ['std:read', 'std:purchase', 'std:receive', 'vendors:read'],
 }
 
 export function permissionsFor(roles: readonly Role[]): Permission[] {
@@ -102,7 +112,8 @@ export const WORKSPACES: readonly Workspace[] = [
   { key: 'mechanist', label: 'Mechanist', path: '/mechanist', role: 'mechanist' },
   { key: 'quality', label: 'Quality', path: '/quality', role: 'quality' },
   { key: 'assembly', label: 'Assembly', path: '/assembly', role: 'assembly' },
-  { key: 'electrical', label: 'Electrical', path: '/electrical', role: 'electrical' },
+  { key: 'electrical', label: 'Electrical Head', path: '/electrical', role: 'electrical' },
+  { key: 'purchase', label: 'Purchase', path: '/purchase', role: 'purchase' },
 ]
 
 export function workspacesFor(roles: readonly Role[]) {

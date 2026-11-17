@@ -153,6 +153,9 @@ export async function saveDesignParts(pool: pg.Pool, auth: AuthContext, input: {
       if (DESIGN_FILE_FIELDS.some((field) => (proposed[field]?.id ?? null) !== (before[field]?.id ?? null))) throw new DomainError('forbidden', 'Upload files through the attachment endpoint.')
       const typed: DesignPart = { ...before, ...Object.fromEntries(DESIGN_TEXT_FIELDS.map((field) => [field, proposed[field]])) }
       const candidate: DesignPart = { ...typed, ...Object.fromEntries(TEXT_KEYS.map((field) => [field, cleanLine(String(typed[field] ?? ''))])), priority: priorityOf(String(typed.priority)) ?? typed.priority }
+      const assemblyCode = candidate.partNo.split('-')[1]
+      if ((state.stdCatalog ?? []).some((part) => part.modelCode === before.modelCode && part.partNo === candidate.partNo)) throw new DomainError('conflict', `${candidate.partNo} already exists in the STD catalogue.`)
+      if ((state.stdCatalog ?? []).some((part) => part.modelCode === before.modelCode && part.partNo.split('-')[1] === assemblyCode) && !designs.some((part) => part.id !== before.id && part.modelCode === before.modelCode && part.partNo.split('-')[1] === assemblyCode) && candidate.partNo !== before.partNo) throw new DomainError('invalid', 'This assembly code is reserved for STD parts.')
       const issue = designIssues(typed, before.modelCode, SHEET_KEYS.filter((key) => candidate[key] !== before[key]))[0]
       if (issue) throw new DomainError('invalid', `${before.partNo}: ${issue.message}`)
       validatePart(asPart(candidate), designs.filter((part) => part.modelCode === before.modelCode).map(asPart), before.id)

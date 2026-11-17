@@ -20,6 +20,7 @@ import { cancellationRoutes } from './modules/workflow/http/cancellation.routes.
 import { exportRoutes } from './modules/workflow/http/export.routes.js'
 import { notificationRoutes } from './modules/notifications/http/routes.js'
 import { secureMailRoutes } from './modules/workflow/http/secure-mail.routes.js'
+import { stdRoutes } from './modules/workflow/http/std.routes.js'
 import { developerRoutes } from './modules/identity/http/developer.routes.js'
 import { deviceRoutes } from './modules/identity/http/device.routes.js'
 import { authPlugin, SESSION_COOKIE } from './modules/identity/http/auth-plugin.js'
@@ -110,6 +111,7 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
   else await app.register(mailRoutes, { prefix: '/api/mail', deps: mail, fromName: config.mail.fromName, requiresAuth: identity ? config.mail.requiresAuth : true })
   if (pool && identity) {
     await app.register(workflowRoutes, { prefix: '/api', pool, pdfPages })
+    await app.register(stdRoutes, { prefix: '/api', pool, identity, deps: mail })
     await app.register(vendorRoutes, { prefix: '/api', pool })
     await app.register(machinistRoutes, { prefix: '/api', pool })
     await app.register(projectRoutes, { prefix: '/api', pool })

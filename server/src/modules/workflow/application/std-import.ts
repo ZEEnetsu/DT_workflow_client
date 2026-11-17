@@ -1,0 +1,134 @@
+import { createHash, randomUUID } from 'node:crypto'
+import * as XLSX from 'xlsx'
+import { DomainError } from '../../../shared/domain/errors.js'
+import { cleanLine } from '../../../shared/domain/input-rules.js'
+import { modelCodeOf } from '../../../shared/domain/orders.js'
+import type { StdCatalogPart, StdOrderLine, WorkflowState } from './state.js'
+
+export const STD_HEADERS = ['ASSY NAME', 'MECH/ELEC/PNEU', 'PART NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK'] as const
+export const MAX_STD_WORKBOOK_BYTES = 5 * 1024 * 1024
+export interface StdImportIssue { row: number; column: string; message: string }
+export interface StdImportRow {
+  row: number; partNo: string; assemblyName: string; category: string; description: string
+  modelNo: string; make: string; reqQtyPerMachine: number; inStock: number
+}
+export interface PreparedStdRow extends StdImportRow { catalogId: string; lineId: string; orderQty: number; action: 'add' | 'update' }
+const key = (part: Pick<StdImportRow, 'assemblyName' | 'category' | 'description' | 'modelNo' | 'make'>) =>
+  [part.assemblyName, part.category, part.description, part.modelNo, part.make].map((value) => cleanLine(value).toLocaleUpperCase('en')).join('\u0000')
+const catalogKey = (part: StdCatalogPart) => key(part)
+const alphabetical = (a: string, b: string) => a.toLocaleUpperCase('en').localeCompare(b.toLocaleUpperCase('en'), 'en') || a.localeCompare(b, 'en')
+const pad = (value: number) => String(value).padStart(3, '0')
+const text = (value: unknown) => cleanLine(value == null ? '' : String(value))
+const count = (value: unknown) => typeof value === 'number' ? value : /^\d+$/.test(text(value)) ? Number(text(value)) : NaN
+
+/** Only the BOP LIST tab and its first eight columns are inputs; the sample's downstream formulas are ignored. */
+export function parseStdWorkbook(buffer: Buffer, filename: string): { rows: StdImportRow[]; issues: StdImportIssue[]; sha256: string } {
+  if (!/\.xlsx$/i.test(filename) || !buffer.length || buffer.length > MAX_STD_WORKBOOK_BYTES || !buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) throw new DomainError('invalid', 'Choose an .xlsx BOP LIST workbook smaller than 5 MiB.')
+  let book: XLSX.WorkBook
+  try { book = XLSX.read(buffer, { type: 'buffer', cellFormula: true }) }
+  catch { throw new DomainError('invalid', 'Could not read the Excel workbook.') }
+  const sheet = book.Sheets['BOP LIST']
+  if (!sheet) throw new DomainError('invalid', 'The workbook needs a BOP LIST worksheet.')
+  const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '', raw: true })
+  if (grid.length > 1001) throw new DomainError('invalid', 'BOP LIST may contain at most 1,000 rows.')
+  const issues: StdImportIssue[] = []
+  const header = grid[0] ?? []
+  for (let column = 0; column < STD_HEADERS.length; column++) {
+    if (text(header[column]).replace(/[.\s/]+/g, '').toUpperCase() !== STD_HEADERS[column].replace(/[.\s/]+/g, '').toUpperCase()) issues.push({ row: 1, column: XLSX.utils.encode_col(column), message: `Expected ${STD_HEADERS[column]}.` })
+  }
+  if (issues.length) return { rows: [], issues, sha256: createHash('sha256').update(buffer).digest('hex') }
+  const rows: StdImportRow[] = []
+  const seen = new Set<string>()
+  for (let index = 1; index < grid.length; index++) {
+    const cells = grid[index] ?? []
+    const [assembly, category, number, description, modelNo, make, required, stock] = cells
+    // A section heading has no actual item attributes. An incomplete item is reviewed, never silently dropped.
+    const item = text(assembly) && text(description) || text(category) || text(make) || Number.isInteger(count(required)) || Number.isInteger(count(stock))
+    if (!item) continue
+    const row = index + 1
+    const add = (column: number, message: string) => issues.push({ row, column: STD_HEADERS[column], message })
+    for (let column = 0; column < 8; column++) if (sheet[`${XLSX.utils.encode_col(column)}${row}`]?.f) add(column, 'Enter a fixed input value, not a formula.')
+    if (!text(assembly)) add(0, 'Assembly name is required.')
+    if (!['MECH', 'ELEC', 'PNEU'].includes(text(category).toUpperCase())) add(1, 'Choose MECH, ELEC or PNEU.')
+    if (!text(description)) add(3, 'Description is required.')
+    if (!text(modelNo)) add(4, 'Model number is required.')
+    if (!text(make)) add(5, 'Make is required.')
+    const reqQtyPerMachine = count(required), inStock = count(stock)
+    if (!Number.isSafeInteger(reqQtyPerMachine) || reqQtyPerMachine < 1 || reqQtyPerMachine > 1_000_000) add(6, 'Required quantity per machine must be a positive whole number.')
+    if (!Number.isSafeInteger(inStock) || inStock < 0 || inStock > 100_000_000) add(7, 'In stock must be a nonnegative whole number.')
+    const parsed: StdImportRow = { row, partNo: text(number), assemblyName: text(assembly), category: text(category).toUpperCase(), description: text(description), modelNo: text(modelNo), make: text(make), reqQtyPerMachine, inStock }
+    const identity = key(parsed)
+    if (seen.has(identity)) add(3, 'Duplicate STD item in this workbook.')
+    seen.add(identity)
+    rows.push(parsed)
+  }
+  if (!rows.length) issues.push({ row: 2, column: 'DESCRIPTION', message: 'BOP LIST has no STD part rows.' })
+  return { rows, issues, sha256: createHash('sha256').update(buffer).digest('hex') }
+}
+
+/** Assigns new assembly/part codes in alphabetic order without renumbering existing MFG or STD items. */
+export function prepareStdImport(state: WorkflowState, orderCode: string, input: StdImportRow[]) {
+  const order = state.machines.find((item) => item.code === orderCode)
+  if (!order) throw new DomainError('not_found', 'Machine order not found.')
+  const modelCode = order.modelCode ?? modelCodeOf(order.code)
+  const catalog = [...state.stdCatalog ?? []]
+  const lines = state.stdLines ?? []
+  const issues: StdImportIssue[] = []
+  const taken = new Set([...(state.designParts ?? []).filter((item) => item.modelCode === modelCode).map((item) => item.partNo), ...catalog.filter((item) => item.modelCode === modelCode).map((item) => item.partNo)])
+  const codes = new Map(catalog.filter((item) => item.modelCode === modelCode).map((item) => [item.assemblyName.toUpperCase(), Number(item.partNo.split('-')[1])]))
+  let nextAssembly = Math.max(0, ...[...taken].map((number) => Number(number.split('-')[1]) || 0))
+  for (const name of [...new Set(input.map((item) => item.assemblyName))].sort(alphabetical)) {
+    if (codes.has(name.toUpperCase())) continue
+    nextAssembly++
+    if (nextAssembly > 999) throw new DomainError('conflict', 'Assembly numbers are exhausted on this model.')
+    codes.set(name.toUpperCase(), nextAssembly)
+  }
+  const sorted = [...input].sort((a, b) => alphabetical(a.assemblyName, b.assemblyName) || alphabetical(a.description, b.description) || alphabetical(a.modelNo, b.modelNo) || alphabetical(a.make, b.make))
+  const prepared: PreparedStdRow[] = []
+  const usedNumbers = new Set<string>()
+  for (const item of sorted) {
+    const match = item.partNo ? catalog.find((part) => part.modelCode === modelCode && part.partNo === item.partNo) : catalog.find((part) => part.modelCode === modelCode && catalogKey(part) === key(item))
+    if (item.partNo && !match) { issues.push({ row: item.row, column: 'PART NO.', message: 'Unknown STD part number; leave it blank for a new item.' }); continue }
+    if (match && match.assemblyName.toUpperCase() !== item.assemblyName.toUpperCase()) { issues.push({ row: item.row, column: 'ASSY NAME', message: 'An existing part cannot move to another assembly.' }); continue }
+    const assemblyCode = codes.get(item.assemblyName.toUpperCase())!
+    let partNo = match?.partNo
+    if (!partNo) {
+      let sequence = Math.max(0, ...[...taken].filter((number) => number.startsWith(`${modelCode}-${pad(assemblyCode)}-`)).map((number) => Number(number.slice(-3)) || 0)) + 1
+      if (sequence > 999) throw new DomainError('conflict', `${item.assemblyName} has no free part numbers.`)
+      partNo = `${modelCode}-${pad(assemblyCode)}-${pad(sequence)}`
+      taken.add(partNo)
+    }
+    if (usedNumbers.has(partNo)) { issues.push({ row: item.row, column: 'PART NO.', message: 'Duplicate STD part number in this workbook.' }); continue }
+    usedNumbers.add(partNo)
+    const existing = match && lines.find((line) => line.orderCode === orderCode && line.catalogId === match.id)
+    const orderQty = Math.max(item.reqQtyPerMachine * (order.serials?.length ?? 1) - item.inStock, 0)
+    if (existing?.poSentAt && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock)) { issues.push({ row: item.row, column: 'IN STOCK', message: 'This part has a sent PO. Cancel it before changing quantity or stock.' }); continue }
+    if (existing?.poSentAt && (match?.description !== item.description || match?.category !== item.category || match?.modelNo !== item.modelNo || match?.make !== item.make)) { issues.push({ row: item.row, column: 'DESCRIPTION', message: 'This part has a sent PO. Cancel it before changing its details.' }); continue }
+    if (existing && (state.stdDispatches ?? []).some((dispatch) => dispatch.lineId === existing.id && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) { issues.push({ row: item.row, column: 'PART NO.', message: 'A vendor email is pending. Reconcile it before importing this row.' }); continue }
+    prepared.push({ ...item, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add' })
+    if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description: item.description, modelNo: item.modelNo, make: item.make })
+  }
+  return { rows: prepared.sort((a, b) => a.row - b.row), issues }
+}
+
+export function commitStdImport(state: WorkflowState, orderCode: string, rows: PreparedStdRow[]): WorkflowState {
+  const modelCode = modelCodeOf(orderCode)
+  const catalog = [...state.stdCatalog ?? []], lines = [...state.stdLines ?? []]
+  for (const row of rows) {
+    const part: StdCatalogPart = { id: row.catalogId, modelCode, partNo: row.partNo, assemblyName: row.assemblyName, category: row.category, description: row.description, modelNo: row.modelNo, make: row.make }
+    const ci = catalog.findIndex((item) => item.id === part.id)
+    if (ci < 0) catalog.push(part)
+    else catalog[ci] = part
+    const li = lines.findIndex((item) => item.id === row.lineId)
+    const before = lines[li]
+    if (before?.poSentAt && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine)) throw new DomainError('conflict', 'A sent PO locks its stock and quantity.')
+    const changed = before && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine)
+    const next: StdOrderLine = before ? { ...before, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: before.revision + 1 } : { id: row.lineId, catalogId: row.catalogId, orderCode, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: 1 }
+    if (changed) {
+      delete next.approvedBy; delete next.approvedById; delete next.approvedAt
+      delete next.rfqSentTo; delete next.chosenVendorCode; delete next.quotes
+    }
+    if (li < 0) lines.push(next); else lines[li] = next
+  }
+  return { ...state, stdCatalog: catalog, stdLines: lines }
+}

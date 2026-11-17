@@ -14,7 +14,7 @@ describe('saved Director project details', () => {
     expect(html).toContain('15 Dec 2026')
     expect(html).toContain(status)
     expect(html).not.toContain('Publishing checklist')
-    expect(html.includes('Designer imports the MFG')).toBe(status === 'Active')
+    expect(html.includes('Designer imports MFG; Electrical Head imports STD')).toBe(status === 'Active')
   })
   it('displays optional blanks as dashes without mutating stored values', () => {
     const before = structuredClone(project)

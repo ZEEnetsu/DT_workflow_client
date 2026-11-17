@@ -49,7 +49,8 @@ describe('adding a single part', () => {
       // The assembly keeps its stored spelling; the new part starts unrouted at revision 1.
       expect(part).toMatchObject({ partNo: '5069-001-005', assemblyName: 'Base frame', kind: 'MFG', hardening: 'HRC 45', ppc: { route: 'Unassigned' }, revision: 1 })
       const saved = database.getState()
-      expect(saved.parts).toHaveLength(4)
+      expect(saved.parts).toHaveLength(3)
+      expect(saved.stdCatalog).toEqual([expect.objectContaining({ partNo: '5069-001-004' })])
       expect(saved.machines[0].codeLocked).toBe(true)
       expect(saved.importedFiles['5069']).toBeUndefined()
       expect(saved.audit[0]).toMatchObject({ partId: part.id, role: 'Director', changes: [{ field: 'Part added', after: '5069-001-005' }] })
@@ -58,10 +59,10 @@ describe('adding a single part', () => {
       expect(database.getNotifications()[0].body).toBe('director user added 1 part (5069-001-005). Attach PDF drawings to the MFG parts.')
 
       // A second part the same day refreshes the same notice.
-      await app.inject({ method: 'POST', url: '/api/machines/5069/parts', headers: director, payload: { ...body, kind: 'STD', partNo: '5069-003-001', assemblyName: 'Guard', hardening: 'ignored' } })
+      await app.inject({ method: 'POST', url: '/api/machines/5069/parts', headers: director, payload: { ...body, kind: 'MFG', partNo: '5069-003-001', assemblyName: 'Guard' } })
       expect(database.getNotifications()).toHaveLength(1)
       expect(database.getNotifications()[0].body).toContain('2 parts (5069-001-005, 5069-003-001)')
-      expect(database.getState().parts.find((item) => item.partNo === '5069-003-001')).toMatchObject({ kind: 'STD', hardening: '', drawnBy: '' })
+      expect(database.getState().parts.find((item) => item.partNo === '5069-003-001')).toMatchObject({ kind: 'MFG' })
 
       // The Designer sees the Director's addition in history and edits the part like any other.
       const designer = await signIn(app, 'designer')

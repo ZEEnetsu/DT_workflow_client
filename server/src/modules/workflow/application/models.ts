@@ -200,12 +200,40 @@ export function normalizeState(state: WorkflowState): WorkflowState {
     changed = true
   }
 
+  // Legacy STD rows move to the catalogue and order snapshots without renumbering them.
+  const oldStd = designParts.filter((part) => part.kind === 'STD')
+  const oldStdCopies = parts.filter((part) => part.kind === 'STD')
+  const stdCatalog = [...state.stdCatalog ?? []]
+  const stdLines = [...state.stdLines ?? []]
+  const legacyStdParts = [...state.legacyStdParts ?? []]
+  const legacyStdDesignParts = [...state.legacyStdDesignParts ?? []]
+  if (oldStd.length || oldStdCopies.length) {
+    for (const design of oldStd) if (!legacyStdDesignParts.some((part) => part.id === design.id)) legacyStdDesignParts.push(design)
+    for (const part of state.parts.filter((item) => item.kind === 'STD')) if (!legacyStdParts.some((item) => item.id === part.id)) legacyStdParts.push(part)
+    for (const design of oldStd) if (!stdCatalog.some((part) => part.id === design.id)) stdCatalog.push({ id: design.id, modelCode: design.modelCode, partNo: design.partNo, assemblyName: design.assemblyName, category: 'ELEC', description: design.partName, modelNo: '', make: '' })
+    for (const part of oldStdCopies) {
+      const catalogId = part.designId ?? stdCatalog.find((item) => item.partNo === part.partNo && item.modelCode === modelCodeOf(part.machineCode))?.id
+      if (!catalogId || stdLines.some((line) => line.orderCode === part.machineCode && line.catalogId === catalogId)) continue
+      const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
+      const orderQty = flow?.orderSentAt && flow.orderQty ? flow.orderQty : part.quantity * (unitsOf.get(part.machineCode) ?? 1)
+      const expectedAt = flow?.quotes?.find((quote) => quote.vendorCode === flow.winningVendorCode)?.expectedDate
+      stdLines.push({ id: part.id, catalogId, orderCode: part.machineCode, reqQtyPerMachine: part.quantity, inStock: 0, orderQty, revision: part.revision ?? 1,
+        ...(flow ? { sourcing: flow.sourcing ?? 'RFQ', rfqVendorCodes: flow.selectedVendorCodes, rfqSentTo: flow.rfqSentTo, quotes: flow.quotes.map((quote) => ({ vendorCode: quote.vendorCode, price: quote.price, expectedAt: quote.expectedDate })), chosenVendorCode: flow.winningVendorCode, poNumber: flow.poNumber, poSentAt: flow.orderSentAt, expectedAt, revisedExpectedAt: flow.revisedDate } : {}),
+        ...(flow?.deliveryStatus === 'Received' && flow.receivedDate ? { receipts: [{ id: `${part.id}:legacy-receipt`, quantity: orderQty, receivedAt: flow.receivedDate, actorId: 'legacy', actor: 'Legacy PPC record' }] } : {}),
+      })
+    }
+    parts = parts.filter((part) => part.kind !== 'STD')
+    changed = true
+  }
+
   if (!changed) return state
   return {
     ...state,
     machines: state.machines.map((order) => orders.get(order.code) ?? order),
     models: [...models.values()].sort((a, b) => a.code.localeCompare(b.code)),
-    designParts, parts,
+    designParts: designParts.filter((part) => part.kind !== 'STD'), parts,
+    ...(stdCatalog.length ? { stdCatalog } : {}), ...(stdLines.length ? { stdLines } : {}),
+    ...(legacyStdParts.length ? { legacyStdParts } : {}), ...(legacyStdDesignParts.length ? { legacyStdDesignParts } : {}),
     ...(assemblyBuilds ? { assemblyBuilds } : {}),
   }
 }
