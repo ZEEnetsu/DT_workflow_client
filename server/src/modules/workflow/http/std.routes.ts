@@ -4,6 +4,7 @@ import type pg from 'pg'
 import * as XLSX from 'xlsx'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { cleanLine } from '../../../shared/domain/input-rules.js'
 import { readAttachment } from '../../../shared/http/attachment-upload.js'
 import type { AuthContext, IdentityService } from '../../identity/application/identity-service.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
@@ -21,9 +22,33 @@ const quote = z.object({ vendorCode: z.string().min(1), price: z.string().trim()
 const sourcingAction = z.object({ revision, sourcing: z.enum(['RFQ', 'Direct']), rfqVendorCodes: z.array(z.string().min(1)).max(5).default([]), quotes: z.array(quote).max(5).default([]), chosenVendorCode: z.string().optional() }).strict()
 const expectedAction = z.object({ revision, revisedExpectedAt: z.string(), reason: z.string().trim().min(1).max(1000) }).strict()
 const receiptAction = z.object({ revision, quantity: z.number().int().positive(), receivedAt: z.string(), reason: z.string().trim().max(1000).default('') }).strict()
+const partFields = {
+  category: z.enum(['MECH', 'ELEC', 'PNEU']),
+  description: z.string().trim().min(1).max(500),
+  modelNo: z.string().trim().min(1).max(250),
+  make: z.string().trim().min(1).max(250),
+  reqQtyPerMachine: z.number().int().min(1).max(1_000_000),
+  inStock: z.number().int().min(0).max(100_000_000),
+}
+const addPartAction = z.object({ assemblyName: z.string().trim().min(1).max(250), ...partFields }).strict()
+const updateFields = z.object({
+  category: partFields.category.optional(), description: partFields.description.optional(),
+  modelNo: partFields.modelNo.optional(), make: partFields.make.optional(),
+  reqQtyPerMachine: partFields.reqQtyPerMachine.optional(), inStock: partFields.inStock.optional(),
+  purchaseUserId: z.uuid().optional(),
+}).strict()
+const batchAction = z.object({ rows: z.array(z.object({ id: z.string().min(1), revision, changes: updateFields }).strict()).min(1).max(500), reason: z.string().trim().max(1000).default('') }).strict()
+const approveBatchAction = z.object({ rows: z.array(z.object({ id: z.string().min(1), revision }).strict()).min(1).max(500) }).strict()
+const archiveAction = z.object({ revision, reason: z.string().trim().min(1).max(1000) }).strict()
+const partKey = (part: { assemblyName: string; category: string; description: string; modelNo: string; make: string }) =>
+  [part.assemblyName, part.category, part.description, part.modelNo, part.make].map((value) => cleanLine(value).toLocaleUpperCase('en')).join('\u0000')
+const resetApproval = (line: StdOrderLine): StdOrderLine => ({
+  ...line, approvedBy: undefined, approvedById: undefined, approvedAt: undefined,
+  rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined,
+})
 const rowOf = (state: WorkflowState, id: string) => {
   const line = (state.stdLines ?? []).find((item) => item.id === id)
-  if (!line) throw new DomainError('not_found', 'STD part not found.')
+  if (!line || line.archivedAt) throw new DomainError('not_found', 'STD part not found.')
   return line
 }
 const purchaseLine = (line: StdOrderLine, auth: AuthContext) => {
@@ -62,26 +87,26 @@ const activeVendor = (state: WorkflowState, code: string) => {
 const view = (state: WorkflowState, auth: AuthContext, code: string) => {
   const order = orderFor(state, code)
   const catalog = new Map((state.stdCatalog ?? []).map((item) => [item.id, item]))
-  const lines = (state.stdLines ?? []).filter((line) => line.orderCode === code && (auth.permissions.includes('std:import') || line.assigneeId === auth.userId))
+  const lines = (state.stdLines ?? []).filter((line) => !line.archivedAt && line.orderCode === code && (auth.permissions.includes('std:import') || line.assigneeId === auth.userId))
     .map((line) => ({ ...line, part: catalog.get(line.catalogId), receivedQty: (line.receipts ?? []).reduce((sum, receipt) => sum + receipt.quantity, 0) }))
     .filter((line) => !!line.part)
     .sort((a, b) => a.part!.partNo.localeCompare(b.part!.partNo))
   const ids = new Set(lines.map((line) => line.id))
   if (!auth.permissions.includes('std:import') && !ids.size) throw new DomainError('not_found', 'No assigned STD parts on this order.')
-  return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1 }, lines, vendors: auth.permissions.includes('std:purchase') ? state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email })) : [], dispatches: (state.stdDispatches ?? []).filter((item) => ids.has(item.lineId)), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
+  return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, imported: !!state.stdImportedOrders?.includes(code) }, lines, vendors: auth.permissions.includes('std:purchase') ? state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email })) : [], dispatches: (state.stdDispatches ?? []).filter((item) => ids.has(item.lineId)), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
 }
 
 export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentityService; deps: MailDeps }> = async (app, { pool, identity, deps }) => {
   await app.register(stdMailRoutes, { pool, deps })
   app.get('/std/orders', { preHandler: requirePermission('std:read') }, async (request) => {
     const auth = requireAuth(request), { state } = await readState(pool)
-    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => line.orderCode === order.code && line.assigneeId === auth.userId))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1 })) }
+    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => !line.archivedAt && line.orderCode === order.code && line.assigneeId === auth.userId))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, serials: order.serials ?? [] })) }
   })
   app.get('/std/orders/:code', { preHandler: requirePermission('std:read') }, async (request) => view((await readState(pool)).state, requireAuth(request), (request.params as { code: string }).code))
   app.get('/std/cancellable', { preHandler: requirePermission('std:cancel') }, async () => {
     const { state } = await readState(pool)
     const catalog = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))
-    return { lines: (state.stdLines ?? []).filter((line) => line.poSentAt && !(line.receipts ?? []).length).map((line) => ({ id: line.id, revision: line.revision, orderCode: line.orderCode, poNumber: line.poNumber, poSentAt: line.poSentAt, orderQty: line.orderQty, part: catalog.get(line.catalogId), dispatches: (state.stdDispatches ?? []).filter((item) => item.lineId === line.id && item.kind === 'CANCEL') })).filter((line) => line.part) }
+    return { lines: (state.stdLines ?? []).filter((line) => !line.archivedAt && line.poSentAt && !(line.receipts ?? []).length).map((line) => ({ id: line.id, revision: line.revision, orderCode: line.orderCode, poNumber: line.poNumber, poSentAt: line.poSentAt, orderQty: line.orderQty, part: catalog.get(line.catalogId), dispatches: (state.stdDispatches ?? []).filter((item) => item.lineId === line.id && item.kind === 'CANCEL') })).filter((line) => line.part) }
   })
   app.get('/std/purchase-accounts', { preHandler: requirePermission('std:assign') }, async () => ({ accounts: (await identity.listUsers()).filter((user) => user.status === 'active' && user.roles.includes('purchase')).map((user) => ({ id: user.id, name: user.displayName, loginId: user.loginId })) }))
   app.get('/std/orders/:code/template', { preHandler: requirePermission('std:import') }, async (request, reply) => {
@@ -93,6 +118,110 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     reply.header('Content-Disposition', `attachment; filename="${code}-STD-BOP.xlsx"`)
     return reply.send(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer)
+  })
+  app.post('/std/orders/:code/lines', { preHandler: requirePermission('std:import') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code, input = addPartAction.parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      const prepared = prepareStdImport(state, code, [{ ...input, partNo: '', row: 1 }])
+      if (prepared.issues.length || !prepared.rows.length) throw new DomainError('invalid', prepared.issues[0]?.message ?? 'Check the STD part details.')
+      const row = prepared.rows[0]
+      const existing = (state.stdLines ?? []).find((line) => line.id === row.lineId)
+      if (existing && !existing.archivedAt) throw new DomainError('conflict', 'This STD part is already on the selected order.')
+      const next = commitStdImport(state, code, prepared.rows)
+      next.stdImportedOrders = state.stdImportedOrders ?? []
+      const line = next.stdLines!.find((item) => item.id === row.lineId)!
+      return { state: await event(client, next, auth, line.id, existing ? 'Restored STD part' : 'Added STD part', 'STD part', null, row.partNo), result: { line, part: next.stdCatalog!.find((part) => part.id === line.catalogId) } }
+    })
+  })
+  app.post('/std/orders/:code/lines/batch', { preHandler: requirePermission('std:import') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code, input = batchAction.parse(request.body)
+    if (new Set(input.rows.map((row) => row.id)).size !== input.rows.length) throw new DomainError('invalid', 'A STD part may appear only once in a save.')
+    const users = await identity.listUsers()
+    const people = new Map(users.filter((user) => user.status === 'active' && user.roles.includes('purchase')).map((user) => [user.id, user]))
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      const catalog = [...state.stdCatalog ?? []], lines = [...state.stdLines ?? []]
+      const beforeLines = new Map(lines.map((line) => [line.id, line]))
+      const beforeCatalog = new Map(catalog.map((part) => [part.id, part]))
+      const touched = new Set<string>()
+      let corrected = false
+      for (const row of input.rows) {
+        const original = rowOf(state, row.id); current(original, row.revision)
+        if (original.orderCode !== code) throw new DomainError('invalid', 'All STD rows must belong to the selected order.')
+        if (original.poSentAt && (Object.keys(row.changes).some((key) => key !== 'purchaseUserId') || users.some((user) => user.id === original.assigneeId && user.status === 'active'))) throw new DomainError('conflict', `${row.id}: cancel the sent PO before editing.`)
+        mailPending(state, original.id)
+        const index = lines.findIndex((line) => line.id === row.id)
+        const partIndex = catalog.findIndex((part) => part.id === original.catalogId)
+        if (partIndex < 0) throw new DomainError('conflict', 'STD catalogue item is missing.')
+        const part = catalog[partIndex]
+        const updatedPart = { ...part, ...Object.fromEntries((['category', 'description', 'modelNo', 'make'] as const).filter((key) => row.changes[key] !== undefined).map((key) => [key, row.changes[key]])) }
+        if (partKey(updatedPart) !== partKey(part)) {
+          if (catalog.some((item) => item.id !== part.id && item.modelCode === part.modelCode && partKey(item) === partKey(updatedPart))) throw new DomainError('conflict', `${part.partNo}: these details duplicate another STD item.`)
+          for (let n = 0; n < lines.length; n++) {
+            if (lines[n].catalogId !== part.id || lines[n].archivedAt) continue
+            if (lines[n].poSentAt) throw new DomainError('conflict', `${part.partNo}: another order has a sent PO. Cancel it before changing shared details.`)
+            mailPending(state, lines[n].id)
+            lines[n] = { ...resetApproval(lines[n]), revision: lines[n].revision + 1 }
+            touched.add(lines[n].id)
+          }
+          catalog[partIndex] = updatedPart
+          corrected = true
+        }
+        let line = lines[index]
+        const qty = row.changes.reqQtyPerMachine ?? line.reqQtyPerMachine
+        const stock = row.changes.inStock ?? line.inStock
+        if (qty !== line.reqQtyPerMachine || stock !== line.inStock) {
+          line = { ...resetApproval(line), reqQtyPerMachine: qty, inStock: stock, orderQty: Math.max(qty * (orderFor(state, code).serials?.length ?? 1) - stock, 0), revision: line.revision + 1 }
+          corrected = true
+          touched.add(line.id)
+        }
+        if (row.changes.purchaseUserId && row.changes.purchaseUserId !== line.assigneeId) {
+          const person = people.get(row.changes.purchaseUserId)
+          if (!person) throw new DomainError('invalid', `${part.partNo}: choose an active Purchase account.`)
+          if (!line.approvedAt && !line.poSentAt) throw new DomainError('invalid', `${part.partNo}: approve its calculated quantity before routing.`)
+          line = { ...line, assigneeId: person.id, assigneeName: person.displayName, revision: line.revision + 1 }
+          touched.add(line.id)
+        }
+        lines[index] = line
+      }
+      if (!touched.size) throw new DomainError('invalid', 'No STD changes to save.')
+      if (corrected && !input.reason) throw new DomainError('invalid', 'Enter one reason for these STD corrections.')
+      let next: WorkflowState = { ...state, stdCatalog: catalog, stdLines: lines }
+      for (const id of touched) {
+        const before = beforeLines.get(id)!, after = lines.find((line) => line.id === id)!
+        next = await event(client, next, auth, id, input.reason || 'Routed STD part to Purchase', 'STD sheet', { part: beforeCatalog.get(before.catalogId), line: before }, { part: catalog.find((part) => part.id === after.catalogId), line: after })
+      }
+      return { state: next, result: { updated: touched.size } }
+    })
+  })
+  app.post('/std/orders/:code/lines/approve-batch', { preHandler: requirePermission('std:approve') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code, input = approveBatchAction.parse(request.body)
+    if (new Set(input.rows.map((row) => row.id)).size !== input.rows.length) throw new DomainError('invalid', 'A STD part may be approved only once in a batch.')
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      const lines = [...state.stdLines ?? []]
+      let next: WorkflowState = state
+      for (const row of input.rows) {
+        const line = rowOf(state, row.id); current(line, row.revision)
+        if (line.orderCode !== code || line.poSentAt) throw new DomainError('conflict', 'This STD part cannot be approved on the selected order.')
+        mailPending(state, line.id)
+        const approved: StdOrderLine = { ...line, approvedById: auth.userId, approvedBy: auth.displayName, approvedAt: new Date().toISOString(), cancelledAt: undefined, cancelledBy: undefined, revision: line.revision + 1 }
+        lines[lines.findIndex((item) => item.id === line.id)] = approved
+        next = await event(client, next, auth, line.id, 'Verified calculated order quantity', 'APPROVED BY', line.approvedBy ?? null, auth.displayName)
+      }
+      return { state: { ...next, stdLines: lines }, result: { approved: input.rows.length } }
+    })
+  })
+  app.delete('/std/lines/:id', { preHandler: requirePermission('std:import') }, async (request) => {
+    const auth = requireAuth(request), input = archiveAction.parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, (request.params as { id: string }).id); current(line, input.revision); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
+      if (line.poSentAt) throw new DomainError('conflict', 'Cancel the sent PO before deleting this STD part.')
+      const archived = { ...line, archivedAt: new Date().toISOString(), archivedBy: auth.displayName, revision: line.revision + 1 }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? archived : item) }
+      return { state: await event(client, changed, auth, line.id, input.reason, 'STD part archived', line.orderCode, null), result: { id: line.id } }
+    })
   })
   app.post('/std/orders/:code/imports/preview', { preHandler: requirePermission('std:import') }, async (request) => {
     const auth = requireAuth(request), code = (request.params as { code: string }).code
@@ -118,6 +247,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       if (batch.status !== 'preview' || batch.expires_at < new Date() || batch.state_version !== version) throw new DomainError('conflict', 'Import preview is stale. Upload the workbook again.')
       assertOrderActive(state, batch.machine_code)
       const next = commitStdImport(state, batch.machine_code, batch.rows)
+      next.stdImportedOrders = [...new Set([...(state.stdImportedOrders ?? []), batch.machine_code])]
       await client.query('update workflow_imports set status=$2 where id=$1', [id, 'committed'])
       return { state: await event(client, next, auth, null, `Imported ${batch.filename}`, 'STD BOP import', null, `${batch.rows.length} rows`), result: { count: batch.rows.length } }
     })
@@ -145,12 +275,14 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
   })
   app.post('/std/lines/:id/assign', { preHandler: requirePermission('std:assign') }, async (request) => {
     const auth = requireAuth(request), { revision: expected, purchaseUserId } = assignAction.parse(request.body)
-    const account = (await identity.listUsers()).find((user) => user.id === purchaseUserId && user.status === 'active' && user.roles.includes('purchase'))
+    const users = await identity.listUsers()
+    const account = users.find((user) => user.id === purchaseUserId && user.status === 'active' && user.roles.includes('purchase'))
     if (!account) throw new DomainError('invalid', 'Choose an active Purchase account.')
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
-      if (!line.approvedAt && !line.poSentAt) throw new DomainError('invalid', 'Approve the order quantity before assigning Purchase.')
       if (line.assigneeId === account.id) throw new DomainError('conflict', 'This Purchase account is already responsible for the part.')
+      if (!line.approvedAt && !line.poSentAt) throw new DomainError('invalid', 'Approve the order quantity before assigning Purchase.')
+      if (line.poSentAt && users.some((user) => user.id === line.assigneeId && user.status === 'active')) throw new DomainError('conflict', 'A sent PO may be reassigned only if its Purchase account is disabled.')
       const next = { ...line, revision: line.revision + 1, assigneeId: account.id, assigneeName: account.displayName }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
       return { state: await event(client, changed, auth, line.id, 'Routed to Purchase', 'RESPONSIBLE PERSON', line.assigneeName ?? null, account.displayName), result: { line: next } }

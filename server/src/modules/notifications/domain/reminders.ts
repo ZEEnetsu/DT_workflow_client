@@ -174,6 +174,12 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
   }
 
   for (const machine of active.values()) {
+    const importAge = workingAge(machine.publishedAt, machine)
+    if (!state.stdImportedOrders?.includes(machine.code) && importAge !== undefined && importAge >= THRESHOLDS.designAfterPublish) reminders.push({
+      role: 'electrical', kind: 'reminder', type: 'std-import-pending', severity: 'warning', link: '/electrical',
+      machineCode: machine.code, dedupeKey: `std-import-pending:${machine.code}`,
+      title: 'STD list not imported', body: `${label(machine)} was published ${dayLabel(dayOf(machine.publishedAt)!)}. Upload its BOP LIST.`,
+    })
     const delivery = dayOf(machine.expectedDeliveryDate)
     if (delivery) {
       const left = daysBetween(today, delivery)

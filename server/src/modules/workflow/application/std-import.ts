@@ -104,6 +104,9 @@ export function prepareStdImport(state: WorkflowState, orderCode: string, input:
     const orderQty = Math.max(item.reqQtyPerMachine * (order.serials?.length ?? 1) - item.inStock, 0)
     if (existing?.poSentAt && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock)) { issues.push({ row: item.row, column: 'IN STOCK', message: 'This part has a sent PO. Cancel it before changing quantity or stock.' }); continue }
     if (existing?.poSentAt && (match?.description !== item.description || match?.category !== item.category || match?.modelNo !== item.modelNo || match?.make !== item.make)) { issues.push({ row: item.row, column: 'DESCRIPTION', message: 'This part has a sent PO. Cancel it before changing its details.' }); continue }
+    if (match && (match.description !== item.description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== item.make) && lines.some((line) => line.catalogId === match.id && line.poSentAt)) {
+      issues.push({ row: item.row, column: 'DESCRIPTION', message: 'Another order has a sent PO for this part. Cancel it before changing shared details.' }); continue
+    }
     if (existing && (state.stdDispatches ?? []).some((dispatch) => dispatch.lineId === existing.id && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) { issues.push({ row: item.row, column: 'PART NO.', message: 'A vendor email is pending. Reconcile it before importing this row.' }); continue }
     prepared.push({ ...item, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add' })
     if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description: item.description, modelNo: item.modelNo, make: item.make })
@@ -117,13 +120,23 @@ export function commitStdImport(state: WorkflowState, orderCode: string, rows: P
   for (const row of rows) {
     const part: StdCatalogPart = { id: row.catalogId, modelCode, partNo: row.partNo, assemblyName: row.assemblyName, category: row.category, description: row.description, modelNo: row.modelNo, make: row.make }
     const ci = catalog.findIndex((item) => item.id === part.id)
+    const oldPart = catalog[ci]
+    const detailsChanged = !!oldPart && (oldPart.description !== part.description || oldPart.category !== part.category || oldPart.modelNo !== part.modelNo || oldPart.make !== part.make)
+    if (detailsChanged) {
+      if (lines.some((item) => item.catalogId === part.id && item.poSentAt)) throw new DomainError('conflict', 'A sent PO on this model locks the shared STD details.')
+      for (let index = 0; index < lines.length; index++) {
+        if (lines[index].catalogId !== part.id || lines[index].archivedAt) continue
+        if ((state.stdDispatches ?? []).some((dispatch) => dispatch.lineId === lines[index].id && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) throw new DomainError('conflict', 'Settle pending STD vendor email before changing shared details.')
+        lines[index] = { ...lines[index], revision: lines[index].revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
+      }
+    }
     if (ci < 0) catalog.push(part)
     else catalog[ci] = part
     const li = lines.findIndex((item) => item.id === row.lineId)
     const before = lines[li]
     if (before?.poSentAt && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine)) throw new DomainError('conflict', 'A sent PO locks its stock and quantity.')
     const changed = before && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine)
-    const next: StdOrderLine = before ? { ...before, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: before.revision + 1 } : { id: row.lineId, catalogId: row.catalogId, orderCode, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: 1 }
+    const next: StdOrderLine = before ? { ...before, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: before.revision + 1, archivedAt: undefined, archivedBy: undefined } : { id: row.lineId, catalogId: row.catalogId, orderCode, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: 1 }
     if (changed) {
       delete next.approvedBy; delete next.approvedById; delete next.approvedAt
       delete next.rfqSentTo; delete next.chosenVendorCode; delete next.quotes

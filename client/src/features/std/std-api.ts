@@ -8,7 +8,7 @@ export interface StdLine {
   poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string; receipts?: StdReceipt[]; receivedQty: number
   part: StdPart
 }
-export interface StdOrder { code: string; name: string; status: string; machineCount: number }
+export interface StdOrder { code: string; name: string; status: string; machineCount: number; serials?: number[]; imported?: boolean }
 export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: string; name: string; email: string }[]; dispatches: { id: string; lineId: string; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; status: string; error?: string; poNumber?: string }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
 export interface StdImportPreview { id: string | null; issues: { row: number; column: string; message: string }[]; rows: { row: number; partNo: string; assemblyName: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update' }[] }
 
@@ -26,7 +26,7 @@ export async function previewStdImport(code: string, file: File): Promise<StdImp
   return checked(await fetch(`/api/std/orders/${encodeURIComponent(code)}/imports/preview`, { method: 'POST', credentials: 'same-origin', body: form }))
 }
 export const commitStdImport = async (id: string) => checked(await fetch(`/api/std/imports/${encodeURIComponent(id)}/commit`, { method: 'POST', credentials: 'same-origin' }))
-export const stdAction = async (path: string, method: 'POST' | 'PUT' | 'PATCH', body: unknown) => {
+export const stdAction = async (path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body: unknown) => {
   const result = await checked(await fetch(`/api/std/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
   if (!path.includes('/reconcile') && (result.status === 'failed' || result.status === 'uncertain')) throw new Error(result.error ?? `Vendor email ${result.status}.`)
   return result

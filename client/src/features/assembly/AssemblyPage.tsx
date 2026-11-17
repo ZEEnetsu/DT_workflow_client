@@ -7,6 +7,7 @@ import type { AssemblyBoard, AssemblyBoardAssembly, AssemblyBoardPart, AssemblyC
 import { AssemblyRequestError, changeBuild, getAssemblyBoard, raiseIssue } from '../../lib/assembly-api'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { ListHeader } from '../../shared/components/ListHeader'
+import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { PageHeading, SearchBox, StatCard } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
@@ -129,6 +130,7 @@ export function AssemblyPage() {
     } catch (failure) { reloadOnConflict(failure, assembly.key); throw failure }
   }
 
+  const paging = usePagination(visible, `${order?.code ?? ''}|${search}|${JSON.stringify(filters.selected)}`)
   const heading = <PageHeading eyebrow="ASSEMBLY / BUILD BOARD" title="Assembly board" aside={data && <button type="button" className={tw('button button-secondary q-touch')} disabled={board.loading} onClick={() => void board.refresh()} title={board.updatedAt ? `Updated ${board.updatedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : undefined}>
     <RefreshCw size={15} aria-hidden="true" className={board.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
   </button>} />
@@ -164,7 +166,7 @@ export function AssemblyPage() {
       <ListHeader
         title="Build matrix"
         count={assemblies.length}
-        download={visible.length ? { name: `Build matrix ${batchFileLabel(orders, order.code)}` } : undefined}
+        download={visible.length ? { name: `Build matrix ${batchFileLabel(orders, order.code)}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload } : undefined}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search assembly or part" />}
         filters={filters}
         meta={<>
@@ -174,8 +176,9 @@ export function AssemblyPage() {
       />
       {held !== undefined && <p className={`${tw('attention-line')} mx-4 mt-3`}>Order on hold{held ? `: ${held}` : ''}. Builds and part issues wait until the Director resumes it.</p>}
       {visible.length
-        ? <BuildMatrix assemblies={visible} machines={machines} canBuild={canBuild} onOpen={setOpenKey} onBuild={(assembly, cell, action) => setBuilding({ key: assembly.key, serial: cell.serial, action })} />
+        ? <BuildMatrix assemblies={paging.rows} machines={machines} canBuild={canBuild} onOpen={setOpenKey} onBuild={(assembly, cell, action) => setBuilding({ key: assembly.key, serial: cell.serial, action })} />
         : <div className={tw('empty-table')}>{narrowed ? <>No assemblies match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'This order has no MFG parts yet.'}</div>}
+      <Pagination {...paging} />
     </section>
     {board.error && <p role="alert" className={tw('inline-error')}>{board.error}</p>}
     {gone && <div role="alert" className={tw('asm-gone')}><TriangleAlert size={15} aria-hidden="true" /><span>{gone}</span><button type="button" className={tw('asm-gone-close')} aria-label="Dismiss" onClick={() => setGone('')}><X size={16} /></button></div>}

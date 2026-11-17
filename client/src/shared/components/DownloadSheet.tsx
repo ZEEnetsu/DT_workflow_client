@@ -7,22 +7,28 @@ import { tw } from '../styles/classes'
 import { BusyIcon, StatusBadge } from './ui'
 
 /** What a sheet's Download button saves: the file's name, and why it is unavailable right now (unsaved edits). */
-export interface SheetDownload { name: string; blocked?: string }
+export interface SheetDownload { name: string; blocked?: string; prepareDownload?: () => void; finishDownload?: () => void }
 
 /**
  * Saves the sheet below this header as Excel, exactly as shown. The table is the first one inside the nearest
  * `[data-sheet-scope]` or `<section>` around the button, which is where every sheet keeps its header and table.
  */
-export function DownloadSheetButton({ name, blocked }: SheetDownload) {
+export function DownloadSheetButton({ name, blocked, prepareDownload, finishDownload }: SheetDownload) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const download = async (event: MouseEvent<HTMLButtonElement>) => {
-    const table = event.currentTarget.closest('[data-sheet-scope], section')?.querySelector('table')
+    const container = event.currentTarget.closest('[data-sheet-scope], section')
     setError(null)
-    if (!table) { setError('Nothing to download yet.'); return }
     setBusy(true)
     try {
-      const { blob, filename } = await downloadSheet(name, readTable(table))
+      prepareDownload?.()
+      let payload
+      try {
+        const table = container?.querySelector('table')
+        if (!table) throw new Error('Nothing to download yet.')
+        payload = readTable(table)
+      } finally { finishDownload?.() }
+      const { blob, filename } = await downloadSheet(name, payload)
       saveBlob(blob, filename)
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Download failed.')

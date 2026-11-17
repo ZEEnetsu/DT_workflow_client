@@ -5,7 +5,7 @@ import { workflowPool } from '../support/workflow-pool.js'
 
 const apps: Awaited<ReturnType<typeof testApp>>['app'][] = []
 afterEach(async () => { await Promise.all(apps.splice(0).map((app) => app.close())) })
-const initial = (): WorkflowState => ({ ...emptyState(), machines: [{ code: '5069', modelCode: '5069', orderNo: 1, name: 'Bolt press', status: 'Active', serials: [1, 2] }], stdCatalog: [
+const initial = (): WorkflowState => ({ ...emptyState(), machines: [{ code: '5069', modelCode: '5069', orderNo: 1, name: 'Bolt press', status: 'Active', serials: [1, 2] }], stdImportedOrders: [], stdCatalog: [
   { id: 'catalog-1', modelCode: '5069', partNo: '5069-001-001', assemblyName: 'Electrical', category: 'ELEC', description: 'Relay', modelNo: 'R1', make: 'Maker' },
   { id: 'catalog-2', modelCode: '5069', partNo: '5069-001-002', assemblyName: 'Electrical', category: 'ELEC', description: 'Switch', modelNo: 'S1', make: 'Maker' },
 ], stdLines: [
@@ -13,8 +13,8 @@ const initial = (): WorkflowState => ({ ...emptyState(), machines: [{ code: '506
   { id: 'line-2', catalogId: 'catalog-2', orderCode: '5069', reqQtyPerMachine: 1, inStock: 2, orderQty: 0, revision: 1 },
 ] })
 
-async function setup() {
-  const database = workflowPool(initial())
+async function setup(start = initial()) {
+  const database = workflowPool(start)
   const result = await testApp({ pool: database.pool })
   apps.push(result.app)
   await result.accounts!.identity.createUser({ loginId: 'buyer1', displayName: 'Buyer One', roles: ['purchase'] }, {}, { cli: true })
@@ -29,6 +29,45 @@ async function setup() {
 }
 
 describe('STD role and purchasing HTTP flow', () => {
+  it('keeps order stock local and blocks catalogue corrections while another order has a sent PO', async () => {
+    const start = initial()
+    start.machines.push({ code: '5069-2', modelCode: '5069', orderNo: 2, name: 'Bolt press', status: 'Active', serials: [3] })
+    start.stdLines!.push({ id: 'other-order', catalogId: 'catalog-1', orderCode: '5069-2', reqQtyPerMachine: 3, inStock: 0, orderQty: 3, revision: 1, poNumber: 'PO-26-00001', poSentAt: '2026-11-20T00:00:00Z' })
+    const { electrical, action, database } = await setup(start)
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 1, changes: { description: 'New relay' } }], reason: 'Corrected description' })).statusCode).toBe(409)
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 1, changes: { inStock: 2 } }], reason: 'Counted stock' })).statusCode).toBe(200)
+    expect(database.getState().stdLines!.find((line) => line.id === 'line-1')?.orderQty).toBe(4)
+    expect(database.getState().stdLines!.find((line) => line.id === 'other-order')?.orderQty).toBe(3)
+  })
+
+  it('adds, batch edits, approves, routes, archives, and restores order STD rows with stable numbers', async () => {
+    const { app, database, electrical, purchase, buyer1, action } = await setup()
+    const add = await action('POST', 'orders/5069/lines', electrical, { assemblyName: 'Electrical', category: 'ELEC', description: 'Fuse', modelNo: 'F1', make: 'Maker', reqQtyPerMachine: 2, inStock: 0 })
+    expect(add.statusCode, add.body).toBe(200)
+    expect(add.json().part.partNo).toBe('5069-001-003')
+    expect(add.json().line.orderQty).toBe(4)
+    expect(database.getState().stdImportedOrders).toEqual([])
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 1, changes: { inStock: 2 } }] })).statusCode).toBe(400)
+    const edited = await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 1, changes: { reqQtyPerMachine: 4, inStock: 2, description: 'Power relay' } }], reason: 'Verified STD list' })
+    expect(edited.statusCode, edited.body).toBe(200)
+    expect(database.getState().stdLines![0].orderQty).toBe(6)
+    expect(database.getState().stdCatalog![0].description).toBe('Power relay')
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 1, changes: { inStock: 3 } }], reason: 'Stale count' })).statusCode).toBe(409)
+    const current = database.getState().stdLines![0]
+    expect((await action('POST', 'orders/5069/lines/approve-batch', electrical, { rows: [{ id: 'line-1', revision: current.revision }, { id: 'line-2', revision: 1 }] })).statusCode).toBe(200)
+    const afterApproval = database.getState().stdLines![0]
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: afterApproval.revision, changes: { purchaseUserId: buyer1.id } }] })).statusCode).toBe(200)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).json().lines.map((line: { id: string }) => line.id)).toEqual(['line-1'])
+    const line2 = database.getState().stdLines![1]
+    const archived = await app.inject({ method: 'DELETE', url: '/api/std/lines/line-2', headers: electrical, payload: { revision: line2.revision, reason: 'Removed from this order' } })
+    expect(archived.statusCode, archived.body).toBe(200)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: electrical })).json().lines.map((line: { id: string }) => line.id)).not.toContain('line-2')
+    const restored = await action('POST', 'orders/5069/lines', electrical, { assemblyName: 'Electrical', category: 'ELEC', description: 'Switch', modelNo: 'S1', make: 'Maker', reqQtyPerMachine: 1, inStock: 2 })
+    expect(restored.statusCode, restored.body).toBe(200)
+    expect(restored.json().line.id).toBe('line-2')
+    expect(restored.json().part.partNo).toBe('5069-001-002')
+  })
+
   it('approves and routes to one active buyer, isolates rows, and records a direct PO and partial deliveries', async () => {
     const { app, database, accounts, buyer1, buyer2, electrical, purchase, other, action, mailer } = await setup()
     expect((await app.inject({ url: '/api/std/orders/5069', headers: await signIn(app, 'designer') })).statusCode).toBe(403)

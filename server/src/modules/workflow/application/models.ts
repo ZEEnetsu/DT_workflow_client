@@ -226,13 +226,15 @@ export function normalizeState(state: WorkflowState): WorkflowState {
     changed = true
   }
 
-  if (!changed) return state
+  const stdImportedOrders = state.stdImportedOrders ?? [...new Set(stdLines.map((line) => line.orderCode))]
+  if (!changed) return state.stdImportedOrders || !stdLines.length ? state : { ...state, stdImportedOrders }
   return {
     ...state,
     machines: state.machines.map((order) => orders.get(order.code) ?? order),
     models: [...models.values()].sort((a, b) => a.code.localeCompare(b.code)),
     designParts: designParts.filter((part) => part.kind !== 'STD'), parts,
     ...(stdCatalog.length ? { stdCatalog } : {}), ...(stdLines.length ? { stdLines } : {}),
+    stdImportedOrders,
     ...(legacyStdParts.length ? { legacyStdParts } : {}), ...(legacyStdDesignParts.length ? { legacyStdDesignParts } : {}),
     ...(assemblyBuilds ? { assemblyBuilds } : {}),
   }

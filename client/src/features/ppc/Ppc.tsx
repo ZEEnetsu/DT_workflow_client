@@ -24,6 +24,7 @@ import { isDirect, unsentVendors } from "../../domain/model";
 import { deliveryDelay, effectiveDue } from "../../domain/receiving";
 import { ScrollableTable } from "../../shared/components/ScrollableTable";
 import { ListHeader } from "../../shared/components/ListHeader";
+import { Pagination, usePagination } from "../../shared/components/Pagination";
 import { useListFilters, type FilterField } from "../../shared/components/Filters";
 import { SelectionHint, SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
 import { SheetSaveActions } from "../../shared/sheet/SheetSave";
@@ -97,6 +98,7 @@ export function PpcPage() {
   const [search, setSearch] = useState("");
   // The part drawer and the inline sheet history open independently; a ?part= link opens its part on first load.
   const [openPart, setOpenPart] = useState<string | null>(() => searchParams.get("part"));
+  const [jump, setJump] = useState<{ id: string; field: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const machineCode = state.selectedMachineCode;
   const ready = state.parts.filter(
@@ -116,8 +118,9 @@ export function PpcPage() {
   );
   const filters = useListFilters(ppcFilterFields, searched);
   const visible = filters.apply(searched);
+  const paging = usePagination(visible, `${machineCode}|${search}|${JSON.stringify(filters.selected)}`);
   const selected = ready.find((part) => part.id === openPart);
-  const groups = groupPartsByAssembly(visible);
+  const groups = groupPartsByAssembly(paging.rows);
   // A completed order's planning is read-only.
   const lock = orderLock(state.machines, machineCode);
   const closed = lock?.reason ?? null;
@@ -132,6 +135,15 @@ export function PpcPage() {
     columns: [priorityColumn, routeColumn],
     allColumns: columns,
   });
+  useEffect(() => {
+    if (!jump) return;
+    const index = visible.findIndex((part) => part.id === jump.id);
+    if (index < 0) return;
+    const targetPage = Math.floor(index / paging.size) + 1;
+    if (paging.page !== targetPage) { paging.setPage(targetPage); return; }
+    sheet.revealCell(jump.id, jump.field);
+    setJump(null);
+  }, [jump, visible]);
   // Close the drawer and history on a machine switch, but keep a part opened by a ?part= link on first load.
   const shownMachine = useRef(machineCode);
   useEffect(() => {
@@ -154,7 +166,7 @@ export function PpcPage() {
   const jumpToCell = (partId: string, field: string) => {
     setSearch("");
     filters.clear();
-    sheet.revealCell(partId, field);
+    setJump({ id: partId, field });
   };
 
   return (
@@ -203,7 +215,7 @@ export function PpcPage() {
         <ListHeader
           title="MFG part routing"
           count={ready.length}
-          download={{ name: `Production planning ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined }}
+          download={{ name: `Production planning ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
           search={<SearchBox value={search} onChange={setSearch} />}
           filters={filters}
           actions={
@@ -401,6 +413,7 @@ export function PpcPage() {
             </div>
           )}
         </ScrollableTable>
+        <Pagination {...paging} />
       </section>
       {showHistory && (
         <SheetHistoryPanel

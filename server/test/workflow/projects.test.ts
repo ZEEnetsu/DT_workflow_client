@@ -40,9 +40,9 @@ describe('Director projects', () => {
     expect(JSON.stringify(workspace)).not.toContain('alex@acme.test')
     expect(JSON.stringify(workspace)).not.toContain('Alex')
     expect(test.db.getEvents()).toHaveLength(3)
-    expect(test.db.getNotifications()).toMatchObject([{ role: 'designer', kind: 'update', type: 'project-published', link: '/designer', machine_code: '6100', title: 'New project 6100 · #1 · Inspection Station' }])
+    expect(test.db.getNotifications()).toMatchObject([{ role: 'designer', kind: 'update', type: 'project-published', link: '/designer', machine_code: '6100', title: 'New project 6100 · #1 · Inspection Station' }, { role: 'electrical', type: 'std-import-requested', link: '/electrical', machine_code: '6100' }])
     expect((await test.app.inject({ method: 'POST', url: '/api/projects/6100/complete', headers: test.headers, payload: { revision: 3 } })).json().status).toBe('Completed')
-    expect(test.db.getNotifications().slice(1).map((notice) => [notice.role, notice.type])).toEqual([['designer', 'project-completed'], ['ppc', 'project-completed']])
+    expect(test.db.getNotifications().slice(2).map((notice) => [notice.role, notice.type])).toEqual([['designer', 'project-completed'], ['ppc', 'project-completed']])
   })
   it('rejects invalid fields, duplicates, and stale edits', async () => {
     const test = await setup()

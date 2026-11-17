@@ -16,7 +16,7 @@ const reconcileSchema = z.object({ mailboxChecked: z.literal(true), delivery: z.
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const lineOf = (state: WorkflowState, id: string) => {
   const line = (state.stdLines ?? []).find((item) => item.id === id)
-  if (!line) throw new DomainError('not_found', 'STD part not found.')
+  if (!line || line.archivedAt) throw new DomainError('not_found', 'STD part not found.')
   return line
 }
 const catalogOf = (state: WorkflowState, line: StdOrderLine) => {

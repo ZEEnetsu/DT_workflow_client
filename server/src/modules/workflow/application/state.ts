@@ -113,6 +113,7 @@ export interface StdDispatch {
 export interface StdOrderLine {
   id: string; catalogId: string; orderCode: string; reqQtyPerMachine: number; inStock: number; orderQty: number
   revision: number; approvedById?: string; approvedBy?: string; approvedAt?: string
+  archivedAt?: string; archivedBy?: string
   assigneeId?: string; assigneeName?: string
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>
   quotes?: StdQuote[]; chosenVendorCode?: string
@@ -136,6 +137,8 @@ export interface WorkflowState {
   designParts?: DesignPart[]
   stdCatalog?: StdCatalogPart[]
   stdLines?: StdOrderLine[]
+  /** Orders with a committed BOP import; an order can also contain manually added parts. */
+  stdImportedOrders?: string[]
   stdDispatches?: StdDispatch[]
   /** Original legacy STD records remain available for audit after the workflow migration. */
   legacyStdParts?: PartRecord[]

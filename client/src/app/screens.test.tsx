@@ -23,6 +23,13 @@ function renderRoute(path: string, authProfile: Profile | null = profile, state 
 }
 
 describe('role routes and visible controls', () => {
+  it('shows Electrical Head the global STD order picker', () => {
+    const electrical: Profile = { ...profile, user: { ...profile.user, roles: ['electrical'] }, permissions: ['std:read', 'std:import', 'std:approve', 'std:assign'], workspaces: [{ key: 'electrical', label: 'Electrical Head', path: '/electrical' }] }
+    const page = renderRoute('/electrical', electrical)
+    expect(page).toContain('Machine order: none. Change order')
+    expect(page).toContain('Standard parts')
+    expect(page).not.toContain('Select model')
+  })
   it('guides Designer and PPC when no project has been published', () => {
     const state = { ...createSeedState(), machines: [], parts: [], selectedMachineCode: '' }
     for (const route of ['/designer', '/ppc', '/ppc/quotations', '/ppc/orders']) {

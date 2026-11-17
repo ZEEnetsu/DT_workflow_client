@@ -8,6 +8,7 @@ import type { QualityBoard, QualityBoardPart } from '../../domain/types'
 import { getQualityBoard } from '../../lib/quality-api'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { ListHeader } from '../../shared/components/ListHeader'
+import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { PageHeading, SearchBox } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
@@ -75,6 +76,7 @@ export function QualityPage() {
   const filters = useListFilters(fields, searched)
   const tabBase = filters.apply(searched)
   const visible = tabBase.filter((part) => inTab(part, view.tab))
+  const paging = usePagination(visible, `${machine}|${view.tab}|${search}|${JSON.stringify(filters.selected)}`)
   const narrowed = !!query || filters.active > 0 || view.tab !== 'all'
   const signature = `${query}|${JSON.stringify(filters.selected)}|${view.tab}|${machine}`
   useEffect(() => { setNarrowFolds({}) }, [signature])
@@ -89,7 +91,7 @@ export function QualityPage() {
   }
 
   const scopeMachines = machine === 'all' ? machines : machines.filter((item) => item.code === machine)
-  const sections = boardSections(scopeMachines, visible).filter((section) => !narrowed || section.parts.length)
+  const sections = boardSections(scopeMachines, paging.rows).filter((section) => section.parts.length)
   const counts = Object.fromEntries(QUALITY_TABS.map((key) => [key, tabBase.filter((part) => inTab(part, key)).length])) as Record<QualityTab, number>
   // An order on hold stays on the board read-only: its parts are out of the inspect queue until the Director resumes it.
   const held = new Map(machines.filter((item) => item.status === 'On hold').map((item) => [item.code, item.hold?.reason ?? '']))
@@ -159,7 +161,7 @@ export function QualityPage() {
       <ListHeader
         title="Inspection sheet"
         count={scoped.length}
-        download={{ name: `Quality inspection ${machine === 'all' ? 'all batches' : batchFileLabel(machines, machine)}` }}
+        download={{ name: `Quality inspection ${machine === 'all' ? 'all batches' : batchFileLabel(machines, machine)}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
         tabs={<QueueTabs tab={view.tab} counts={counts} onChange={pickTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no., name, assembly or vendor  ( / )" />}
         filters={filters}
@@ -175,6 +177,7 @@ export function QualityPage() {
       {!sections.length && <div className={tw('empty-table')}>{narrowed
         ? <>No parts match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear(); pickTab('all') }}>Clear search, filters and queue</button></>
         : machines.length ? 'No drawing-ready MFG parts on this machine yet.' : 'No active machines.'}</div>}
+      <Pagination {...paging} />
     </section>
 
     {selected && <InspectionDrawer part={selected} arrivedByNext={open!.byNext} next={next} onNext={() => next && openPart(next.id, true)}

@@ -34,6 +34,7 @@ import { DirectorVendorsPage } from '../features/director/Vendors';
 import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
 import { StdWorkspace } from "../features/std/StdWorkspace";
+import { StdOrderPicker, StdOrderProvider } from "../features/std/StdOrderScope";
 import { PpcPage } from "../features/ppc/Ppc";
 import { ReceivingPage } from "../features/ppc/Receiving";
 import { MachiningPage } from "../features/ppc/Machining";
@@ -131,7 +132,7 @@ function SessionApp() {
   if (status === 'loading') return <main className="grid min-h-dvh place-items-center bg-page text-ink" role="status">Checking session…</main>;
   if (status === 'signed-out') return <Routes><Route path="/login" element={<DeviceGate />} /><Route path="*" element={<Navigate to={signOutIntent === 'switch' ? '/login?switch=1' : signOutIntent === 'logout' ? '/login?signed-out=1' : '/login'} replace />} /></Routes>;
   if (profile?.mustChangePassword) return <ChangePasswordScreen />;
-  return <WorkspaceApp />;
+  return <StdOrderProvider><WorkspaceApp /></StdOrderProvider>;
 }
 
 /**
@@ -186,7 +187,9 @@ function WorkspaceApp() {
   const SectionIcon = ppcPage?.item.icon ?? developerPage?.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
   // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
   const allMachines = location.pathname === "/ppc/quality-returns" || onBatches;
-  const showPicker = (canDesigner || canPpc) && !allMachines;
+  const onStdPage = location.pathname === '/electrical' || location.pathname === '/purchase';
+  const showStdPicker = canStd && onStdPage;
+  const showPicker = ((canDesigner || canPpc) && !allMachines) || showStdPicker;
   const selectedBatch = state.machines.find((machine) => machine.code === state.selectedMachineCode);
   // The bar sits on the page colour; once the page scrolls it gains an edge so content slides under cleanly.
   const [scrolled, setScrolled] = useState(false);
@@ -360,7 +363,7 @@ function WorkspaceApp() {
       <div className={tw("main-frame")}>
         <header className={tw("topbar")} data-scrolled={scrolled}>
           <div className={tw("topbar-leading")}>
-            {showPicker && <MachinePicker />}
+            {showStdPicker ? <StdOrderPicker /> : showPicker && <MachinePicker />}
             <nav className={tw("topbar-breadcrumb")} aria-label="Breadcrumb" data-picker={showPicker}>
               <span className={tw("crumb-icon")} aria-hidden="true"><SectionIcon size={15} /></span>
               <span className={tw("crumb-text crumb-mid")}>Workspace</span>

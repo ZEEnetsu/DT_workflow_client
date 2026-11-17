@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { orderLabel } from '../../domain/orders'
 import { batchFileLabel } from '../../domain/batches'
 import { Link, useSearchParams } from "react-router";
@@ -12,6 +12,7 @@ import type { Cancellation, Part } from "../../domain/types";
 import { retryCancellationEmail } from "../../lib/workflow-api";
 import { useListFilters, type FilterField } from "../../shared/components/Filters";
 import { ListHeader } from "../../shared/components/ListHeader";
+import { Pagination, usePagination } from "../../shared/components/Pagination";
 import { ScrollableTable } from "../../shared/components/ScrollableTable";
 import { BusyIcon, PageHeading, PartPreview, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
 import { SelectionHint, SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
@@ -49,6 +50,7 @@ export function ReceivingPage() {
   const { state } = useDemo();
   const [params] = useSearchParams();
   const focusId = params.get("part");
+  const focusedPage = useRef<string | null>(null);
   const machineCode = state.selectedMachineCode;
   const today = istToday();
   const vendorName = (code?: string) => (code && state.vendors.find((vendor) => vendor.code === code)?.name) || code || "No vendor";
@@ -60,6 +62,7 @@ export function ReceivingPage() {
   const queue = tab === "cancelled" ? null : tab;
   const [search, setSearch] = useState("");
   const [history, setHistory] = useState(false);
+  const [jump, setJump] = useState<{ id: string; field: string } | null>(null);
 
   const fields = useMemo<FilterField<Part>[]>(() => [
     { key: "vendor", label: "Vendor", values: (part) => part.ppc.vendor?.winningVendorCode, format: (code) => vendorName(code) },
@@ -76,7 +79,19 @@ export function ReceivingPage() {
   const counts = { ...Object.fromEntries(DELIVERY_TABS.map((key) => [key, base.filter((part) => inDeliveryTab(stateOf(part), key)).length])), cancelled: shownCancelled.length } as Record<ReceivingTab, number>;
   const tones = { ...TAB_TONES, ...(cancelled.some((line) => line.cancellation.email?.status === "failed") ? { cancelled: "q-tone-reject" } : {}) };
   // A PO heading always speaks for the whole order; the rows under it follow the queue tab.
-  const groups = queue ? poGroups(base, today).map((group) => ({ ...group, shown: group.parts.filter((part) => inDeliveryTab(stateOf(part), queue)) })).filter((group) => group.shown.length) : [];
+  const activeFiltered = queue ? base.filter((part) => inDeliveryTab(stateOf(part), queue)) : [];
+  const activePaging = usePagination(activeFiltered, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}`);
+  useEffect(() => {
+    if (!focusId || focusedPage.current === `${machineCode}:${focusId}`) return;
+    const index = activeFiltered.findIndex((part) => part.id === focusId);
+    if (index < 0) return;
+    focusedPage.current = `${machineCode}:${focusId}`;
+    activePaging.setPage(Math.floor(index / activePaging.size) + 1);
+  }, [focusId, machineCode, activeFiltered, activePaging.size]);
+  const cancelPaging = usePagination(shownCancelled, `${machineCode}|cancelled|${search}`);
+  const paging = queue ? activePaging : cancelPaging;
+  const pagedIds = new Set(activePaging.rows.map((part) => part.id));
+  const groups = queue ? poGroups(base, today).map((group) => ({ ...group, shown: group.parts.filter((part) => pagedIds.has(part.id) && inDeliveryTab(stateOf(part), queue)) })).filter((group) => group.shown.length) : [];
 
   // A completed order's receipts are read-only; on hold, deliveries are still recorded.
   const lock = orderLock(state.machines, machineCode);
@@ -84,6 +99,15 @@ export function ReceivingPage() {
   const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed, lock?.held ? RECEIVING_ON_HOLD : []), [state.machinists, closed, lock?.held]);
   const receivingColumns = useMemo(() => RECEIVING_COLUMNS.map((key) => columns.find((column) => column.key === key)!), [columns]);
   const sheet = useSheet({ sheet: "PPC", user: demoUsers.ppc, rows: groups.flatMap((group) => group.shown), columns: receivingColumns, allColumns: columns });
+  useEffect(() => {
+    if (!jump) return;
+    const index = activeFiltered.findIndex((part) => part.id === jump.id);
+    if (index < 0) return;
+    const targetPage = Math.floor(index / activePaging.size) + 1;
+    if (activePaging.page !== targetPage) { activePaging.setPage(targetPage); return; }
+    sheet.revealCell(jump.id, jump.field);
+    setJump(null);
+  }, [jump, activeFiltered, activePaging.page, activePaging.size]);
   const totals = { open: rows.filter((part) => !stateOf(part).received).length, late: rows.filter((part) => stateOf(part).late).length, soon: rows.filter((part) => stateOf(part).dueSoon).length, received: rows.filter((part) => stateOf(part).received).length };
   const [dueColumn, statusColumn] = receivingColumns;
 
@@ -91,7 +115,7 @@ export function ReceivingPage() {
     if (!focusId) return;
     const frame = requestAnimationFrame(() => document.querySelector(`[data-part-row=${JSON.stringify(focusId)}]`)?.scrollIntoView?.({ block: "center" }));
     return () => cancelAnimationFrame(frame);
-  }, [focusId]);
+  }, [focusId, activePaging.page]);
 
   return <>
     <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="Receiving" aside={<Link className={tw("button button-secondary")} to="/ppc/orders"><PackageCheck size={16} /> Purchase orders <ArrowUpRight size={15} /></Link>} />
@@ -106,13 +130,13 @@ export function ReceivingPage() {
       <ListHeader
         title="Receipt tracking"
         count={rows.length}
-        download={{ name: `${queue ? "Receiving" : "Cancelled orders"} ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined }}
+        download={{ name: `${queue ? "Receiving" : "Cancelled orders"} ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
         tabs={<QueueTabs label="Receiving queues" tabs={RECEIVING_TABS} labels={RECEIVING_TAB_LABEL} counts={counts} tones={tones} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, PO or vendor" />}
         filters={queue ? filters : undefined}
         actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
         meta={<>{queue
-          ? <SelectionHint sheet={sheet}><span><b>{groups.reduce((sum, group) => sum + group.shown.length, 0)}</b> of {rows.length} parts · {groups.length} {groups.length === 1 ? "purchase order" : "purchase orders"}</span></SelectionHint>
+          ? <SelectionHint sheet={sheet}><span><b>{activeFiltered.length}</b> of {rows.length} parts</span></SelectionHint>
           : <span><b>{shownCancelled.length}</b> of {cancelled.length} cancelled {cancelled.length === 1 ? "line" : "lines"}</span>}{lock && <StatusBadge tone={lock.held ? "amber" : "neutral"}>{lock.receiving}</StatusBadge>}</>}
       />
       {queue ? <ScrollableTable>
@@ -151,9 +175,10 @@ export function ReceivingPage() {
         {!groups.length && <div className={tw("empty-table")}>{rows.length
           ? <>No orders match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(""); filters.clear(); setTab("all"); }}>Show all</button></>
           : <>No purchase orders sent on this machine yet. <Link className={tw("text-link")} to="/ppc/orders">Purchase orders</Link></>}</div>}
-      </ScrollableTable> : <CancelledOrders lines={shownCancelled} total={cancelled.length} vendorName={vendorName} />}
+      </ScrollableTable> : <CancelledOrders lines={cancelPaging.rows} total={cancelled.length} vendorName={vendorName} />}
+      <Pagination {...paging} />
     </section>
-    {history && <SheetHistoryPanel sheet="PPC" onJump={(partId, field) => { setSearch(""); filters.clear(); setTab("all"); sheet.revealCell(partId, field); }} onClose={() => setHistory(false)} />}
+    {history && <SheetHistoryPanel sheet="PPC" onJump={(partId, field) => { setSearch(""); filters.clear(); setTab("all"); setJump({ id: partId, field }); }} onClose={() => setHistory(false)} />}
   </>;
 }
 

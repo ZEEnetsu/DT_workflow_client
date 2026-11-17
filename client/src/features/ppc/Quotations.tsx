@@ -10,6 +10,7 @@ import { isDirect, orderBlocker, orderLock, partPriority, requiredPieces, unsent
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
+import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { ReorderBadge } from './ReorderBadge'
@@ -67,6 +68,7 @@ export function QuotationPage() {
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
   const [showHistory, setShowHistory] = useState(false)
+  const [jump, setJump] = useState<{ id: string; field: string } | null>(null)
   const machineCode = state.selectedMachineCode
   // A completed order is read-only: no quotation changes and no emails.
   const lock = orderLock(state.machines, machineCode)
@@ -78,9 +80,19 @@ export function QuotationPage() {
   const filterFields = useMemo(() => quoteFilterFields(state.vendors), [state.vendors])
   const filters = useListFilters(filterFields, searched)
   const visible = filters.apply(searched)
+  const paging = usePagination(visible, `${machineCode}|${search}|${JSON.stringify(filters.selected)}`)
   const notice = mailNotice(mail)
-  const groups = groupPartsByAssembly(visible)
+  const groups = groupPartsByAssembly(paging.rows)
   const sheet = useSheet({ sheet: 'Quotation', user: demoUsers.ppc, rows: groups.flatMap((group) => group.parts), columns })
+  useEffect(() => {
+    if (!jump) return
+    const index = visible.findIndex((part) => part.id === jump.id)
+    if (index < 0) return
+    const targetPage = Math.floor(index / paging.size) + 1
+    if (paging.page !== targetPage) { paging.setPage(targetPage); return }
+    sheet.revealCell(jump.id, jump.field)
+    setJump(null)
+  }, [jump, visible, paging.page, paging.size])
   const count = (value: Stage) => vendorParts.filter((part) => stageOf(part) === value).length
   const waiting = vendorParts.filter((part) => !part.ppc.vendor!.orderSentAt && unsentVendors(part.ppc.vendor!).length)
   const waitingVendors = new Set(waiting.flatMap((part) => unsentVendors(part.ppc.vendor!))).size
@@ -97,7 +109,7 @@ export function QuotationPage() {
   const jumpToCell = (partId: string, field: string) => {
     setSearch('')
     filters.clear()
-    sheet.revealCell(partId, field)
+    setJump({ id: partId, field })
   }
 
   return <>
@@ -113,7 +125,7 @@ export function QuotationPage() {
       <ListHeader
         title="Vendor quotations"
         count={vendorParts.length}
-        download={{ name: `Get quotation ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined }}
+        download={{ name: `Get quotation ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
         actions={<>
@@ -171,6 +183,7 @@ export function QuotationPage() {
         </table>
         {!visible.length && <div className={tw("empty-table")}>{vendorParts.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'No vendor-route parts yet.'}</div>}
       </ScrollableTable>
+      <Pagination {...paging} />
     </section>
     {showHistory && <SheetHistoryPanel sheet="PPC" fields={isQuoteField} onJump={jumpToCell} onClose={() => setShowHistory(false)} />}
     {unpricedConfirm.dialog}

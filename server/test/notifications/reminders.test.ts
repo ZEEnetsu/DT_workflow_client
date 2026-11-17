@@ -76,9 +76,10 @@ describe('reminder rules', () => {
   it('reminds Designer about lists and drawings from the third day after publishing', () => {
     const published = { ...machine, publishedAt: '2026-10-09T05:00:00Z' }
     expect(keys(state([], { importedFiles: {}, machines: [{ ...machine, publishedAt: '2026-10-10T05:00:00Z' }] }))).toEqual([])
-    expect(keys(state([], { importedFiles: {}, machines: [published] }))).toEqual(['import-pending:5069'])
+    expect(keys(state([], { importedFiles: {}, machines: [published] }))).toEqual(['import-pending:5069', 'std-import-pending:5069'])
+    expect(keys(state([], { importedFiles: {}, machines: [published], stdImportedOrders: ['5069'] }))).toEqual(['import-pending:5069'])
     const reminders = openReminders(state([part(1, { route: 'Unassigned' }, { drawing: undefined }), part(2, { route: 'Unassigned' }, { drawing: undefined })], { machines: [published] }), [], NOW)
-    expect(reminders).toMatchObject([{ role: 'designer', dedupeKey: 'drawing-pending:5069', link: '/designer', body: 'Model 5069 · Bolt Press: 2 MFG parts still need a PDF drawing (published 9 Oct).' }])
+    expect(reminders).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'designer', dedupeKey: 'drawing-pending:5069', link: '/designer', body: 'Model 5069 · Bolt Press: 2 MFG parts still need a PDF drawing (published 9 Oct).' }), expect.objectContaining({ role: 'electrical', dedupeKey: 'std-import-pending:5069', link: '/electrical' })]))
   })
 
   it('warns the Director three days before delivery and escalates once the date passes', () => {

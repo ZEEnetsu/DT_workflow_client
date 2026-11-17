@@ -7,6 +7,7 @@ import { StatusBadge, shortDateTime } from '../../shared/components/ui'
 import { scrollbar, tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
 import { useDemo } from '../../state/store'
+import { useOptionalStdOrder } from '../std/StdOrderScope'
 import { useNotificationFeed } from './useNotificationFeed'
 
 const tone = (item: NotificationItem) => item.severity === 'danger' ? 'red' : item.severity === 'warning' ? 'amber' : 'blue'
@@ -15,10 +16,11 @@ const badge = (item: NotificationItem) => item.kind === 'reminder' ? (item.sever
 const ALL_MACHINE_PAGES = ['/director', '/ppc/quality-returns', '/quality', '/assembly']
 const coversAllMachines = (link: string) => ALL_MACHINE_PAGES.some((page) => link === page || link.startsWith(`${page}/`) || link.startsWith(`${page}?`))
 
-/** Top-bar bell for Director, Designer, PPC, Quality and Assembly: hand-offs from other roles and reminders about stuck work. */
+/** Top-bar bell for the operational roles: hand-offs from other roles and reminders about stuck work. */
 export function NotificationBell() {
   const { profile } = useAuth()
   const { state, selectModel, selectOrder } = useDemo()
+  const stdScope = useOptionalStdOrder()
   const navigate = useNavigate()
   const location = useLocation()
   const root = useRef<HTMLDivElement>(null)
@@ -53,7 +55,8 @@ export function NotificationBell() {
     setOpen(false)
     // Designer and PPC screens show one machine at a time, so switch to the one the notice is about.
     if (item.machineCode && !coversAllMachines(item.link)) {
-      if (item.link.startsWith('/designer')) { if (state.models?.some((model) => model.code === modelCodeOf(item.machineCode!))) selectModel(modelCodeOf(item.machineCode)) }
+      if (item.link.startsWith('/electrical') || item.link.startsWith('/purchase')) { if (stdScope?.orders.some((order) => order.code === item.machineCode)) stdScope.select(item.machineCode) }
+      else if (item.link.startsWith('/designer')) { if (state.models?.some((model) => model.code === modelCodeOf(item.machineCode!))) selectModel(modelCodeOf(item.machineCode)) }
       else if (state.machines.some((machine) => machine.code === item.machineCode)) selectOrder(item.machineCode)
     }
     navigate(item.link)

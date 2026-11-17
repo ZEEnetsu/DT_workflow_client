@@ -11,6 +11,7 @@ import { deliveryStage, effectiveDue } from '../../domain/receiving'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
+import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { CancelRequestBadge } from './CancelRequest'
@@ -66,9 +67,10 @@ export function OrderPage() {
   const filterFields = useMemo(() => orderFilterFields(state.vendors), [state.vendors])
   const filters = useListFilters(filterFields, searched)
   const visible = filters.apply(searched)
+  const paging = usePagination(visible, `${machineCode}|${search}|${JSON.stringify(filters.selected)}`)
   const notice = mailNotice(mail)
   useEffect(() => { filters.clear(); setSelected(new Set()) }, [machineCode])
-  const groups = groupPartsByAssembly(visible)
+  const groups = groupPartsByAssembly(paging.rows)
   const pending = vendorParts.filter((part) => part.ppc.vendor?.winningVendorCode && !part.ppc.vendor.orderSentAt)
   const ready = pending.filter((part) => !orderBlocker(part))
   const sendAllBlocker = sendBlocker(mail, [mailBusy, 'Sending emails…'], [!pending.length, 'No order is waiting to be sent'])
@@ -98,7 +100,7 @@ export function OrderPage() {
       <ListHeader
         title="Purchase orders"
         count={vendorParts.length}
-        download={{ name: `Purchase orders ${batchFileLabel(state.machines, machineCode)}` }}
+        download={{ name: `Purchase orders ${batchFileLabel(state.machines, machineCode)}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
         actions={closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <>
@@ -150,6 +152,7 @@ export function OrderPage() {
         </table>
         {!visible.length && <div className={tw("empty-table")}>{vendorParts.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'No vendor-route parts yet.'}</div>}
       </ScrollableTable>
+      <Pagination {...paging} />
     </section>
     {ordering && <DirectOrderDialog parts={ordering} vendors={state.vendors} blocker={sendBlocker(mail)} onClose={() => setOrdering(null)} onOrder={async (order) => {
       await directOrder(ordering.map((part) => part.id), order)

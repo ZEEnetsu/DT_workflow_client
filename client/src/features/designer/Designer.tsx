@@ -18,6 +18,7 @@ import type { Part } from '../../domain/types'
 import { BusyIcon, PageHeading, SearchBox, StatCard } from '../../shared/components/ui'
 import { PartHistory } from '../../shared/components/HistoryChange'
 import { ListHeader } from '../../shared/components/ListHeader'
+import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { useListFilters } from '../../shared/components/Filters'
 import { ImportReview, type ImportPhase } from './ImportReview'
 import { AddPartDialog } from './AddPartDialog'
@@ -30,6 +31,7 @@ export function DesignerPage() {
   const [kind] = useState<ListView>('MFG')
   const [search, setSearch] = useState('')
   const [panel, setPanel] = useState<Panel>(null)
+  const [jump, setJump] = useState<{ id: string; field: string } | null>(null)
   const [adding, setAdding] = useState(false)
   // The sample menu opens to the right of its button when there is no room to its left (narrow windows).
   const [samplesLeft, setSamplesLeft] = useState(false)
@@ -61,12 +63,22 @@ export function DesignerPage() {
   const filterFields = useMemo(() => designerFilterFields(kind), [kind])
   const filters = useListFilters(filterFields, searched)
   const visible = filters.apply(searched)
+  const paging = usePagination(visible, `${machineCode}|${kind}|${search}|${JSON.stringify(filters.selected)}`)
   const selectedId = panel?.kind === 'part' ? panel.id : null
   const selected = state.parts.find((part) => part.id === selectedId && part.machineCode === machineCode)
   const mfg = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG')
-  const groups = groupPartsByAssembly(visible)
+  const groups = groupPartsByAssembly(paging.rows)
   const columns = (kind === 'STD' ? stdColumns : designerColumns).filter((column) => !column.visibleColumnKey)
   const sheet = useSheet({ sheet: 'Designer', user: demoUsers.designer, rows: groups.flatMap((group) => group.parts), columns, allColumns: designerColumns, validate: designSheetIssues })
+  useEffect(() => {
+    if (!jump) return
+    const index = visible.findIndex((part) => part.id === jump.id)
+    if (index < 0) return
+    const targetPage = Math.floor(index / paging.size) + 1
+    if (paging.page !== targetPage) { paging.setPage(targetPage); return }
+    sheet.revealCell(jump.id, jump.field)
+    setJump(null)
+  }, [jump, visible])
   const [partNoColumn, previewColumn, ...dataColumns] = columns
   // Part no., Preview, the merged list's Type, the data columns, then Action.
   const columnCount = columns.length + (kind === 'MERGED' ? 1 : 0) + 1
@@ -85,7 +97,7 @@ export function DesignerPage() {
     if (part.kind !== 'MFG') return
     setSearch('')
     filters.clear()
-    sheet.revealCell(partId, field)
+    setJump({ id: partId, field })
   }
 
   return <>
@@ -101,7 +113,7 @@ export function DesignerPage() {
       <ListHeader
         title="Design lists"
         count={list.length}
-        download={{ name: `${modelCodeOf(machineCode)} ${kind === 'MERGED' ? 'merged' : kind} list`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined }}
+        download={{ name: `${modelCodeOf(machineCode)} ${kind === 'MERGED' ? 'merged' : kind} list`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
         tabs={<div className={tw("segmented")} role="tablist" aria-label="Design lists">
           <button type="button" role="tab" aria-selected="true">MFG list <span>{mfg.length}</span></button>
         </div>}
@@ -152,6 +164,7 @@ export function DesignerPage() {
         </table>
         {!visible.length && <div className={tw("empty-table")}>{list.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : `No ${kind === 'MERGED' ? '' : `${kind} `}parts yet.`}</div>}
       </ScrollableTable>
+      <Pagination {...paging} />
     </section>
     <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
     {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}
@@ -162,7 +175,7 @@ export function DesignerPage() {
       // The sheet reveals the row once the refreshed list contains it.
       setSearch('')
       filters.clear()
-      sheet.revealCell(part.id, 'Part number')
+      setJump({ id: part.id, field: 'Part number' })
       void refresh()
     }} />}
   </>

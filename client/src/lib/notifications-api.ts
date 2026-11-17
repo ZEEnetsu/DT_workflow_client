@@ -1,6 +1,6 @@
 export type NotificationSeverity = 'info' | 'warning' | 'danger'
 /** Roles with a notification bell and the daily reminder email. */
-export const NOTIFIED_ROLES = ['director', 'designer', 'ppc', 'quality', 'assembly'] as const
+export const NOTIFIED_ROLES = ['director', 'designer', 'ppc', 'quality', 'assembly', 'electrical'] as const
 export type NotifiedRole = (typeof NOTIFIED_ROLES)[number]
 export const isNotified = (roles: readonly string[] = []) => roles.some((role) => (NOTIFIED_ROLES as readonly string[]).includes(role))
 export interface NotificationItem {

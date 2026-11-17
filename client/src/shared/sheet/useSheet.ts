@@ -121,6 +121,10 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
   const [reveal, setReveal] = useState<{ partId: string; field: string } | null>(null)
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
+  const rowSignature = rows.map((part) => part.id).join('|')
+  useEffect(() => {
+    setAnchor(null); setActive(null); setExtra([]); editingRef.current = null; setEditingState(null)
+  }, [rowSignature])
   const setEditing = (value: Editing | null) => { editingRef.current = value; setEditingState(value) }
   const columnByKey = (key: string) => allColumns.find((column) => column.key === key)
   const visibleKey = (partId: string, column: SheetColumn) => cellKey(partId, column.visibleColumnKey ?? column.key)

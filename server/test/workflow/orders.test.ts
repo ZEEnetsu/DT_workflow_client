@@ -43,7 +43,7 @@ describe('orders of a model', () => {
     const ppc = await signIn(test.app, 'ppc')
     expect((await test.app.inject({ url: '/api/workspace', headers: ppc })).json().machines.map((item: { code: string }) => item.code)).toEqual(['5070', '5069'])
     expect((await test.app.inject({ method: 'POST', url: '/api/projects/5069-2/publish', headers: test.director, payload: { revision: 1 } })).json().status).toBe('Active')
-    expect(test.db.getNotifications()).toMatchObject([{ role: 'ppc', type: 'project-published', machine_code: '5069-2', title: 'New order 5069 · #2 · Bolt Press Machine' }])
+    expect(test.db.getNotifications()).toMatchObject([{ role: 'ppc', type: 'project-published', machine_code: '5069-2', title: 'New order 5069 · #2 · Bolt Press Machine' }, { role: 'electrical', type: 'std-import-requested', machine_code: '5069-2' }])
     const workspace = (await test.app.inject({ url: '/api/workspace', headers: ppc })).json()
     // One line per batch, newest first: the order just published, then the two published together (higher model first).
     expect(workspace.machines).toEqual([
