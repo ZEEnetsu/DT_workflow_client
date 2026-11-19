@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
 import { Boxes, CircleCheckBig, Flag, Hammer, PackageCheck, Play, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { cellBlock, COLUMN_KEY, kitSegments, SHORT_STATUS } from '../../domain/assembly'
@@ -102,7 +103,7 @@ export function BuildConfirmDialog({ assembly, cell, action, onClose, onConfirm 
     </div>
     <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
       <div className={tw('qr-outcome')}><span className={tw(start ? 'status-blue' : 'status-green')} aria-hidden="true">{start ? <Hammer size={16} /> : <Flag size={16} />}</span><p>{OUTCOME[action](assembly, cell)}</p></div>
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope="assembly-build-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={tw(start ? 'asm-start' : 'asm-complete')} disabled={busy}><BusyIcon busy={busy} icon={start ? Play : Flag} />{busy ? 'Saving…' : start ? 'Start build' : 'Complete'}</button>

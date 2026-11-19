@@ -5,11 +5,12 @@ export interface StdLine {
   id: string; catalogId: string; orderCode: string; reqQtyPerMachine: number; inStock: number; orderQty: number; revision: number
   approvedBy?: string; approvedAt?: string; assigneeId?: string; assigneeName?: string
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>; quotes?: StdQuote[]; chosenVendorCode?: string
-  poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string; receipts?: StdReceipt[]; receivedQty: number
+  poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string; receipts?: StdReceipt[]; receivedQty: number; cancelledAt?: string
+  sentUnitPrice?: string
   part: StdPart
 }
 export interface StdOrder { code: string; name: string; status: string; machineCount: number; serials?: number[]; imported?: boolean }
-export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: string; name: string; email: string }[]; dispatches: { id: string; lineId: string; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; status: string; error?: string; poNumber?: string }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
+export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: string; name: string; email: string }[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; status: string; error?: string; poNumber?: string }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
 export interface StdImportPreview { id: string | null; issues: { row: number; column: string; message: string }[]; rows: { row: number; partNo: string; assemblyName: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update' }[] }
 
 async function checked(response: Response) {
@@ -31,5 +32,8 @@ export const stdAction = async (path: string, method: 'POST' | 'PUT' | 'PATCH' |
   if (!path.includes('/reconcile') && (result.status === 'failed' || result.status === 'uncertain')) throw new Error(result.error ?? `Vendor email ${result.status}.`)
   return result
 }
+export interface StdMailBatchResult { results: { vendorCode: string; lineIds: string[]; status: string; poNumber?: string; error?: string }[]; mode: string }
+export const sendStdMail = (code: string, kind: 'RFQ' | 'ORDER', rows: { id: string; revision: number }[]): Promise<StdMailBatchResult> =>
+  stdAction(`orders/${encodeURIComponent(code)}/mail/batch`, 'POST', { kind, rows, requestId: crypto.randomUUID() })
 export const localDateTime = (iso?: string) => iso ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).replace(' ', 'T') : ''
 export const showDateTime = (iso?: string) => iso ? /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${iso}T00:00:00+05:30`)) : new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(iso)) : '—'

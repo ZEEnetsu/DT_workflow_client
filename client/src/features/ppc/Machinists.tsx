@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState } from 'react'
 import { Plus, Trash2, UserMinus, X } from 'lucide-react'
 import type { Machinist } from '../../domain/types'
@@ -26,7 +27,7 @@ function AddMachinistDialog({ onClose, onAdded }: { onClose: () => void; onAdded
         <Field label="Name"><input className={fieldClass} required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <Field label="Employee ID"><input className={fieldClass} required maxLength={40} value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} /></Field>
       </fieldset>
-      {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+      <PersistentMessage scope={"machinists-add-error"} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
       <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={tw('button button-primary')} disabled={busy}><BusyIcon busy={busy} icon={Plus} />{busy ? 'Adding…' : 'Add machinist'}</button></div>
     </form>
   </dialog>
@@ -39,7 +40,7 @@ function RemoveMachinistDialog({ machinist, assigned, onClose, onRemoved }: { ma
   return <dialog {...modal} aria-labelledby="remove-machinist-title" className={`${dialogClass} max-w-[480px]`}>
     <h2 id="remove-machinist-title" className="text-xl font-bold">Remove {machinist.name}?</h2>
     <p className="mt-3 text-sm leading-relaxed text-muted">{machinist.employeeId} can no longer be assigned to new work.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name, marked as removed.` : ''} The history is kept.</p>
-    {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+    <PersistentMessage scope={`machinists-remove-${machinist.id}-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
     <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={busy} onClick={async () => { setBusy(true); setError(''); try { onRemoved(await removeMachinist(machinist)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not remove machinist.') } finally { setBusy(false) } }}><BusyIcon busy={busy} icon={UserMinus} />{busy ? 'Removing…' : 'Remove machinist'}</button></div>
   </dialog>
 }
@@ -66,8 +67,8 @@ export function MachinistsPage() {
   const history = data.history.map((event) => ({ ...event, reason: `${event.reason} · ${nameOf(event.machinistId)}` }))
   return <>
     <PageHeading eyebrow="PPC / DIRECTORY" title="Machinists" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setAdding(true) }}><Plus size={16} />Add machinist</button>} />
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error}</p>}
-    {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
+    <PersistentMessage scope="machinists-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
+    <PersistentMessage scope="machinists-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
     {loading ? <p role="status" className="p-6 text-muted">Loading machinists…</p> : <>
       <section className={tw('surface table-surface')}>
         <ListHeader

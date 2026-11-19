@@ -6,6 +6,7 @@ import { directOrderFlow, orderBlocker, unsentVendors, winningQuote } from '../d
 import { dueDayIssue, emailIssue, moneyIssue } from '../domain/input-rules'
 import { deliveryNote, reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail, type RowMailResponse } from '../lib/api'
 import { useAuth } from './auth'
+import { messageKey } from '../shared/components/message-storage'
 import { saveServerParts, workflowState } from '../lib/workflow-api'
 import type { AppState, BatchMailResponse, DemoUser, Part, Vendor } from '../domain/types'
 
@@ -44,6 +45,7 @@ interface DemoContextValue {
   notice: Notice
   notify: (kind: 'success' | 'error', text: string) => void
   dismissNotice: () => void
+  dismissBatchResult: () => void
   savePart: (part: Part, reason: string, user: DemoUser) => Promise<boolean>
   /** `saved` names files this Save all already stored before the parts; a failed save then reloads and says so. */
   saveParts: (parts: Part[], reason: string, user: DemoUser, saved?: string) => Promise<boolean>
@@ -165,10 +167,25 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   }, [auth.status, ready])
 
   useEffect(() => {
-    if (!notice) return
-    const timeout = window.setTimeout(() => setNotice(null), 6000)
-    return () => window.clearTimeout(timeout)
-  }, [notice])
+    const id = auth.profile?.user.id
+    if (!id) return
+    try {
+      const stored = sessionStorage.getItem(messageKey(id, 'global-toast'))
+      if (stored) setNotice(JSON.parse(stored) as Notice)
+      const result = sessionStorage.getItem(messageKey(id, 'batch-result'))
+      if (result) setBatchResult(JSON.parse(result) as DemoContextValue['batchResult'])
+    } catch { /* Tab storage is optional. */ }
+  }, [auth.profile?.user.id])
+  useEffect(() => {
+    const id = auth.profile?.user.id
+    if (!id || !notice) return
+    try { sessionStorage.setItem(messageKey(id, 'global-toast'), JSON.stringify(notice)) } catch { /* Still visible in memory. */ }
+  }, [auth.profile?.user.id, notice])
+  useEffect(() => {
+    const id = auth.profile?.user.id
+    if (!id || !batchResult) return
+    try { sessionStorage.setItem(messageKey(id, 'batch-result'), JSON.stringify(batchResult)) } catch { /* Still visible in memory. */ }
+  }, [auth.profile?.user.id, batchResult])
 
   useEffect(() => {
     if (!unsavedCells) return
@@ -298,7 +315,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     const key = `${machineCode}:${kind}${onlyPartIds?.length ? `:${[...onlyPartIds].sort().join(',')}` : ''}`
     // Keep the request identity after a transport error: retry asks the server for the same dispatches.
     let request = batchRequests.current.get(key)
-    mailGate.current = true; setMailBusy(true); setBatchSending(kind); setNotice(null)
+    mailGate.current = true; setMailBusy(true); setBatchSending(kind)
     try {
       request ??= { requestId: requestId(), excludedPartIds: [...new Set(Object.values(drafts).flatMap((draft) => Object.keys(draft.patches)))] }
       batchRequests.current.set(key, request)
@@ -402,7 +419,8 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const clearPatches = (sheet: SheetId) => setDrafts((current) => ({ ...current, [sheet]: emptyDraft() }))
 
   return <DemoContext.Provider value={{
-    state: scope === 'model' ? designState : state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => setNotice(null),
+    state: scope === 'model' ? designState : state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => { setNotice(null); if (auth.profile) try { sessionStorage.removeItem(messageKey(auth.profile.user.id, 'global-toast')) } catch { /* In-memory dismissal still works. */ } },
+    dismissBatchResult: () => { setBatchResult(null); if (auth.profile) try { sessionStorage.removeItem(messageKey(auth.profile.user.id, 'batch-result')) } catch { /* In-memory dismissal still works. */ } },
     savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, directOrder, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending,
     scope, selectMachine: scope === 'model' ? selectModel : selectOrder, selectModel, selectOrder,
     drafts, setPatches, undoPatches, clearPatches,

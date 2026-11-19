@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState } from 'react'
 import { PageHeading } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
@@ -21,8 +22,8 @@ export function StdCancellation() {
   }
   return <>
     <PageHeading eyebrow="DIRECTOR / STD" title="Cancel STD purchase orders" />
-    {error && <p role="alert" className="mb-4 text-danger-ink">{error}</p>}
-    {notice && <p role="status" className="mb-4">{notice}</p>}
+    <PersistentMessage scope="std-cancellation-error" text={error} onDismiss={() => setError('')} className="mb-4 text-danger-ink" />
+    <PersistentMessage scope="std-cancellation-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4" />
     <p className="mb-4 text-sm text-muted">Only sent orders without receipts can be cancelled. Electrical Head can then correct stock and approve the new shortage.</p>
     <section className={`${tw('surface')} p-5`}>
       {!lines.length && <p className="text-sm text-muted">No cancellable STD purchase orders.</p>}

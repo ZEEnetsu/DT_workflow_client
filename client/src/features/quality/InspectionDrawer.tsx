@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
 import { Boxes, FileText, History, ImageOff, Lock, Maximize2, PencilLine, ScanSearch, SkipForward, Stamp, TriangleAlert, X } from 'lucide-react'
 import { DEFECTS, isEditable, isLocked, lockLabel, openLots, pieces, stampDay, STATUS_TONE, sumSegments, VERDICT_KEYS, VERDICT_LABEL } from '../../domain/quality'
@@ -143,7 +144,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
     </header>
 
     <div className={tw('q-dbody')}>
-      {saved && <p role="status" className={tw('q-saved')}><Stamp size={15} aria-hidden="true" />{saved}</p>}
+      <PersistentMessage scope={`quality-${part.id}-saved`} text={saved} kind="success" onDismiss={() => setSaved('')} className={tw('q-saved')} />
       {hold !== undefined && <p className={tw('attention-line')}>Order on hold{hold ? `: ${hold}` : ''}. Inspection waits until the Director resumes it.</p>}
 
       <div className={tw('q-dhero')}>
@@ -173,7 +174,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
       <section className={tw('q-dsection')} aria-label="Inspection lots">
         <h3 className={tw('q-dsection-title')}><History size={16} aria-hidden="true" />Inspection lots<span className={tw('count-chip')}>{part.lots.length}</span></h3>
         {/* Shown here when the form it came from has closed, e.g. PPC withdrew the lot or another inspector saved it. */}
-        {error && active?.lot.id !== error.lotId && <p role="alert" className={tw('q-error')}>{error.message}</p>}
+        <PersistentMessage scope={`quality-${part.id}-error`} text={error && active?.lot.id !== error.lotId ? error.message : ''} onDismiss={() => setError(null)} className={tw('q-error')} />
         {lots.length ? <ol className={tw('q-lots')}>{lots.map((lot) => {
           const open = active?.lot.id === lot.id
           return <li key={lot.id} className={tw('q-lot')} data-state={!lot.verdict ? 'open' : lot.finalizedAt ? 'final' : 'pending'}>

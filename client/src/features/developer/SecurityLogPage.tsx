@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -50,8 +51,8 @@ export function SecurityLogPage() {
 
   return <>
     <PageHeading eyebrow="DEVELOPER / SECURITY" title="Security log" />
-    {(error || query.error) && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error || query.error}</p>}
-    {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
+    <PersistentMessage scope="developer-log-error" text={error || query.error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
+    <PersistentMessage scope="developer-log-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
     <section className={tw('surface table-surface')}>
       <ListHeader
         title="Events"

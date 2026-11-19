@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState } from 'react'
 import { Boxes, FileText, ImageOff, ListChecks, Stamp, TriangleAlert, X } from 'lucide-react'
 import { canRaiseIssue, issuePiecesText, issueSources, kitSegments, okOf, pendingText, PENDING_TONE, SHORT_STATUS, STATUS_TONE } from '../../domain/assembly'
@@ -78,7 +79,7 @@ export function KitDrawer({ assembly, canWrite, onClose, onBusy, onRaise }: {
     </header>
 
     <div className={tw('q-dbody')}>
-      {saved && <p role="status" className={tw('q-saved')}><Stamp size={15} aria-hidden="true" />{saved}</p>}
+      <PersistentMessage scope={`kit-${assembly.key}-saved`} text={saved} kind="success" onDismiss={() => setSaved('')} className={tw('q-saved')} />
       <section className={tw('q-dsection')} aria-label="Machines">
         <ul className={tw('asm-dmachines')}>{assembly.serials.map((cell) => <li key={cell.serial}>
           <b>{cell.name}</b><StatusBadge tone={cell.issue ? 'red' : STATUS_TONE[cell.status]}>{SHORT_STATUS[cell.status]}</StatusBadge>

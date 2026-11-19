@@ -1,0 +1,69 @@
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Clock, PackageCheck, TriangleAlert, Truck } from 'lucide-react'
+import { ListHeader } from '../../shared/components/ListHeader'
+import { Pagination, usePagination } from '../../shared/components/Pagination'
+import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { useListFilters, type FilterField } from '../../shared/components/Filters'
+import { SearchBox, StatCard, StatusBadge } from '../../shared/components/ui'
+import { tw } from '../../shared/styles/classes'
+import { stdAction, type StdLine } from './std-api'
+import { StdDelayBadge } from './StdDelayBadge'
+import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
+import { useStdOrder } from './StdOrderScope'
+import { StdIdentityCells, StdIdentityHead, type PurchaseProps } from './StdPurchase'
+
+type Queue = 'all' | 'open' | 'late' | 'received'
+const queues: { key: Queue; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'open', label: 'Open' }, { key: 'late', label: 'Delayed' }, { key: 'received', label: 'Received' }]
+
+export function StdReceiving({ data, busy, act }: PurchaseProps) {
+  const { code } = useStdOrder()
+  const [queue, setQueue] = useState<Queue>('open')
+  const [search, setSearch] = useState('')
+  const [receipt, setReceipt] = useState<Record<string, { quantity: string; date: string }>>({})
+  const [due, setDue] = useState<Record<string, { date: string; reason: string }>>({})
+  const today = stdDay(new Date().toISOString())!
+  const lines = data.lines.filter((line) => !!line.poSentAt)
+  const vendorName = (vendorCode?: string) => data.vendors.find((vendor) => vendor.code === vendorCode)?.name ?? vendorCode ?? '—'
+  const fields = useMemo<FilterField<StdLine>[]>(() => [
+    { key: 'vendor', label: 'Vendor', values: (line) => line.chosenVendorCode, format: vendorName },
+    { key: 'status', label: 'Status', values: stdStatus, order: ['Ordered', 'Delayed', 'Received'] },
+    { key: 'assembly', label: 'Assembly', values: (line) => line.part.assemblyName },
+  ], [data.vendors])
+  const searched = lines.filter((line) => `${line.part.partNo} ${line.part.modelNo} ${line.part.description} ${line.part.assemblyName} ${line.poNumber ?? ''} ${vendorName(line.chosenVendorCode)}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const filters = useListFilters(fields, searched)
+  const base = filters.apply(searched)
+  const inQueue = (line: StdLine) => queue === 'all' || queue === 'received' && stdComplete(line) || queue === 'late' && stdStatus(line) === 'Delayed' || queue === 'open' && !stdComplete(line)
+  const queueLines = base.filter(inQueue)
+  const lateOrders = new Set(queueLines.filter((line) => stdStatus(line) === 'Delayed').map((line) => line.poNumber ?? line.id))
+  const visible = queueLines.sort((a, b) => Number(lateOrders.has(b.poNumber ?? b.id)) - Number(lateOrders.has(a.poNumber ?? a.id)) || (a.poNumber ?? a.id).localeCompare(b.poNumber ?? b.id) || a.part.partNo.localeCompare(b.part.partNo))
+  const paging = usePagination(visible, `${code}|${queue}|${search}|${JSON.stringify(filters.selected)}`)
+  const groups = [...new Map(paging.rows.map((line) => [line.poNumber ?? line.id, true])).keys()]
+  useEffect(() => { setQueue('open'); setSearch(''); setReceipt({}); setDue({}) }, [code])
+  const saveDue = async (line: StdLine) => {
+    const draft = due[line.id]
+    await act(() => stdAction(`lines/${line.id}/expected`, 'PATCH', { revision: line.revision, revisedExpectedAt: draft.date, reason: draft.reason }), 'Expected delivery date revised.')
+    setDue((before) => { const next = { ...before }; delete next[line.id]; return next })
+  }
+  const saveReceipt = async (line: StdLine) => {
+    const draft = receipt[line.id]
+    await act(() => stdAction(`lines/${line.id}/receipts`, 'POST', { revision: line.revision, quantity: Number(draft.quantity), receivedAt: draft.date, reason: '' }), 'STD receipt recorded.')
+    setReceipt((before) => { const next = { ...before }; delete next[line.id]; return next })
+  }
+  const count = (key: Queue) => base.filter((line) => key === 'all' || key === 'received' && stdComplete(line) || key === 'late' && stdStatus(line) === 'Delayed' || key === 'open' && !stdComplete(line)).length
+
+  return <>
+    <div className={tw('stat-grid')}><StatCard icon={<Truck size={19} />} label="Open orders" value={lines.filter((line) => !stdComplete(line)).length} detail="Parts awaiting full receipt" /><StatCard icon={<TriangleAlert size={19} />} label="Delayed" value={lines.filter((line) => stdStatus(line) === 'Delayed').length} detail="Past the due date" tone="red" /><StatCard icon={<Clock size={19} />} label="Due in 3 days" value={lines.filter((line) => !stdComplete(line) && !!stdDueDay(line) && stdDueDay(line)! >= today && stdDueDay(line)! <= new Date(Date.parse(`${today}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10)).length} detail="Today included" tone="amber" /><StatCard icon={<PackageCheck size={19} />} label="Received" value={lines.filter(stdComplete).length} detail="Full quantity arrived" tone="green" /></div>
+    <section className={tw('surface table-surface')} aria-label="STD Receiving sheet"><ListHeader title="Receipt tracking" count={lines.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, PO or vendor" />} filters={filters}
+      tabs={<div className={tw('segmented')} role="tablist" aria-label="STD receiving queues">{queues.map(({ key, label }) => <button key={key} role="tab" aria-selected={queue === key} onClick={() => setQueue(key)}>{label}<span>{count(key)}</span></button>)}</div>}
+      download={{ name: `STD receiving ${code}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }} meta={<span><b>{visible.length}</b> of {lines.length} parts · {groups.length} purchase orders on this page</span>} />
+      <ScrollableTable><table className={`${tw('data-table')} min-w-[1960px]`}><thead><tr><StdIdentityHead /><th>Assembly</th><th className={tw('number-col')}>Order qty</th><th className={tw('number-col')}>Received qty</th><th>Order date</th><th>Expected date</th><th>Revised date</th><th>Delay days</th><th>Received date</th><th>Status</th><th data-export="skip">Record receipt</th><th data-export="skip">Revise due date</th></tr></thead><tbody>{paging.rows.map((line, index) => {
+        const previous = paging.rows[index - 1]
+        const remaining = line.orderQty - line.receivedQty
+        const received = (line.receipts ?? []).map((item) => stdDay(item.receivedAt)).filter((day): day is string => !!day).sort().at(-1)
+        const receiptDraft = receipt[line.id] ?? { quantity: '', date: today }
+        const dueDraft = due[line.id] ?? { date: '', reason: '' }
+        return <Fragment key={line.id}>{(!previous || previous.poNumber !== line.poNumber) && <tr className={tw('po-group-row')} data-late={lateOrders.has(line.poNumber ?? line.id)}><td colSpan={14}><span className={tw('group-row-label')}><strong>{line.poNumber}</strong><span>{vendorName(line.chosenVendorCode)}</span></span></td></tr>}<tr className={tw('part-row')}><StdIdentityCells line={line} /><td>{line.part.assemblyName}</td><td className={tw('number-col')}>{line.orderQty}</td><td className={tw('number-col')}>{line.receivedQty}</td><td>{stdDay(line.poSentAt) ?? '—'}</td><td>{stdDay(line.expectedAt) ?? '—'}</td><td>{line.revisedExpectedAt ? stdDueDay(line) : '—'}</td><td><StdDelayBadge days={stdDelay(line)} /></td><td>{received ?? '—'}</td><td><StatusBadge tone={stdComplete(line) ? 'green' : stdStatus(line) === 'Delayed' ? 'red' : 'blue'}>{stdStatus(line)}</StatusBadge></td><td data-export="skip">{remaining > 0 ? <div className="flex min-w-[245px] flex-wrap gap-1"><input className="w-16 rounded border border-line bg-input px-1 text-xs" type="number" min={1} max={remaining} placeholder="Qty" aria-label={`Receipt quantity for ${line.part.partNo}`} value={receiptDraft.quantity} onChange={(event) => setReceipt((before) => ({ ...before, [line.id]: { ...receiptDraft, quantity: event.target.value } }))} /><input className="rounded border border-line bg-input px-1 text-xs" type="date" max={today} aria-label={`Receipt date for ${line.part.partNo}`} value={receiptDraft.date} onChange={(event) => setReceipt((before) => ({ ...before, [line.id]: { ...receiptDraft, date: event.target.value } }))} /><button className={tw('button button-secondary')} disabled={busy || !receiptDraft.date || !Number.isInteger(Number(receiptDraft.quantity)) || Number(receiptDraft.quantity) < 1 || Number(receiptDraft.quantity) > remaining} onClick={() => void saveReceipt(line).catch(() => undefined)}>Record</button></div> : 'Complete'}</td><td data-export="skip">{remaining > 0 ? <div className="grid min-w-[245px] gap-1"><input className="rounded border border-line bg-input px-1 text-xs" type="date" aria-label={`Revised due date for ${line.part.partNo}`} value={dueDraft.date} onChange={(event) => setDue((before) => ({ ...before, [line.id]: { ...dueDraft, date: event.target.value } }))} /><input className="rounded border border-line bg-input px-1 text-xs" placeholder="Reason" aria-label={`Revision reason for ${line.part.partNo}`} value={dueDraft.reason} onChange={(event) => setDue((before) => ({ ...before, [line.id]: { ...dueDraft, reason: event.target.value } }))} /><button className={tw('button button-secondary')} disabled={busy || !dueDraft.date || !dueDraft.reason.trim() || dueDraft.date === stdDueDay(line)} onClick={() => void saveDue(line).catch(() => undefined)}>Save date</button></div> : '—'}</td></tr></Fragment>
+      })}</tbody></table>{!visible.length && <div className={tw('empty-table')}>No STD receipts match.</div>}</ScrollableTable><Pagination {...paging} />
+    </section>
+  </>
+}

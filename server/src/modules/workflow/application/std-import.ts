@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import * as XLSX from 'xlsx'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { dispatchHasLine } from './std-dispatch.js'
 import { cleanLine } from '../../../shared/domain/input-rules.js'
 import { modelCodeOf } from '../../../shared/domain/orders.js'
 import type { StdCatalogPart, StdOrderLine, WorkflowState } from './state.js'
@@ -107,7 +108,7 @@ export function prepareStdImport(state: WorkflowState, orderCode: string, input:
     if (match && (match.description !== item.description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== item.make) && lines.some((line) => line.catalogId === match.id && line.poSentAt)) {
       issues.push({ row: item.row, column: 'DESCRIPTION', message: 'Another order has a sent PO for this part. Cancel it before changing shared details.' }); continue
     }
-    if (existing && (state.stdDispatches ?? []).some((dispatch) => dispatch.lineId === existing.id && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) { issues.push({ row: item.row, column: 'PART NO.', message: 'A vendor email is pending. Reconcile it before importing this row.' }); continue }
+    if (existing && (state.stdDispatches ?? []).some((dispatch) => dispatchHasLine(dispatch, existing.id) && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) { issues.push({ row: item.row, column: 'PART NO.', message: 'A vendor email is pending. Reconcile it before importing this row.' }); continue }
     prepared.push({ ...item, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add' })
     if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description: item.description, modelNo: item.modelNo, make: item.make })
   }
@@ -126,7 +127,7 @@ export function commitStdImport(state: WorkflowState, orderCode: string, rows: P
       if (lines.some((item) => item.catalogId === part.id && item.poSentAt)) throw new DomainError('conflict', 'A sent PO on this model locks the shared STD details.')
       for (let index = 0; index < lines.length; index++) {
         if (lines[index].catalogId !== part.id || lines[index].archivedAt) continue
-        if ((state.stdDispatches ?? []).some((dispatch) => dispatch.lineId === lines[index].id && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) throw new DomainError('conflict', 'Settle pending STD vendor email before changing shared details.')
+        if ((state.stdDispatches ?? []).some((dispatch) => dispatchHasLine(dispatch, lines[index].id) && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) throw new DomainError('conflict', 'Settle pending STD vendor email before changing shared details.')
         lines[index] = { ...lines[index], revision: lines[index].revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
       }
     }

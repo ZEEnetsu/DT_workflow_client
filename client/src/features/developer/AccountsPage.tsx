@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { Clock, History, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, Network, Plus, ShieldCheck, Trash2, UserCog, UserRound, X } from 'lucide-react'
 import { Drawer } from '../../shared/components/Drawer'
@@ -39,8 +40,8 @@ export function AccountsPage() {
   return <>
     <PageHeading eyebrow="DEVELOPER / ACCESS" title="Accounts" aside={<>{query.data && <ModeBadge mode={query.data.overview.mode} />}<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setCreating(true) }}><Plus size={16} />New account</button></>} />
     {query.data && <ModeNotice mode={query.data.overview.mode} />}
-    {query.error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{query.error}</p>}
-    {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
+    <PersistentMessage scope="developer-accounts-query" text={query.error} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
+    <PersistentMessage scope="developer-accounts-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
     <section className={tw('surface table-surface')}>
       <ListHeader
         title="Accounts"
@@ -127,8 +128,8 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
         <button type="button" className={tw('close-danger')} aria-label="Close account" title="Close (Esc)" onClick={onClose}><X size={20} /></button>
       </header>
       <div className={tw('q-dbody')}>
-        {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
-        {message && <p role="status" className="rounded-xl bg-positive-soft p-3 text-sm text-positive-ink">{message}</p>}
+        <PersistentMessage scope={`developer-account-${account.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
+        <PersistentMessage scope={`developer-account-${account.id}-notice`} text={message} kind="success" onDismiss={() => setMessage('')} className="rounded-xl bg-positive-soft p-3 text-sm text-positive-ink" />
         {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-[12px] text-muted"><Lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your profile, roles, password reset, status and deletion are managed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
 
         {!developer && <Section title="Profile" icon={<UserCog size={16} />}>
@@ -252,7 +253,7 @@ function NewAccountDialog({ onClose, onCreated }: { onClose: () => void; onCreat
         <Field label="Password" hint="Give this password to the account holder."><input className={fieldClass} type="text" autoComplete="off" spellCheck={false} maxLength={128} value={form.password} onChange={set('password')} /></Field>
         <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} />
       </fieldset>
-      {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+      <PersistentMessage scope={"developer-account-create-error"} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
       <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={tw('button button-primary')} disabled={busy || !roles.length}><BusyIcon busy={busy} icon={Plus} />{busy ? 'Creating…' : 'Create account'}</button></div>
     </form>
   </dialog>
@@ -278,7 +279,7 @@ function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account
       try { await deleteAccount(account.id); onDeleted() } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete the account.') } finally { setBusy(false) }
     }}>
       <Field label={`Type ${account.loginId} to confirm`}><input className={fieldClass} autoComplete="off" spellCheck={false} value={confirmation} disabled={busy} onChange={(event) => setConfirmation(event.target.value)} /></Field>
-      {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+      <PersistentMessage scope={`developer-account-${account.id}-delete-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
       <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={`${tw('button status-red')} border-transparent`} disabled={!confirmed || busy}><BusyIcon busy={busy} icon={Trash2} />{busy ? 'Deleting…' : 'Delete account'}</button></div>
     </form>
   </dialog>

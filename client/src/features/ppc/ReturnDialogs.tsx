@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useRef, useState, type FormEvent } from 'react'
 import { CalendarClock, CheckCheck, Lock, MailX, RotateCcw, Undo2, Wrench, X } from 'lucide-react'
 import { dayLabel, validDay } from '../../domain/days'
@@ -65,7 +66,7 @@ export function ConfirmReturnDialog({ item, outcome, onClose, onConfirm }: {
       </label>}
       <p className={tw('qr-mail-note')}><MailX size={16} aria-hidden="true" />No email is sent to the vendor.</p>
       <p className={tw('qr-lock-note')}><Lock size={14} aria-hidden="true" />Once confirmed, Quality can no longer change this verdict.</p>
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope={`ppc-return-confirm-${lot.id}`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={tw('qr-action')} disabled={busy || !ready}><BusyIcon busy={busy} icon={CheckCheck} />{busy ? 'Confirming…' : 'Confirm verdict'}</button>
@@ -110,7 +111,7 @@ export function ReworkReasonDialog({ item, status, onClose, onSubmit }: {
         <textarea ref={field} className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} required aria-invalid={!!reasonProblem} aria-describedby={reasonProblem ? 'rework-back-reason-error' : undefined} value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} />
         <Problem id="rework-back-reason-error" text={reasonProblem} />
       </label>
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope={`ppc-return-status-${part.id}`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={tw('qr-action')} disabled={busy || !reason.trim() || !!reasonProblem}><BusyIcon busy={busy} icon={Undo2} />{busy ? 'Saving…' : `Move back to ${status}`}</button>
@@ -170,7 +171,7 @@ export function ReworkDatesDialog({ item, onClose, onSubmit }: {
         <textarea className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} required disabled={busy} aria-invalid={!!reasonProblem} aria-describedby={reasonProblem ? 'rework-dates-reason-error' : undefined} value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} />
         <Problem id="rework-dates-reason-error" text={reasonProblem} />
       </label>}
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope={`ppc-return-date-${part.id}`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={tw('qr-action')} disabled={busy || !ready}><BusyIcon busy={busy} icon={CalendarClock} />{busy ? 'Saving…' : expected ? 'Save revised date' : 'Save expected date'}</button>

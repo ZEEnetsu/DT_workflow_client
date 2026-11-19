@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { Link, useParams } from 'react-router'
 import { ArrowUpRight, Check, Plus, Trash2, X } from 'lucide-react'
 import type { Vendor } from '../../domain/types'
@@ -152,7 +153,7 @@ export function DeleteVendorDialog({ vendor, onClose, onDeleted }: { vendor: Ven
   return <dialog {...modal} aria-labelledby="delete-vendor-title" className={`${dialogClass} max-w-[480px]`}>
     <h2 id="delete-vendor-title" className="text-xl font-bold">Delete {vendor.name}?</h2>
     <p className="mt-3 text-sm leading-relaxed text-muted">{vendor.code} can no longer be chosen for RFQs or orders. Its details, emails and history are kept, and it stays visible under <b className="text-ink-soft">Deleted</b>.</p>
-    {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+    <PersistentMessage scope={`director-delete-vendor-${vendor.code}-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
     <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={busy} onClick={async () => { setBusy(true); setError(''); try { onDeleted(await deleteVendor(vendor)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete vendor.') } finally { setBusy(false) } }}><BusyIcon busy={busy} icon={Trash2} />{busy ? 'Deleting…' : 'Delete vendor'}</button></div>
   </dialog>
 }
@@ -179,8 +180,8 @@ export function DirectorVendorsPage() {
   if (code) return <VendorProfile code={code} mode="director" backTo="/director/vendors" vendors={data.vendors} onChanged={(vendor) => setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) }))} />
   return <>
     <PageHeading eyebrow="DIRECTOR / VENDORS" title="Vendor directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => setCreating(true)}><Plus size={16} />Add vendor</button>} />
-    {error && <div role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error}<button type="button" className={`${tw('button button-ghost')} ml-3`} onClick={() => { setError(''); void reload().catch((failure) => setError(failure.message)) }}>Refresh directory</button></div>}
-    {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
+    <PersistentMessage scope="director-vendors-error" text={error} onDismiss={() => setError('')} actionLabel="Refresh directory" onAction={() => { setError(''); void reload().catch((failure) => setError(failure.message)) }} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
+    <PersistentMessage scope="director-vendors-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
     {loading ? <p role="status" className="p-6 text-muted">Loading vendors…</p> : <section className={tw('surface table-surface')}>
       <ListHeader
         title="Suppliers"

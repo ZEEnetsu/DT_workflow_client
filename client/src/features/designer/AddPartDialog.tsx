@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
 import { modelCodeOf } from '../../domain/orders'
 import { Plus, X } from 'lucide-react'
@@ -97,7 +98,7 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
           {text('drawnBy', 'Drawn by · optional', false)}
         </>}
       </fieldset>
-      {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+      <PersistentMessage scope="designer-add-part-error" text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
       <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={tw('button button-primary')} disabled={busy || !choices}><BusyIcon busy={busy} icon={Plus} />{busy ? 'Adding…' : 'Add part'}</button></div>
     </form>
   </dialog>

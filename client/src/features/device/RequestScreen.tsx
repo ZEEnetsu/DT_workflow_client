@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, Copy, MonitorX, RefreshCw, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react'
 import { AuthCard, authField as field, authPrimary as primary, legalLinks } from '../auth/AuthCard'
@@ -117,7 +118,7 @@ export function RequestScreen({ onContinue }: { onContinue?: () => void }) {
     <form onSubmit={submit} className="mt-8 grid gap-4 text-left">
       <label className="block text-[11px] font-bold text-ink-soft">Your name<input className={`${field} mt-2`} required maxLength={60} autoComplete="name" placeholder="e.g. Ravi Kumar" value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label className="block text-[11px] font-bold text-ink-soft">Note <span className="font-semibold text-muted">(optional)</span><input className={`${field} mt-2`} maxLength={200} placeholder="e.g. PPC desk 2, first floor" value={note} onChange={(event) => setNote(event.target.value)} /></label>
-      {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-xs leading-relaxed text-danger-ink">{error}</p>}
+      <PersistentMessage scope="device-request-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-xs leading-relaxed text-danger-ink" />
       <button disabled={busy} className={`${primary} mt-1`}><span>{busy ? 'Sending…' : 'Request approval'}</span><ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
     </form>
   </Frame>

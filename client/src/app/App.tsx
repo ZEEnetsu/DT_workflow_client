@@ -34,6 +34,7 @@ import { DirectorVendorsPage } from '../features/director/Vendors';
 import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
 import { StdWorkspace } from "../features/std/StdWorkspace";
+import { StdPurchase } from "../features/std/StdPurchase";
 import { StdOrderPicker, StdOrderProvider } from "../features/std/StdOrderScope";
 import { PpcPage } from "../features/ppc/Ppc";
 import { ReceivingPage } from "../features/ppc/Receiving";
@@ -187,7 +188,7 @@ function WorkspaceApp() {
   const SectionIcon = ppcPage?.item.icon ?? developerPage?.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
   // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
   const allMachines = location.pathname === "/ppc/quality-returns" || onBatches;
-  const onStdPage = location.pathname === '/electrical' || location.pathname === '/purchase';
+  const onStdPage = location.pathname === '/electrical' || location.pathname.startsWith('/purchase');
   const showStdPicker = canStd && onStdPage;
   const showPicker = ((canDesigner || canPpc) && !allMachines) || showStdPicker;
   const selectedBatch = state.machines.find((machine) => machine.code === state.selectedMachineCode);
@@ -324,7 +325,7 @@ function WorkspaceApp() {
           </NavLink>}
           {canPpc && <PpcNav flat={ppcFlat} open={ppcOpen} active={inPpc} counts={ppcCounts} has={has} onToggle={() => setPpcOpen((value) => !value)} pathname={location.pathname} userId={profile?.user.id} collapsed={sidebarCollapsed} />}
           {has('std:import') && <NavLink to="/electrical" title="Electrical Head" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Electrical Head</span></NavLink>}
-          {has('std:purchase') && <NavLink to="/purchase" title="Purchase" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Purchase</span></NavLink>}
+          {has('std:purchase') && <><div className={tw('nav-label')}>PURCHASE / STD</div><NavLink to="/purchase/quotations" title="Get quotation" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Get quotation</span></NavLink><NavLink to="/purchase/orders" title="Purchase orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Purchase orders</span></NavLink><NavLink to="/purchase/receiving" title="Receiving" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Receiving</span></NavLink></>}
           {has('std:cancel') && <NavLink to="/director/std-orders" title="STD orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>STD orders</span></NavLink>}
           {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
           {has('vendors:create') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Building2 size={17} /><span>Vendors</span></NavLink>}
@@ -392,7 +393,10 @@ function WorkspaceApp() {
             <Route path="/director/projects/:code/journey" element={has('projects:read') ? <PartJourneyPage /> : <AccessDenied />} />
             <Route path="/designer" element={canDesigner ? (state.machines.length ? <DesignerPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/electrical" element={has('std:import') ? <StdWorkspace /> : <AccessDenied />} />
-            <Route path="/purchase" element={has('std:purchase') ? <StdWorkspace /> : <AccessDenied />} />
+            <Route path="/purchase" element={has('std:purchase') ? <Navigate to="/purchase/quotations" replace /> : <AccessDenied />} />
+            <Route path="/purchase/quotations" element={has('std:purchase') ? <StdPurchase page="quotations" /> : <AccessDenied />} />
+            <Route path="/purchase/orders" element={has('std:purchase') ? <StdPurchase page="orders" /> : <AccessDenied />} />
+            <Route path="/purchase/receiving" element={has('std:purchase') ? <StdPurchase page="receiving" /> : <AccessDenied />} />
             <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />
@@ -435,7 +439,7 @@ function WorkspaceApp() {
           className={tw(
             `toast ${notice.kind === "error" ? "toast-error" : ""}`,
           )}
-          role="status"
+          role={notice.kind === 'error' ? 'alert' : 'status'}
         >
           <span>{notice.text}</span>
           <button

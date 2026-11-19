@@ -4,7 +4,8 @@ import { downloadSheet } from '../../lib/export-api'
 import { saveBlob } from '../../lib/storage'
 import { readTable } from '../sheet/sheet-export'
 import { tw } from '../styles/classes'
-import { BusyIcon, StatusBadge } from './ui'
+import { BusyIcon } from './ui'
+import { PersistentMessage } from './PersistentMessage'
 
 /** What a sheet's Download button saves: the file's name, and why it is unavailable right now (unsaved edits). */
 export interface SheetDownload { name: string; blocked?: string; prepareDownload?: () => void; finishDownload?: () => void }
@@ -35,7 +36,7 @@ export function DownloadSheetButton({ name, blocked, prepareDownload, finishDown
     } finally { setBusy(false) }
   }
   return <>
-    {error && <span role="alert"><StatusBadge tone="red">{error}</StatusBadge></span>}
+    <PersistentMessage scope={`download-${name}-error`} text={error} onDismiss={() => setError(null)} />
     <button className={tw('button button-secondary toolbar-button')} type="button" disabled={busy || !!blocked} title={blocked ?? 'Download this sheet as Excel, as shown'} onClick={(event) => void download(event)}>
       <BusyIcon busy={busy} icon={Download} /> {busy ? 'Downloading…' : 'Download'}
     </button>

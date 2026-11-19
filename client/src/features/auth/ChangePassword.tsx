@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, KeyRound, LogOut } from 'lucide-react'
 import { useAuth } from '../../state/auth'
@@ -35,7 +36,7 @@ export function ChangePasswordScreen() {
       <label className="block text-[11px] font-bold text-ink-soft">Current password<input className={`${authField} mt-2`} type="password" required autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} /></label>
       <label className="block text-[11px] font-bold text-ink-soft">New password<input className={`${authField} mt-2`} type="password" required autoComplete="new-password" maxLength={128} value={next} onChange={(event) => setNext(event.target.value)} /></label>
       <label className="block text-[11px] font-bold text-ink-soft">New password again<input className={`${authField} mt-2`} type="password" required autoComplete="new-password" maxLength={128} value={repeat} onChange={(event) => setRepeat(event.target.value)} /></label>
-      {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-xs leading-relaxed text-danger-ink">{error}</p>}
+      <PersistentMessage scope="password-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-xs leading-relaxed text-danger-ink" />
       <button disabled={busy} className={`${authPrimary} mt-1`}><span>{busy ? 'Saving…' : 'Save and continue'}</span><ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
       <button type="button" disabled={busy} onClick={() => void logout().catch(() => undefined)} className="mx-auto flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-[12px] font-bold text-muted transition-colors hover:bg-surface-hover hover:text-ink"><LogOut size={14} aria-hidden="true" />Sign out</button>
     </form>

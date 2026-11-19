@@ -28,10 +28,11 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals() })
 
 it('puts part number first and saves a double-click Purchase assignment in one batch', async () => {
-  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} head accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} selectedId={null} onOpen={() => {}} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   await act(async () => { await Promise.resolve() })
-  expect([...document.querySelectorAll('thead th')].slice(0, 6).map((item) => item.textContent)).toEqual(['Part no.', 'Model no.', 'Assembly name', 'MECH/ELEC/PNEU', 'Description', 'Make'])
-  const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[14]
+  expect([...document.querySelectorAll('thead th')].slice(0, 7).map((item) => item.textContent)).toEqual(['Part no.', 'Model no.', 'Description', 'Assembly name', 'Category', 'Make', 'RESPONSIBLE PERSON'])
+  expect(document.querySelector('tbody tr:nth-child(2) td:nth-child(5) .bg-accent-soft')?.textContent).toBe('ELEC')
+  const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[6]
   await act(async () => cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
   const option = [...document.querySelectorAll('[role="option"]')].find((item) => item.textContent?.includes('Buyer One'))!
   await act(async () => option.dispatchEvent(new MouseEvent('click', { bubbles: true })))
@@ -40,4 +41,44 @@ it('puts part number first and saves a double-click Purchase assignment in one b
   await act(async () => [...document.querySelectorAll('button')].find((item) => item.textContent === 'Save changes')!.click())
   const saved = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/lines/batch'))!
   expect(JSON.parse(saved[1].body)).toMatchObject({ rows: [{ id: 'line-1', revision: 2, changes: { purchaseUserId: 'buyer-1' } }] })
+})
+
+it('blocks and dims edit and delete after a purchase order is sent', async () => {
+  const sent: StdView = { ...data, lines: [{ ...data.lines[0], poSentAt: '2026-11-18T10:00:00Z', poNumber: 'PO-26-00001' }] }
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={sent} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  const edit = document.querySelector<HTMLButtonElement>('button[aria-label^="Edit 5069-001-001"]')!
+  const remove = document.querySelector<HTMLButtonElement>('button[aria-label^="Delete 5069-001-001"]')!
+  expect(edit.disabled).toBe(true)
+  expect(remove.disabled).toBe(true)
+  expect(edit.className).toContain('disabled:opacity-35')
+  expect(edit.parentElement?.title).toContain('PO sent')
+  expect(remove.parentElement?.title).toContain('PO sent')
+})
+
+it('saves a stock-only sheet correction without requiring a reason', async () => {
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  const stock = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[8]
+  await act(async () => stock.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  const input = stock.querySelector<HTMLInputElement>('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  await act(async () => [...document.querySelectorAll('button')].find((item) => item.textContent?.includes('Save (1)'))!.click())
+  expect(document.querySelector('dialog')?.textContent).toContain('Reason for stock correction (optional)')
+  await act(async () => [...document.querySelectorAll('button')].find((item) => item.textContent === 'Save changes')!.click())
+  const saved = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/lines/batch'))!
+  expect(JSON.parse(saved[1].body)).toMatchObject({ reason: '', rows: [{ changes: { inStock: 2 } }] })
+})
+
+it('uses a distinct theme chip for each STD category', async () => {
+  const lines = (['ELEC', 'PNEU', 'MECH'] as const).map((category, index) => ({ ...data.lines[0], id: `line-${index}`, part: { ...data.lines[0].part, id: `catalog-${index}`, partNo: `5069-001-00${index + 1}`, category } }))
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  const chips = [...document.querySelectorAll('tbody td:nth-child(5) .inline-flex')]
+  expect(chips.map((chip) => [chip.textContent, chip.className])).toEqual([
+    ['ELEC', expect.stringContaining('bg-accent-soft')],
+    ['PNEU', expect.stringContaining('bg-purple-soft')],
+    ['MECH', expect.stringContaining('bg-warning-soft')],
+  ])
 })

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2 } from 'lucide-react'
+import { CheckCircle2, X } from 'lucide-react'
 import { useDemo } from '../../state/store'
 import { tw } from '../../shared/styles/classes'
 import { ProgressRail } from '../../shared/components/ui'
@@ -17,7 +17,7 @@ export function BatchMailProgress({ kind, vendors }: { kind: 'rfq' | 'order'; ve
 }
 
 export function BatchMailSummary({ kind }: { kind: 'rfq' | 'order' }) {
-  const { state, batchResult, batchSending, reconcileDelivery, mailBusy } = useDemo()
+  const { state, batchResult, batchSending, reconcileDelivery, mailBusy, dismissBatchResult } = useDemo()
   const [references, setReferences] = useState<Record<string, string>>({})
   if (batchSending === kind || !batchResult || batchResult.kind !== kind || batchResult.machineCode !== state.selectedMachineCode) return null
   const { response } = batchResult
@@ -26,6 +26,7 @@ export function BatchMailSummary({ kind }: { kind: 'rfq' | 'order' }) {
   const parts = new Set(sent.flatMap((result) => result.partIds))
   const numbers = (ids: string[]) => ids.map((id) => response.skippedParts?.find((part) => part.id === id)?.partNo ?? state.parts.find((part) => part.id === id)?.partNo ?? id).join(', ')
   return <div className={`${region} ${tw('enter-up')}`} role="status" aria-label="Combined email result">
+    <button type="button" className="self-end rounded-md p-1 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]" aria-label="Dismiss email result" onClick={dismissBatchResult}><X size={15} aria-hidden="true" /></button>
     <span className="inline-flex flex-wrap items-center gap-1.5">{!!sent.length && <CheckCircle2 size={15} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}<strong>{sent.length} vendor {sent.length === 1 ? 'email' : 'emails'} {response.mode === 'simulated' ? 'simulated sent' : 'sent'}</strong> · {parts.size} parts included{response.mode === 'simulated' ? ' · No external delivery' : response.mode === 'preview' ? ' · Preview only: saved, not delivered' : response.redirectedTo ? ` · Test mode: delivered to ${response.redirectedTo}, not the vendors` : ''}</span>
     {!!failed.length && <span>Failed vendors: {failed.map((result) => `${state.vendors.find((vendor) => vendor.code === result.vendorCode)?.name ?? result.vendorCode}${result.status === 'uncertain' || result.status === 'sending' ? ' (delivery uncertain—check Sent before resending)' : ` (${result.error ?? 'not sent'})`}`).join('; ')}</span>}
     {!!response.skippedPartIds.length && <span>Skipped parts: {numbers(response.skippedPartIds)}</span>}

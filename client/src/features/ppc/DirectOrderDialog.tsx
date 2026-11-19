@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState } from 'react'
 import { Lock, PackageOpen, RotateCcw, Send, X } from 'lucide-react'
 import type { Part, Vendor } from '../../domain/types'
@@ -124,7 +125,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
         <p className="m-0 flex items-start gap-3 rounded-xl bg-accent-soft p-3 text-sm text-ink"><Lock size={17} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" /><span>Sending locks <strong>{vendor.name}</strong> for {parts.length === 1 ? 'this part' : `these ${parts.length} parts`}; only the Director can cancel.</span></p>
         {unpriced.length > 0 && <p className="m-0 flex items-start gap-3 rounded-xl bg-warning-soft p-3 text-sm text-warning-ink"><PackageOpen size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{unpriced.length} of {parts.length} {parts.length === 1 ? 'part' : 'parts'} {unpriced.length === 1 ? 'has' : 'have'} no price — this PO will be sent without any prices (quantities only).</span></p>}
       </div>}
-      {(error || blocker) && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error || blocker}{saved && !busy ? ' It waits on the Purchase orders page; Retry sends it again.' : ''}</p>}
+      <PersistentMessage scope="ppc-direct-order-error" text={error || blocker ? `${error || blocker}${saved && !busy ? ' It waits on the Purchase orders page; Retry sends it again.' : ''}` : ''} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
       <div className="mt-6 flex justify-end gap-3">
         <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={saved || !confirming ? onClose : () => setConfirming(false)}>{saved ? 'Close' : confirming ? 'Back' : 'Cancel'}</button>
         <button type="submit" className={tw('button button-primary')} disabled={busy || !!blocker}><BusyIcon busy={busy} icon={saved ? RotateCcw : Send} />{busy ? 'Sending…' : saved ? 'Retry sending' : confirming ? (unpriced.length ? 'Send without prices' : 'Send PO') : 'Send PO'}</button>

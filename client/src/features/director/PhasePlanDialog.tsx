@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
 import { CalendarClock, X } from 'lucide-react'
 import { wholeIssue } from '../../domain/input-rules'
@@ -78,7 +79,7 @@ export function PhasePlanDialog({ journey, onClose, onSaved }: { journey: PartJo
         <input type="checkbox" checked={makeDefault} disabled={busy} onChange={(event) => setMakeDefault(event.target.checked)} />
         <span>Also use as the default for new batches</span>
       </label>
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope="director-phase-plan-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={tw('button button-primary q-touch')} disabled={busy}><BusyIcon busy={busy} icon={CalendarClock} />{busy ? 'Saving…' : 'Save plan'}</button>

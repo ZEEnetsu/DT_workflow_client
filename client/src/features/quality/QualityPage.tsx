@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronsDownUp, ChevronsUpDown, LayoutList, List, RefreshCw } from 'lucide-react'
 import {
@@ -153,7 +154,7 @@ export function QualityPage() {
 
   return <>
     {heading}
-    {board.error && <p role="alert" className={tw('inline-error')}>{board.error}</p>}
+    <PersistentMessage scope="quality-board-error" text={board.error} className={tw('inline-error')} />
 
     <MachineSwitcher all={allSummary} machines={summaries} selected={machine} matches={machineMatches} next={queue[0]} waiting={queue.length}
       onSelect={(code) => setView({ machine: code })} onStart={() => queue[0] && openPart(queue[0].id)} />

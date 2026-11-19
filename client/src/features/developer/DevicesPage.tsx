@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Ban, CheckCheck, Fingerprint, History, Lock, LogOut, MonitorSmartphone, ShieldCheck, Users, X } from 'lucide-react'
@@ -52,8 +53,8 @@ export function DevicesPage() {
   return <>
     <PageHeading eyebrow="DEVELOPER / ACCESS" title="Devices" aside={data && <ModeBadge mode={data.mode} />} />
     {data && <ModeNotice mode={data.mode} />}
-    {query.error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{query.error}</p>}
-    {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
+    <PersistentMessage scope="developer-devices-query" text={query.error} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
+    <PersistentMessage scope="developer-devices-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
     <section className={tw('surface table-surface')}>
       <ListHeader
         title="Devices"
@@ -134,7 +135,7 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
         <button type="button" className={tw('close-danger')} aria-label="Close device" title="Close (Esc)" onClick={onClose}><X size={20} /></button>
       </header>
       <div className={tw('q-dbody')}>
-        {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+        <PersistentMessage scope={`developer-device-${device.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
 
         {device.status === 'changed' && <Section title="What changed since approval" icon={<Fingerprint size={16} />}>
           <ul className="m-0 grid list-none gap-1.5 p-0">{device.changes.map((change) => <li key={change.key} className={`grid grid-cols-[minmax(0,10rem)_1fr] gap-3 rounded-xl px-3 py-2 text-[12px] ${change.locking ? 'bg-warning-soft' : 'bg-surface-soft'}`}>
@@ -218,7 +219,7 @@ function ApproveSeenDialog({ overview, onClose, onDone }: { overview: Overview; 
         <span className="text-[12px] text-muted">For: {item.accountIds.map((id) => nameOf.get(id)).join(', ')}</span>
       </li>
     })}</ul>
-    {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+    <PersistentMessage scope={"developer-device-approval-error"} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
     <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button>
       <button type="button" className={tw('button button-primary')} disabled={busy || !chosen.length || chosen.some((item) => !item.name.trim())} onClick={async () => {
         setBusy(true); setError('')

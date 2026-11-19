@@ -1,5 +1,6 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Boxes, CircleCheckBig, Hammer, PackageCheck, RefreshCw, Stamp, TriangleAlert, X } from 'lucide-react'
+import { Boxes, CircleCheckBig, Hammer, PackageCheck, RefreshCw, TriangleAlert } from 'lucide-react'
 import { ASSEMBLY_STATUSES, assemblyKpis, WITH_ISSUE, type KitSegment } from '../../domain/assembly'
 import { assemblyLabel } from '../../domain/orders'
 import { batchFileLabel } from '../../domain/batches'
@@ -83,12 +84,6 @@ export function AssemblyPage() {
   const selected = all.find((assembly) => assembly.key === openKey)
   const target = building && all.find((assembly) => assembly.key === building.key)
   const targetCell = target && building ? target.serials.find((cell) => cell.serial === building.serial) : undefined
-
-  useEffect(() => {
-    if (!flash) return
-    const timer = window.setTimeout(() => setFlash(''), 6000)
-    return () => window.clearTimeout(timer)
-  }, [flash])
 
   // An assembly can leave the board while its confirm or kit is open (its order was completed, say). Close them,
   // so live refresh resumes, and tell the page why.
@@ -180,9 +175,9 @@ export function AssemblyPage() {
         : <div className={tw('empty-table')}>{narrowed ? <>No assemblies match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'This order has no MFG parts yet.'}</div>}
       <Pagination {...paging} />
     </section>
-    {board.error && <p role="alert" className={tw('inline-error')}>{board.error}</p>}
-    {gone && <div role="alert" className={tw('asm-gone')}><TriangleAlert size={15} aria-hidden="true" /><span>{gone}</span><button type="button" className={tw('asm-gone-close')} aria-label="Dismiss" onClick={() => setGone('')}><X size={16} /></button></div>}
-    {flash && <p role="status" className={`${tw('q-saved')} mb-4`}><Stamp size={15} aria-hidden="true" />{flash}</p>}
+    <PersistentMessage scope="assembly-board-error" text={board.error} className={tw('inline-error')} />
+    <PersistentMessage scope="assembly-gone" text={gone} onDismiss={() => setGone('')} closeLabel="Dismiss" className={tw('asm-gone')} />
+    <PersistentMessage scope="assembly-flash" text={flash} kind="success" onDismiss={() => setFlash('')} className={`${tw('q-saved')} mb-4`} />
 
     {selected && <KitDrawer key={selected.key} assembly={selected} canWrite={canWrite && data?.machines.find((item) => item.code === selected.machineCode)?.status !== 'On hold'} onBusy={setDrawerBusy} onRaise={(part, input) => submitIssue(selected, part, input)} onClose={() => { refusal.current = null; setOpenKey(null); setDrawerBusy(false) }} />}
     {target && targetCell && building && <BuildConfirmDialog key={`${target.key}:${building.serial}:${building.action}`} assembly={target} cell={targetCell} action={building.action} onClose={() => { refusal.current = null; setBuilding(null) }} onConfirm={() => runBuild(target, targetCell, building.action)} />}

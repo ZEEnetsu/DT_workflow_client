@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CircleCheckBig, Cog, Hammer, Minus, PackageOpen, Plus, TriangleAlert, X } from 'lucide-react'
 import { dialogClass, useModal } from '../../shared/components/Dialog'
@@ -62,7 +63,7 @@ function MachineChangeDialog({ project, count, onClose, onSaved }: { project: Pr
           onChange={(event) => { setReason(event.target.value); if (reasonError) setReasonError(reasonIssue(event.target.value, REASON) ?? '') }} />
         {reasonError && <small id="machines-reason-error" className="text-[11.5px] font-semibold text-danger-ink">{reasonError}</small>}
       </label>}
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope="director-machines-action-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={tw('button button-primary q-touch')} disabled={busy || !impact || !!impact.blocked}><BusyIcon busy={busy} icon={Cog} />{busy ? 'Saving…' : `Build ${count} ${count === 1 ? 'machine' : 'machines'}`}</button>

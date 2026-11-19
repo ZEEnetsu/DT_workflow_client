@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useRef, useState, type FormEvent } from 'react'
 import { Ban, Hourglass, X } from 'lucide-react'
 import { cancellable } from '../../domain/model'
@@ -57,7 +58,7 @@ function CancelRequestDialog({ part, vendorName, onClose }: { part: Part; vendor
         <textarea ref={field} className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} required aria-invalid={checked && !!problem} aria-describedby={checked && problem ? 'cancel-request-reason-error' : undefined} value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} />
         {checked && problem && <span id="cancel-request-reason-error" className="text-[11px] leading-tight text-danger-ink">{problem}</span>}
       </label>
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope="ppc-cancel-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="submit" className={tw('qr-action')} disabled={busy || !reason.trim()}><BusyIcon busy={busy} icon={Ban} />{busy ? 'Sending…' : 'Send request'}</button>

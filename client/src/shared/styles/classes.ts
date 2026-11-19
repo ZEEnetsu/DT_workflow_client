@@ -4,7 +4,7 @@ const surface = 'rounded-2xl border-0 bg-surface shadow-[var(--shadow-card)]'
 const button = 'inline-flex h-[35px] shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3 text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
 const fieldControl = 'min-h-[34px] w-full max-w-full rounded-md border border-line bg-input px-2.5 text-[11px] text-ink outline-none placeholder:text-muted focus:border-[var(--focus-line)] focus:shadow-[0_0_0_2px_var(--accent-soft)] disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted'
 const badge = 'inline-flex items-center whitespace-nowrap rounded-md px-2 py-1 text-[11px] leading-none font-bold'
-const tableAction = 'mx-auto grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-accent/10 p-0 text-accent transition-colors hover:bg-accent/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
+const tableAction = 'mx-auto grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-accent/10 p-0 text-accent transition-colors hover:enabled:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-35 disabled:grayscale focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
 // The thead is moved down by ScrollableTable while the page scrolls; it layers above pinned body cells.
 const tableHead = '[&_thead]:relative [&_thead]:z-[5] [&_thead]:bg-surface-soft [&_th]:sticky [&_th]:top-0 [&_th]:z-[2] [&_th]:h-[38px] [&_th]:border-y [&_th]:border-r [&_th]:border-table-grid [&_th:last-child]:border-r-0 [&_th]:bg-surface-soft [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-extrabold [&_th]:tracking-wide [&_th]:text-ink-soft'
 const tableBody = '[&_td]:scroll-mt-[38px] [&_td]:h-[60px] [&_td]:border-b [&_td]:border-r [&_td]:border-table-grid [&_td:last-child]:border-r-0 [&_td]:bg-surface [&_td]:px-3 [&_td]:text-ink-soft [&_tbody_tr:last-child_td]:border-b-0 [&_tbody_tr:hover_td]:bg-surface-hover'
@@ -170,6 +170,9 @@ const recipes = {
   'sticky-body': '[--pin-fade:var(--surface)] group-hover/part:[--pin-fade:var(--surface-hover)] group-data-[selected=true]/part:[--pin-fade:var(--surface-selected)]',
   'sticky-hover': 'group-hover/part:!bg-surface-hover group-hover/part:[--pin-fade:var(--surface-hover)]',
   'sticky-selected': '!bg-surface-selected [--pin-fade:var(--surface-selected)]',
+  'std-pin-part': 'sticky left-0 z-[5] w-[180px] min-w-[180px] max-w-[180px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:w-[230px] max-[900px]:min-w-[230px] max-[900px]:max-w-[230px]',
+  'std-pin-model': 'sticky left-[180px] z-[5] w-[180px] min-w-[180px] max-w-[180px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:hidden',
+  'std-pin-description': 'sticky left-[360px] z-[5] w-[260px] min-w-[260px] max-w-[260px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:hidden',
   'part-row': 'group/part',
   'selected-row': '[&_td]:!bg-surface-selected',
   'number-col': 'text-right',

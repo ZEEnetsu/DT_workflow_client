@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, LogOut, Mail, UsersRound, Volume2, VolumeX } from 'lucide-react'
 import { useLocation } from 'react-router'
@@ -98,12 +99,12 @@ export function AccountMenu() {
             <button type="submit" disabled={busy} className={tw('button button-primary')}>Save</button>
           </div>
         </form>}
-        {emailNotice && <p role="status" className="mx-2.5 mb-2 rounded-lg bg-positive-soft px-3 py-2 text-[11px] leading-relaxed text-positive-ink">{emailNotice}</p>}
+        <PersistentMessage scope="account-menu-email" text={emailNotice} kind="success" onDismiss={() => setEmailNotice('')} className="mx-2.5 mb-2 rounded-lg bg-positive-soft px-3 py-2 text-[11px] leading-relaxed text-positive-ink" />
         {profile && <SoundSwitch userId={profile.user.id} />}
       </>}
       <button type="button" disabled={busy} onClick={() => void endSession(true)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold text-ink-soft hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><UsersRound size={16} />Switch account</button>
       <button type="button" disabled={busy} onClick={() => void endSession(false)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold text-ink-soft hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><LogOut size={16} />Log out</button>
-      {error && <p role="alert" className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-[11px] leading-relaxed text-danger-ink">{error}</p>}
+      <PersistentMessage scope="account-menu-error" text={error} onDismiss={() => setError('')} className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-[11px] leading-relaxed text-danger-ink" />
     </div>}
   </div>
 }

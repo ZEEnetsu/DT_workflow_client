@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { orderLabel } from '../../domain/orders'
 import { Link, useSearchParams } from 'react-router'
@@ -127,7 +128,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
       <span className={tw('eyebrow')}>{director ? 'DIRECTOR' : 'PPC'} / VENDORS / {vendor.code}</span>
       <Link className={tw('button button-secondary')} to={backTo}><ArrowLeft size={16} /> All vendors</Link>
     </div>
-    {notice && <p role="status" className="rounded-xl bg-positive-soft p-3.5 text-sm text-positive-ink">{notice}</p>}
+    <PersistentMessage scope={`vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="rounded-xl bg-positive-soft p-3.5 text-sm text-positive-ink" />
 
     <section className={tw('vp-hero')} aria-label="Vendor profile">
       <div aria-hidden="true" className={tw('vp-hero-grid')} />

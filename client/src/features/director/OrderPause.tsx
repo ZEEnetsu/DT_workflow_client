@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState, type FormEvent } from 'react'
 import { BellOff, CirclePause, EyeOff, Hash, Play, RotateCcw, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
 import { dialogClass, useModal } from '../../shared/components/Dialog'
@@ -88,7 +89,7 @@ export function PauseDialog({ project, action, onClose, onDone }: { project: Pro
           onChange={(event) => { setReason(event.target.value); if (reasonError) setReasonError(reasonIssue(event.target.value, 'Reason') ?? '') }} />
         {reasonError && <small id="order-pause-reason-error" className="text-[11.5px] font-semibold text-danger-ink">{reasonError}</small>}
       </label>
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope="director-order-pause-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Cancel</button>
         {deleting

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useLocation } from 'react-router'
 import { Ban, ChevronDown, CircleAlert, Hand, History, MailCheck, MailQuestion, MailX, ReceiptText, RefreshCw, Send, UserCheck, X } from 'lucide-react'
 import { dialogClass, useModal } from '../../shared/components/Dialog'
@@ -103,7 +104,7 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
         {noteProblem ? <p role="status" className="!font-semibold !text-muted">The email preview follows once the note can be sent.</p>
           : preview ? <><p title={preview.subject}>{preview.subject}</p><iframe title="Email preview" sandbox="" srcDoc={preview.html} /></> : previewError ? <p role="alert" className={tw('q-error')}>{previewError}</p> : <p role="status" className="!font-semibold !text-muted">Preparing the email preview…</p>}
       </div>}
-      {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+      <PersistentMessage scope={`director-vendor-cancel-${code}-${group.vendorCode}-error`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Keep it</button>
         <button type="submit" className={tw('button button-primary q-touch')} disabled={busy || !partIds.length || !reason.trim()}><BusyIcon busy={busy} icon={Ban} />{busy ? 'Cancelling…' : look.confirm}</button>
@@ -135,7 +136,7 @@ function EmailStatus({ entry, onSettled }: { entry: CancelledOrder; onSettled: (
       <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => void review('sent')}>It was sent</button>
       <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={() => void review('not-sent')}>Not sent</button>
     </>}
-    {error && <span role="alert" className="basis-full text-danger-ink">{error}</span>}
+    <PersistentMessage scope={`director-vendor-email-${email.dispatchId}-error`} text={error} onDismiss={() => setError('')} className="basis-full text-danger-ink" />
   </div>
 }
 
@@ -190,7 +191,7 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
       {requests > 0 && <span className={tw('vo-request-chip')}><Hand size={13} aria-hidden="true" /><b>{requests}</b>{requests === 1 ? 'cancellation request' : 'cancellation requests'}</span>}
     </div>
     <div className={tw('vo-body')}>
-      {message && <p role={message.tone === 'error' ? 'alert' : 'status'} className={message.tone === 'error' ? tw('q-error') : 'm-0 rounded-lg bg-positive-soft px-3 py-2 text-[12.5px] font-semibold text-positive-ink'}>{message.text}</p>}
+      <PersistentMessage scope={`director-vendor-orders-${code}-notice`} text={message?.text} kind={message?.tone === 'error' ? 'error' : 'success'} onDismiss={() => setMessage(null)} />
       {!data
         ? orders.error
           ? <div className="grid justify-items-start gap-3"><p role="alert" className={tw('q-error')}>{orders.error}</p><button type="button" className={tw('button button-secondary q-touch')} onClick={() => void orders.refresh()}><RefreshCw size={15} aria-hidden="true" />Try again</button></div>

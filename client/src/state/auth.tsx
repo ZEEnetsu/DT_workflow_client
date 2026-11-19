@@ -3,6 +3,7 @@ import { clearDirectorDrafts } from '../features/director/project-draft'
 import { loginProof } from '../features/device/device-identity'
 import { useDevice } from '../features/device/DeviceContext'
 import { SESSION_ENDED } from '../features/device/device-session'
+import { clearMessagesForUser } from '../shared/components/message-storage'
 
 export type Role = 'developer' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical' | 'purchase'
 export interface Profile {
@@ -50,12 +51,13 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
     const ended = () => {
       if (status.current !== 'signed-in') return
       status.current = 'signed-out'
+      if (auth.profile) clearMessagesForUser(auth.profile.user.id)
       setAuth({ status: 'signed-out', profile: null })
       void recheck()
     }
     window.addEventListener(SESSION_ENDED, ended)
     return () => window.removeEventListener(SESSION_ENDED, ended)
-  }, [recheck])
+  }, [recheck, auth.profile])
 
   useEffect(() => {
     if (initialProfile !== undefined) return
@@ -73,6 +75,7 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
     const response = await request('/api/auth/login', { method: 'POST', body: JSON.stringify({ loginId, password, ...(device ? { device } : {}) }) })
     const body = await response.json().catch(() => null)
     if (!response.ok) throw new AuthError(body?.error ?? 'Sign-in failed.', body?.code)
+    clearMessagesForUser('signed-out')
     setAuth({ status: 'signed-in', profile: body as Profile })
   }
   const changePassword = async (currentPassword: string, newPassword: string) => {
@@ -90,7 +93,7 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
       const body = await response.json().catch(() => null)
       throw new Error(body?.error ?? 'Could not end this session. Please try again.')
     }
-    if (auth.profile) clearDirectorDrafts(auth.profile.user.id)
+    if (auth.profile) { clearDirectorDrafts(auth.profile.user.id); clearMessagesForUser(auth.profile.user.id) }
     setAuth({ status: 'signed-out', profile: null, signOutIntent: intent })
   }
   const saveEmail = async (email: string) => {
@@ -107,3 +110,5 @@ export function useAuth() {
   if (!value) throw new Error('AuthProvider is missing.')
   return value
 }
+
+export function useOptionalAuth() { return useContext(Context) }

@@ -106,6 +106,8 @@ export interface StdQuote { vendorCode: string; price: string; expectedAt: strin
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actorId: string; actor: string }
 export interface StdDispatch {
   id: string; lineId: string; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string
+  /** New combined vendor emails include every line; old single-line records use lineId. */
+  lineIds?: string[]; requestId?: string
   status: 'sending' | 'sent' | 'failed' | 'uncertain' | 'superseded'; signature: string
   to: string; poNumber?: string; sentAt?: string; error?: string
 }
@@ -118,6 +120,8 @@ export interface StdOrderLine {
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>
   quotes?: StdQuote[]; chosenVendorCode?: string
   poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string
+  /** The price actually present on the sent PO; later price entries do not change it. */
+  sentUnitPrice?: string
   receipts?: StdReceipt[]; cancelledAt?: string; cancelledBy?: string
 }
 export interface WorkflowState {

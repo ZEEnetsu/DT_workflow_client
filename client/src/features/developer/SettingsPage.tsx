@@ -1,3 +1,4 @@
+import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Eye, KeyRound, LockKeyhole, LogOut, RotateCcw, Save, ShieldCheck, ShieldOff } from 'lucide-react'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
@@ -29,7 +30,7 @@ export function SettingsPage() {
   const [confirmEnforce, setConfirmEnforce] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   useEffect(() => { loadSettings().then((value) => { setView(value); setDraft(value.settings) }).catch((failure) => setError(failure.message)) }, [])
-  if (!view || !draft) return <>{error ? <p role="alert" className="rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error}</p> : <p role="status" className="p-6 text-muted">Loading settings…</p>}</>
+  if (!view || !draft) return <>{error ? <PersistentMessage scope="developer-settings-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" /> : <p role="status" className="p-6 text-muted">Loading settings…</p>}</>
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(view.settings)
   const enforcing = draft.mode === 'enforce' && view.settings.mode !== 'enforce'
@@ -52,8 +53,8 @@ export function SettingsPage() {
       {dirty && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setDraft(view.settings)}><RotateCcw size={15} />Discard</button>}
       <button type="button" className={tw('button button-primary')} disabled={busy || !dirty} onClick={() => enforcing ? setConfirmEnforce(true) : void save()}><BusyIcon busy={busy} icon={Save} />{busy ? 'Saving…' : 'Save changes'}</button>
     </>} />
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink">{error}</p>}
-    {notice && <p role="status" className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink">{notice}</p>}
+    <PersistentMessage scope="developer-settings-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
+    <PersistentMessage scope="developer-settings-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
 
     <section className={`${tw('surface')} p-5 md:p-6`} aria-labelledby="mode-title">
       <h2 id="mode-title" className="m-0 flex items-center gap-2 text-[17px] font-bold"><LockKeyhole size={18} className="text-accent" />Device lock</h2>
@@ -121,7 +122,7 @@ function ConfirmSignOut({ onClose, onDone }: { onClose: () => void; onDone: (cou
   return <dialog {...modal} aria-labelledby="signout-title" className={`${dialogClass} max-w-[460px]`}>
     <h2 id="signout-title" className="text-xl font-bold">Sign out everyone?</h2>
     <p className="mt-3 text-sm leading-relaxed text-muted">Every session ends at once, except yours. Unsaved work in other browsers is lost.</p>
-    {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+    <PersistentMessage scope={"developer-signout-error"} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
     <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={busy} onClick={async () => {
       setBusy(true); setError('')
       try { onDone((await signOutEveryone()).sessionsEnded) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not sign everyone out.') } finally { setBusy(false) }
