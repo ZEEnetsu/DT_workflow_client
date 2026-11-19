@@ -323,7 +323,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       batchRequests.current.delete(key)
       setBatchResult({ machineCode, kind, response })
       const sent = response.results.filter((result) => result.ok).length
-      setNotice({ kind: response.results.some((result) => !result.ok) ? 'error' : 'success', text: sent ? `${sent} vendor email${sent === 1 ? '' : 's'} sent${deliveryNote(response)}. See the result above the sheet.` : 'No emails sent. See skipped parts or vendor failures above the sheet.' })
+      setNotice({ kind: !sent || response.results.some((result) => !result.ok) || response.skippedPartIds.length ? 'error' : 'success', text: sent ? `${sent} vendor email${sent === 1 ? '' : 's'} sent${deliveryNote(response)}. See the result above the sheet.` : 'No emails sent. Review the skipped part reasons or vendor failures above the sheet.' })
       await refresh()
       markSent(response.results.filter((result) => result.ok).flatMap((result) => result.partIds))
       return response

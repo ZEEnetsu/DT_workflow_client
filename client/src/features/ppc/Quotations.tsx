@@ -1,6 +1,6 @@
 import { tw } from '../../shared/styles/classes'
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
@@ -65,10 +65,11 @@ const quoteFilterFields = (vendors: Vendor[]): FilterField<Part>[] => {
  */
 export function QuotationPage() {
   const { state, sendRfqForPart, sendOrderForPart, sending, sendAllPending, mailBusy, batchSending, justSent } = useDemo()
+  const [searchParams] = useSearchParams()
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
   const [showHistory, setShowHistory] = useState(false)
-  const [jump, setJump] = useState<{ id: string; field: string } | null>(null)
+  const [jump, setJump] = useState<{ id: string; field: string } | null>(() => searchParams.get('part') ? { id: searchParams.get('part')!, field: 'winner.date' } : null)
   const machineCode = state.selectedMachineCode
   // A completed order is read-only: no quotation changes and no emails.
   const lock = orderLock(state.machines, machineCode)

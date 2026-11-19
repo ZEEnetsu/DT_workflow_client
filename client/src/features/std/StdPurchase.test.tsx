@@ -39,10 +39,24 @@ it('shows a separate quotation sheet with five vendor slots and no STD drawer', 
   const sheet = document.querySelector('section[aria-label="STD Get quotation sheet"]')!
   expect(sheet).toBeTruthy()
   expect(sheet.querySelectorAll('thead th').length).toBe(14)
-  expect(sheet.querySelectorAll('thead th[class*="sticky"]').length).toBe(3)
+  expect(sheet.querySelectorAll('thead th[class*="sticky"]').length).toBe(2)
   expect(sheet.textContent).toContain('Main relay')
   expect(document.querySelector('[data-row-editor]')).toBeNull()
   expect([...document.querySelectorAll('nav[aria-label="STD Purchase sheets"] a')].map((link) => link.textContent)).toEqual(['Get quotation', 'Purchase orders', 'Receiving'])
+})
+
+it('lets part numbers scroll away while keeping long descriptions inside pinned cells', async () => {
+  const description = 'IV3 CAMERA COMMUNICATION CABLE [SAMPLE: VERIFY TYPE]'
+  currentView = { ...view, lines: [{ ...line, part: { ...line.part, description } }] }
+  await render('quotations')
+  const cells = document.querySelectorAll('section[aria-label="STD Get quotation sheet"] tbody tr td')
+  expect(cells[0].className.split(' ')).not.toContain('sticky')
+  expect(cells[1].className).toContain('left-0')
+  expect(cells[2].className).toContain('left-[180px]')
+  const clipped = cells[2].querySelector(`[aria-label="${description}"]`)
+  expect(clipped?.querySelector('[class*="text-ellipsis"]')?.textContent).toBe(description)
+  expect(clipped?.querySelector('[data-export="skip"]')?.textContent).toBe(description)
+  expect(cells[1].querySelector('[class*="max-[900px]:block"]')?.textContent).toContain(description)
 })
 
 it('keeps unsaved quotation cells when returning to the sheet', async () => {

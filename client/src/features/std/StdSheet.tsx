@@ -12,6 +12,7 @@ import { stdAction, showDateTime, type StdLine, type StdView } from './std-api'
 import { useStdOrder } from './StdOrderScope'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { StdDelayBadge } from './StdDelayBadge'
+import { StdTruncatedText } from './StdTruncatedText'
 import { stdDelay, stdPending, stdStatus } from './std-flow'
 
 type Account = { id: string; name: string; loginId: string }
@@ -94,6 +95,18 @@ export function StdSheet({ data, accounts, onUpload, busy, onAction }: {
     document.addEventListener('mouseup', done)
     return () => document.removeEventListener('mouseup', done)
   }, [dragging])
+  useEffect(() => {
+    if (!selected.length || editing) return
+    const clear = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      setSelected([])
+      setAnchor(null)
+      setDragging(false)
+    }
+    document.addEventListener('keydown', clear)
+    return () => document.removeEventListener('keydown', clear)
+  }, [selected.length, editing])
   const active = data.order.status === 'Active'
   const canEdit = (line: StdLine, key: EditKey) => active && (!line.poSentAt || key === 'purchaseUserId' && !accounts.some((account) => account.id === line.assigneeId)) && (key !== 'purchaseUserId' || (!!line.approvedAt || !!line.poSentAt) && !Object.keys(drafts[line.id] ?? {}).some((field) => field !== 'purchaseUserId'))
   const mark = (id: string, key: EditKey, event?: MouseEvent) => {
@@ -172,19 +185,19 @@ export function StdSheet({ data, accounts, onUpload, busy, onAction }: {
     <section className={tw('surface table-surface')} aria-label="STD main sheet">
       <ListHeader title="STD main sheet" count={data.lines.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, assembly or person" />} filters={filters}
         download={{ name: `STD parts ${code}`, blocked: cells ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
-        actions={toolbar} meta={<span><b>{visible.length}</b> of {data.lines.length} parts · {data.order.status}{selected.length ? ` · ${selected.length} cells selected` : ''}</span>} />
+        actions={toolbar} meta={<span><b>{visible.length}</b> of {data.lines.length} parts · {data.order.status}{selected.length ? ` · ${selected.length} cell${selected.length === 1 ? '' : 's'} selected` : ''}</span>} />
       <PersistentMessage scope={`std-${code}-sheet-error`} text={error} onDismiss={() => setError('')} className="px-4 pb-2 text-sm text-danger-ink" />
       <ScrollableTable><table className={`${tw('data-table')} min-w-[1740px] [&_td]:!h-[44px] [&_td]:!px-2.5 [&_th]:!h-[34px] [&_th]:!px-2.5`}>
-        <thead><tr><th className={tw('std-pin-part sticky-head')}>Part no.</th>{editHead('modelNo', 'Model no.', 'model')}{editHead('description', 'Description', 'description')}<th>Assembly name</th>{editHead('category', 'Category')}{editHead('make', 'Make')}{editHead('purchaseUserId', 'RESPONSIBLE PERSON')}{editHead('reqQtyPerMachine', 'REQ QTY/MC')}{editHead('inStock', 'IN STOCK')}<th className={tw('number-col')}>ORDER QTY</th><th>APPROVED BY</th><th>ORDER</th><th>ORDER DATE</th><th>EXPECTED DATE</th><th>RECEIVED DATE / INSTOCK CHECK DATE</th><th>DELAY DAYS</th><th>PRICE PER UNIT(RS.)</th><th data-export="skip">Action</th></tr></thead>
+        <thead><tr><th className={tw('std-pin-part')}>Part no.</th>{editHead('modelNo', 'Model no.', 'model')}{editHead('description', 'Description', 'description')}<th>Assembly name</th>{editHead('category', 'Category')}{editHead('make', 'Make')}{editHead('purchaseUserId', 'RESPONSIBLE PERSON')}{editHead('reqQtyPerMachine', 'REQ QTY/MC')}{editHead('inStock', 'IN STOCK')}<th className={tw('number-col')}>ORDER QTY</th><th>APPROVED BY</th><th>ORDER</th><th>ORDER DATE</th><th>EXPECTED DATE</th><th>RECEIVED DATE / INSTOCK CHECK DATE</th><th>DELAY DAYS</th><th>PRICE PER UNIT(RS.)</th><th data-export="skip">Action</th></tr></thead>
         <tbody>{paging.rows.map((line, index) => {
           const completed = line.orderQty > 0 && line.receivedQty >= line.orderQty ? [...line.receipts ?? []].map((receipt) => receipt.receivedAt).sort().at(-1) : undefined
           const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
           const orderQty = Math.max(Number(fieldValue(line, 'reqQtyPerMachine', drafts)) * data.order.machineCount - Number(fieldValue(line, 'inStock', drafts)), 0)
-          const cell = (key: EditKey) => <StdCell key={key} line={line} keyName={key} value={displayed(line, key)} raw={fieldValue(line, key, drafts)} pending={drafts[line.id]?.[key] !== undefined && drafts[line.id]?.[key] !== savedValue(line, key)} selected={selected.includes(`${line.id}::${key}`)} allowed={canEdit(line, key)} editing={editing === `${line.id}::${key}`} editValue={editValue} setEditValue={setEditValue} begin={() => begin(line, key)} mark={(event) => mark(line.id, key, event)} extend={() => extend(line.id, key)} commit={(value) => apply(line.id, key, value)} cancel={() => setEditing(null)} accounts={accounts} />
+          const cell = (key: EditKey) => <StdCell key={key} line={line} keyName={key} value={displayed(line, key)} mobileDescription={key === 'modelNo' ? fieldValue(line, 'description', drafts) : undefined} raw={fieldValue(line, key, drafts)} pending={drafts[line.id]?.[key] !== undefined && drafts[line.id]?.[key] !== savedValue(line, key)} selected={selected.includes(`${line.id}::${key}`)} allowed={canEdit(line, key)} editing={editing === `${line.id}::${key}`} editValue={editValue} setEditValue={setEditValue} begin={() => begin(line, key)} mark={(event) => mark(line.id, key, event)} extend={() => extend(line.id, key)} commit={(value) => apply(line.id, key, value)} cancel={() => setEditing(null)} accounts={accounts} />
           return <Fragment key={line.id}>
             {(index === 0 || paging.rows[index - 1].part.assemblyName !== line.part.assemblyName) && <tr className={tw('assembly-group-row')}><td colSpan={18}><span className={tw('group-row-label')}><strong>{line.part.assemblyName}</strong><span>{paging.rows.filter((item) => item.part.assemblyName === line.part.assemblyName).length} parts on this page</span></span></td></tr>}
             <tr className={tw('part-row')}>
-            <td className={tw('std-pin-part sticky-body')}><span className={tw('part-code')}>{line.part.partNo}</span><span data-export="skip" className="hidden max-[900px]:block break-words text-xs">{line.part.modelNo}<br />{line.part.description}</span></td>
+            <td className={tw('std-pin-part')}><span className={tw('part-code')}>{line.part.partNo}</span></td>
             {cell('modelNo')}{cell('description')}<td>{line.part.assemblyName}</td>{cell('category')}{cell('make')}{cell('purchaseUserId')}{cell('reqQtyPerMachine')}{cell('inStock')}
             <td className={tw('number-col')} title="Required per machine × machines − in stock">{Number.isFinite(orderQty) ? number(orderQty) : '—'}</td><td>{drafts[line.id]?.reqQtyPerMachine || drafts[line.id]?.inStock ? 'Approval resets on save' : line.approvedBy ?? '—'}</td>
             <td><StatusBadge tone={tone(line)}>{line.poNumber ? `${line.poNumber} · ` : ''}{stdStatus(line)}</StatusBadge></td><td>{showDateTime(line.poSentAt)}</td><td>{showDateTime(line.revisedExpectedAt ?? line.expectedAt)}</td>
@@ -205,17 +218,19 @@ export function StdSheet({ data, accounts, onUpload, busy, onAction }: {
   </>
 }
 
-function StdCell({ line, keyName, value, raw, pending, selected, allowed, editing, editValue, setEditValue, begin, mark, extend, commit, cancel, accounts }: {
+function StdCell({ line, keyName, value, mobileDescription, raw, pending, selected, allowed, editing, editValue, setEditValue, begin, mark, extend, commit, cancel, accounts }: {
   line: StdLine; keyName: EditKey; value: string; raw: string; pending: boolean; selected: boolean; allowed: boolean; editing: boolean
+  mobileDescription?: string
   editValue: string; setEditValue: (value: string) => void; begin: () => void; mark: (event: MouseEvent) => void; extend: () => void; commit: (value: string) => void; cancel: () => void; accounts: Account[]
 }) {
   const cell = useRef<HTMLTableCellElement>(null)
   const options = keyName === 'category' ? ['MECH', 'ELEC', 'PNEU'].map((value) => ({ value, label: value })) : keyName === 'purchaseUserId' ? accounts.map((account) => ({ value: account.id, label: `${account.name} · ${account.loginId}` })) : []
   return <td ref={cell} className={`${allowed ? tw('sheet-cell') : ''} ${pending ? tw('cell-pending') : ''} ${selected ? tw('cell-selected') : ''} ${keyName === 'reqQtyPerMachine' || keyName === 'inStock' ? tw('number-col') : ''} ${keyName === 'modelNo' ? tw('std-pin-model sticky-body') : keyName === 'description' ? tw('std-pin-description sticky-body') : ''}`} title={allowed ? 'Double-click to edit' : undefined}
-    tabIndex={allowed ? 0 : undefined} onMouseDown={(event) => { if (allowed) { event.preventDefault(); mark(event) } }} onMouseEnter={extend} onDoubleClick={() => begin()} onKeyDown={(event) => { if (!allowed || editing) return; if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); begin() } }}>
+    tabIndex={allowed ? 0 : undefined} onMouseDown={(event) => { if (allowed && event.button === 0) { event.preventDefault(); mark(event) } }} onMouseEnter={extend} onDoubleClick={() => begin()} onKeyDown={(event) => { if (!allowed || editing) return; if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); begin() } }}>
     {editing && keyName !== 'category' && keyName !== 'purchaseUserId'
       ? <input autoFocus className={tw('cell-editor')} type={keyName === 'inStock' || keyName === 'reqQtyPerMachine' ? 'number' : 'text'} min={keyName === 'reqQtyPerMachine' ? 1 : 0} value={editValue} aria-label={`${keyName} for ${line.part.partNo}`} onChange={(event) => setEditValue(event.target.value)} onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onBlur={() => commit(editValue)} onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); cancel() } else if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); commit(editValue) } }} />
-      : keyName === 'category' ? <StatusBadge tone={categoryTone(value)}>{value || '—'}</StatusBadge> : value || '—'}
+      : keyName === 'category' ? <StatusBadge tone={categoryTone(value)}>{value || '—'}</StatusBadge> : keyName === 'modelNo' || keyName === 'description' ? <StdTruncatedText text={value} kind={keyName === 'modelNo' ? 'model' : 'description'} /> : value || '—'}
+    {keyName === 'modelNo' && mobileDescription !== undefined && <span data-export="skip" className="hidden max-[900px]:block"><StdTruncatedText text={mobileDescription} kind="description" /></span>}
     {editing && options.length > 0 && <DropdownMenu anchor={cell.current} label={`${keyName} for ${line.part.partNo}`} value={raw} options={options} onSelect={commit} onClose={cancel} />}
   </td>
 }

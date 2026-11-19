@@ -82,3 +82,31 @@ it('uses a distinct theme chip for each STD category', async () => {
     ['MECH', expect.stringContaining('bg-warning-soft')],
   ])
 })
+
+it('leaves middle-click auto-scroll available and Escape clears cell selection without losing drafts', async () => {
+  const lines = [data.lines[0], { ...data.lines[0], id: 'line-2', part: { ...data.lines[0].part, id: 'catalog-2', partNo: '5069-001-002' } }]
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  const cells = [...document.querySelectorAll('tbody tr')].filter((row) => row.querySelectorAll('td').length > 1).map((row) => row.querySelectorAll('td')[8])
+  const middle = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 1 })
+  await act(async () => cells[0].dispatchEvent(middle))
+  expect(middle.defaultPrevented).toBe(false)
+  expect(document.querySelector('section[aria-label="STD main sheet"]')?.textContent).not.toContain('cells selected')
+
+  await act(async () => cells[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  const input = cells[0].querySelector<HTMLInputElement>('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  await act(async () => cells[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })))
+  expect(document.querySelector('section[aria-label="STD main sheet"]')?.textContent).toContain('1 cell selected')
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+  expect(document.querySelector('section[aria-label="STD main sheet"]')?.textContent).not.toContain('cell selected')
+  await act(async () => cells[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })))
+  await act(async () => cells[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })))
+  expect(document.querySelector('section[aria-label="STD main sheet"]')?.textContent).toContain('2 cells selected')
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+  expect(document.querySelector('section[aria-label="STD main sheet"]')?.textContent).not.toContain('cells selected')
+  expect([...document.querySelectorAll('button')].some((item) => item.textContent?.includes('Save (1)'))).toBe(true)
+})

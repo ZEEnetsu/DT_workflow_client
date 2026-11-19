@@ -34,7 +34,7 @@ interface Snapshot {
 interface Dispatch { id: string; machine_code: string; kind: Kind; vendor_code: string; status: string; po_number?: string; data: Snapshot; outcome?: BatchResult }
 interface Batch { id: string; actor_id: string; machine_code: string; kind: Kind; excluded_ids: string[]; skipped_ids: string[]; dispatch_ids: string[] }
 export interface BatchResult extends SendResult { dispatchId: string; partIds: string[]; poNumber?: string; status: string }
-export interface BatchResponse { requestId: string; mode: MailDeps['mode']; redirectedTo?: string; results: BatchResult[]; skippedPartIds: string[]; skippedParts: { id: string; partNo: string }[] }
+export interface BatchResponse { requestId: string; mode: MailDeps['mode']; redirectedTo?: string; results: BatchResult[]; skippedPartIds: string[]; skippedParts: { id: string; partNo: string; reason: string }[] }
 /** `onlyPartIds` limits a send to those parts (a direct bulk order); other parts are left out quietly. */
 export interface BatchInput { machineCode: string; requestId: string; excludedPartIds: string[]; onlyPartIds?: string[] }
 
@@ -72,7 +72,7 @@ export async function hasUncertainDispatch(client: pg.PoolClient, partId: string
 }
 
 function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
-  const skipped = new Set<string>()
+  const skipped = new Map<string, string>()
   const groups = new Map<string, Line[]>()
   const excluded = new Set(input.excludedPartIds)
   const only = input.onlyPartIds?.length ? new Set(input.onlyPartIds) : null
@@ -84,12 +84,22 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
     const codes = kind === 'RFQ' ? (flow.selectedVendorCodes ?? []).filter((code) => !flow.rfqSentTo?.[code]) : flow.winningVendorCode ? [flow.winningVendorCode] : []
     if (kind === 'ORDER' && !codes.length) continue
     if (kind === 'RFQ' && !codes.length && flow.selectedVendorCodes?.length) continue
-    if (excluded.has(part.id) || !part.drawing || !codes.length || codes.length > 5 || new Set(codes).size !== codes.length) { skipped.add(part.id); continue }
+    if (excluded.has(part.id)) { skipped.set(part.id, 'This request excluded unsaved changes. Save or discard them, then send again.'); continue }
+    if (!part.drawing) { skipped.set(part.id, 'Add a PDF drawing before sending.'); continue }
+    if (!codes.length || codes.length > 5 || new Set(codes).size !== codes.length) { skipped.set(part.id, 'Choose one to five distinct vendors before sending the RFQ.'); continue }
     for (const code of codes) {
       const vendor = state.vendors.find((vendor) => vendor.code === code)
       const quote = flow.quotes?.find((quote) => quote.vendorCode === code)
       // A direct order may go without a unit price (the PO then shows quantities only); an RFQ winner needs its quoted price.
-      if (!vendor || vendor.deletedAt || !validEmail(vendor.email) || (kind === 'ORDER' && (!quote || (flow.sourcing !== 'Direct' && (!flow.rfqSentTo?.[code] || !quote.price)) || (quote.price && moneyIssue(quote.price)) || !quote.expectedDate || dayIssue(quote.expectedDate)))) { skipped.add(part.id); continue }
+      if (!vendor || vendor.deletedAt) { skipped.set(part.id, 'The chosen vendor is unavailable. Ask the Director to correct the vendor.'); continue }
+      if (!validEmail(vendor.email)) { skipped.set(part.id, `${vendor.name} has no valid email address. Ask the Director to correct it in Vendors.`); continue }
+      if (kind === 'ORDER') {
+        if (!quote) { skipped.set(part.id, 'Record the winning quotation and delivery date on Get quotation.'); continue }
+        if (flow.sourcing !== 'Direct' && !flow.rfqSentTo?.[code]) { skipped.set(part.id, 'Send the RFQ to the winning vendor before sending its purchase order.'); continue }
+        if (flow.sourcing !== 'Direct' && !quote.price) { skipped.set(part.id, 'Record a unit price for the winning quotation.'); continue }
+        if (quote.price && moneyIssue(quote.price)) { skipped.set(part.id, 'Correct the winning quotation unit price on Get quotation.'); continue }
+        if (!quote.expectedDate || dayIssue(quote.expectedDate)) { skipped.set(part.id, 'Add a valid delivery date on Get quotation.'); continue }
+      }
       const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { step: part.step, dxf: part.dxf, ...(quote!.price ? { price: quote!.price } : {}), expectedDate: quote!.expectedDate } : {}) }
       groups.set(code, [...groups.get(code) ?? [], line])
     }
@@ -119,7 +129,7 @@ async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: Ma
     }
     const prior = pending.rows.filter((dispatch) => dispatch.vendor_code === vendorCode && dispatch.data.lines.some((line) => lines.some((current) => current.partId === line.partId)))
     const uncertain = prior.find((dispatch) => ['sending', 'uncertain'].includes(dispatch.status))
-    if (uncertain) { dispatchIds.push(uncertain.id); lines.forEach((line) => skipped.add(line.partId)); continue }
+    if (uncertain) { dispatchIds.push(uncertain.id); lines.forEach((line) => skipped.set(line.partId, 'Delivery may have occurred. Check the sending mailbox before retrying.')); continue }
     // Reuse a failed snapshot when unchanged. Extra ready lines get a successor snapshot with the same PO.
     const retry = prior.find((dispatch) => {
       const current = lines.filter((line) => dispatch.data.lines.some((old) => old.partId === line.partId))
@@ -139,7 +149,7 @@ async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: Ma
     await client.query('insert into workflow_mail_dispatches(id,machine_code,kind,vendor_code,status,po_number,data) values($1,$2,$3,$4,$5,$6,$7)', [id, input.machineCode, kind, vendorCode, 'prepared', poNumber ?? null, JSON.stringify(data)])
     dispatchIds.push(id)
   }
-  const batch: Batch = { id: input.requestId, actor_id: auth.userId, machine_code: input.machineCode, kind, excluded_ids: [...new Set(input.excludedPartIds)].sort(), skipped_ids: [...skipped], dispatch_ids: dispatchIds }
+  const batch: Batch = { id: input.requestId, actor_id: auth.userId, machine_code: input.machineCode, kind, excluded_ids: [...new Set(input.excludedPartIds)].sort(), skipped_ids: [...skipped.keys()], dispatch_ids: dispatchIds }
   await client.query('insert into workflow_mail_batches(id,actor_id,machine_code,kind,excluded_ids,skipped_ids,dispatch_ids) values($1,$2,$3,$4,$5,$6,$7)', [batch.id, auth.userId, input.machineCode, kind, JSON.stringify(batch.excluded_ids), JSON.stringify(batch.skipped_ids), JSON.stringify(batch.dispatch_ids)])
   return batch
 }
@@ -342,7 +352,12 @@ export async function sendBatch(pool: pg.Pool, deps: MailDeps, kind: Kind, input
   const files = new Map<string, Promise<{ drawing: StoredFile; step?: StoredFile; dxf?: StoredFile }>>()
   for (const id of batch.dispatch_ids) results.push(await sendDispatch(pool, deps, id, batch, files))
   const { state } = await readState(pool)
-  return { requestId: input.requestId, mode: deps.mode, redirectedTo: deps.redirectTo, results, skippedPartIds: batch.skipped_ids, skippedParts: batch.skipped_ids.map((id) => ({ id, partNo: state.parts.find((part) => part.id === id)?.partNo ?? id })) }
+  const currentSkipped = candidates(state, kind, { machineCode: batch.machine_code, requestId: batch.id, excludedPartIds: batch.excluded_ids }).skipped
+  return { requestId: input.requestId, mode: deps.mode, redirectedTo: deps.redirectTo, results, skippedPartIds: batch.skipped_ids, skippedParts: batch.skipped_ids.map((id) => ({
+    id,
+    partNo: state.parts.find((part) => part.id === id)?.partNo ?? id,
+    reason: batch.excluded_ids.includes(id) ? 'This request excluded unsaved changes. Save or discard them, then send again.' : currentSkipped.get(id) ?? (results.some((result) => ['sending', 'uncertain'].includes(result.status) && result.partIds.includes(id)) ? 'Delivery may have occurred. Check the sending mailbox before retrying.' : 'This part changed since the request. Start a new send.'),
+  })) }
 }
 
 /** Only a human mailbox review can resolve a send whose provider response was lost. */

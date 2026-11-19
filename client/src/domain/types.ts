@@ -425,7 +425,7 @@ export interface BatchMailResponse {
   redirectedTo?: string
   results: BatchMailResult[]
   skippedPartIds: string[]
-  skippedParts: { id: string; partNo: string }[]
+  skippedParts: { id: string; partNo: string; reason?: string }[]
 }
 
 // Quality board (GET /api/quality/board): what Quality may see of a part. No PO, price, quotes, emails or machinist.

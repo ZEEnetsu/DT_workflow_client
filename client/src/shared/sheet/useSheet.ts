@@ -592,7 +592,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
   useEffect(() => {
     const part = reveal && rows.find((item) => item.id === reveal.partId)
     if (!reveal || !part) return
-    const logical = allColumns.find((item) => fieldOf(item, candidateOf(part)) === reveal.field)
+    const logical = allColumns.find((item) => item.key === reveal.field || fieldOf(item, candidateOf(part)) === reveal.field)
     const column = columns.find((item) => item.key === (logical?.visibleColumnKey ?? logical?.key)) ?? columns[0]
     if (!column) return
     const key = cellKey(reveal.partId, column.key)

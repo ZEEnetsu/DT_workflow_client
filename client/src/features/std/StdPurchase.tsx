@@ -9,6 +9,7 @@ import { useStdOrder } from './StdOrderScope'
 import { StdQuotation } from './StdQuotation'
 import { StdOrders } from './StdOrders'
 import { StdReceiving } from './StdReceiving'
+import { StdTruncatedText } from './StdTruncatedText'
 
 export type PurchasePage = 'quotations' | 'orders' | 'receiving'
 export type PurchaseAction = <T>(action: () => Promise<T>, success: string) => Promise<T>
@@ -68,8 +69,8 @@ function StdDispatchReview({ data, busy, act, mail }: PurchaseProps) {
 }
 
 export function StdIdentityHead({ first }: { first?: ReactNode }) {
-  return <><th className={tw('std-pin-part sticky-head')}>{first ?? 'Part no.'}</th><th className={tw('std-pin-model sticky-head')}>Model no.</th><th className={tw('std-pin-description sticky-head')}>Description</th></>
+  return <><th className={tw('std-pin-part')}>{first ?? 'Part no.'}</th><th className={tw('std-pin-model sticky-head')}>Model no.</th><th className={tw('std-pin-description sticky-head')}>Description</th></>
 }
 export function StdIdentityCells({ line, first }: { line: StdLine; first?: ReactNode }) {
-  return <><td className={tw('std-pin-part sticky-body')}><span className="inline-flex items-center gap-2">{first}<b className={tw('part-code')}>{line.part.partNo}</b></span><span data-export="skip" className="hidden max-[900px]:block break-words text-xs">{line.part.modelNo}<br />{line.part.description}</span></td><td className={tw('std-pin-model sticky-body')}>{line.part.modelNo}</td><td className={tw('std-pin-description sticky-body')}>{line.part.description}</td></>
+  return <><td className={tw('std-pin-part')}><span className="inline-flex items-center gap-2">{first}<b className={tw('part-code')}>{line.part.partNo}</b></span></td><td className={tw('std-pin-model sticky-body')}><StdTruncatedText text={line.part.modelNo} kind="model" /><span data-export="skip" className="hidden max-[900px]:block"><StdTruncatedText text={line.part.description} kind="description" /></span></td><td className={tw('std-pin-description sticky-body')}><StdTruncatedText text={line.part.description} kind="description" /></td></>
 }

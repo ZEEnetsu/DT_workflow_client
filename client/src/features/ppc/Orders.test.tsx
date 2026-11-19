@@ -20,7 +20,7 @@ const DELIVERY = inDays(30)
 /** The combined send's reply: every listed part on one sent PO, or one failed email. */
 const sentBatch = (body: { onlyPartIds?: string[] }, ok = true) => ({ requestId: 'r', mode: 'preview', skippedPartIds: [], skippedParts: [], results: [{ dispatchId: 'd1', vendorCode: 'VEN-006', partIds: body.onlyPartIds ?? [], poNumber: 'PO-26-00001', to: 'quotes@sierrafab.example', ok, status: ok ? 'sent' : 'failed', sentAt: ok ? '2026-10-22T05:00:00.000Z' : '', subject: 'Purchase order PO-26-00001', text: '', ...(ok ? {} : { error: "The mail service refused this email. Check the vendor's email address, then try again." }) }] })
 /** The store's message after an action, as the app shell shows it. */
-function Toast() { const { notice } = useDemo(); return <output aria-label="Notice">{notice?.text}</output> }
+function Toast() { const { notice } = useDemo(); return <output aria-label="Notice" data-kind={notice?.kind}>{notice?.text}</output> }
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 let host: HTMLDivElement, root: Root
@@ -40,7 +40,7 @@ const setValue = async (control: HTMLInputElement | HTMLSelectElement, value: st
   })
 }
 
-async function render(change: (state: AppState) => AppState = (state) => state, options: { page?: 'orders' | 'quotations'; mail?: (body: { onlyPartIds?: string[] }, call: number) => unknown } = {}) {
+async function render(change: (state: AppState) => AppState = (state) => state, options: { page?: 'orders' | 'quotations'; url?: string; mail?: (body: { onlyPartIds?: string[] }, call: number) => unknown } = {}) {
   const seed = change(createSeedState())
   let mailCalls = 0
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -50,13 +50,47 @@ async function render(change: (state: AppState) => AppState = (state) => state, 
     return response(seed)
   })
   vi.stubGlobal('fetch', fetcher)
-  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={seed} initialReady>{options.page === 'quotations' ? <QuotationPage /> : <OrderPage />}<Toast /></DemoProvider></AuthProvider></MemoryRouter>))
+  await act(async () => root.render(<MemoryRouter initialEntries={[options.url ?? '/']}><AuthProvider initialProfile={profile}><DemoProvider initialState={seed} initialReady>{options.page === 'quotations' ? <QuotationPage /> : <OrderPage />}<Toast /></DemoProvider></AuthProvider></MemoryRouter>))
   await flush()
   return fetcher
 }
 const submit = async (dialog: Element) => { await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
 
 describe('Order page', () => {
+  it('identifies a winning quotation without a delivery date and opens its date cell', async () => {
+    const missingDate = (state: AppState) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-05' ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor!, quotes: part.ppc.vendor!.quotes.map((quote) => ({ ...quote, expectedDate: '' })) } } } : part) })
+    await render(missingDate)
+    const pending = row('5069-003-002')
+    expect(pending.textContent).toContain('Delivery date needed')
+    expect(pending.textContent).not.toContain('Ready to order')
+    expect(pending.querySelector<HTMLAnchorElement>('a[href="/ppc/quotations?part=mfg-05"]')?.textContent).toBe('Add delivery date')
+    expect(button('Send all pending orders')!.disabled).toBe(true)
+
+    await act(async () => root.unmount()); root = createRoot(host)
+    vi.stubGlobal('CSS', { escape: (value: string) => value })
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    await render(missingDate, { page: 'quotations', url: '/ppc/quotations?part=mfg-05' })
+    expect(host.querySelector('[data-cell="mfg-05::winner.date"]')?.getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('shows why pending POs cannot be sent before enabling the batch button', async () => {
+    await render((state) => ({ ...state, vendors: state.vendors.map((vendor) => vendor.code === 'VEN-002' ? { ...vendor, email: '' } : vendor) }))
+    expect(button('Send all pending orders')!.disabled).toBe(true)
+    expect(host.textContent).toContain('0 ready of 1 pending')
+    expect(host.textContent).toContain('5069-003-002: Meridian Toolcraft has no valid email address')
+    expect(button('Send order for 5069-003-002', row('5069-003-002'))!.disabled).toBe(true)
+  })
+
+  it('reports a zero-email batch as an error with its server skip reason', async () => {
+    const fetcher = await render(undefined, { mail: () => ({ requestId: 'r', mode: 'preview', results: [], skippedPartIds: ['mfg-05'], skippedParts: [{ id: 'mfg-05', partNo: '5069-003-002', reason: 'Correct the winning quotation unit price on Get quotation.' }] }) })
+    await act(async () => button('Send all pending orders')!.click())
+    await flush()
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(true)
+    expect(host.querySelector('output[aria-label="Notice"]')?.getAttribute('data-kind')).toBe('error')
+    expect(host.textContent).toContain('No emails sent. Review the skipped part reasons')
+    expect(host.textContent).toContain('5069-003-002: Correct the winning quotation unit price on Get quotation.')
+  })
+
   it('lists every vendor part with how it is ordered and what can be done next', async () => {
     await render()
     expect(host.textContent).toContain('Purchase orders')

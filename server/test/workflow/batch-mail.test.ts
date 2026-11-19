@@ -341,7 +341,36 @@ describe('combined vendor mail', () => {
     const test = await setup([orderPart(1), missing])
     const response = await test.request('order')
     expect(response.json().skippedPartIds).toEqual([missing.id])
+    expect(response.json().skippedParts).toEqual([{ id: missing.id, partNo: missing.partNo, reason: 'Add a valid delivery date on Get quotation.' }])
     expect((test.database.getState().parts[1].ppc.vendor as { orderSentAt?: string }).orderSentAt).toBeUndefined()
+  })
+
+  it('explains every skipped PO when no vendor email can be prepared', async () => {
+    const drawing = orderPart(1); drawing.drawing = undefined
+    const price = orderPart(2); (price.ppc.vendor as { quotes: { price: string }[] }).quotes[0].price = ''
+    const date = orderPart(3); (date.ppc.vendor as { quotes: { expectedDate: string }[] }).quotes[0].expectedDate = ''
+    const unsaved = orderPart(4)
+    const test = await setup([drawing, price, date, unsaved])
+    const reply = (await test.request('order', randomUUID(), [unsaved.id])).json()
+    expect(reply.results).toEqual([])
+    expect(reply.skippedParts).toEqual([
+      { id: drawing.id, partNo: drawing.partNo, reason: 'Add a PDF drawing before sending.' },
+      { id: price.id, partNo: price.partNo, reason: 'Record a unit price for the winning quotation.' },
+      { id: date.id, partNo: date.partNo, reason: 'Add a valid delivery date on Get quotation.' },
+      { id: unsaved.id, partNo: unsaved.partNo, reason: 'This request excluded unsaved changes. Save or discard them, then send again.' },
+    ])
+    expect(test.mailer.sent).toHaveLength(0)
+  })
+
+  it('reports an invalid chosen vendor email without sending a PO', async () => {
+    const selected = orderPart(1)
+    const test = await setup([selected])
+    const state = test.database.getState()
+    test.database.setState({ ...state, vendors: state.vendors.map((vendor) => vendor.code === 'VEN-001' ? { ...vendor, email: '' } : vendor) })
+    const reply = (await test.request('order')).json()
+    expect(reply.results).toEqual([])
+    expect(reply.skippedParts).toEqual([{ id: selected.id, partNo: selected.partNo, reason: expect.stringContaining('no valid email address') }])
+    expect(test.mailer.sent).toHaveLength(0)
   })
 
   it('replays a request and concurrent duplicate clicks without resending', async () => {
