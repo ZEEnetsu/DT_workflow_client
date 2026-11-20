@@ -25,23 +25,23 @@ const editable: { key: EditKey; label: string; kind: 'text' | 'number' | 'select
   { key: 'make', label: 'Make', kind: 'text' },
   { key: 'reqQtyPerMachine', label: 'REQ QTY/MC', kind: 'number' },
   { key: 'inStock', label: 'IN STOCK', kind: 'number' },
-  { key: 'purchaseUserId', label: 'RESPONSIBLE PERSON', kind: 'select' },
+  { key: 'purchaseUserId', label: 'Purchase Person', kind: 'select' },
 ]
 const fields: FilterField<StdLine>[] = [
   { key: 'assembly', label: 'Assembly', values: (line) => line.part.assemblyName },
   { key: 'category', label: 'Category', values: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] },
-  { key: 'status', label: 'Status', values: (line) => stdPending(line) ? [stdStatus(line), 'Pending orders'] : stdStatus(line), order: ['Pending orders', 'Awaiting approval', 'Awaiting routing', 'Assigned', 'Ready for PO', 'Ordered', 'Delayed', 'Received', 'In stock'] },
-  { key: 'person', label: 'Purchase person', values: (line) => line.assigneeName ?? '' },
+  { key: 'status', label: 'Status', values: (line) => stdPending(line) ? [stdStatus(line), 'Pending orders', 'Not received'] : stdStatus(line), order: ['Pending orders', 'Not received', 'Awaiting approval', 'Awaiting routing', 'Assigned', 'Ready for PO', 'Ordered', 'Delayed', 'Received', 'In stock'] },
+  { key: 'person', label: 'Purchase Person', values: (line) => line.assigneeName ?? '' },
 ]
-const fieldClass = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink'
+const fieldClass = 'min-h-11 w-full rounded-xl border border-line bg-input px-3 py-2.5 text-sm text-ink outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]'
 const number = (value: number) => value.toLocaleString('en-IN')
 const tone = (line: StdLine) => line.orderQty === 0 || stdStatus(line) === 'Received' ? 'green' : stdStatus(line) === 'Delayed' ? 'red' : line.poSentAt ? 'blue' : !line.approvedAt ? 'amber' : 'purple'
 const categoryTone = (category: string) => category === 'ELEC' ? 'blue' : category === 'PNEU' ? 'purple' : 'amber'
 const savedValue = (line: StdLine, key: EditKey) => key === 'purchaseUserId' ? line.assigneeId ?? '' : key === 'reqQtyPerMachine' || key === 'inStock' ? String(line[key]) : line.part[key]
 const fieldValue = (line: StdLine, key: EditKey, drafts: Drafts) => drafts[line.id]?.[key] ?? savedValue(line, key)
 
-export function StdSheet({ data, accounts, onUpload, busy, onAction }: {
-  data: StdView; accounts: Account[]
+export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy, onAction }: {
+  data: StdView; accounts: Account[]; accountsLoaded?: boolean
   onUpload: (file?: File) => void; busy: boolean; onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>
 }) {
   const { code, setDirty, discardNonce } = useStdOrder()
@@ -108,7 +108,18 @@ export function StdSheet({ data, accounts, onUpload, busy, onAction }: {
     return () => document.removeEventListener('keydown', clear)
   }, [selected.length, editing])
   const active = data.order.status === 'Active'
-  const canEdit = (line: StdLine, key: EditKey) => active && (!line.poSentAt || key === 'purchaseUserId' && !accounts.some((account) => account.id === line.assigneeId)) && (key !== 'purchaseUserId' || (!!line.approvedAt || !!line.poSentAt) && !Object.keys(drafts[line.id] ?? {}).some((field) => field !== 'purchaseUserId'))
+  const purchaseLockReason = (line: StdLine) => {
+    if (!active) return 'This order is not active.'
+    if (line.poSentAt && accounts.some((account) => account.id === line.assigneeId)) return 'A sent PO can be reassigned only if its Purchase account is disabled.'
+    if (!line.approvedAt && !line.poSentAt) return 'Approve the calculated order quantity before assigning a Purchase Person.'
+    if (Object.keys(drafts[line.id] ?? {}).some((field) => field !== 'purchaseUserId')) return 'Save or discard other changes to this part before assigning a Purchase Person.'
+    if (!accountsLoaded) return 'Loading Purchase accounts.'
+    if (!accounts.length) return 'No active Purchase account is available. Ask a Developer to create one.'
+    return null
+  }
+  const canEdit = (line: StdLine, key: EditKey) => key === 'purchaseUserId'
+    ? !purchaseLockReason(line)
+    : active && !line.poSentAt
   const mark = (id: string, key: EditKey, event?: MouseEvent) => {
     if (!canEdit(data.lines.find((line) => line.id === id)!, key)) return
     const current = `${id}::${key}`
@@ -179,21 +190,22 @@ export function StdSheet({ data, accounts, onUpload, busy, onAction }: {
     <div className={tw('stat-grid')}>
       <StatCard icon={<ShoppingCart size={19} />} label="Pending orders" value={data.lines.filter(stdPending).length} detail={`${data.lines.filter((line) => stdStatus(line) === 'Awaiting approval').length} awaiting approval · ${data.lines.filter((line) => stdStatus(line) === 'Awaiting routing').length} awaiting routing`} tone="amber" />
       <StatCard icon={<ClipboardCheck size={19} />} label="Awaiting approval" value={data.lines.filter((line) => stdStatus(line) === 'Awaiting approval').length} detail="Calculated order quantities" tone="amber" />
-      <StatCard icon={<ShoppingCart size={19} />} label="Awaiting routing" value={data.lines.filter((line) => stdStatus(line) === 'Awaiting routing').length} detail="Assign a Purchase person" tone="purple" />
+      <StatCard icon={<ShoppingCart size={19} />} label="Awaiting routing" value={data.lines.filter((line) => stdStatus(line) === 'Awaiting routing').length} detail="Assign a Purchase Person" tone="purple" />
       <StatCard icon={<PackageCheck size={19} />} label="Received" value={data.lines.filter((line) => !!line.poSentAt && line.receivedQty >= line.orderQty).length} detail="Full quantity arrived" tone="green" />
     </div>
     <section className={tw('surface table-surface')} aria-label="STD main sheet">
+      {accountsLoaded && !accounts.length && <p role="status" className="m-0 border-b border-line bg-warning-soft px-4 py-3 text-sm text-warning-ink">No active Purchase account is available. Ask a Developer to create one before assigning STD parts.</p>}
       <ListHeader title="STD main sheet" count={data.lines.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, assembly or person" />} filters={filters}
         download={{ name: `STD parts ${code}`, blocked: cells ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
         actions={toolbar} meta={<span><b>{visible.length}</b> of {data.lines.length} parts · {data.order.status}{selected.length ? ` · ${selected.length} cell${selected.length === 1 ? '' : 's'} selected` : ''}</span>} />
       <PersistentMessage scope={`std-${code}-sheet-error`} text={error} onDismiss={() => setError('')} className="px-4 pb-2 text-sm text-danger-ink" />
       <ScrollableTable><table className={`${tw('data-table')} min-w-[1740px] [&_td]:!h-[44px] [&_td]:!px-2.5 [&_th]:!h-[34px] [&_th]:!px-2.5`}>
-        <thead><tr><th className={tw('std-pin-part')}>Part no.</th>{editHead('modelNo', 'Model no.', 'model')}{editHead('description', 'Description', 'description')}<th>Assembly name</th>{editHead('category', 'Category')}{editHead('make', 'Make')}{editHead('purchaseUserId', 'RESPONSIBLE PERSON')}{editHead('reqQtyPerMachine', 'REQ QTY/MC')}{editHead('inStock', 'IN STOCK')}<th className={tw('number-col')}>ORDER QTY</th><th>APPROVED BY</th><th>ORDER</th><th>ORDER DATE</th><th>EXPECTED DATE</th><th>RECEIVED DATE / INSTOCK CHECK DATE</th><th>DELAY DAYS</th><th>PRICE PER UNIT(RS.)</th><th data-export="skip">Action</th></tr></thead>
+        <thead><tr><th className={tw('std-pin-part')}>Part no.</th>{editHead('modelNo', 'Model no.', 'model')}{editHead('description', 'Description', 'description')}<th>Assembly name</th>{editHead('category', 'Category')}{editHead('make', 'Make')}{editHead('purchaseUserId', 'Purchase Person')}{editHead('reqQtyPerMachine', 'REQ QTY/MC')}{editHead('inStock', 'IN STOCK')}<th className={tw('number-col')}>ORDER QTY</th><th>APPROVED BY</th><th>ORDER</th><th>ORDER DATE</th><th>EXPECTED DATE</th><th>RECEIVED DATE / INSTOCK CHECK DATE</th><th>DELAY DAYS</th><th>PRICE PER UNIT(RS.)</th><th data-export="skip">Action</th></tr></thead>
         <tbody>{paging.rows.map((line, index) => {
           const completed = line.orderQty > 0 && line.receivedQty >= line.orderQty ? [...line.receipts ?? []].map((receipt) => receipt.receivedAt).sort().at(-1) : undefined
           const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
           const orderQty = Math.max(Number(fieldValue(line, 'reqQtyPerMachine', drafts)) * data.order.machineCount - Number(fieldValue(line, 'inStock', drafts)), 0)
-          const cell = (key: EditKey) => <StdCell key={key} line={line} keyName={key} value={displayed(line, key)} mobileDescription={key === 'modelNo' ? fieldValue(line, 'description', drafts) : undefined} raw={fieldValue(line, key, drafts)} pending={drafts[line.id]?.[key] !== undefined && drafts[line.id]?.[key] !== savedValue(line, key)} selected={selected.includes(`${line.id}::${key}`)} allowed={canEdit(line, key)} editing={editing === `${line.id}::${key}`} editValue={editValue} setEditValue={setEditValue} begin={() => begin(line, key)} mark={(event) => mark(line.id, key, event)} extend={() => extend(line.id, key)} commit={(value) => apply(line.id, key, value)} cancel={() => setEditing(null)} accounts={accounts} />
+          const cell = (key: EditKey) => <StdCell key={key} line={line} keyName={key} value={displayed(line, key)} mobileDescription={key === 'modelNo' ? fieldValue(line, 'description', drafts) : undefined} raw={fieldValue(line, key, drafts)} pending={drafts[line.id]?.[key] !== undefined && drafts[line.id]?.[key] !== savedValue(line, key)} selected={selected.includes(`${line.id}::${key}`)} allowed={canEdit(line, key)} unavailableReason={key === 'purchaseUserId' ? purchaseLockReason(line) : undefined} editing={editing === `${line.id}::${key}`} editValue={editValue} setEditValue={setEditValue} begin={() => begin(line, key)} mark={(event) => mark(line.id, key, event)} extend={() => extend(line.id, key)} commit={(value) => apply(line.id, key, value)} cancel={() => setEditing(null)} accounts={accounts} />
           return <Fragment key={line.id}>
             {(index === 0 || paging.rows[index - 1].part.assemblyName !== line.part.assemblyName) && <tr className={tw('assembly-group-row')}><td colSpan={18}><span className={tw('group-row-label')}><strong>{line.part.assemblyName}</strong><span>{paging.rows.filter((item) => item.part.assemblyName === line.part.assemblyName).length} parts on this page</span></span></td></tr>}
             <tr className={tw('part-row')}>
@@ -218,14 +230,14 @@ export function StdSheet({ data, accounts, onUpload, busy, onAction }: {
   </>
 }
 
-function StdCell({ line, keyName, value, mobileDescription, raw, pending, selected, allowed, editing, editValue, setEditValue, begin, mark, extend, commit, cancel, accounts }: {
-  line: StdLine; keyName: EditKey; value: string; raw: string; pending: boolean; selected: boolean; allowed: boolean; editing: boolean
+function StdCell({ line, keyName, value, mobileDescription, raw, pending, selected, allowed, unavailableReason, editing, editValue, setEditValue, begin, mark, extend, commit, cancel, accounts }: {
+  line: StdLine; keyName: EditKey; value: string; raw: string; pending: boolean; selected: boolean; allowed: boolean; unavailableReason?: string | null; editing: boolean
   mobileDescription?: string
   editValue: string; setEditValue: (value: string) => void; begin: () => void; mark: (event: MouseEvent) => void; extend: () => void; commit: (value: string) => void; cancel: () => void; accounts: Account[]
 }) {
   const cell = useRef<HTMLTableCellElement>(null)
   const options = keyName === 'category' ? ['MECH', 'ELEC', 'PNEU'].map((value) => ({ value, label: value })) : keyName === 'purchaseUserId' ? accounts.map((account) => ({ value: account.id, label: `${account.name} · ${account.loginId}` })) : []
-  return <td ref={cell} className={`${allowed ? tw('sheet-cell') : ''} ${pending ? tw('cell-pending') : ''} ${selected ? tw('cell-selected') : ''} ${keyName === 'reqQtyPerMachine' || keyName === 'inStock' ? tw('number-col') : ''} ${keyName === 'modelNo' ? tw('std-pin-model sticky-body') : keyName === 'description' ? tw('std-pin-description sticky-body') : ''}`} title={allowed ? 'Double-click to edit' : undefined}
+  return <td ref={cell} className={`${allowed ? tw('sheet-cell') : ''} ${pending ? tw('cell-pending') : ''} ${selected ? tw('cell-selected') : ''} ${keyName === 'reqQtyPerMachine' || keyName === 'inStock' ? tw('number-col') : ''} ${keyName === 'modelNo' ? tw('std-pin-model sticky-body') : keyName === 'description' ? tw('std-pin-description sticky-body') : ''}`} title={allowed ? 'Double-click to edit' : unavailableReason ?? undefined}
     tabIndex={allowed ? 0 : undefined} onMouseDown={(event) => { if (allowed && event.button === 0) { event.preventDefault(); mark(event) } }} onMouseEnter={extend} onDoubleClick={() => begin()} onKeyDown={(event) => { if (!allowed || editing) return; if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); begin() } }}>
     {editing && keyName !== 'category' && keyName !== 'purchaseUserId'
       ? <input autoFocus className={tw('cell-editor')} type={keyName === 'inStock' || keyName === 'reqQtyPerMachine' ? 'number' : 'text'} min={keyName === 'reqQtyPerMachine' ? 1 : 0} value={editValue} aria-label={`${keyName} for ${line.part.partNo}`} onChange={(event) => setEditValue(event.target.value)} onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onBlur={() => commit(editValue)} onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); cancel() } else if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); commit(editValue) } }} />
@@ -235,9 +247,12 @@ function StdCell({ line, keyName, value, mobileDescription, raw, pending, select
   </td>
 }
 
-function StdDialog({ title, children, onClose, busy }: { title: string; children: React.ReactNode; onClose: () => void; busy: boolean }) {
+function StdDialog({ title, description, children, onClose, busy }: { title: string; description?: string; children: React.ReactNode; onClose: () => void; busy: boolean }) {
   const modal = useModal(onClose, busy)
-  return <dialog {...modal} aria-label={title} className={`${dialogClass} max-w-[620px]`}><div className={tw('qr-dialog-head')}><h2>{title}</h2><button type="button" className={tw('icon-button')} aria-label="Close" onClick={onClose}><X size={18} /></button></div><div className={tw('qr-dialog-body')}>{children}</div></dialog>
+  return <dialog {...modal} aria-label={title} className={`${dialogClass} max-w-[680px] !p-0`}>
+    <header className="flex items-start justify-between gap-4 border-b border-line-soft bg-surface-soft px-5 py-5 sm:px-7 sm:py-6"><div><p className="m-0 text-[11px] font-bold uppercase tracking-[.14em] text-accent">Electrical Head / STD</p><h2 className="mt-1.5 text-xl font-bold tracking-tight sm:text-2xl">{title}</h2>{description && <p className="mt-2 max-w-prose text-sm leading-relaxed text-muted">{description}</p>}</div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></header>
+    <div className="grid gap-5 px-5 py-6 sm:px-7 sm:py-7 [&>div:last-child]:border-t [&>div:last-child]:border-line-soft [&>div:last-child]:pt-5">{children}</div>
+  </dialog>
 }
 
 function AddStdPart({ code, busy, onClose, onCreated, onAction }: { code: string; busy: boolean; onClose: () => void; onCreated: (description: string) => void; onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean> }) {
@@ -249,7 +264,7 @@ function AddStdPart({ code, busy, onClose, onCreated, onAction }: { code: string
     const okay = await onAction(() => stdAction(`orders/${code}/lines`, 'POST', { ...values, reqQtyPerMachine: Number(values.reqQtyPerMachine), inStock: Number(values.inStock) }), 'STD part added.')
     if (okay) { onCreated(values.description); onClose() }
   }
-  return <StdDialog title="Add STD part" onClose={onClose} busy={busy}><div className="grid gap-3 sm:grid-cols-2">{(['assemblyName', 'category', 'description', 'modelNo', 'make', 'reqQtyPerMachine', 'inStock'] as const).map((key) => <label key={key} className="grid gap-1 text-xs font-semibold text-muted">{({ assemblyName: 'Assembly name', category: 'Category', description: 'Description', modelNo: 'Model no.', make: 'Make', reqQtyPerMachine: 'REQ QTY/MC', inStock: 'IN STOCK' })[key]}{key === 'category' ? <select className={fieldClass} value={values[key]} onChange={(event) => set(key, event.target.value)}><option>MECH</option><option>ELEC</option><option>PNEU</option></select> : <input className={fieldClass} type={key === 'reqQtyPerMachine' || key === 'inStock' ? 'number' : 'text'} value={values[key]} onChange={(event) => set(key, event.target.value)} />}</label>)}</div><PersistentMessage scope={`std-add-${code}-error`} text={error} onDismiss={() => setError('')} className="mt-3 text-sm text-danger-ink" /><div className="mt-4 flex justify-end gap-2"><button type="button" className={tw('button button-secondary')} onClick={onClose}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => void submit()}>Add part</button></div></StdDialog>
+  return <StdDialog title="Add STD part" description="Create a new standard part on this machine order." onClose={onClose} busy={busy}><div className="grid gap-4 sm:grid-cols-2">{(['assemblyName', 'category', 'description', 'modelNo', 'make', 'reqQtyPerMachine', 'inStock'] as const).map((key) => <label key={key} className="grid gap-1.5 text-xs font-bold text-ink-soft">{({ assemblyName: 'Assembly name', category: 'Category', description: 'Description', modelNo: 'Model no.', make: 'Make', reqQtyPerMachine: 'REQ QTY/MC', inStock: 'IN STOCK' })[key]}{key === 'category' ? <select className={fieldClass} value={values[key]} onChange={(event) => set(key, event.target.value)}><option>MECH</option><option>ELEC</option><option>PNEU</option></select> : <input className={fieldClass} type={key === 'reqQtyPerMachine' || key === 'inStock' ? 'number' : 'text'} value={values[key]} onChange={(event) => set(key, event.target.value)} />}</label>)}</div><PersistentMessage scope={`std-add-${code}-error`} text={error} onDismiss={() => setError('')} className="text-sm text-danger-ink" /><div className="flex justify-end gap-2 border-t border-line-soft pt-5"><button type="button" className={tw('button button-secondary')} onClick={onClose}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => void submit()}>Add part</button></div></StdDialog>
 }
 
 function EditStdPart({ code, line, busy, onClose, onAction }: { code: string; line: StdLine; busy: boolean; onClose: () => void; onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean> }) {
@@ -264,7 +279,7 @@ function EditStdPart({ code, line, busy, onClose, onAction }: { code: string; li
     const okay = await onAction(() => stdAction(`orders/${code}/lines/batch`, 'POST', { rows: [{ id: line.id, revision: line.revision, changes }], reason }), 'STD part updated.')
     if (okay) onClose()
   }
-  return <StdDialog title={`Edit ${line.part.partNo}`} onClose={onClose} busy={busy}><p className="mb-3 text-xs text-muted">Assembly and part number stay fixed. Catalogue details are shared by orders of this model.</p><div className="grid gap-3 sm:grid-cols-2">{(['category', 'description', 'modelNo', 'make', 'reqQtyPerMachine', 'inStock'] as const).map((key) => <label key={key} className="grid gap-1 text-xs font-semibold text-muted">{({ category: 'Category', description: 'Description', modelNo: 'Model no.', make: 'Make', reqQtyPerMachine: 'REQ QTY/MC', inStock: 'IN STOCK' })[key]}{key === 'category' ? <select className={fieldClass} value={values[key]} onChange={(event) => set(key, event.target.value)}><option>MECH</option><option>ELEC</option><option>PNEU</option></select> : <input className={fieldClass} type={key === 'reqQtyPerMachine' || key === 'inStock' ? 'number' : 'text'} value={values[key]} onChange={(event) => set(key, event.target.value)} />}</label>)}</div><label className="mt-3 grid gap-1 text-xs font-semibold text-muted">Reason for correction (optional for stock only)<input className={fieldClass} value={reason} onChange={(event) => setReason(event.target.value)} /></label><PersistentMessage scope={`std-edit-${line.id}-error`} text={error} onDismiss={() => setError('')} className="mt-3 text-sm text-danger-ink" /><div className="mt-4 flex justify-end gap-2"><button type="button" className={tw('button button-secondary')} onClick={onClose}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => void submit()}>Save part</button></div></StdDialog>
+  return <StdDialog title={`Edit ${line.part.partNo}`} description="Assembly and part number stay fixed. Catalogue details are shared by orders of this model." onClose={onClose} busy={busy}><div className="grid gap-4 sm:grid-cols-2">{(['category', 'description', 'modelNo', 'make', 'reqQtyPerMachine', 'inStock'] as const).map((key) => <label key={key} className="grid gap-1.5 text-xs font-bold text-ink-soft">{({ category: 'Category', description: 'Description', modelNo: 'Model no.', make: 'Make', reqQtyPerMachine: 'REQ QTY/MC', inStock: 'IN STOCK' })[key]}{key === 'category' ? <select className={fieldClass} value={values[key]} onChange={(event) => set(key, event.target.value)}><option>MECH</option><option>ELEC</option><option>PNEU</option></select> : <input className={fieldClass} type={key === 'reqQtyPerMachine' || key === 'inStock' ? 'number' : 'text'} value={values[key]} onChange={(event) => set(key, event.target.value)} />}</label>)}</div><label className="grid gap-1.5 text-xs font-bold text-ink-soft">Reason for correction <span className="font-normal text-muted">(optional for stock only)</span><input className={fieldClass} value={reason} onChange={(event) => setReason(event.target.value)} /></label><PersistentMessage scope={`std-edit-${line.id}-error`} text={error} onDismiss={() => setError('')} className="text-sm text-danger-ink" /><div className="flex justify-end gap-2 border-t border-line-soft pt-5"><button type="button" className={tw('button button-secondary')} onClick={onClose}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => void submit()}>Save part</button></div></StdDialog>
 }
 
 function DeleteStdPart({ line, busy, onClose, onAction }: { line: StdLine; busy: boolean; onClose: () => void; onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean> }) {

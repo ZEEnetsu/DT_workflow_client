@@ -5,14 +5,14 @@ import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { SearchBox, StatCard, StatusBadge } from '../../shared/components/ui'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
-import { sendStdMail, stdAction, type StdLine, type StdView } from './std-api'
+import { stdAction, type StdLine } from './std-api'
 import { StdDelayBadge } from './StdDelayBadge'
-import { stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
+import { stdDelay, stdDueDay, stdStatus } from './std-flow'
 import { useStdOrder } from './StdOrderScope'
-import { StdIdentityCells, StdIdentityHead, type PurchaseProps, type PurchaseAction } from './StdPurchase'
-import { dueDayIssue, moneyIssue } from '../../domain/input-rules'
+import { StdIdentityCells, StdIdentityHead, type PurchaseProps } from './StdPurchase'
+import { moneyIssue } from '../../domain/input-rules'
+import { StdDirectDialog } from './StdDirectDialog'
 
 const canDirect = (line: StdLine) => line.orderQty > 0 && !!line.approvedAt && !line.cancelledAt && !line.poSentAt && !line.chosenVendorCode
 const ready = (line: StdLine) => {
@@ -62,47 +62,4 @@ export function StdOrders({ data, busy, act, mail }: PurchaseProps) {
     </section>
     {direct && <StdDirectDialog lines={direct} data={data} act={act} onClose={() => { setDirect(null); setSelected([]) }} />}
   </>
-}
-
-function StdDirectDialog({ lines, data, act, onClose }: { lines: StdLine[]; data: StdView; act: PurchaseAction; onClose: () => void }) {
-  const { code } = useStdOrder()
-  const [vendorCode, setVendorCode] = useState('')
-  const [deliveryDate, setDeliveryDate] = useState('')
-  const [prices, setPrices] = useState<Record<string, string>>({})
-  const [confirming, setConfirming] = useState(false)
-  const [savedRows, setSavedRows] = useState<{ id: string; revision: number }[] | null>(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const modal = useModal(onClose, busy)
-  const today = stdDay(new Date().toISOString())!
-  const valid = !!vendorCode && !!deliveryDate && !dueDayIssue(deliveryDate) && lines.every((line) => !prices[line.id] || !moneyIssue(prices[line.id], { label: 'Unit price' }))
-  const send = async (rows: { id: string; revision: number }[]) => {
-    await act(async () => {
-      const result = await sendStdMail(code, 'ORDER', rows)
-      const failed = result.results.filter((item) => item.status !== 'sent')
-      if (failed.length) throw new Error(failed.map((item) => `${item.vendorCode}: ${item.error ?? item.status}`).join(' · '))
-    }, 'Direct purchase order sent.')
-    onClose()
-  }
-  const submit = async () => {
-    if (!valid && !savedRows) return
-    setBusy(true); setError('')
-    try {
-      let rows = savedRows
-      if (!rows) {
-        const result = await act(() => stdAction(`orders/${encodeURIComponent(code)}/direct-orders`, 'POST', { vendorCode, deliveryDate, requestId: crypto.randomUUID(), rows: lines.map((line) => ({ id: line.id, revision: line.revision, price: prices[line.id] ?? '' })) }), 'Direct order terms saved.')
-        rows = result.rows
-        setSavedRows(rows)
-      }
-      await send(rows!)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not send direct order.') }
-    finally { setBusy(false) }
-  }
-  return <dialog {...modal} aria-label={`Direct order · ${lines.length} parts`} className={`${dialogClass} max-w-[760px]`}><div className="flex items-start justify-between gap-3"><div><span className="text-xs font-bold uppercase text-accent">Without quotation</span><h2 className="text-xl font-bold">Direct order · {lines.length} part{lines.length === 1 ? '' : 's'}</h2></div><button className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Close</button></div>
-    <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-sm">Vendor<select className="rounded border border-line bg-input p-2" value={vendorCode} disabled={busy || !!savedRows} onChange={(event) => { setVendorCode(event.target.value); setConfirming(false) }}><option value="">Choose vendor</option>{data.vendors.map((vendor) => <option key={vendor.code} value={vendor.code}>{vendor.name}</option>)}</select></label><label className="grid gap-1 text-sm">Delivery date<input className="rounded border border-line bg-input p-2" type="date" min={today} value={deliveryDate} disabled={busy || !!savedRows} onChange={(event) => { setDeliveryDate(event.target.value); setConfirming(false) }} /></label></div>
-    <div className="mt-4 max-h-72 overflow-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Part no.</th><th className="text-left">Description</th><th>Qty</th><th className="text-left">Unit price ₹ (optional)</th></tr></thead><tbody>{lines.map((line) => <tr key={line.id} className="border-t border-line"><td>{line.part.partNo}</td><td>{line.part.description}</td><td>{line.orderQty}</td><td><input aria-label={`Unit price for ${line.part.partNo}`} className="w-32 rounded border border-line bg-input p-1" inputMode="decimal" value={prices[line.id] ?? ''} disabled={busy || !!savedRows} onChange={(event) => { setPrices((before) => ({ ...before, [line.id]: event.target.value })); setConfirming(false) }} /></td></tr>)}</tbody></table></div>
-    {confirming && <p className="mt-4 rounded-lg bg-warning-soft p-3 text-sm">One combined PO will go to the selected vendor. Blank prices produce a quantities-only PO. Sending locks the vendor and terms until Director cancellation.</p>}
-    {error && <p role="alert" className="mt-3 text-sm text-danger-ink">{error}{savedRows ? ' The order is saved; retry the email after checking any uncertain dispatch above.' : ''}</p>}
-    <div className="mt-5 flex justify-end gap-2"><button className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Close</button><button className={tw('button button-primary')} disabled={busy || (!savedRows && !valid)} onClick={() => { if (!confirming && !savedRows) setConfirming(true); else void submit() }}><Send size={15} /> {savedRows ? 'Retry sending' : confirming ? 'Send PO' : 'Review direct order'}</button></div>
-  </dialog>
 }

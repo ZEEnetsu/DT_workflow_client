@@ -11,6 +11,7 @@ export function StdWorkspace() {
   const { orders, code } = useStdOrder()
   const [data, setData] = useState<StdView | null>(null)
   const [accounts, setAccounts] = useState<{ id: string; name: string; loginId: string }[]>([])
+  const [accountsLoaded, setAccountsLoaded] = useState(false)
   const [preview, setPreview] = useState<StdImportPreview | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -18,7 +19,7 @@ export function StdWorkspace() {
   const load = async (orderCode = code) => { if (orderCode) setData(await getStdOrder(orderCode)) }
 
   useEffect(() => {
-    const refresh = () => void purchaseAccounts().then((result) => setAccounts(result.accounts)).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load Purchase accounts.'))
+    const refresh = () => void purchaseAccounts().then((result) => { setAccounts(result.accounts); setAccountsLoaded(true) }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load Purchase accounts.'))
     refresh()
     window.addEventListener('focus', refresh)
     const timer = window.setInterval(refresh, 30_000)
@@ -53,6 +54,6 @@ export function StdWorkspace() {
       {preview.issues.length ? <><p className="mt-2 text-sm text-danger-ink">Correct these cells in the workbook, then upload it again. Nothing was imported.</p><ul className="mt-3 max-h-72 list-disc overflow-y-auto pl-5 text-sm">{preview.issues.map((issue, index) => <li key={`${issue.row}-${issue.column}-${index}`}>Row {issue.row} · {issue.column}: {issue.message}</li>)}</ul></>
         : <><p className="mt-2 text-sm text-muted">Check generated part numbers and shortages before committing. Later workbook columns are ignored.</p><div className="mt-3 max-h-72 overflow-auto"><table className={tw('data-table')}><thead><tr><th>Row</th><th>Part no.</th><th>Assembly</th><th>Description</th><th>REQ QTY/MC</th><th>IN STOCK</th><th>ORDER QTY</th><th>Action</th></tr></thead><tbody>{preview.rows.map((row) => <tr key={row.row}><td>{row.row}</td><td>{row.partNo}</td><td>{row.assemblyName}</td><td>{row.description}</td><td>{row.reqQtyPerMachine}</td><td>{row.inStock}</td><td>{row.orderQty}</td><td>{row.action}</td></tr>)}</tbody></table></div><button className={`${tw('button button-primary')} mt-4`} disabled={busy || !preview.id} onClick={() => void run(async () => { await commitStdImport(preview.id!); setPreview(null) }, 'STD parts imported. Review and approve each order quantity.')}>Commit import</button></>}
     </section>}
-    {data && <StdSheet data={data} accounts={accounts} onUpload={(file) => void importFile(file)} busy={busy} onAction={run} />}
+    {data && <StdSheet data={data} accounts={accounts} accountsLoaded={accountsLoaded} onUpload={(file) => void importFile(file)} busy={busy} onAction={run} />}
   </>
 }

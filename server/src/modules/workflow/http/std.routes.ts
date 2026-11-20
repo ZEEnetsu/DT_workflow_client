@@ -314,7 +314,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       if (line.poSentAt && users.some((user) => user.id === line.assigneeId && user.status === 'active')) throw new DomainError('conflict', 'A sent PO may be reassigned only if its Purchase account is disabled.')
       const next = { ...line, revision: line.revision + 1, assigneeId: account.id, assigneeName: account.displayName }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
-      return { state: await event(client, changed, auth, line.id, 'Routed to Purchase', 'RESPONSIBLE PERSON', line.assigneeName ?? null, account.displayName), result: { line: next } }
+      return { state: await event(client, changed, auth, line.id, 'Routed to Purchase', 'Purchase Person', line.assigneeName ?? null, account.displayName), result: { line: next } }
     })
   })
   app.put('/std/lines/:id/sourcing', { preHandler: requirePermission('std:purchase') }, async (request) => {

@@ -30,7 +30,7 @@ afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals() })
 it('puts part number first and saves a double-click Purchase assignment in one batch', async () => {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   await act(async () => { await Promise.resolve() })
-  expect([...document.querySelectorAll('thead th')].slice(0, 7).map((item) => item.textContent)).toEqual(['Part no.', 'Model no.', 'Description', 'Assembly name', 'Category', 'Make', 'RESPONSIBLE PERSON'])
+  expect([...document.querySelectorAll('thead th')].slice(0, 7).map((item) => item.textContent)).toEqual(['Part no.', 'Model no.', 'Description', 'Assembly name', 'Category', 'Make', 'Purchase Person'])
   expect(document.querySelector('tbody tr:nth-child(2) td:nth-child(5) .bg-accent-soft')?.textContent).toBe('ELEC')
   const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[6]
   await act(async () => cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
@@ -41,6 +41,24 @@ it('puts part number first and saves a double-click Purchase assignment in one b
   await act(async () => [...document.querySelectorAll('button')].find((item) => item.textContent === 'Save changes')!.click())
   const saved = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/lines/batch'))!
   expect(JSON.parse(saved[1].body)).toMatchObject({ rows: [{ id: 'line-1', revision: 2, changes: { purchaseUserId: 'buyer-1' } }] })
+})
+
+it('explains why Purchase assignment is unavailable before quantity approval', async () => {
+  const unapproved: StdView = { ...data, lines: [{ ...data.lines[0], approvedAt: undefined, approvedBy: undefined }] }
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={unapproved} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[6]
+  expect(cell.title).toContain('Approve the calculated order quantity')
+  await act(async () => cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  expect(document.querySelector('[role="option"]')).toBeNull()
+})
+
+it('explains when no active Purchase account can be selected', async () => {
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  expect(document.querySelector('[role="status"]')?.textContent).toContain('No active Purchase account')
+  const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[6]
+  expect(cell.title).toContain('No active Purchase account')
+  await act(async () => cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  expect(document.querySelector('[role="option"]')).toBeNull()
 })
 
 it('blocks and dims edit and delete after a purchase order is sent', async () => {
@@ -81,6 +99,28 @@ it('uses a distinct theme chip for each STD category', async () => {
     ['PNEU', expect.stringContaining('bg-purple-soft')],
     ['MECH', expect.stringContaining('bg-warning-soft')],
   ])
+})
+
+it('filters unreceived and partially received parts without hiding Pending orders', async () => {
+  const part = (id: number, changes: Partial<StdView['lines'][number]>) => ({
+    ...data.lines[0], ...changes, id: `line-${id}`,
+    part: { ...data.lines[0].part, id: `catalog-${id}`, partNo: `5069-001-00${id}` },
+  })
+  const lines = [
+    part(1, { approvedAt: undefined, poSentAt: undefined, receivedQty: 0 }),
+    part(2, { poSentAt: '2026-11-18T10:00:00Z', receivedQty: 2 }),
+    part(3, { poSentAt: '2026-11-18T10:00:00Z', receivedQty: 5 }),
+    part(4, { orderQty: 0, receivedQty: 0 }),
+  ]
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  await act(async () => [...document.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Filters'))!.click())
+  const status = document.querySelector('section[aria-label="Status"]')!
+  const option = (label: string) => [...status.querySelectorAll('button')].find((button) => button.querySelector('span')?.textContent === label) as HTMLButtonElement
+  expect(option('Pending orders')).toBeTruthy()
+  expect(option('Not received').textContent).toContain('2')
+  await act(async () => option('Not received').click())
+  expect([...document.querySelectorAll('tbody tr')].filter((row) => row.querySelectorAll('td').length > 1).map((row) => row.querySelector('td')?.textContent)).toEqual(['5069-001-001', '5069-001-002'])
+  expect(document.querySelector('section[aria-label="STD main sheet"]')?.textContent).toContain('Status: Not received')
 })
 
 it('leaves middle-click auto-scroll available and Escape clears cell selection without losing drafts', async () => {

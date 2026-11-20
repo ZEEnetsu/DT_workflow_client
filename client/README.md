@@ -11,7 +11,7 @@ pnpm install
 pnpm dev
 ```
 
-Vite proxies `/api` to the local API. Sign in with one of the seeded login IDs (`designer`, `ppc`, `developer`, `director`, `mechanist`, `quality`, `assembly`, `electrical`) and the shared **demo/staging** password configured on the server. The session uses a server-managed, HttpOnly cookie. Only the selected machine and light/dark preference remain in browser storage, plus the device key in IndexedDB (`dt.device.v1`; its private half can't be read by script).
+Vite proxies `/api` to the local API. Sign in with one of the seeded login IDs (`designer`, `ppc`, `developer`, `director`, `mechanist`, `quality`, `assembly`, `electrical`, `purchase`) and the shared **demo/staging** password configured on the server. The session uses a server-managed, HttpOnly cookie. Only the selected machine and light/dark preference remain in browser storage, plus the device key in IndexedDB (`dt.device.v1`; its private half can't be read by script).
 
 Designer can download separate MFG and STD templates, upload a matching `.xlsx` or `.xls` workbook, review row errors and changes, and commit it with a reason. PDF and STEP attachments are uploaded per MFG part. PPC sees MFG parts only after a drawing is attached and can route them for in-house work or vendor quotations and orders. These screens read and write through the API, where role permissions, revisions, field ownership, and audit history are checked.
 
