@@ -23,7 +23,7 @@ export const notificationRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
   // their order (and the tag) stable from one poll to the next.
   app.get('/', async (request, reply) => {
     const auth = requireAuth(request)
-    const roles = notifyRolesOf(auth.roles)
+    const roles = notifyRolesOf(auth.activeRole ? [auth.activeRole] : auth.roles)
     let list: { unread: number; items: unknown[] } = { unread: 0, items: [] }
     if (roles.length) {
       const { rows } = await pool.query<Row>(`select n.id, n.role, n.kind, n.type, n.severity, n.title, n.body, n.link, n.machine_code, n.created_at, (r.user_id is not null) as read
@@ -44,14 +44,14 @@ export const notificationRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
     const parsed = readPayload.safeParse(request.body)
     if (!parsed.success) throw new DomainError('invalid', 'Choose up to 200 notifications.')
     await pool.query(`insert into notification_reads(notification_id, user_id, read_at) select n.id, $1, now() from notifications n
-      where n.id = any($3::uuid[]) and ${VISIBLE} on conflict do nothing`, [auth.userId, notifyRolesOf(auth.roles), parsed.data.ids])
+      where n.id = any($3::uuid[]) and ${VISIBLE} on conflict do nothing`, [auth.userId, notifyRolesOf(auth.activeRole ? [auth.activeRole] : auth.roles), parsed.data.ids])
     return { ok: true }
   })
 
   app.post('/read-all', async (request) => {
     const auth = requireAuth(request)
     await pool.query(`insert into notification_reads(notification_id, user_id, read_at) select n.id, $1, now() from notifications n
-      where ${VISIBLE} on conflict do nothing`, [auth.userId, notifyRolesOf(auth.roles)])
+      where ${VISIBLE} on conflict do nothing`, [auth.userId, notifyRolesOf(auth.activeRole ? [auth.activeRole] : auth.roles)])
     return { ok: true }
   })
 }

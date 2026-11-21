@@ -50,6 +50,13 @@
       "when": 1794820000000,
       "tag": "0006_std_purchase_role",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795161600000,
+      "tag": "0007_director_role_switch",
+      "breakpoints": true
     }
   ]
 }

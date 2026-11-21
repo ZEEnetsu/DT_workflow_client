@@ -4,7 +4,8 @@ import { Award, PackageCheck, Truck } from 'lucide-react'
 import { PageHeading } from '../../shared/components/ui'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { tw } from '../../shared/styles/classes'
-import { getStdOrder, sendStdMail, stdAction, type StdLine, type StdView } from './std-api'
+import { mailNotice, useMailStatus } from '../../lib/api'
+import { getStdOrder, sendStdMail, stdAction, stdReviewMailbox, type StdLine, type StdView } from './std-api'
 import { useStdOrder } from './StdOrderScope'
 import { StdQuotation } from './StdQuotation'
 import { StdOrders } from './StdOrders'
@@ -21,6 +22,7 @@ const pages = [{ key: 'quotations', icon: Award }, { key: 'orders', icon: Truck 
 
 export function StdPurchase({ page }: { page: PurchasePage }) {
   const { code, orders } = useStdOrder()
+  const sender = useMailStatus('/api/std/mail/status')
   const [data, setData] = useState<StdView | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -48,6 +50,8 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
   return <>
     <PageHeading eyebrow="PURCHASE / STD" title={titles[page]} />
     <nav className="mb-4 flex flex-wrap gap-2" aria-label="STD Purchase sheets">{pages.map(({ key, icon: Icon }) => <Link key={key} to={`/purchase/${key}`} aria-current={page === key ? 'page' : undefined} className={tw(`button ${page === key ? 'button-primary' : 'button-secondary'}`)}><Icon size={16} />{titles[key]}</Link>)}</nav>
+    {sender.state === 'ready' && <p className="mb-3 break-words text-sm text-muted">Purchase sender: <strong className="text-ink">{sender.account ?? sender.fromAddress ?? 'Purchase preview mailbox'}</strong> · {sender.mode}</p>}
+    {mailNotice(sender) && <p role="status" className={`${tw('mail-banner')} mb-4 text-sm`}>{mailNotice(sender)?.text}</p>}
     <PersistentMessage scope={`std-purchase-${code}-error`} text={error} onDismiss={() => setError('')} className={`${tw('mail-banner')} mb-4 text-danger-ink`} />
     <PersistentMessage scope={`std-purchase-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className={`${tw('mail-banner')} mb-4`} />
     {!orders.length && <section className={`${tw('surface')} mb-5 p-6 text-sm text-muted`}>No STD parts have been assigned to this account yet.</section>}
@@ -64,8 +68,8 @@ function StdDispatchReview({ data, busy, act, mail }: PurchaseProps) {
   return <section className={`${tw('surface')} mb-4 p-4`} aria-label="STD vendor email review"><h2 className="text-sm font-bold">Vendor emails needing attention</h2><div className="mt-2 space-y-2">{current.map((dispatch) => {
     const ids = dispatch.lineIds?.length ? dispatch.lineIds : [dispatch.lineId]
     const lines = ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line)
-    return <div key={dispatch.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3 text-sm"><span>{dispatch.kind === 'ORDER' ? 'PO' : 'RFQ'} · {dispatch.vendorCode} · {lines.length} part{lines.length === 1 ? '' : 's'} · {dispatch.status === 'failed' ? 'Not sent' : 'Check mailbox'}</span><div className="flex gap-2">{dispatch.status === 'failed' ? <button className={tw('button button-secondary')} disabled={busy || !lines.length} onClick={() => void mail(dispatch.kind === 'ORDER' ? 'ORDER' : 'RFQ', lines).catch(() => undefined)}>Retry email</button> : <><button className={tw('button button-secondary')} disabled={busy} onClick={() => void act(() => stdAction(`dispatches/${dispatch.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'not-sent' }), 'Email marked not sent.').catch(() => undefined)}>Not sent</button><button className={tw('button button-primary')} disabled={busy} onClick={() => void act(() => stdAction(`dispatches/${dispatch.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'sent' }), 'Email confirmed sent.').catch(() => undefined)}>Sent</button></>}</div></div>
-  })}</div><p className="mt-2 text-xs text-muted">Check the sending mailbox before choosing Sent or Not sent for an uncertain email.</p></section>
+    return <div key={dispatch.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3 text-sm"><span>{dispatch.kind === 'ORDER' ? 'PO' : 'RFQ'} · {dispatch.vendorCode} · {lines.length} part{lines.length === 1 ? '' : 's'} · {dispatch.status === 'failed' ? 'Not sent' : `Check ${stdReviewMailbox(dispatch)}`}</span><div className="flex gap-2">{dispatch.status === 'failed' ? <button className={tw('button button-secondary')} disabled={busy || !lines.length} onClick={() => void mail(dispatch.kind === 'ORDER' ? 'ORDER' : 'RFQ', lines).catch(() => undefined)}>Retry email</button> : <><button className={tw('button button-secondary')} disabled={busy} onClick={() => void act(() => stdAction(`dispatches/${dispatch.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'not-sent' }), 'Email marked not sent.').catch(() => undefined)}>Not sent</button><button className={tw('button button-primary')} disabled={busy} onClick={() => void act(() => stdAction(`dispatches/${dispatch.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'sent' }), 'Email confirmed sent.').catch(() => undefined)}>Sent</button></>}</div></div>
+  })}</div><p className="mt-2 text-xs text-muted">Check the mailbox named on each uncertain email before choosing Sent or Not sent.</p></section>
 }
 
 export function StdIdentityHead({ first }: { first?: ReactNode }) {

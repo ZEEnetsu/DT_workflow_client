@@ -10,7 +10,10 @@ export interface StdLine {
   part: StdPart
 }
 export interface StdOrder { code: string; name: string; status: string; machineCount: number; serials?: number[]; imported?: boolean }
-export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: string; name: string; email: string }[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; status: string; error?: string; poNumber?: string }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
+export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: string; name: string; email: string }[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; status: string; error?: string; poNumber?: string; senderMailbox?: string }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
+
+/** Old STD dispatches predate the Purchase mailbox; their uncertain sends belong to PPC. */
+export const stdReviewMailbox = (dispatch: StdView['dispatches'][number]) => dispatch.senderMailbox ?? 'the previous PPC mailbox'
 export interface StdImportPreview { id: string | null; issues: { row: number; column: string; message: string }[]; rows: { row: number; partNo: string; assemblyName: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update' }[] }
 
 async function checked(response: Response) {

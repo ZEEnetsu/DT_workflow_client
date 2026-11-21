@@ -2,11 +2,13 @@ import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState } from 'react'
 import { PageHeading } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
-import { cancellableStd, showDateTime, stdAction } from './std-api'
+import { mailNotice, useMailStatus } from '../../lib/api'
+import { cancellableStd, showDateTime, stdAction, stdReviewMailbox } from './std-api'
 
 type Line = Awaited<ReturnType<typeof cancellableStd>>['lines'][number]
 
 export function StdCancellation() {
+  const sender = useMailStatus('/api/std/mail/status')
   const [lines, setLines] = useState<Line[]>([])
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
@@ -22,6 +24,8 @@ export function StdCancellation() {
   }
   return <>
     <PageHeading eyebrow="DIRECTOR / STD" title="Cancel STD purchase orders" />
+    {sender.state === 'ready' && <p className="mb-3 break-words text-sm text-muted">Purchase sender: <strong className="text-ink">{sender.account ?? sender.fromAddress ?? 'Purchase preview mailbox'}</strong> · {sender.mode}</p>}
+    {mailNotice(sender) && <p role="status" className={`${tw('mail-banner')} mb-4 text-sm`}>{mailNotice(sender)?.text}</p>}
     <PersistentMessage scope="std-cancellation-error" text={error} onDismiss={() => setError('')} className="mb-4 text-danger-ink" />
     <PersistentMessage scope="std-cancellation-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4" />
     <p className="mb-4 text-sm text-muted">Only sent orders without receipts can be cancelled. Electrical Head can then correct stock and approve the new shortage.</p>
@@ -32,7 +36,20 @@ export function StdCancellation() {
         return <div key={line.id} className="rounded-lg border border-line p-4">
           <h2 className="font-bold">{line.part.partNo} · {line.part.description}</h2>
           <p className="text-sm text-muted">{line.orderCode} · {line.poNumber} · {line.orderQty} parts · sent {showDateTime(line.poSentAt)}</p>
-          {pending ? <div className="mt-3"><p className="text-sm text-danger-ink">Cancellation email delivery is uncertain. Check the sending mailbox before choosing its outcome.</p><div className="mt-2 flex flex-wrap gap-2"><button className={tw('button button-secondary')} disabled={busy} onClick={() => void run(() => stdAction(`dispatches/${pending.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'not-sent' }), 'Marked email not sent. You may retry cancellation.')}>Not sent</button><button className={tw('button button-primary')} disabled={busy} onClick={() => void run(() => stdAction(`dispatches/${pending.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'sent' }), 'Cancellation confirmed sent.')}>Sent</button></div></div> : <div className="mt-3 flex flex-wrap items-end gap-2"><label className="grid min-w-64 flex-1 gap-1 text-xs text-muted">Reason<input className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" value={reasons[line.id] ?? ''} onChange={(event) => setReasons({ ...reasons, [line.id]: event.target.value })} /></label><button className={tw('button button-primary')} disabled={busy || !(reasons[line.id] ?? '').trim()} onClick={() => void run(() => stdAction(`lines/${line.id}/cancel`, 'POST', { revision: line.revision, reason: reasons[line.id], requestId: crypto.randomUUID() }), 'Cancellation sent to vendor.')}>Cancel PO</button></div>}
+          {pending ? (
+            <div className="mt-3">
+              <p className="break-words text-sm text-danger-ink">Cancellation email delivery is uncertain. Check {stdReviewMailbox(pending)} before choosing its outcome.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button className={tw('button button-secondary')} disabled={busy} onClick={() => void run(() => stdAction(`dispatches/${pending.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'not-sent' }), 'Marked email not sent. You may retry cancellation.')}>Not sent</button>
+                <button className={tw('button button-primary')} disabled={busy} onClick={() => void run(() => stdAction(`dispatches/${pending.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'sent' }), 'Cancellation confirmed sent.')}>Sent</button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+              <label className="grid min-w-64 flex-1 gap-1 text-xs text-muted">Reason<input className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" value={reasons[line.id] ?? ''} onChange={(event) => setReasons({ ...reasons, [line.id]: event.target.value })} /></label>
+              <button className={tw('button button-primary')} disabled={busy || !(reasons[line.id] ?? '').trim()} onClick={() => void run(() => stdAction(`lines/${line.id}/cancel`, 'POST', { revision: line.revision, reason: reasons[line.id], requestId: crypto.randomUUID() }), 'Cancellation sent to vendor.')}>Cancel PO</button>
+            </div>
+          )}
         </div>
       })}</div>
     </section>

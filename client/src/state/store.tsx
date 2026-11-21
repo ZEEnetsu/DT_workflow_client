@@ -131,6 +131,8 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
 
   useEffect(() => {
     if (auth.status !== 'signed-in') { setReady(false); setLoadError(null); setDrafts(emptyDrafts()); setNotice(null); setSending({}); setBatchResult(null); batchRequests.current.clear(); if (!initialState) setState(emptyWorkspace()); return }
+    setDrafts(emptyDrafts())
+    setReady(false)
     if (!auth.has('parts:read')) { if (!initialState) setState(emptyWorkspace()); setReady(true); return }
     let live = true
     workflowState().then((remote) => {
@@ -140,7 +142,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       setReady(true)
     }).catch((error) => { if (live) { setLoadError(error instanceof Error ? error.message : 'Could not load the workspace.'); setReady(false) } })
     return () => { live = false }
-  }, [auth.status, auth.profile?.user.id])
+  }, [auth.status, auth.profile?.user.id, auth.profile?.activeRole])
 
   // Other people's saves (a Designer import, a PPC update) appear when this window regains focus and every
   // 30 seconds. A window with unsaved sheet edits or an email in flight keeps its data until that finishes.
@@ -434,3 +436,4 @@ export function useDemo() {
   if (!context) throw new Error('DemoProvider is missing.')
   return context
 }
+export function useOptionalDemo() { return useContext(DemoContext) }

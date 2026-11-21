@@ -108,6 +108,7 @@ export const sessions = pgTable('sessions', {
   deviceId: uuid('device_id').references(() => devices.id, { onDelete: 'set null' }),
   deviceProvedAt: at('device_proved_at'),
   restricted: boolean('restricted').notNull().default(false),
+  activeRole: roleEnum('active_role'),
 }, (table) => [
   index('sessions_user_id_idx').on(table.userId),
   index('sessions_expires_at_idx').on(table.expiresAt),

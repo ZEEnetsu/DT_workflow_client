@@ -19,6 +19,7 @@ export const IDENTITY_EVENT_TYPES = [
   'WouldBlock',
   'AccountLocked',
   'LoggedOut',
+  'RoleSwitched',
   /** A session ended by the device lock, an account rule or a Developer. */
   'SessionEnded',
   'DeviceRequested',

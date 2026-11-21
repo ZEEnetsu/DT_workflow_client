@@ -42,6 +42,8 @@ export interface AuthContext {
   /** Reminder digest address; absent on contexts built outside a session. */
   email?: string | null
   roles: Role[]
+  /** Effective workspace; the authenticated identity in userId/displayName never changes. */
+  activeRole?: Role | null
   permissions: Permission[]
   sessionId: string
   /** The device this session signed in on. */
@@ -211,7 +213,7 @@ export class IdentityService {
     const session: Session = {
       id: hashToken(token), userId: user.id, createdAt: now, lastUsedAt: now,
       expiresAt: addHours(now, this.deps.sessionTtlHours), ip: request.ip ?? null, userAgent: request.userAgent ?? null,
-      deviceId: device?.id ?? null, deviceProvedAt: proof ? now : null, restricted: user.mustChangePassword,
+      deviceId: device?.id ?? null, deviceProvedAt: proof ? now : null, restricted: user.mustChangePassword, activeRole: null,
     }
     await this.deps.sessions.create(session)
     return { token, expiresAt: session.expiresAt, auth: this.contextFor(user, session) }
@@ -280,13 +282,27 @@ export class IdentityService {
 
   /** The signed-in user's profile, permissions and the dashboards they can open. */
   profile(auth: AuthContext) {
+    const workspaceRoles = auth.roles.includes('director') ? [auth.activeRole ?? 'director'] : auth.roles
     return {
       user: { id: auth.userId, loginId: auth.loginId, displayName: auth.displayName, email: auth.email ?? null, roles: auth.roles },
       permissions: auth.restricted ? [] : auth.permissions,
-      workspaces: auth.restricted ? [] : workspacesFor(auth.roles),
-      comingSoon: comingSoonFor(auth.roles),
+      workspaces: auth.restricted ? [] : workspacesFor(workspaceRoles),
+      comingSoon: comingSoonFor(workspaceRoles),
+      activeRole: auth.roles.includes('director') ? auth.activeRole ?? 'director' : null,
       mustChangePassword: !!auth.restricted,
     }
+  }
+
+  async switchRole(auth: AuthContext, role: Role, request: RequestInfo = {}) {
+    if (auth.restricted) throw new DomainError('password_change_required', 'Choose a new password first.')
+    if (!auth.roles.includes('director')) throw new DomainError('forbidden', 'Only a Director can switch roles.')
+    if (role === 'developer' || !ROLES.includes(role)) throw new DomainError('invalid', 'Choose a business role.')
+    const user = await this.requireUser(auth.userId)
+    if (!user.hasRole('director')) throw new DomainError('forbidden', 'Director access was removed.')
+    const from = auth.activeRole ?? 'director'
+    await this.deps.sessions.update(auth.sessionId, { activeRole: role === 'director' ? null : role })
+    if (from !== role) await this.deps.events.record([{ type: 'RoleSwitched', userId: user.id, loginId: user.loginId, at: this.deps.clock.now(), deviceId: auth.deviceId, detail: { from, to: role } }], request)
+    return this.profile(this.contextFor(user, { id: auth.sessionId, deviceId: auth.deviceId ?? null, restricted: false, activeRole: role === 'director' ? null : role }))
   }
 
   /** Changes your own password and signs out your other sessions. A forced change also lifts the session's restriction. */
@@ -315,7 +331,7 @@ export class IdentityService {
     user.setEmail(email, this.deps.clock.now())
     await this.persist(user, request)
     const session = await this.deps.sessions.find(auth.sessionId)
-    return this.profile(this.contextFor(user, session ?? { id: auth.sessionId, deviceId: auth.deviceId ?? null, restricted: !!auth.restricted }))
+    return this.profile(this.contextFor(user, session ?? { id: auth.sessionId, deviceId: auth.deviceId ?? null, restricted: !!auth.restricted, activeRole: auth.activeRole }))
   }
 
   // ---- Accounts (Developer panel and command line) ----
@@ -446,10 +462,11 @@ export class IdentityService {
     return { ...request, actorId: source.actor?.userId ?? null, deviceId: source.actor?.deviceId ?? null }
   }
 
-  private contextFor(user: User, session: Pick<Session, 'id' | 'deviceId' | 'restricted'>): AuthContext {
+  private contextFor(user: User, session: Pick<Session, 'id' | 'deviceId' | 'restricted' | 'activeRole'>): AuthContext {
     const roles = [...user.roles]
+    const activeRole = roles.includes('director') && session.activeRole && session.activeRole !== 'developer' ? session.activeRole : null
     return {
-      userId: user.id, loginId: user.loginId, displayName: user.displayName, email: user.email, roles, permissions: permissionsFor(roles),
+      userId: user.id, loginId: user.loginId, displayName: user.displayName, email: user.email, roles, activeRole, permissions: permissionsFor(roles.includes('director') ? [activeRole ?? 'director'] : roles),
       sessionId: session.id, deviceId: session.deviceId, restricted: session.restricted,
     }
   }

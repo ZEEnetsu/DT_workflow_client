@@ -110,6 +110,8 @@ export interface StdDispatch {
   lineIds?: string[]; requestId?: string
   status: 'sending' | 'sent' | 'failed' | 'uncertain' | 'superseded'; signature: string
   to: string; poNumber?: string; sentAt?: string; error?: string
+  /** Sending account for mailbox review. Absent on dispatches made before the Purchase cutover. */
+  senderMailbox?: string
 }
 /** One machine order's independently approved stock and purchasing record. */
 export interface StdOrderLine {

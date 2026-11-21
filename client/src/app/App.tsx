@@ -9,6 +9,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
 } from "react-router";
 import {
   BadgeCheck,
@@ -133,7 +134,7 @@ function SessionApp() {
   if (status === 'loading') return <main className="grid min-h-dvh place-items-center bg-page text-ink" role="status">Checking session…</main>;
   if (status === 'signed-out') return <Routes><Route path="/login" element={<DeviceGate />} /><Route path="*" element={<Navigate to={signOutIntent === 'switch' ? '/login?switch=1' : signOutIntent === 'logout' ? '/login?signed-out=1' : '/login'} replace />} /></Routes>;
   if (profile?.mustChangePassword) return <ChangePasswordScreen />;
-  return <StdOrderProvider><WorkspaceApp /></StdOrderProvider>;
+  return <StdOrderProvider key={profile?.activeRole ?? profile?.user.id}><WorkspaceApp /></StdOrderProvider>;
 }
 
 /**
@@ -159,7 +160,7 @@ function WorkspaceApp() {
   const canDesigner = has('parts.design:write');
   const canPpc = has('parts.planning:write');
   const canStd = has('std:read');
-  const initialPath = profile?.workspaces[0]?.path ?? `/${profile?.user.roles[0] ?? ''}`;
+  const initialPath = profile?.workspaces[0]?.path ?? `/${profile?.activeRole ?? profile?.user.roles[0] ?? ''}`;
   const isDeveloper = !!profile?.user.roles.includes('developer');
   const { check } = useDevice();
   useDeviceHeartbeat(deviceMode(check), true);
@@ -170,6 +171,15 @@ function WorkspaceApp() {
   // The nav scrolls sideways below 850 px (see the sidebar-nav recipe).
   const navEdges = useScrollEdges(navRef, "(max-width: 850px)");
   const location = useLocation();
+  const navigate = useNavigate();
+  const previousRole = useRef(profile?.activeRole);
+  useEffect(() => {
+    const role = profile?.activeRole
+    if (!role || previousRole.current === role) return
+    previousRole.current = role
+    const workspace = profile?.workspaces[0]
+    if (workspace && !location.pathname.startsWith(`/${role}`)) navigate(workspace.path, { replace: true })
+  }, [profile?.activeRole, profile?.workspaces, location.pathname, navigate]);
   const { state, ready, loadError, refresh, notice, dismissNotice, scope } = useDemo();
   const isDesigner = location.pathname.startsWith("/designer");
   const inPpc = location.pathname.startsWith("/ppc");
@@ -245,7 +255,7 @@ function WorkspaceApp() {
   const ppcCounts = ppcNavCounts(state, istToday());
   // An account whose only workspace is PPC gets the stages straight in the sidebar, without a PPC group to open.
   const otherWorkspaces = canDesigner || canStd || has('projects:read') || has('vendors:create') || has('quality:read') || has('assembly:read')
-    || blankRoles.some(({ role }) => profile?.user.roles.includes(role));
+    || blankRoles.some(({ role }) => profile?.activeRole ? profile.activeRole === role : profile?.user.roles.includes(role));
   const ppcFlat = canPpc && !otherWorkspaces;
 
   if ((canDesigner || canPpc) && !ready) return <main className="grid min-h-dvh place-items-center bg-page p-5 text-ink" role="status">{loadError ? <div className="max-w-lg rounded-2xl bg-surface p-6 shadow-sm"><h1 className="text-xl font-semibold">Workspace unavailable</h1><p className="mt-2 text-sm text-danger-ink">{loadError}</p><button className="mt-4 rounded-xl bg-accent px-4 py-2 text-white" onClick={() => void refresh().catch(() => undefined)}>Retry</button></div> : 'Loading workspace…'}</main>;
@@ -331,7 +341,7 @@ function WorkspaceApp() {
           {has('vendors:create') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Building2 size={17} /><span>Vendors</span></NavLink>}
           {has('quality:read') && <NavLink to="/quality" title="Quality" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><BadgeCheck size={17} /><span>Quality</span></NavLink>}
           {has('assembly:read') && <NavLink to="/assembly" title="Assembly" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Wrench size={17} /><span>Assembly</span></NavLink>}
-          {blankRoles.filter(({ role }) => profile?.user.roles.includes(role)).map(({ role, label }) => (
+          {blankRoles.filter(({ role }) => profile?.activeRole ? profile.activeRole === role : profile?.user.roles.includes(role)).map(({ role, label }) => (
             <NavLink
               className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}
               key={role}
@@ -410,7 +420,7 @@ function WorkspaceApp() {
             <Route path="/quality" element={has('quality:read') ? <QualityPage /> : <AccessDenied />} />
             <Route path="/assembly" element={has('assembly:read') ? <AssemblyPage /> : <AccessDenied />} />
             <Route path="/batches" element={has('parts:read') || has('quality:read') || has('assembly:read') ? <AllBatchesPage /> : <AccessDenied />} />
-            {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={profile?.user.roles.includes(role) ? <BlankWorkspace /> : <AccessDenied />} />)}
+            {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={(profile?.activeRole ? profile.activeRole === role : profile?.user.roles.includes(role)) ? <BlankWorkspace /> : <AccessDenied />} />)}
             <Route path="/developer" element={isDeveloper ? <Navigate to="/developer/devices" replace /> : <AccessDenied />} />
             {/* The Admin workspace became the Developer panel. */}
             <Route path="/admin" element={<MovedTo to="/developer" />} />

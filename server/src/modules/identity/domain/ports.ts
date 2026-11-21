@@ -2,6 +2,7 @@ import type { DeviceAssignment, DeviceRecord, DeviceSighting, DeviceStatus } fro
 import type { EventContext, IdentityEvent } from './events.js'
 import type { SecuritySettings } from './security-settings.js'
 import type { User } from './user.js'
+import type { Role } from './access.js'
 
 /** Server-side session; `id` is the SHA-256 of the cookie token, so a leaked table can't sign anyone in. */
 export interface Session {
@@ -18,9 +19,11 @@ export interface Session {
   deviceProvedAt: Date | null
   /** Password must be changed before anything else. */
   restricted: boolean
+  /** A Director's selected business workspace for this login session. */
+  activeRole?: Role | null
 }
 
-export type SessionChanges = Partial<Pick<Session, 'lastUsedAt' | 'expiresAt' | 'deviceId' | 'deviceProvedAt' | 'restricted'>>
+export type SessionChanges = Partial<Pick<Session, 'lastUsedAt' | 'expiresAt' | 'deviceId' | 'deviceProvedAt' | 'restricted' | 'activeRole'>>
 
 export interface UserRepository {
   findById(id: string): Promise<User | null>

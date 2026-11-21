@@ -40,11 +40,11 @@ class RejectingMailer extends FakeMailer {
 const apps: Awaited<ReturnType<typeof testApp>>['app'][] = []
 afterEach(async () => { await Promise.all(apps.splice(0).map((app) => app.close())) })
 
-async function setup(state = world()) {
+async function setup(state = world(), purchaseMailer?: FakeMailer) {
   const database = workflowPool(state)
   const mailer = new RejectingMailer()
   const mail: MailDeps = { mode: 'google', mailer, drive: new FakeDrive() }
-  const { app } = await testApp({ pool: database.pool, mail }); apps.push(app)
+  const { app } = await testApp({ pool: database.pool, mail, ...(purchaseMailer ? { purchaseMail: { mode: 'google', mailer: purchaseMailer } as const } : {}) }); apps.push(app)
   const director = await signIn(app, 'director')
   const ppc = await signIn(app, 'ppc')
   const cancel = (payload: Record<string, unknown>, headers = director) => app.inject({ method: 'POST', url: '/api/projects/5069/vendor-orders/cancel', headers, payload })
@@ -55,6 +55,13 @@ const flow = (state: WorkflowState, id: string) => state.parts.find((item) => it
 const archive = (state: WorkflowState, id: string): ArchivedOrder[] => vendorHistoryOf(state.parts.find((item) => item.id === id)!)
 
 describe('Director cancellation over HTTP', () => {
+  it('keeps MFG cancellation notices on PPC when Purchase has a separate sender', async () => {
+    const purchaseMailer = new FakeMailer()
+    const test = await setup(world(), purchaseMailer)
+    expect((await test.cancel({ kind: 'PO', vendorCode: 'V1', lines: test.lines('p1'), reason: 'Changed order' })).statusCode).toBe(200)
+    expect(test.mailer.sent).toHaveLength(1)
+    expect(purchaseMailer.sent).toHaveLength(0)
+  })
   it('is the Director’s alone: PPC can neither read nor cancel vendor orders', async () => {
     const test = await setup()
     expect((await test.app.inject({ url: '/api/projects/5069/vendor-orders', headers: test.ppc })).statusCode).toBe(403)

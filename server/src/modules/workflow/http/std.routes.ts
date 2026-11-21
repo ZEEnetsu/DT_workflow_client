@@ -13,7 +13,8 @@ import { assertOrderActive, readState, withLockedState, type StdOrderLine, type 
 import { putPrivate } from '../infrastructure/private-files.js'
 import { stdMailRoutes } from './std-mail.routes.js'
 import { dispatchHasLine } from '../application/std-dispatch.js'
-import type { MailDeps } from '../../procurement/application/send-mail.js'
+import { canPurchaseStdLine } from '../application/std-access.js'
+import type { PurchaseMailDeps } from '../../procurement/application/send-mail.js'
 
 const revision = z.number().int().nonnegative()
 const lineAction = z.object({ revision }).strict()
@@ -56,7 +57,7 @@ const rowOf = (state: WorkflowState, id: string) => {
   return line
 }
 const purchaseLine = (line: StdOrderLine, auth: AuthContext) => {
-  if (!auth.permissions.includes('std:purchase') || line.assigneeId !== auth.userId) throw new DomainError('forbidden', 'This STD part is assigned to another Purchase account.')
+  if (!canPurchaseStdLine(auth, line.assigneeId)) throw new DomainError('forbidden', 'This STD part is assigned to another Purchase account.')
 }
 const current = (line: StdOrderLine, expected: number) => {
   if (line.revision !== expected) throw new DomainError('conflict', 'STD part changed. Refresh before saving.')
@@ -114,7 +115,7 @@ const sourcedLine = (state: WorkflowState, line: StdOrderLine, input: z.infer<ty
 const view = (state: WorkflowState, auth: AuthContext, code: string) => {
   const order = orderFor(state, code)
   const catalog = new Map((state.stdCatalog ?? []).map((item) => [item.id, item]))
-  const lines = (state.stdLines ?? []).filter((line) => !line.archivedAt && line.orderCode === code && (auth.permissions.includes('std:import') || line.assigneeId === auth.userId))
+  const lines = (state.stdLines ?? []).filter((line) => !line.archivedAt && line.orderCode === code && (auth.permissions.includes('std:import') || canPurchaseStdLine(auth, line.assigneeId)))
     .map((line) => ({ ...line, part: catalog.get(line.catalogId), receivedQty: (line.receipts ?? []).reduce((sum, receipt) => sum + receipt.quantity, 0) }))
     .filter((line) => !!line.part)
     .sort((a, b) => a.part!.partNo.localeCompare(b.part!.partNo))
@@ -123,11 +124,11 @@ const view = (state: WorkflowState, auth: AuthContext, code: string) => {
   return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, imported: !!state.stdImportedOrders?.includes(code) }, lines, vendors: auth.permissions.includes('std:purchase') ? state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email })) : [], dispatches: (state.stdDispatches ?? []).filter((item) => [...ids].some((id) => dispatchHasLine(item, id))), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
 }
 
-export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentityService; deps: MailDeps }> = async (app, { pool, identity, deps }) => {
+export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentityService; deps: PurchaseMailDeps }> = async (app, { pool, identity, deps }) => {
   await app.register(stdMailRoutes, { pool, deps })
   app.get('/std/orders', { preHandler: requirePermission('std:read') }, async (request) => {
     const auth = requireAuth(request), { state } = await readState(pool)
-    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => !line.archivedAt && line.orderCode === order.code && line.assigneeId === auth.userId))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, serials: order.serials ?? [] })) }
+    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => !line.archivedAt && line.orderCode === order.code && canPurchaseStdLine(auth, line.assigneeId)))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, serials: order.serials ?? [] })) }
   })
   app.get('/std/orders/:code', { preHandler: requirePermission('std:read') }, async (request) => view((await readState(pool)).state, requireAuth(request), (request.params as { code: string }).code))
   app.get('/std/cancellable', { preHandler: requirePermission('std:cancel') }, async () => {

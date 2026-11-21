@@ -61,7 +61,7 @@ export async function addPart(pool: pg.Pool, auth: AuthContext, modelCode: strin
   const issue = designIssues(parsed.data, modelCode)[0]
   if (issue) throw new DomainError('invalid', issue.message)
   const input = cleanDesign(parsed.data)
-  const designer = auth.roles.includes('designer')
+  const designer = auth.activeRole === 'designer' || (!auth.activeRole && auth.roles.includes('designer'))
   const role = designer ? 'Designer' : 'Director'
   return withLockedState(pool, async (state, _, client) => {
     const model = modelOf(state, modelCode)

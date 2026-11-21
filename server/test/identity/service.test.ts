@@ -10,6 +10,23 @@ async function setup() {
 const codeOf = async (promise: Promise<unknown>) => promise.then(() => 'ok', (error: DomainError) => error.code)
 
 describe('sign-in and sessions', () => {
+  it('switches only a Director session between business roles without changing the actor', async () => {
+    const { identity, events } = await setup()
+    const director = await identity.login('director', DEV_PASSWORD)
+    const otherSession = await identity.login('director', DEV_PASSWORD)
+    expect(identity.profile(director.auth).activeRole).toBe('director')
+    expect(await codeOf(identity.switchRole((await identity.authenticate((await identity.login('ppc', DEV_PASSWORD)).token))!.auth, 'designer'))).toBe('forbidden')
+    expect(await codeOf(identity.switchRole(director.auth, 'developer'))).toBe('invalid')
+    const designer = await identity.switchRole(director.auth, 'designer')
+    expect(designer).toMatchObject({ user: { id: director.auth.userId, displayName: director.auth.displayName, roles: ['director'] }, activeRole: 'designer', workspaces: [{ key: 'designer' }] })
+    expect(designer.permissions).toContain('parts.design:write')
+    expect(designer.permissions).not.toContain('projects:write')
+    expect((await identity.authenticate(director.token))?.auth).toMatchObject({ userId: director.auth.userId, displayName: director.auth.displayName, activeRole: 'designer' })
+    expect((await identity.authenticate(otherSession.token))?.auth.activeRole).toBeNull()
+    const current = (await identity.authenticate(director.token))!.auth
+    expect((await identity.switchRole(current, 'director')).permissions).toContain('projects:write')
+    expect(events.events.filter((event) => event.type === 'RoleSwitched').map((event) => event.detail)).toEqual([{ from: 'director', to: 'designer' }, { from: 'designer', to: 'director' }])
+  })
   it('signs in with the shared development password and resolves the session token', async () => {
     const { identity, sessions } = await setup()
     const { token, auth } = await identity.login('PPC', DEV_PASSWORD, { ip: '10.0.0.5' })

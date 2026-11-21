@@ -25,7 +25,7 @@ import { developerRoutes } from './modules/identity/http/developer.routes.js'
 import { deviceRoutes } from './modules/identity/http/device.routes.js'
 import { authPlugin, SESSION_COOKIE } from './modules/identity/http/auth-plugin.js'
 import { authRoutes } from './modules/identity/http/auth.routes.js'
-import type { MailDeps } from './modules/procurement/application/send-mail.js'
+import type { MailDeps, PurchaseMailDeps } from './modules/procurement/application/send-mail.js'
 import { MAX_FILE_BYTES, mailRoutes } from './modules/procurement/http/mail.routes.js'
 import { createPdfPages, type PdfPages } from './modules/workflow/infrastructure/pdf-pages.js'
 import { withoutPdfDownloads } from './modules/workflow/application/pdf-access.js'
@@ -33,6 +33,7 @@ import { withoutPdfDownloads } from './modules/workflow/application/pdf-access.j
 export interface AppDeps {
   config: Config
   mail: MailDeps
+  purchaseMail: PurchaseMailDeps
   /** Null when no database is configured: account routes answer 503 and mail still works. */
   identity: IdentityService | null
   pool?: pg.Pool | null
@@ -41,7 +42,7 @@ export interface AppDeps {
 }
 
 /** Composition root: shared plugins, then each module's routes. */
-export async function buildApp({ config, mail, identity, pool, logger = false, pdfPages = createPdfPages() }: AppDeps) {
+export async function buildApp({ config, mail, purchaseMail, identity, pool, logger = false, pdfPages = createPdfPages() }: AppDeps) {
   const app = Fastify({ logger, trustProxy: config.trustProxy }).withTypeProvider<ZodTypeProvider>()
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
@@ -111,7 +112,7 @@ export async function buildApp({ config, mail, identity, pool, logger = false, p
   else await app.register(mailRoutes, { prefix: '/api/mail', deps: mail, fromName: config.mail.fromName, requiresAuth: identity ? config.mail.requiresAuth : true })
   if (pool && identity) {
     await app.register(workflowRoutes, { prefix: '/api', pool, pdfPages })
-    await app.register(stdRoutes, { prefix: '/api', pool, identity, deps: mail })
+    await app.register(stdRoutes, { prefix: '/api', pool, identity, deps: purchaseMail })
     await app.register(vendorRoutes, { prefix: '/api', pool })
     await app.register(machinistRoutes, { prefix: '/api', pool })
     await app.register(projectRoutes, { prefix: '/api', pool })

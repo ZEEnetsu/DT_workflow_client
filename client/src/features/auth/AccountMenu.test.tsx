@@ -17,7 +17,7 @@ beforeEach(() => {
   chime.play.mockClear()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
-afterEach(async () => { await act(async () => root.unmount()); host.remove() })
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals() })
 
 async function openMenu(user: Profile) {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={user}><AccountMenu /></AuthProvider></MemoryRouter>))
@@ -52,4 +52,19 @@ describe('notification sound switch', () => {
     const sound = await openMenu(profile(['developer']))
     expect(sound()).toBeNull()
   })
+})
+
+it('lets a Director choose a business role without changing the signed-in name', async () => {
+  const director = { ...profile(['director']), user: { ...profile(['director']).user, displayName: 'Asha Director', loginId: 'director' }, activeRole: 'director' as const }
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ...director, activeRole: 'ppc', permissions: ['parts.planning:write'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }] }), { headers: { 'Content-Type': 'application/json' } }))
+  vi.stubGlobal('fetch', fetchMock)
+  await openMenu(director)
+  const button = (label: string) => [...host.querySelectorAll('button')].find((item) => item.textContent?.includes(label))!
+  await act(async () => button('Switch role').click())
+  expect(host.textContent).toContain('Currently Director · changes by Asha Director')
+  expect(button('Developer')).toBeUndefined()
+  await act(async () => button('PPC').click())
+  expect(fetchMock).toHaveBeenCalledWith('/api/auth/active-role', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ role: 'ppc' }) }))
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Account options"]')!.click())
+  expect(host.textContent).toContain('Currently PPC · changes by Asha Director')
 })

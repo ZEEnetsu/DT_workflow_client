@@ -8,6 +8,7 @@ export const profileSchema = z.object({
   permissions: z.array(z.string()).describe('Everything this user may do, e.g. "rfq:send".'),
   workspaces: z.array(z.object({ key: z.string(), label: z.string(), path: z.string() })).describe('Dashboards this user can open.'),
   comingSoon: z.array(z.object({ role: roleSchema, label: z.string() })).describe('Roles whose dashboards are not built yet.'),
+  activeRole: roleSchema.nullable().describe('Director session workspace; null for other accounts.'),
   mustChangePassword: z.boolean().describe('True: the session may only change its password (a reset, or rules the old one no longer meets).'),
 })
 

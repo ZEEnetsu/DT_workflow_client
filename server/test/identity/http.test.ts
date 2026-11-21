@@ -2,6 +2,21 @@ import { describe, expect, it } from 'vitest'
 import { APP_ORIGIN, DEV_PASSWORD, signIn, testApp } from '../support/harness.js'
 
 describe('auth routes', () => {
+  it('limits Director role switching to the selected workspace and persists it in the session', async () => {
+    const { app } = await testApp()
+    const director = await signIn(app, 'director')
+    const ppc = await signIn(app, 'ppc')
+    const put = (headers: Record<string, string>, role: string) => app.inject({ method: 'PUT', url: '/api/auth/active-role', headers, payload: { role } })
+    expect((await put(ppc, 'designer')).statusCode).toBe(403)
+    expect((await put(director, 'developer')).statusCode).toBe(400)
+    const switched = await put(director, 'ppc')
+    expect(switched.statusCode, switched.body).toBe(200)
+    expect(switched.json()).toMatchObject({ user: { loginId: 'director', roles: ['director'] }, activeRole: 'ppc', workspaces: [{ key: 'ppc' }] })
+    expect(switched.json().permissions).not.toContain('projects:read')
+    expect((await app.inject({ url: '/api/auth/me', headers: director })).json().activeRole).toBe('ppc')
+    expect((await put(director, 'director')).json().permissions).toContain('projects:read')
+    await app.close()
+  })
   it('accepts the shared demo password for all eight seeded roles', async () => {
     const { app } = await testApp()
     for (const role of ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {

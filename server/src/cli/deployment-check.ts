@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { createFileStorage } from '../shared/storage/index.js'
 import { loadConfig } from '../config.js'
 import { createDatabase } from '../shared/infrastructure/db/client.js'
-import { checkGoogleMail, describeMailCheck } from '../modules/procurement/infrastructure/google-check.js'
+import { checkMailAccounts, describeMailCheck } from '../modules/procurement/infrastructure/google-check.js'
 
 if (existsSync('.env')) process.loadEnvFile('.env')
 const config = loadConfig()
@@ -21,9 +21,9 @@ if (process.argv.includes('--services')) {
   await createFileStorage(config.storage).check()
   console.log('Cloudinary reachable with server credentials. Verify private upload/download using an authorized part before go-live.')
   if (config.mail.mode === 'google') {
-    const mail = await checkGoogleMail(config.mail)
-    for (const line of describeMailCheck(config.mail, mail)) console.log(line)
-    if (!mail.ok) throw new Error('Fix the Gmail/Drive configuration before deployment.')
+    const mail = await checkMailAccounts(config)
+    for (const line of ['PPC sender', ...describeMailCheck(config.mail, mail.ppc), '', 'Purchase sender', ...describeMailCheck(config.purchaseMail, mail.purchase)]) console.log(line)
+    if (!mail.ok) throw new Error('Fix both Google sending accounts before deployment.')
   }
 }
 console.log(`Mail mode: ${config.mail.mode}. No emails were sent by this check.`)

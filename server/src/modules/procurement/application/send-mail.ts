@@ -73,6 +73,9 @@ export interface MailDeps {
   sender?: () => Promise<string | null>
 }
 
+/** STD and internal messages need a sender, but never access PPC's drawing store. */
+export type PurchaseMailDeps = Omit<MailDeps, 'drive'>
+
 export interface SendResult {
   vendorCode: string
   to: string

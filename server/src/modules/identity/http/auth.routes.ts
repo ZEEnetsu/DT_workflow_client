@@ -2,7 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import type { IdentityService } from '../application/identity-service.js'
 import { requestInfo, requireAuth, SESSION_COOKIE, sessionCookieOptions } from './auth-plugin.js'
-import { deviceProofSchema, emailInput, errorSchema, noContent, profileSchema } from './schemas.js'
+import { deviceProofSchema, emailInput, errorSchema, noContent, profileSchema, roleSchema } from './schemas.js'
 
 /** Sign in, sign out, current user and own password. Mounted at /api/auth. */
 export const authRoutes: FastifyPluginAsyncZod<{ identity: IdentityService; cookieSecure: boolean }> = async (app, { identity, cookieSecure }) => {
@@ -32,6 +32,10 @@ export const authRoutes: FastifyPluginAsyncZod<{ identity: IdentityService; cook
   app.get('/me', {
     schema: { tags: ['auth'], summary: 'The signed-in user, permissions and dashboards', response: { 200: profileSchema, 401: errorSchema } },
   }, async (request) => identity.profile(requireAuth(request)))
+
+  app.put('/active-role', {
+    schema: { tags: ['auth'], summary: 'Switch a Director session to a business workspace', body: z.object({ role: roleSchema }).strict(), response: { 200: profileSchema, 400: errorSchema, 401: errorSchema, 403: errorSchema } },
+  }, async (request) => identity.switchRole(requireAuth(request), request.body.role, requestInfo(request)))
 
   app.post('/password', {
     schema: {

@@ -95,6 +95,7 @@ export const EVENT_LABEL: Record<string, { label: string; tone: 'neutral' | 'blu
   WouldBlock: { label: 'Would block', tone: 'amber' },
   AccountLocked: { label: 'Account locked', tone: 'red' },
   LoggedOut: { label: 'Signed out', tone: 'neutral' },
+  RoleSwitched: { label: 'Director switched role', tone: 'blue' },
   SessionEnded: { label: 'Session ended', tone: 'neutral' },
   UserCreated: { label: 'Account created', tone: 'blue' },
   UserProfileChanged: { label: 'Profile changed', tone: 'blue' },
@@ -125,6 +126,7 @@ export function eventSummary(row: LogRow): string {
     case 'LoginBlocked': case 'WouldBlock': case 'SessionEnded': case 'PasswordChangeRequired': return String(detail.reason ?? '')
     case 'AccountLocked': return detail.until ? `Until ${new Date(String(detail.until)).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })} IST` : ''
     case 'UserRolesChanged': return `${list(detail.from)} → ${list(detail.to)}`
+    case 'RoleSwitched': return `${String(detail.from ?? 'Director')} → ${String(detail.to ?? 'Director')}`
     case 'UserCreated': return list(detail.roles)
     case 'UserProfileChanged': {
       const from = (detail.from ?? {}) as { loginId?: string; displayName?: string }

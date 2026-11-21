@@ -1,9 +1,9 @@
 /**
- * pnpm google:auth [--save]
- * One-time Google sign-in for the account that sends vendor email and owns the shared drawings.
+ * pnpm google:auth [--purchase] [--save]
+ * One-time Google sign-in for PPC (default) or the shared Purchase sender.
  * Opens Google's consent page and receives the answer on http://127.0.0.1:53682, which must be an
  * authorised redirect URI of the OAuth client in GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET.
- * Prints the refresh token (paste it into the server's GOOGLE_REFRESH_TOKEN); --save writes it to server/.env.
+ * Prints the refresh token; --save writes it to the matching key in server/.env.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -15,6 +15,9 @@ const PORT = 53682
 const redirectUri = `http://127.0.0.1:${PORT}`
 const envPath = '.env'
 const save = process.argv.includes('--save')
+const purchase = process.argv.includes('--purchase')
+const tokenKey = purchase ? 'PURCHASE_GOOGLE_REFRESH_TOKEN' : 'GOOGLE_REFRESH_TOKEN'
+const addressKey = purchase ? 'PURCHASE_MAIL_FROM_ADDRESS' : 'MAIL_FROM_ADDRESS'
 if (existsSync(envPath)) process.loadEnvFile(envPath)
 const clientId = process.env.GOOGLE_CLIENT_ID?.trim()
 const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
@@ -49,12 +52,12 @@ const server = createServer(async (request, response) => {
     if (!tokens.refresh_token) throw new Error('Google returned no refresh token. Remove this app at myaccount.google.com/permissions and run the script again.')
     response.writeHead(200, { 'content-type': 'text/html' }).end('<p style="font-family:sans-serif">Signed in. You can close this tab and return to the terminal.</p>')
     if (save) {
-      saveToEnv('GOOGLE_REFRESH_TOKEN', tokens.refresh_token)
-      console.log('\nSaved GOOGLE_REFRESH_TOKEN to server/.env. Restart the server, then run pnpm mail:check.')
+      saveToEnv(tokenKey, tokens.refresh_token)
+      console.log(`\nSaved ${tokenKey} to server/.env. Restart the server, then run pnpm mail:check.`)
     } else {
       console.log('\nRefresh token (keep it private; it can send email as this account):\n')
       console.log(tokens.refresh_token)
-      console.log('\nPut it in GOOGLE_REFRESH_TOKEN on the server, then run the mail check. server/.env was not changed.')
+      console.log(`\nPut it in ${tokenKey} on the server, then run the mail check. server/.env was not changed.`)
     }
   } catch (error) {
     response.writeHead(500, { 'content-type': 'text/plain' }).end('Sign-in failed. See the terminal.')
@@ -67,7 +70,8 @@ const server = createServer(async (request, response) => {
 
 server.on('error', (error) => { console.error(`Could not listen on ${redirectUri}: ${error.message}`); process.exit(1) })
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Sign in with the Google account that should SEND vendor emails and own the drawings.`)
+  console.log(`Sign in with the ${purchase ? 'Purchase account that sends STD and internal mail' : 'PPC account that sends MFG vendor mail and owns the drawings'}.`)
+  console.log(`Its address must match ${addressKey} in server/.env.`)
   console.log(`The OAuth client must list ${redirectUri} as an authorised redirect URI.\n`)
   console.log(url)
   console.log('\nWaiting for Google…')

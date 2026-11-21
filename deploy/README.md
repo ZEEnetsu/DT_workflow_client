@@ -44,7 +44,7 @@ cp ../deploy/app.env.example .env
 chmod 600 .env
 ```
 
-Edit `.env` privately: PostgreSQL URL, Cloudinary cloud name/API credentials, and (later) Google credentials. Leave `MAIL_MODE=preview` for initial verification. Do not set `DEFAULT_USER_PASSWORD`. Environment values must be loaded **before module initialization**; the provided startup command does this.
+Edit `.env` privately: PostgreSQL URL, Cloudinary cloud name/API credentials, and Google credentials. Leave `MAIL_MODE=preview` for initial verification. Before enabling `MAIL_MODE=google`, authorize the current PPC account and a separate shared Purchase account using the same OAuth client. Set `MAIL_FROM_ADDRESS` / `GOOGLE_REFRESH_TOKEN` for PPC and `PURCHASE_MAIL_FROM_ADDRESS` / `PURCHASE_GOOGLE_REFRESH_TOKEN` for Purchase. Run `pnpm google:auth --purchase` for the second account, then `pnpm mail:check` to verify both identities. Resolve uncertain STD sends in the former PPC mailbox before cutover. Do not set `DEFAULT_USER_PASSWORD`. Environment values must be loaded **before module initialization**; the provided startup command does this.
 
 Have the provider create `denso_workflow` owned by a dedicated non-superuser `denso_app`. If PostgreSQL is unavailable locally, use a provider-supported external PostgreSQL service with verified TLS. Do not disable certificate verification; use the provider's CA configuration if required.
 

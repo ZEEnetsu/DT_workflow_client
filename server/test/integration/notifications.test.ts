@@ -77,7 +77,7 @@ describe.skipIf(!safe)('notifications on PostgreSQL', () => {
     }
     await database.pool.query('insert into workflow_state(id, data, version, updated_at) values(1, $1, 1, now())', [state])
     await database.pool.query(`insert into workflow_mail_dispatches(id, machine_code, kind, vendor_code, status, po_number, data) values('00000000-0000-4000-8000-0000000000d1', '5069', 'ORDER', 'VEN-001', 'failed', 'PO-26-00001', $1)`, [JSON.stringify({ recipient: { name: 'Apex Precision' }, lines: [{}, {}] })])
-    app = await buildApp({ config: loadConfig({ DEFAULT_USER_PASSWORD: DEV_PASSWORD }, 'test-root'), mail: { mode: 'google', mailer, drive: new FakeDrive() }, identity, pool: database.pool })
+    app = await buildApp({ config: loadConfig({ DEFAULT_USER_PASSWORD: DEV_PASSWORD }, 'test-root'), mail: { mode: 'google', mailer, drive: new FakeDrive() }, purchaseMail: { mode: 'google', mailer }, identity, pool: database.pool })
   })
   afterAll(async () => { await app?.close(); await database?.pool.end() })
 

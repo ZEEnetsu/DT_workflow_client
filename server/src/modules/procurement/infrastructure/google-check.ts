@@ -37,28 +37,34 @@ export interface MailCheck { ok: boolean; account?: string; problems: string[]; 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 /** Verifies the Gmail/Drive credentials and reports who actually sends and where mail goes. */
-export async function checkGoogleMail(mail: Config['mail'], probe = mail.google && googleProbe(mail.google)): Promise<MailCheck> {
+type MailSettings = Pick<Config['mail'], 'mode' | 'fromAddress' | 'redirectTo' | 'google'>
+type CheckLabels = { tokenKey?: string; addressKey?: string; authCommand?: string }
+
+export async function checkGoogleMail(mail: MailSettings, probe = mail.google && googleProbe(mail.google), labels: CheckLabels = {}): Promise<MailCheck> {
   const problems: string[] = []
   const warnings: string[] = []
+  const tokenKey = labels.tokenKey ?? 'GOOGLE_REFRESH_TOKEN'
+  const addressKey = labels.addressKey ?? 'MAIL_FROM_ADDRESS'
+  const authCommand = labels.authCommand ?? 'pnpm google:auth'
   if (mail.mode !== 'google') return { ok: true, problems, warnings: [`Mail mode is ${mail.mode}: nothing is delivered to vendors.`] }
-  if (!probe) return { ok: false, problems: ['MAIL_MODE=google needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN.'], warnings }
+  if (!probe) return { ok: false, problems: [`MAIL_MODE=google needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and ${tokenKey}.`], warnings }
   let token: string
   try { token = await probe.accessToken() } catch (error) {
     const reason = message(error)
     problems.push(/invalid_grant/i.test(reason)
-      ? 'The refresh token was revoked or has expired (invalid_grant). Run pnpm google:auth as the sending account and update GOOGLE_REFRESH_TOKEN.'
+      ? `The refresh token was revoked or has expired (invalid_grant). Run ${authCommand} as the sending account and update ${tokenKey}.`
       : `Google sign-in failed: ${reason}`)
     return { ok: false, problems, warnings }
   }
   try {
     const granted = await probe.scopes(token)
     const missing = GOOGLE_SCOPES.filter((scope) => !granted.includes(scope))
-    if (missing.length) problems.push(`The token is missing permission for ${missing.join(' and ')}. Run pnpm google:auth again and allow every requested permission.`)
+    if (missing.length) problems.push(`The token is missing permission for ${missing.join(' and ')}. Run ${authCommand} again and allow every requested permission.`)
   } catch (error) { warnings.push(`Could not read the token's permissions: ${message(error)}`) }
   let account: string | undefined
   try { account = await probe.account() } catch (error) { warnings.push(`Could not read the sending account: ${message(error)}`) }
   if (account && mail.fromAddress && account.toLowerCase() !== mail.fromAddress.toLowerCase()) {
-    warnings.push(`MAIL_FROM_ADDRESS is ${mail.fromAddress}, but the token belongs to ${account}, so Gmail sends as ${account}. Run pnpm google:auth signed in as ${mail.fromAddress}.`)
+    warnings.push(`${addressKey} is ${mail.fromAddress}, but the token belongs to ${account}, so Gmail sends as ${account}. Run ${authCommand} signed in as ${mail.fromAddress}.`)
   }
   if (mail.google?.folderId) {
     try {
@@ -70,7 +76,7 @@ export async function checkGoogleMail(mail: Config['mail'], probe = mail.google 
 }
 
 /** Human-readable lines for the CLI checks. */
-export function describeMailCheck(mail: Config['mail'], result: MailCheck): string[] {
+export function describeMailCheck(mail: MailSettings, result: MailCheck): string[] {
   return [
     `Mail mode: ${mail.mode}`,
     ...(mail.mode === 'google' ? [`Sending as: ${result.account ?? 'unknown'}`, `Test redirect: ${mail.redirectTo ? `ON → every email goes to ${mail.redirectTo}` : 'off (emails go to each vendor)'}`] : []),
@@ -78,6 +84,28 @@ export function describeMailCheck(mail: Config['mail'], result: MailCheck): stri
     ...result.warnings.map((warning) => `! ${warning}`),
     result.ok ? 'Mail check passed. No email was sent.' : 'Mail check failed. No email was sent.',
   ]
+}
+
+/** Both sending accounts must be identifiable, distinct, and match any configured From address. */
+export async function checkMailAccounts(config: Pick<Config, 'mail' | 'purchaseMail'>, probes: { ppc?: GoogleProbe; purchase?: GoogleProbe } = {}) {
+  const purchaseLabels = { tokenKey: 'PURCHASE_GOOGLE_REFRESH_TOKEN', addressKey: 'PURCHASE_MAIL_FROM_ADDRESS', authCommand: 'pnpm google:auth --purchase' }
+  const [ppc, purchase] = await Promise.all([
+    checkGoogleMail(config.mail, probes.ppc ?? (config.mail.google && googleProbe(config.mail.google))),
+    checkGoogleMail(config.purchaseMail, probes.purchase ?? (config.purchaseMail.google && googleProbe(config.purchaseMail.google)), purchaseLabels),
+  ])
+  if (config.mail.mode === 'google') {
+    for (const [label, settings, result] of [['PPC', config.mail, ppc], ['Purchase', config.purchaseMail, purchase]] as const) {
+      if (!result.account) result.problems.push(`${label} sending account could not be confirmed.`)
+      else if (settings.fromAddress && result.account.toLowerCase() !== settings.fromAddress.toLowerCase()) result.problems.push(`${label} token sends as ${result.account}, not ${settings.fromAddress}.`)
+      result.ok = !result.problems.length
+    }
+    if (ppc.account && purchase.account && ppc.account.toLowerCase() === purchase.account.toLowerCase()) {
+      const problem = `PPC and Purchase tokens both send as ${ppc.account}. Authorize a separate Purchase account.`
+      ppc.problems.push(problem); purchase.problems.push(problem)
+      ppc.ok = false; purchase.ok = false
+    }
+  }
+  return { ppc, purchase, ok: ppc.ok && purchase.ok }
 }
 
 /** The sending account for the status endpoint, looked up once an hour (five minutes after a failure). */

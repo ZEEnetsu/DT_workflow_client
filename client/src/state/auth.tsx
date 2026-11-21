@@ -14,6 +14,8 @@ export interface Profile {
   comingSoon: { role: Role; label: string }[]
   /** A reset, or rules the old password no longer meets: choose a new one before anything else. */
   mustChangePassword?: boolean
+  /** Selected workspace for a Director session; the user remains the Director. */
+  activeRole?: Role | null
 }
 
 /** A failed call's message, with the server's code (e.g. `device_not_approved`). */
@@ -29,6 +31,7 @@ interface AuthContextValue extends AuthState {
   logout: (intent?: 'switch' | 'logout') => Promise<void>
   /** Sets your own reminder email; blank clears it. */
   saveEmail: (email: string) => Promise<void>
+  switchRole: (role: Role) => Promise<Profile>
   has: (permission: string) => boolean
 }
 const Context = createContext<AuthContextValue | null>(null)
@@ -46,6 +49,8 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
   // (a revoked or changed device gets the request screen instead).
   const { recheck } = useDevice()
   const status = useRef(auth.status)
+  const roleChannel = useRef<BroadcastChannel | null>(null)
+  const profileRevision = useRef(0)
   status.current = auth.status
   useEffect(() => {
     const ended = () => {
@@ -102,7 +107,34 @@ export function AuthProvider({ children, initialProfile }: { children: ReactNode
     if (!response.ok) throw new Error(response.status === 400 ? 'Enter a valid email address.' : body?.error ?? 'Could not save the email.')
     setAuth((current) => ({ ...current, profile: body as Profile }))
   }
-  return <Context.Provider value={{ ...auth, login, changePassword, logout, saveEmail, has: (permission) => !!auth.profile?.permissions.includes(permission) }}>{children}</Context.Provider>
+  const switchRole = async (role: Role) => {
+    const response = await request('/api/auth/active-role', { method: 'PUT', body: JSON.stringify({ role }) })
+    const body = await response.json().catch(() => null)
+    if (!response.ok) throw new AuthError(body?.error ?? 'Could not switch role.', body?.code)
+    const profile = body as Profile
+    profileRevision.current += 1
+    setAuth({ status: 'signed-in', profile })
+    try { roleChannel.current?.postMessage('changed') } catch { /* Other tabs refresh on focus. */ }
+    return profile
+  }
+  useEffect(() => {
+    if (initialProfile !== undefined) return
+    const refreshProfile = () => {
+      if (status.current !== 'signed-in') return
+      const revision = profileRevision.current
+      void request('/api/auth/me').then(async (response) => {
+        if (response.ok) {
+          const profile = await response.json() as Profile
+          if (profileRevision.current === revision) setAuth({ status: 'signed-in', profile })
+        }
+      }).catch(() => undefined)
+    }
+    let channel: BroadcastChannel | undefined
+    try { channel = new BroadcastChannel('denso-role-switch'); channel.onmessage = refreshProfile; roleChannel.current = channel } catch { /* Focus still refreshes. */ }
+    window.addEventListener('focus', refreshProfile)
+    return () => { channel?.close(); roleChannel.current = null; window.removeEventListener('focus', refreshProfile) }
+  }, [initialProfile])
+  return <Context.Provider value={{ ...auth, login, changePassword, logout, saveEmail, switchRole, has: (permission) => !!auth.profile?.permissions.includes(permission) }}>{children}</Context.Provider>
 }
 
 export function useAuth() {

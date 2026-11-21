@@ -13,11 +13,14 @@ const schema = z.object({
   MAIL_MODE: z.enum(['preview', 'google', 'simulated']).default('preview'),
   MAIL_FROM_NAME: z.preprocess(blankToUndefined, z.string().trim().default('Denso Tech PPC')),
   MAIL_FROM_ADDRESS: z.preprocess(blankToUndefined, z.email().optional()),
+  PURCHASE_MAIL_FROM_NAME: z.preprocess(blankToUndefined, z.string().trim().default('Denso Tech Purchase')),
+  PURCHASE_MAIL_FROM_ADDRESS: z.preprocess(blankToUndefined, z.email().optional()),
   MAIL_REDIRECT_TO: z.preprocess(blankToUndefined, z.email().optional()),
   MAIL_REQUIRES_AUTH: flag(true),
   GOOGLE_CLIENT_ID: optionalText,
   GOOGLE_CLIENT_SECRET: optionalText,
   GOOGLE_REFRESH_TOKEN: optionalText,
+  PURCHASE_GOOGLE_REFRESH_TOKEN: optionalText,
   GOOGLE_DRIVE_FOLDER_ID: optionalText,
   // Accounts (identity module)
   DATABASE_URL: optionalText,
@@ -59,6 +62,14 @@ export interface Config {
     requiresAuth: boolean
     google?: { clientId: string; clientSecret: string; refreshToken: string; folderId?: string }
     /** Where preview emails and files are written. */
+    outboxDir: string
+  }
+  purchaseMail: {
+    mode: 'preview' | 'google' | 'simulated'
+    fromName: string
+    fromAddress?: string
+    redirectTo?: string
+    google?: { clientId: string; clientSecret: string; refreshToken: string }
     outboxDir: string
   }
   identity: {
@@ -109,6 +120,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, rootDir = proce
   if (values.MAIL_MODE === 'google' && !(clientId && clientSecret && refreshToken)) {
     throw new Error('MAIL_MODE=google needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN. Run `pnpm google:auth` after adding the client ID and secret.')
   }
+  if (values.MAIL_MODE === 'google' && !(values.PURCHASE_MAIL_FROM_ADDRESS && values.PURCHASE_GOOGLE_REFRESH_TOKEN)) {
+    throw new Error('MAIL_MODE=google needs PURCHASE_MAIL_FROM_ADDRESS and PURCHASE_GOOGLE_REFRESH_TOKEN. Run `pnpm google:auth --purchase` signed in as the Purchase account.')
+  }
+  if (values.MAIL_MODE === 'google' && values.MAIL_FROM_ADDRESS?.toLowerCase() === values.PURCHASE_MAIL_FROM_ADDRESS?.toLowerCase()) {
+    throw new Error('MAIL_FROM_ADDRESS and PURCHASE_MAIL_FROM_ADDRESS must be different accounts.')
+  }
   return {
     storage,
     appEnv: values.APP_ENV,
@@ -126,6 +143,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, rootDir = proce
       requiresAuth: values.MAIL_REQUIRES_AUTH,
       google: clientId && clientSecret && refreshToken ? { clientId, clientSecret, refreshToken, folderId: values.GOOGLE_DRIVE_FOLDER_ID } : undefined,
       outboxDir: path.join(rootDir, 'outbox'),
+    },
+    purchaseMail: {
+      mode: values.MAIL_MODE,
+      fromName: values.PURCHASE_MAIL_FROM_NAME,
+      fromAddress: values.PURCHASE_MAIL_FROM_ADDRESS,
+      redirectTo: values.MAIL_MODE === 'simulated' ? undefined : values.MAIL_REDIRECT_TO,
+      google: clientId && clientSecret && values.PURCHASE_GOOGLE_REFRESH_TOKEN ? { clientId, clientSecret, refreshToken: values.PURCHASE_GOOGLE_REFRESH_TOKEN } : undefined,
+      outboxDir: path.join(rootDir, 'outbox', 'purchase'),
     },
     identity: {
       databaseUrl: values.DATABASE_URL,

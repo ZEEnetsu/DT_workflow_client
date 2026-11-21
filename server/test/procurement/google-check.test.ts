@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { checkGoogleMail, describeMailCheck, senderLookup, type GoogleProbe } from '../../src/modules/procurement/infrastructure/google-check.js'
+import { checkGoogleMail, checkMailAccounts, describeMailCheck, senderLookup, type GoogleProbe } from '../../src/modules/procurement/infrastructure/google-check.js'
+import { loadConfig } from '../../src/config.js'
 import { GOOGLE_SCOPES } from '../../src/modules/procurement/infrastructure/google.js'
 import { FakeDrive, FakeMailer, testApp } from '../support/harness.js'
 
@@ -48,5 +49,17 @@ describe('Gmail credential check', () => {
   it('shows the sending account, From address and test redirect in the mail status', async () => {
     const { app } = await testApp({ mail: { mode: 'google', mailer: new FakeMailer(), drive: new FakeDrive(), redirectTo: 'it.densotech@gmail.com', fromAddress: 'gmdensotech@gmail.com', sender: async () => 'gmdensotech@gmail.com' } })
     expect((await app.inject({ method: 'GET', url: '/api/mail/status' })).json()).toMatchObject({ account: 'gmdensotech@gmail.com', fromAddress: 'gmdensotech@gmail.com', redirectTo: 'it.densotech@gmail.com' })
+  })
+  it('passes only when both tokens identify their configured, distinct accounts', async () => {
+    const config = loadConfig({ MAIL_MODE: 'google', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_REFRESH_TOKEN: 'ppc-token', MAIL_FROM_ADDRESS: 'ppc@example.test', PURCHASE_GOOGLE_REFRESH_TOKEN: 'purchase-token', PURCHASE_MAIL_FROM_ADDRESS: 'purchase@example.test' })
+    const ppc = probe({ account: async () => 'ppc@example.test' })
+    const purchase = probe({ account: async () => 'purchase@example.test' })
+    expect((await checkMailAccounts(config, { ppc, purchase })).ok).toBe(true)
+    const duplicate = await checkMailAccounts(config, { ppc, purchase: probe({ account: async () => 'ppc@example.test' }) })
+    expect(duplicate.ok).toBe(false)
+    expect(duplicate.purchase.problems.join(' ')).toContain('both send as')
+    const unknown = await checkMailAccounts(config, { ppc, purchase: probe({ account: async () => undefined }) })
+    expect(unknown.ok).toBe(false)
+    expect(unknown.purchase.problems.join(' ')).toContain('could not be confirmed')
   })
 })

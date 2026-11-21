@@ -3,10 +3,25 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadConfig } from '../../src/config.js'
-import { createMailDeps } from '../../src/modules/procurement/infrastructure/mail-deps.js'
+import { createMailDeps, createPurchaseMailDeps } from '../../src/modules/procurement/infrastructure/mail-deps.js'
 import { sendRfqEmails } from '../../src/modules/procurement/application/send-mail.js'
 
 describe('simulated vendor mail', () => {
+  it('keeps PPC and Purchase previews in separate outboxes with separate From identities', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'denso-mail-preview-test-'))
+    try {
+      const config = loadConfig({ MAIL_MODE: 'preview', MAIL_FROM_ADDRESS: 'ppc@example.test', PURCHASE_MAIL_FROM_ADDRESS: 'purchase@example.test' }, root)
+      const ppc = createMailDeps(config.mail, 'http://localhost:4000')
+      const purchase = createPurchaseMailDeps(config.purchaseMail)
+      const message = { to: 'vendor@example.test', subject: 'Test', html: '<p>Test</p>', text: 'Test' }
+      await ppc.mailer.send(message)
+      await purchase.mailer.send(message)
+      const ppcFile = (await readdir(config.mail.outboxDir)).find((file) => file.endsWith('.eml'))!
+      const purchaseFile = (await readdir(config.purchaseMail.outboxDir)).find((file) => file.endsWith('.eml'))!
+      expect(await readFile(path.join(config.mail.outboxDir, ppcFile), 'utf8')).toContain('ppc@example.test')
+      expect(await readFile(path.join(config.purchaseMail.outboxDir, purchaseFile), 'utf8')).toContain('purchase@example.test')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
   it('uses every dummy vendor address without a redirect or Google adapter', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'denso-simulation-test-'))
     try {

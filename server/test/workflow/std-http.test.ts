@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { todayIst } from '../../src/shared/domain/input-rules.js'
 import { emptyState, type WorkflowState } from '../../src/modules/workflow/application/state.js'
-import { signIn, testApp } from '../support/harness.js'
+import { FakeDrive, FakeMailer, signIn, testApp } from '../support/harness.js'
 import { workflowPool } from '../support/workflow-pool.js'
 
 const apps: Awaited<ReturnType<typeof testApp>>['app'][] = []
@@ -15,9 +15,9 @@ const initial = (): WorkflowState => ({ ...emptyState(), machines: [{ code: '506
   { id: 'line-2', catalogId: 'catalog-2', orderCode: '5069', reqQtyPerMachine: 1, inStock: 2, orderQty: 0, revision: 1 },
 ] })
 
-async function setup(start = initial()) {
+async function setup(start = initial(), senders?: { ppc: FakeMailer; purchase: FakeMailer }) {
   const database = workflowPool(start)
-  const result = await testApp({ pool: database.pool })
+  const result = await testApp({ pool: database.pool, ...(senders ? { mail: { mode: 'google', mailer: senders.ppc, drive: new FakeDrive(), fromAddress: 'ppc@example.test', sender: async () => 'ppc@example.test' } as const, purchaseMail: { mode: 'google', mailer: senders.purchase, fromAddress: 'purchase@example.test', sender: async () => 'purchase@example.test' } as const } : {}) })
   apps.push(result.app)
   await result.accounts!.identity.createUser({ loginId: 'buyer1', displayName: 'Buyer One', roles: ['purchase'] }, {}, { cli: true })
   await result.accounts!.identity.createUser({ loginId: 'buyer2', displayName: 'Buyer Two', roles: ['purchase'] }, {}, { cli: true })
@@ -31,6 +31,36 @@ async function setup(start = initial()) {
 }
 
 describe('STD role and purchasing HTTP flow', () => {
+  it('uses the shared Purchase sender for STD orders and cancellations', async () => {
+    const senders = { ppc: new FakeMailer(), purchase: new FakeMailer() }
+    const { app, action, electrical, purchase, buyer1, database } = await setup(initial(), senders)
+    const director = await signIn(app, 'director')
+    expect((await app.inject({ url: '/api/std/mail/status', headers: purchase })).json()).toMatchObject({ mode: 'google', account: 'purchase@example.test' })
+    expect((await app.inject({ url: '/api/std/mail/status', headers: director })).statusCode).toBe(200)
+    await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })
+    await action('POST', 'lines/line-1/assign', electrical, { revision: 2, purchaseUserId: buyer1.id })
+    await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'Direct', rfqVendorCodes: [], chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '125', expectedAt: '2026-11-20T14:00' }] })
+    expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 4 })).json().status).toBe('sent')
+    expect((await action('POST', 'lines/line-1/cancel', director, { revision: 5, reason: 'No longer needed' })).json().status).toBe('sent')
+    expect(senders.purchase.sent).toHaveLength(2)
+    expect(senders.ppc.sent).toHaveLength(0)
+    expect(database.getState().stdDispatches?.map((dispatch) => dispatch.senderMailbox)).toEqual(['purchase@example.test', 'purchase@example.test'])
+  })
+  it('lets a Director in Purchase mode work across assignments while retaining Director history', async () => {
+    const { app, database, buyer1, buyer2, purchase } = await setup()
+    const director = await signIn(app, 'director')
+    const state = database.getState()
+    database.setState({ ...state, stdLines: state.stdLines!.map((line, index) => ({ ...line, orderQty: Math.max(1, line.orderQty), assigneeId: index ? buyer2.id : buyer1.id, assigneeName: index ? buyer2.displayName : buyer1.displayName, approvedAt: '2026-11-20T00:00:00Z', poSentAt: '2026-11-20T01:00:00Z', poNumber: 'PO-26-00001' })) })
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: director })).statusCode).toBe(403)
+    const switched = await app.inject({ method: 'PUT', url: '/api/auth/active-role', headers: director, payload: { role: 'purchase' } })
+    expect(switched.statusCode, switched.body).toBe(200)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: director })).json().lines.map((line: { id: string }) => line.id)).toEqual(['line-1', 'line-2'])
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).json().lines.map((line: { id: string }) => line.id)).toEqual(['line-1'])
+    const receipt = await app.inject({ method: 'POST', url: '/api/std/lines/line-2/receipts', headers: director, payload: { revision: 1, quantity: 1, receivedAt: '2026-11-20', reason: 'Checked delivery' } })
+    expect(receipt.statusCode, receipt.body).toBe(200)
+    expect(database.getState().stdLines![1]).toMatchObject({ assigneeId: buyer2.id, receipts: [{ actorId: switched.json().user.id, actor: switched.json().user.displayName }] })
+    expect(database.getState().audit[0]).toMatchObject({ actorId: switched.json().user.id, actor: switched.json().user.displayName, role: 'Purchase' })
+  })
   it('keeps order stock local and blocks catalogue corrections while another order has a sent PO', async () => {
     const start = initial()
     start.machines.push({ code: '5069-2', modelCode: '5069', orderNo: 2, name: 'Bolt press', status: 'Active', serials: [3] })

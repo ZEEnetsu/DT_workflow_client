@@ -12,6 +12,18 @@ const state = (): WorkflowState => ({
 const body = { kind: 'MFG', partNo: '5069-001-005', partName: 'Guide pin', assemblyName: 'base frame', priority: 'Urgent', quantity: 4, material: 'EN24', hardening: 'HRC 45', surfaceTreatment: '', drawnBy: 'Priya' }
 
 describe('adding a single part', () => {
+  it('records the Director as actor when working in the Designer sheet', async () => {
+    const database = workflowPool(state())
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const director = await signIn(app, 'director')
+      expect((await app.inject({ method: 'PUT', url: '/api/auth/active-role', headers: director, payload: { role: 'designer' } })).statusCode).toBe(200)
+      const response = await app.inject({ method: 'POST', url: '/api/machines/5069/parts', headers: director, payload: body })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(database.getState().audit[0]).toMatchObject({ actor: 'director user', role: 'Designer' })
+      expect((await app.inject({ url: '/api/projects', headers: director })).statusCode).toBe(403)
+    } finally { await app.close() }
+  })
   it('lets Designer and Director add parts and see assemblies, nobody else', async () => {
     const database = workflowPool(state())
     const { app } = await testApp({ pool: database.pool })

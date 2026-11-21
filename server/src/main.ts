@@ -3,17 +3,18 @@ import { buildApp } from './app.js'
 import { loadConfig } from './config.js'
 import { createDatabase } from './shared/infrastructure/db/client.js'
 import { createIdentityService } from './modules/identity/infrastructure/create-identity.js'
-import { createMailDeps } from './modules/procurement/infrastructure/mail-deps.js'
+import { createMailDeps, createPurchaseMailDeps } from './modules/procurement/infrastructure/mail-deps.js'
 import { runNotificationJobs } from './modules/notifications/application/jobs.js'
 
 if (existsSync('.env')) process.loadEnvFile('.env')
 const config = loadConfig()
 const mail = createMailDeps(config.mail, config.publicUrl)
+const purchaseMail = createPurchaseMailDeps(config.purchaseMail)
 
 // Demo mode may expose the API while local PostgreSQL is being configured.
 const database = config.identity.databaseUrl ? createDatabase(config.identity.databaseUrl) : null
 // Security alerts go to the active Developers through the same mailer as the digests.
-const identity = database ? createIdentityService(database.db, config.identity, { mailer: mail.mailer, publicUrl: config.publicUrl, redirectTo: config.mail.redirectTo }) : null
+const identity = database ? createIdentityService(database.db, config.identity, { mailer: purchaseMail.mailer, publicUrl: config.publicUrl, redirectTo: config.purchaseMail.redirectTo }) : null
 let accounts = 'off (set DATABASE_URL in server/.env)'
 if (database) {
   try {
@@ -28,7 +29,7 @@ if (config.appEnv === 'production' && accounts !== 'on') {
   throw new Error(`Production startup stopped: ${accounts}`)
 }
 
-const app = await buildApp({ config, mail, identity, pool: database?.pool, logger: { level: 'warn' } })
+const app = await buildApp({ config, mail, purchaseMail, identity, pool: database?.pool, logger: { level: 'warn' } })
 await app.listen({ port: config.port, host: config.host })
 console.log(`API on http://${config.host}:${config.port}${config.apiDocsEnabled ? ' · docs at /api/docs' : ''}`)
 console.log(`Accounts: ${accounts}`)
@@ -45,7 +46,7 @@ const alertFlush = identity ? setInterval(() => identity.flushAlerts().catch(() 
 alertFlush?.unref()
 
 // Reminders open and resolve every 15 minutes; the same run sends each day's digests from the configured hour.
-const notifyJobs = () => runNotificationJobs(database!.pool, mail.mailer, { digestHour: config.notifications.digestHour, publicUrl: config.publicUrl, redirectTo: config.mail.redirectTo, vendorMail: mail })
+const notifyJobs = () => runNotificationJobs(database!.pool, purchaseMail.mailer, { digestHour: config.notifications.digestHour, publicUrl: config.publicUrl, redirectTo: config.purchaseMail.redirectTo, vendorMail: mail })
   .catch((error) => console.error(`Notification job failed: ${error instanceof Error ? error.message : error}`))
 const reminders = database && accounts === 'on' && config.notifications.enabled ? setInterval(notifyJobs, 15 * 60_000) : undefined
 reminders?.unref()

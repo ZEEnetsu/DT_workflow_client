@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { stdDay, stdDelay, stdPending, stdStatus } from './std-flow'
 import type { StdLine } from './std-api'
+import { stdReviewMailbox } from './std-api'
 
 const base: StdLine = {
   id: 'line-1', catalogId: 'catalog-1', orderCode: '5069', reqQtyPerMachine: 2, inStock: 0, orderQty: 2, receivedQty: 0, revision: 1,
@@ -9,6 +10,11 @@ const base: StdLine = {
 }
 
 describe('STD delay and pending status', () => {
+  it('points legacy uncertain emails to the old PPC mailbox', () => {
+    const dispatch = { id: 'd1', lineId: 'line-1', kind: 'ORDER' as const, vendorCode: 'V1', status: 'uncertain' }
+    expect(stdReviewMailbox(dispatch)).toBe('the previous PPC mailbox')
+    expect(stdReviewMailbox({ ...dispatch, senderMailbox: 'purchase@example.test' })).toBe('purchase@example.test')
+  })
   it('matches MFG for open orders: blank before and on the due day, red delay afterwards', () => {
     expect(stdDelay(base, '2026-11-19')).toBeUndefined()
     expect(stdDelay(base, '2026-11-20')).toBeUndefined()

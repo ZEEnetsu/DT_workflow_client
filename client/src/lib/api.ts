@@ -66,12 +66,12 @@ export async function reconcileMail(dispatchId: string, delivery: 'sent' | 'not-
 const OFFLINE_RETRY_MS = 10_000
 
 /** Mail server mode for the page. While offline it checks again every 10 s, so starting the server re-enables sending. */
-export function useMailStatus(): MailStatus {
+export function useMailStatus(path = '/api/mail/status'): MailStatus {
   const [status, setStatus] = useState<MailStatus>({ state: 'loading' })
   useEffect(() => {
     let live = true
     let retry: number | undefined
-    const check = () => fetch('/api/mail/status')
+    const check = () => fetch(path)
       .then((response) => {
         if (response.ok) return response.json()
         // The server is up but this account may not send mail: nothing to wait for.
@@ -86,7 +86,7 @@ export function useMailStatus(): MailStatus {
       })
     check()
     return () => { live = false; window.clearTimeout(retry) }
-  }, [])
+  }, [path])
   return status
 }
 

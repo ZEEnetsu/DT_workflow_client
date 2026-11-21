@@ -34,4 +34,13 @@ describe('deployment configuration', () => {
   it('rejects malformed public URLs rather than creating invalid attachment links', () => {
     expect(() => loadConfig({ PUBLIC_URL: 'https://user:password@example.test/api' })).toThrow('PUBLIC_URL')
   })
+  it('requires a distinct Purchase address and token in Google mode', () => {
+    const google = { ...production, MAIL_MODE: 'google', GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', GOOGLE_REFRESH_TOKEN: 'ppc-token', MAIL_FROM_ADDRESS: 'ppc@example.test' }
+    expect(() => loadConfig(google)).toThrow('PURCHASE_MAIL_FROM_ADDRESS')
+    expect(() => loadConfig({ ...google, PURCHASE_MAIL_FROM_ADDRESS: 'purchase@example.test' })).toThrow('PURCHASE_GOOGLE_REFRESH_TOKEN')
+    expect(() => loadConfig({ ...google, PURCHASE_MAIL_FROM_ADDRESS: 'PPC@example.test', PURCHASE_GOOGLE_REFRESH_TOKEN: 'purchase-token' })).toThrow('different accounts')
+    expect(loadConfig({ ...google, PURCHASE_MAIL_FROM_ADDRESS: 'purchase@example.test', PURCHASE_GOOGLE_REFRESH_TOKEN: 'purchase-token' })).toMatchObject({
+      mail: { google: { refreshToken: 'ppc-token' } }, purchaseMail: { fromAddress: 'purchase@example.test', google: { refreshToken: 'purchase-token' } },
+    })
+  })
 })

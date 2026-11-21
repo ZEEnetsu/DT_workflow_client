@@ -12,7 +12,7 @@ import { EVENT_LABEL, eventSummary } from './parts'
 const GROUPS: { key: string; label: string; types?: string[] }[] = [
   { key: 'all', label: 'All' },
   { key: 'blocked', label: 'Blocked', types: ['LoginBlocked', 'WouldBlock', 'AccountLocked', 'SessionEnded'] },
-  { key: 'signin', label: 'Sign-ins', types: ['LoginSucceeded', 'LoginFailed', 'LoginBlocked', 'WouldBlock', 'AccountLocked', 'LoggedOut'] },
+  { key: 'signin', label: 'Sign-ins', types: ['LoginSucceeded', 'LoginFailed', 'LoginBlocked', 'WouldBlock', 'AccountLocked', 'LoggedOut', 'RoleSwitched'] },
   { key: 'devices', label: 'Devices', types: ['DeviceRequested', 'DeviceSeen', 'DeviceChanged', 'DeviceApproved', 'DeviceRenamed', 'DeviceRevoked', 'DeviceAccountsChanged'] },
   { key: 'accounts', label: 'Accounts & settings', types: ['UserCreated', 'UserProfileChanged', 'UserDeleted', 'UserRolesChanged', 'PasswordChanged', 'PasswordChangeRequired', 'UserStatusChanged', 'EmailChanged', 'AccountRulesChanged', 'SecuritySettingsChanged'] },
 ]

@@ -26,10 +26,12 @@ export function NotificationBell() {
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const eligible = isNotified(profile?.user.roles)
+  const eligible = isNotified(profile?.activeRole ? [profile.activeRole] : profile?.user.roles)
   // Every 30 seconds (also in the background, for the sound) and whenever the window comes back into view.
   const { data, failed, announcement, refresh, update } = useNotificationFeed(eligible ? profile?.user.id : undefined)
   const error = failed ? 'Could not load notifications. Retrying shortly.' : ''
+
+  useEffect(() => { if (eligible) refresh() }, [profile?.activeRole])
 
   useEffect(() => { setOpen(false) }, [location.pathname])
   useEffect(() => {

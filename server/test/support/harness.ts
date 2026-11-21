@@ -83,14 +83,15 @@ export async function seedRoles(identity: IdentityService) {
   for (const role of SEEDED_ROLES) await identity.createUser({ loginId: role, displayName: `${role} user`, roles: [role] }, {}, { cli: true })
 }
 
-export async function testApp(options: { env?: Record<string, string>; redirectTo?: string; withIdentity?: boolean; pool?: pg.Pool; mail?: MailDeps; pdfPages?: PdfPages; mode?: SecurityMode } = {}) {
+export async function testApp(options: { env?: Record<string, string>; redirectTo?: string; withIdentity?: boolean; pool?: pg.Pool; mail?: MailDeps; purchaseMail?: Omit<MailDeps, 'drive'>; pdfPages?: PdfPages; mode?: SecurityMode } = {}) {
   const config = loadConfig({ DEFAULT_USER_PASSWORD: DEV_PASSWORD, MAIL_REQUIRES_AUTH: 'false', ...options.env }, 'test-root')
   const mailer = new FakeMailer()
   const drive = new FakeDrive()
   const mail: MailDeps = options.mail ?? { mode: 'google', mailer, drive, redirectTo: options.redirectTo }
+  const purchaseMail = options.purchaseMail ?? { mode: mail.mode, mailer, redirectTo: options.redirectTo }
   const accounts = options.withIdentity === false ? null : memoryIdentity(undefined, { mode: options.mode })
   if (accounts) await seedRoles(accounts.identity)
-  const app = await buildApp({ config, mail, identity: accounts?.identity ?? null, pool: options.pool, pdfPages: options.pdfPages })
+  const app = await buildApp({ config, mail, purchaseMail, identity: accounts?.identity ?? null, pool: options.pool, pdfPages: options.pdfPages })
   return { app, mailer, drive, accounts }
 }
 
