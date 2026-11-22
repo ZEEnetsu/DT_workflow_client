@@ -57,6 +57,13 @@
       "when": 1795161600000,
       "tag": "0007_director_role_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795392000000,
+      "tag": "0008_drawing_reviews",
+      "breakpoints": true
     }
   ]
 }

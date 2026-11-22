@@ -265,6 +265,19 @@ export function ppcColumns(roster: Machinist[]): SheetColumn[] {
     renderOption: deliveryBadge,
   },
   {
+    key: "vendor.returnedMaterialQty",
+    field: "Material returned",
+    label: "Leftover returned",
+    kind: "number",
+    applies: (part) => part.ppc.vendor?.poTerms?.material.source === 'house',
+    lockReason: orderLock,
+    get: (part) => part.ppc.vendor?.returnedMaterialQty === undefined ? '' : String(part.ppc.vendor.returnedMaterialQty),
+    set: (part, value) => withVendor(part, { returnedMaterialQty: value === '' ? undefined : Number(value) }),
+    display: (part) => part.ppc.vendor?.poTerms?.material.source === 'house'
+      ? <span>{part.ppc.vendor.returnedMaterialQty ?? '—'} / {part.ppc.vendor.poTerms.material.expectedReturn ?? 0} {part.ppc.vendor.poTerms.material.unit}</span>
+      : muted,
+  },
+  {
     // PPC's priority for this batch only; picking the Designer's value follows the Designer again.
     key: "batchPriority",
     field: "Priority",

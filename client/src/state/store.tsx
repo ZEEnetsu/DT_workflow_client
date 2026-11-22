@@ -9,10 +9,12 @@ import { useAuth } from './auth'
 import { messageKey } from '../shared/components/message-storage'
 import { saveServerParts, workflowState } from '../lib/workflow-api'
 import type { AppState, BatchMailResponse, DemoUser, Part, Vendor } from '../domain/types'
+import type { VendorMailTerms } from '../domain/vendor-terms'
+type TermsByVendor = Record<string, VendorMailTerms>
 
 type Notice = { text: string; kind: 'success' | 'error' } | null
 /** A direct order: one vendor and delivery date for all parts, and each part's agreed unit price. */
-export interface DirectOrder { vendorCode: string; deliveryDate: string; prices: Record<string, string> }
+export interface DirectOrder { vendorCode: string; deliveryDate: string; prices: Record<string, string>; termsByVendor?: TermsByVendor }
 /** The direct order was saved, but its purchase order did not go out: it waits to be sent again. */
 export class OrderNotSent extends Error {}
 
@@ -50,9 +52,9 @@ interface DemoContextValue {
   /** `saved` names files this Save all already stored before the parts; a failed save then reloads and says so. */
   saveParts: (parts: Part[], reason: string, user: DemoUser, saved?: string) => Promise<boolean>
   /** Emails the RFQ to every chosen vendor that has not had one yet. */
-  sendRfqForPart: (partId: string, user: DemoUser) => Promise<boolean>
+  sendRfqForPart: (partId: string, user: DemoUser, termsByVendor?: TermsByVendor) => Promise<boolean>
   /** Emails the purchase order to the winning vendor. */
-  sendOrderForPart: (partId: string, user: DemoUser) => Promise<boolean>
+  sendOrderForPart: (partId: string, user: DemoUser, termsByVendor?: TermsByVendor) => Promise<boolean>
   /** Parts with an email in flight. */
   sending: Record<string, 'rfq' | 'order'>
   mailBusy: boolean
@@ -62,7 +64,7 @@ interface DemoContextValue {
   justSent: Record<string, true>
   batchResult: { machineCode: string; kind: 'rfq' | 'order'; response: BatchMailResponse } | null
   /** One combined email per vendor; `onlyPartIds` limits it to those parts. */
-  sendAllPending: (kind: 'rfq' | 'order', onlyPartIds?: string[]) => Promise<void>
+  sendAllPending: (kind: 'rfq' | 'order', onlyPartIds?: string[], termsByVendor?: TermsByVendor) => Promise<void>
   /** Saves the parts as a direct order to one vendor, then emails one combined PO. Throws when nothing was saved, and OrderNotSent when the order was saved but its email did not go out. */
   directOrder: (partIds: string[], order: DirectOrder) => Promise<void>
   reconcileDelivery: (id: string, delivery: 'sent' | 'not-sent', messageId?: string) => Promise<void>
@@ -248,14 +250,14 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
 
   // A row's Send keeps its request identity after a lost reply, so retrying it finds the same send on the server.
   const rowRequests = useRef(new Map<string, string>())
-  const sendRow = async (partId: string, kind: 'rfq' | 'order', message: (response: RowMailResponse) => NonNullable<Notice>) => {
+  const sendRow = async (partId: string, kind: 'rfq' | 'order', message: (response: RowMailResponse) => NonNullable<Notice>, termsByVendor?: TermsByVendor) => {
     const key = `${kind}:${partId}`
     const id = rowRequests.current.get(key) ?? requestId()
     rowRequests.current.set(key, id)
     mailGate.current = true; setMailBusy(true)
     track(partId, kind)
     try {
-      const response = await (kind === 'rfq' ? sendRfqMail : sendOrderMail)(partId, id)
+      const response = await (kind === 'rfq' ? sendRfqMail : sendOrderMail)(partId, id, termsByVendor)
       rowRequests.current.delete(key)
       const sent = response.results.filter((result) => result.ok)
       // Failed and uncertain emails are listed above the sheet, with the mailbox review where it is needed.
@@ -272,7 +274,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     }
   }
 
-  const sendRfqForPart = async (partId: string, _user: DemoUser) => {
+  const sendRfqForPart = async (partId: string, _user: DemoUser, termsByVendor?: TermsByVendor) => {
     const part = latest.current.parts.find((item) => item.id === partId)
     const flow = part?.ppc.vendor
     if (!part || !flow || mailGate.current || sending[partId]) return false
@@ -289,10 +291,10 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       const invited = sent.some((result) => result.invited) ? ' Drive emailed an access invite to vendors without a Google account.' : ''
       if (!sent.length) return { kind: 'error', text: `RFQ not sent for ${part.partNo}. ${problems.join('; ') || 'Nothing was ready to send.'}` }
       return { kind: problems.length ? 'error' : 'success', text: `RFQ emailed to ${sent.length} of ${response.results.length} ${response.results.length === 1 ? 'vendor' : 'vendors'} for ${part.partNo}${deliveryNote(response)}.${problems.length ? ` Not sent: ${problems.join('; ')}.` : ''}${invited}` }
-    })
+    }, termsByVendor)
   }
 
-  const sendOrderForPart = async (partId: string, _user: DemoUser) => {
+  const sendOrderForPart = async (partId: string, _user: DemoUser, termsByVendor?: TermsByVendor) => {
     const part = latest.current.parts.find((item) => item.id === partId)
     if (!part || mailGate.current || sending[partId]) return false
     if (Object.values(drafts).some((draft) => draft.patches[partId])) { fail(null, 'Save this part before sending.'); return false }
@@ -308,11 +310,11 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       // A retried purchase order goes out whole, with every part it was made for.
       const others = result.partIds.length > 1 ? ` with ${result.partIds.length - 1} more ${result.partIds.length === 2 ? 'part' : 'parts'} on it` : ''
       return { kind: 'success', text: `Purchase order ${result.poNumber ?? ''} for ${part.partNo}${others} emailed to ${vendor.name}${deliveryNote(response)}.` }
-    })
+    }, termsByVendor)
   }
 
   /** One combined email per vendor; throws when the server could not be reached or refused the request. */
-  const sendCombined = async (kind: 'rfq' | 'order', onlyPartIds?: string[]): Promise<BatchMailResponse> => {
+  const sendCombined = async (kind: 'rfq' | 'order', onlyPartIds?: string[], termsByVendor?: TermsByVendor): Promise<BatchMailResponse> => {
     const machineCode = latest.current.selectedMachineCode
     const key = `${machineCode}:${kind}${onlyPartIds?.length ? `:${[...onlyPartIds].sort().join(',')}` : ''}`
     // Keep the request identity after a transport error: retry asks the server for the same dispatches.
@@ -321,7 +323,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     try {
       request ??= { requestId: requestId(), excludedPartIds: [...new Set(Object.values(drafts).flatMap((draft) => Object.keys(draft.patches)))] }
       batchRequests.current.set(key, request)
-      const response = await sendBatchMail(kind, machineCode, request.requestId, request.excludedPartIds, onlyPartIds)
+      const response = await sendBatchMail(kind, machineCode, request.requestId, request.excludedPartIds, onlyPartIds, termsByVendor)
       batchRequests.current.delete(key)
       setBatchResult({ machineCode, kind, response })
       const sent = response.results.filter((result) => result.ok).length
@@ -332,9 +334,9 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     } finally { mailGate.current = false; setMailBusy(false); setBatchSending(null) }
   }
 
-  const sendAllPending = async (kind: 'rfq' | 'order', onlyPartIds?: string[]) => {
+  const sendAllPending = async (kind: 'rfq' | 'order', onlyPartIds?: string[], termsByVendor?: TermsByVendor) => {
     if (mailGate.current) return
-    try { await sendCombined(kind, onlyPartIds) } catch (error) { fail(error, 'Could not complete the combined send. Retry to retrieve its saved outcome.') }
+    try { await sendCombined(kind, onlyPartIds, termsByVendor) } catch (error) { fail(error, 'Could not complete the combined send. Retry to retrieve its saved outcome.'); throw error }
   }
 
   const directOrder = async (partIds: string[], order: DirectOrder) => {
@@ -359,7 +361,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     await saveServerParts('Quotation', updated, '')
     await refresh()
     let response: BatchMailResponse
-    try { response = await sendCombined('order', partIds) } catch (error) {
+    try { response = await sendCombined('order', partIds, order.termsByVendor) } catch (error) {
       throw new OrderNotSent(`The direct order to ${vendor.name} is saved, but the purchase order was not sent: ${error instanceof Error ? error.message : 'the mail server could not be reached.'}`)
     }
     const unsent = partIds.filter((id) => !response.results.some((result) => result.ok && result.partIds.includes(id)))

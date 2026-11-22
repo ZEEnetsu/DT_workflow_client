@@ -253,15 +253,14 @@ describe('Designer PDF and separate CAD attachments', () => {
     expect(fetcher.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   })
 
-  it('keeps sent files: PDF delete locks after the RFQ, CAD delete only after the purchase order', async () => {
+  it('locks PDF and CAD changes while a vendor RFQ or PO is active', async () => {
     await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', 'plate.STP'), sentToVendor: 'RFQ' })
-    const pdfDelete = button(`Delete PDF for ${basePart.partNo}`)
-    expect(pdfDelete.disabled).toBe(true)
-    expect(pdfDelete.title).toBe('Already sent to a vendor. Use Replace instead.')
-    expect(button(`Replace PDF for ${basePart.partNo}`).disabled).toBe(false)
-    expect(button(`Delete STEP for ${basePart.partNo}`).disabled).toBe(false)
+    expect(button(`Delete PDF for ${basePart.partNo}`)).toBeUndefined()
+    expect(button(`Replace PDF for ${basePart.partNo}`)).toBeUndefined()
+    expect(button(`Delete STEP for ${basePart.partNo}`)).toBeUndefined()
+    expect(button(`Replace STEP for ${basePart.partNo}`)).toBeUndefined()
     await act(async () => root.unmount()); root = createRoot(host)
     await render({ step: attachment('STEP', 'plate.STP'), sentToVendor: 'PO' })
-    expect(button(`Delete STEP for ${basePart.partNo}`).disabled).toBe(true)
+    expect(button(`Delete STEP for ${basePart.partNo}`)).toBeUndefined()
   })
 })

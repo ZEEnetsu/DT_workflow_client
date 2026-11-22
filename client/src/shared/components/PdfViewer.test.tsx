@@ -76,6 +76,21 @@ describe('DXF attachment previews', () => {
 })
 
 describe('view-only drawing interactions', () => {
+  it('acknowledges a replacement only after a PDF page image loads', async () => {
+    const onViewed = vi.fn()
+    fetchMock.mockResolvedValueOnce(Response.json({ error: 'Preview unavailable.' }, { status: 503 }))
+    await act(async () => root.render(<AuthProvider initialProfile={profile()}><AttachmentButton attachment={attachment} attention onViewed={onViewed} /></AuthProvider>))
+    await click('View PDF')
+    expect(onViewed).not.toHaveBeenCalled()
+    await click('Try again')
+    expect(image()).not.toBeNull()
+    expect(onViewed).not.toHaveBeenCalled()
+    await act(async () => image()!.dispatchEvent(new Event('load')))
+    expect(onViewed).toHaveBeenCalledOnce()
+    await act(async () => image()!.dispatchEvent(new Event('load')))
+    expect(onViewed).toHaveBeenCalledOnce()
+  })
+
   it('PPC opens page images without calling the original-file helper or showing download/print controls', async () => {
     await act(async () => root.render(<AuthProvider initialProfile={profile()}><AttachmentButton attachment={attachment} /></AuthProvider>))
     await click('View PDF')

@@ -4,6 +4,8 @@ import { emptyState, type PartRecord, type WorkflowState } from '../../src/modul
 import { multipart, signIn, testApp } from '../support/harness.js'
 import { pdfFixture } from '../support/pdf-fixture.js'
 import { workflowPool } from '../support/workflow-pool.js'
+import { putPrivate } from '../../src/modules/workflow/infrastructure/private-files.js'
+import { applyCancellation } from '../../src/modules/workflow/application/cancellation.js'
 
 vi.mock('../../src/modules/workflow/infrastructure/private-files.js', () => ({ putPrivate: vi.fn(async () => 'attachments/00000000-0000-4000-8000-0000000000aa'), getPrivate: vi.fn() }))
 
@@ -34,7 +36,7 @@ const world = (): WorkflowState => ({
 
 async function setup(initial = world()) {
   const database = workflowPool(initial)
-  const { app } = await testApp({ pool: database.pool })
+  const { app, accounts } = await testApp({ pool: database.pool })
   const designer = await signIn(app, 'designer')
   const workspace = async () => (await app.inject({ url: '/api/workspace', headers: designer })).json() as { designParts: PartRecord[]; models: unknown[] }
   const save = async (id: string, change: Partial<PartRecord>, reason = 'Design update') => {
@@ -48,7 +50,7 @@ async function setup(initial = world()) {
     const parts = Object.entries(changes).map(([id, change]) => ({ ...designParts.find((part) => part.id === id)!, ...change }))
     return app.inject({ method: 'POST', url: '/api/parts/batch', headers: designer, payload: { sheet: 'Designer', parts, reason } })
   }
-  return { app, database, designer, workspace, save, saveAll, partsOf }
+  return { app, accounts, database, designer, workspace, save, saveAll, partsOf }
 }
 
 describe('one live parts list per model', () => {
@@ -111,8 +113,51 @@ describe('one live parts list per model', () => {
     } finally { await app.close() }
   })
 
-  it('replaces a drawing in every open order and drops the old Drive copy', async () => {
-    const { app, database, designer } = await setup()
+  it('locks files while a vendor RFQ is active in any open order', async () => {
+    const active = world()
+    active.machines[1].status = 'Active'
+    active.parts[2].ppc = { route: 'Vendor', vendor: rfq }
+    const { app, designer } = await setup(active)
+    try {
+      const upload = await multipart({}, [{ field: 'file', name: 'plate-rev-b.pdf', content: pdfFixture(1) }])
+      const response = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Revision%20B&revision=1', ...upload, headers: { ...upload.headers, ...designer } })
+      expect(response.statusCode, response.body).toBe(409)
+      expect(response.json().error).toContain('cancel every open vendor commitment')
+      const remove = await app.inject({ method: 'DELETE', url: '/api/parts/a1/attachments?type=PDF&reason=Outdated&revision=1', headers: designer })
+      expect(remove.statusCode, remove.body).toBe(409)
+    } finally { await app.close() }
+  })
+
+  it('keeps the model locked through a partial cancellation across open orders', async () => {
+    const active = world()
+    active.machines[1].status = 'Active'
+    active.parts[2].ppc = { route: 'Vendor', vendor: rfq }
+    const { app, database, designer, workspace } = await setup(active)
+    try {
+      const cancel = (id: string) => {
+        const state = database.getState()
+        const original = state.parts.find((part) => part.id === id)!
+        const cancelled = applyCancellation(original, { id: `cancel-${id}`, kind: 'RFQ', vendorCode: 'V1', reason: 'Reissue drawing' }, { id: 'director', name: 'Director' }, '2026-10-02T00:00:00Z').part
+        database.setState({ ...state, parts: state.parts.map((part) => part.id === id ? cancelled : part) })
+        expect(cancelled.ppc.vendorHistory).toHaveLength(1)
+      }
+      cancel('a1')
+      expect((await workspace()).designParts.find((part) => part.id === 'a1')?.sentToVendor).toBe('RFQ')
+      const file = await multipart({}, [{ field: 'file', name: 'reissued.pdf', content: pdfFixture(1) }])
+      const locked = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Reissue&revision=1', ...file, headers: { ...file.headers, ...designer } })
+      expect(locked.statusCode).toBe(409)
+      cancel('a2')
+      const ready = (await workspace()).designParts.find((part) => part.id === 'a1')!
+      expect(ready.sentToVendor).toBeUndefined()
+      const allowed = await app.inject({ method: 'POST', url: `/api/parts/a1/attachments?type=PDF&reason=Reissue&revision=${ready.revision}`, ...file, headers: { ...file.headers, ...designer } })
+      expect(allowed.statusCode, allowed.body).toBe(200)
+    } finally { await app.close() }
+  })
+
+  it('replaces a drawing in every open order after the vendor commitments are cleared', async () => {
+    const unsent = world()
+    unsent.parts[0].ppc = { route: 'Vendor', vendor: { ...rfq, rfqSentAt: undefined, rfqSentTo: {} } }
+    const { app, database, designer } = await setup(unsent)
     try {
       const upload = await multipart({}, [{ field: 'file', name: 'plate-rev-b.pdf', content: pdfFixture(1) }])
       const response = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Revision%20B&revision=1', ...upload, headers: { ...upload.headers, ...designer } })
@@ -120,6 +165,38 @@ describe('one live parts list per model', () => {
       const state = database.getState()
       for (const key of ['5069', '5069-2']) expect(state.parts.find((part) => part.machineCode === key && part.designId === 'a1')?.drawing).toEqual({ id: '00000000-0000-4000-8000-0000000000aa', name: 'plate-rev-b.pdf', type: 'PDF', attachedAt: expect.any(String), originalBytes: pdfFixture(1).length, storedBytes: pdfFixture(1).length })
       expect(state.parts.find((part) => part.id === 'a3')?.drawing?.id).toBe('pdf-1')
+    } finally { await app.close() }
+  })
+
+  it('counts PDF replacements from zero and tracks review independently for each PPC account', async () => {
+    const initial = world()
+    initial.parts[1].drawing = undefined
+    initial.parts[3].drawing = undefined
+    const { app, accounts, designer } = await setup(initial)
+    try {
+      await accounts!.identity.createUser({ loginId: 'ppc-two', displayName: 'Second PPC', roles: ['ppc'] }, {}, { cli: true })
+      const first = await signIn(app, 'ppc')
+      const second = await signIn(app, 'ppc-two')
+      const view = async (headers: typeof first) => (await app.inject({ url: '/api/workspace', headers })).json()
+      const upload = async (revision: number, name: string) => {
+        const file = await multipart({}, [{ field: 'file', name, content: pdfFixture(1) }])
+        return app.inject({ method: 'POST', url: `/api/parts/b1/attachments?type=PDF&reason=Drawing%20revision&revision=${revision}`, ...file, headers: { ...file.headers, ...designer } })
+      }
+      expect((await upload(1, 'first.pdf')).statusCode).toBe(200)
+      expect((await view(first)).drawingReview.b1).toEqual({ replaceCount: 0, needsReview: false })
+      vi.mocked(putPrivate).mockResolvedValueOnce('attachments/00000000-0000-4000-8000-0000000000bb')
+      expect((await upload(2, 'replaced.pdf')).statusCode).toBe(200)
+      expect((await view(first)).drawingReview.b1).toEqual({ replaceCount: 1, needsReview: true })
+      expect((await view(second)).drawingReview.b1.needsReview).toBe(true)
+      const acknowledged = await app.inject({ method: 'POST', url: '/api/parts/b1/drawing-review', headers: first, payload: { drawingId: '00000000-0000-4000-8000-0000000000bb' } })
+      expect(acknowledged.statusCode, acknowledged.body).toBe(200)
+      expect((await view(first)).drawingReview.b1.needsReview).toBe(false)
+      expect((await view(second)).drawingReview.b1.needsReview).toBe(true)
+      const stale = await app.inject({ method: 'POST', url: '/api/parts/b1/drawing-review', headers: second, payload: { drawingId: '00000000-0000-4000-8000-0000000000aa' } })
+      expect(stale.statusCode).toBe(409)
+      vi.mocked(putPrivate).mockResolvedValueOnce('attachments/00000000-0000-4000-8000-0000000000cc')
+      expect((await upload(3, 'third.pdf')).statusCode).toBe(200)
+      expect((await view(first)).drawingReview.b1).toEqual({ replaceCount: 2, needsReview: true })
     } finally { await app.close() }
   })
 

@@ -15,7 +15,7 @@ async function checked(response: Response) {
 }
 
 /** This viewer requests PNG pages only. It never fetches, embeds or downloads the source PDF. */
-export function PdfViewer({ attachment, onClose }: { attachment: Attachment; onClose: () => void }) {
+export function PdfViewer({ attachment, onClose, onViewed }: { attachment: Attachment; onClose: () => void; onViewed?: () => void }) {
   const dialog = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   const [pageCount, setPageCount] = useState(0)
@@ -24,6 +24,7 @@ export function PdfViewer({ attachment, onClose }: { attachment: Attachment; onC
   const [image, setImage] = useState<{ page: number; url: string } | null>(null)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  const viewed = useRef(false)
   const base = `/api/attachments/${encodeURIComponent(attachment.id)}/pages`
 
   useEffect(() => {
@@ -84,7 +85,7 @@ export function PdfViewer({ attachment, onClose }: { attachment: Attachment; onC
       <div className="min-h-0 flex-1 overflow-auto bg-surface-soft p-3 sm:p-5" aria-busy={loading}>
         {error ? <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 text-center"><FileText size={30} className="text-muted" /><p className="max-w-sm text-sm text-ink-soft">{error}</p><button type="button" className="inline-flex items-center gap-2 rounded-lg bg-accent-soft px-4 py-2 text-xs font-bold text-accent" onClick={() => setRetry((value) => value + 1)}><RotateCw size={14} /> Try again</button></div>
           : loading ? <div role="status" className="flex h-full items-center justify-center gap-2 text-sm text-muted"><LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" /> Preparing drawing…</div>
-          : image && <img className={zoomClasses[zoom]} src={image.url} alt={`${attachment.name}, page ${page}`} draggable={false} onError={() => setError('The drawing page could not be displayed. Please try again.')} />}
+          : image && <img className={zoomClasses[zoom]} src={image.url} alt={`${attachment.name}, page ${page}`} draggable={false} onLoad={() => { if (!viewed.current) { viewed.current = true; onViewed?.() } }} onError={() => setError('The drawing page could not be displayed. Please try again.')} />}
       </div>
       <footer className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-[11px] text-muted sm:px-5"><ShieldCheck size={13} className="shrink-0 text-positive-ink" /><span>View only · Original PDF access is restricted.</span></footer>
     </div>

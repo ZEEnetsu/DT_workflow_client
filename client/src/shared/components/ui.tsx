@@ -175,7 +175,7 @@ export function FilePreviewDialog({ attachment, url, stepText = '', binary = fal
   </div>, document.body)
 }
 
-export function AttachmentButton({ attachment, label }: { attachment?: Attachment; label?: string }) {
+export function AttachmentButton({ attachment, label, onViewed, attention }: { attachment?: Attachment; label?: string; onViewed?: () => void; attention?: boolean }) {
   const { has } = useAuth()
   const [viewOnlyOpen, setViewOnlyOpen] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -187,7 +187,7 @@ export function AttachmentButton({ attachment, label }: { attachment?: Attachmen
     return () => URL.revokeObjectURL(previewUrl)
   }, [previewUrl])
   if (!attachment) return <span className={tw("muted-cell")}>Not attached</span>
-  return <><button className={tw("attachment-link")} type="button" disabled={loading} onClick={async () => {
+  return <><button className={`${tw("attachment-link")} ${attention ? 'font-extrabold !text-[#147bff] dark:!text-[#68b6ff]' : ''}`} type="button" disabled={loading} onClick={async () => {
     if (attachment.type === 'PDF' && !has('drawings:download')) { setViewOnlyOpen(true); return }
     try {
       setLoading(true)
@@ -207,7 +207,7 @@ export function AttachmentButton({ attachment, label }: { attachment?: Attachmen
   }} title={attachment.name} data-export-value={attachment.name}>
     {attachment.type === 'PDF' ? <FileText size={15} /> : <Paperclip size={15} />}
     <span>{label ?? (attachment.type === 'PDF' ? 'View PDF' : `${attachment.type} file`)}</span>
-  </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} binary={binary} onClose={() => setPreviewUrl(null)} />}</>
+  </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} onViewed={onViewed} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} binary={binary} onClose={() => setPreviewUrl(null)} />}</>
 }
 
 /** Object URL for a picked file, revoked when the file changes or the component unmounts. */

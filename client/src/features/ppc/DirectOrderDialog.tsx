@@ -12,6 +12,7 @@ import { OrderNotSent, type DirectOrder } from '../../state/store'
 import { vendorDetailLine } from './quoteColumns'
 import { ReorderBadge } from './ReorderBadge'
 import { VendorInfoButton } from './VendorDetails'
+import { VendorTermsFields, initialSendTerms, termsIssues, type SendTerms } from './VendorSendReview'
 
 const plusDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 const invalid = 'aria-invalid:outline-danger'
@@ -48,6 +49,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
   const [vendorCode, setVendorCode] = useState(shared.every((code) => code && code === shared[0]) ? shared[0] : '')
   const [deliveryDate, setDeliveryDate] = useState('')
   const [prices, setPrices] = useState<Record<string, string>>({})
+  const [mailTerms, setMailTerms] = useState<SendTerms>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   // Field messages show once PPC tried to send, and follow every change after that.
@@ -60,7 +62,10 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
   // A vendor the Director cancelled on one of these parts may be chosen again; the list says so.
   const cancelled = (code: string) => parts.some((part) => cancelledEarlier(part, code))
   const vendor = vendors.find((item) => item.code === vendorCode)
-  const order: DirectOrder = { vendorCode, deliveryDate, prices }
+  const sendGroups = vendorCode ? [{ vendorCode, parts }] : []
+  const termsByVendor = mailTerms[vendorCode] ? mailTerms : initialSendTerms(sendGroups, 'order')
+  const materialIssues = vendorCode ? termsIssues(sendGroups, termsByVendor) : []
+  const order: DirectOrder = { vendorCode, deliveryDate, prices, termsByVendor }
   const issues = directOrderIssues(vendors, parts, order)
   const shown = checked ? issues : { prices: {} as Record<string, string> }
   const amount = (part: Part) => Number(prices[part.id]) * orderQuantity(part)
@@ -86,7 +91,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
     if (busy || blocker) return
     if (saved) { void place(); return }
     setChecked(true)
-    if (hasIssues(issues)) { setConfirming(false); return }
+    if (hasIssues(issues) || materialIssues.length) { setConfirming(false); return }
     if (confirming) void place()
     else setConfirming(true)
   }
@@ -121,12 +126,14 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
           </table>
         </div>
       </fieldset>
+      {vendorCode && <div className="mt-5 max-h-[42dvh] overflow-y-auto"><VendorTermsFields groups={sendGroups} vendors={vendors} values={termsByVendor} onChange={(next) => { setMailTerms(next); changed() }} showErrors={checked} /></div>}
+      {checked && materialIssues.length > 0 && <p role="alert" className="mt-3 text-sm text-danger-ink">{materialIssues[0]}</p>}
       {confirming && vendor && <div role="group" aria-label="Confirm the purchase order" className="mt-4 grid gap-2">
         <p className="m-0 flex items-start gap-3 rounded-xl bg-accent-soft p-3 text-sm text-ink"><Lock size={17} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" /><span>Sending locks <strong>{vendor.name}</strong> for {parts.length === 1 ? 'this part' : `these ${parts.length} parts`}; only the Director can cancel.</span></p>
         {unpriced.length > 0 && <p className="m-0 flex items-start gap-3 rounded-xl bg-warning-soft p-3 text-sm text-warning-ink"><PackageOpen size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{unpriced.length} of {parts.length} {parts.length === 1 ? 'part' : 'parts'} {unpriced.length === 1 ? 'has' : 'have'} no price — this PO will be sent without any prices (quantities only).</span></p>}
       </div>}
       <PersistentMessage scope="ppc-direct-order-error" text={error || blocker ? `${error || blocker}${saved && !busy ? ' It waits on the Purchase orders page; Retry sends it again.' : ''}` : ''} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
-      <div className="mt-6 flex justify-end gap-3">
+      <div className="sticky bottom-0 z-10 -mx-5 -mb-5 mt-6 flex justify-end gap-3 border-t border-line-soft bg-surface px-5 py-4 md:-mx-6 md:-mb-6 md:px-6">
         <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={saved || !confirming ? onClose : () => setConfirming(false)}>{saved ? 'Close' : confirming ? 'Back' : 'Cancel'}</button>
         <button type="submit" className={tw('button button-primary')} disabled={busy || !!blocker}><BusyIcon busy={busy} icon={saved ? RotateCcw : Send} />{busy ? 'Sending…' : saved ? 'Retry sending' : confirming ? (unpriced.length ? 'Send without prices' : 'Send PO') : 'Send PO'}</button>
       </div>

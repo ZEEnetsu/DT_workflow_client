@@ -11,6 +11,7 @@ import type { MailDeps } from '../../src/modules/procurement/application/send-ma
 import type { DriveStore, FileInput, Mailer, OutgoingMail } from '../../src/modules/procurement/application/ports.js'
 import type pg from 'pg'
 import type { PdfPages } from '../../src/modules/workflow/infrastructure/pdf-pages.js'
+import { readState, type VendorFlow } from '../../src/modules/workflow/application/state.js'
 
 export const DEV_PASSWORD = 'denso-dev-2026'
 export const APP_ORIGIN = 'http://localhost:5173'
@@ -83,7 +84,7 @@ export async function seedRoles(identity: IdentityService) {
   for (const role of SEEDED_ROLES) await identity.createUser({ loginId: role, displayName: `${role} user`, roles: [role] }, {}, { cli: true })
 }
 
-export async function testApp(options: { env?: Record<string, string>; redirectTo?: string; withIdentity?: boolean; pool?: pg.Pool; mail?: MailDeps; purchaseMail?: Omit<MailDeps, 'drive'>; pdfPages?: PdfPages; mode?: SecurityMode } = {}) {
+export async function testApp(options: { env?: Record<string, string>; redirectTo?: string; withIdentity?: boolean; pool?: pg.Pool; mail?: MailDeps; purchaseMail?: Omit<MailDeps, 'drive'>; pdfPages?: PdfPages; mode?: SecurityMode; autoMailTerms?: boolean } = {}) {
   const config = loadConfig({ DEFAULT_USER_PASSWORD: DEV_PASSWORD, MAIL_REQUIRES_AUTH: 'false', ...options.env }, 'test-root')
   const mailer = new FakeMailer()
   const drive = new FakeDrive()
@@ -92,6 +93,29 @@ export async function testApp(options: { env?: Record<string, string>; redirectT
   const accounts = options.withIdentity === false ? null : memoryIdentity(undefined, { mode: options.mode })
   if (accounts) await seedRoles(accounts.identity)
   const app = await buildApp({ config, mail, purchaseMail, identity: accounts?.identity ?? null, pool: options.pool, pdfPages: options.pdfPages })
+  // Existing mail tests exercise dispatch/retry behavior. Give their requests valid reviewed terms;
+  // tests for missing terms set autoMailTerms: false and call the public endpoint directly.
+  if (options.pool && options.autoMailTerms !== false) {
+    const inject = app.inject.bind(app)
+    ;(app as unknown as { inject: typeof app.inject }).inject = (async (request: { method?: string; url?: string; payload?: Record<string, unknown> }) => {
+      if (request.method === 'POST' && /^\/api\/mail\/(rfq|order)(?:\/batch)?$/.test(request.url ?? '') && request.payload && !('termsByVendor' in request.payload)) {
+        const state = (await readState(options.pool!)).state
+        const kind = request.url!.includes('/rfq') ? 'rfq' : 'order'
+        const selected = state.parts.filter((part) => part.kind === 'MFG' && part.ppc.route === 'Vendor' && (request.payload!.partId ? part.id === request.payload!.partId : part.machineCode === request.payload!.machineCode) && (!Array.isArray(request.payload!.onlyPartIds) || request.payload!.onlyPartIds.includes(part.id)))
+        const termsByVendor: Record<string, { instruction: string; materials: Record<string, { source: 'vendor'; specification: string; quantity: number; unit: 'pcs' }> }> = {}
+        for (const part of selected) {
+          const flow = part.ppc.vendor as VendorFlow
+          const codes = kind === 'rfq' ? flow.selectedVendorCodes : flow.winningVendorCode ? [flow.winningVendorCode] : []
+          for (const code of codes) {
+            termsByVendor[code] ??= { instruction: 'Please follow the drawing.', materials: {} }
+            termsByVendor[code].materials[part.id] = { source: 'vendor', specification: part.material, quantity: 1, unit: 'pcs' }
+          }
+        }
+        return inject({ ...request, payload: { ...request.payload, termsByVendor } } as Parameters<typeof inject>[0])
+      }
+      return inject(request as Parameters<typeof inject>[0])
+    }) as typeof app.inject
+  }
   return { app, mailer, drive, accounts }
 }
 

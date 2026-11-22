@@ -35,17 +35,59 @@ function directPart(n: number, code = 'VEN-001') {
   value.ppc.vendor = { sourcing: 'Direct', selectedVendorCodes: [code], quotes: [{ vendorCode: code, price: String(n * 300), expectedDate: `2026-11-${10 + n}` }], winningVendorCode: code, orderDate: '', deliveryStatus: 'Not ordered' }
   return value
 }
-async function setup(parts: PartRecord[], redirectTo?: string, mail?: MailDeps) {
+async function setup(parts: PartRecord[], redirectTo?: string, mail?: MailDeps, autoMailTerms = true) {
   const state = { ...emptyState(), machines: demoMachines }; state.parts = parts
   state.vendors = state.vendors.map((vendor, i) => ({ ...vendor, email: `vendor-${i + 1}@supplier.test` }))
   const database = workflowPool(state)
-  const app = await testApp({ pool: database.pool, redirectTo, mail }); apps.push(app.app)
+  const app = await testApp({ pool: database.pool, redirectTo, mail, autoMailTerms }); apps.push(app.app)
   const headers = await signIn(app.app, 'ppc')
   const request = (kind = 'rfq', requestId = randomUUID(), excludedPartIds: string[] = []) => app.app.inject({ method: 'POST', url: `/api/mail/${kind}/batch`, headers, payload: { machineCode: '5069', requestId, excludedPartIds } })
   return { ...app, database, headers, request }
 }
 
 describe('combined vendor mail', () => {
+  it('requires reviewed terms, enforces 250 words, and sends the material contract in text and HTML', async () => {
+    const test = await setup([orderPart(1)], undefined, undefined, false)
+    const payload = { machineCode: '5069', requestId: randomUUID(), excludedPartIds: [], onlyPartIds: [orderPart(1).id] }
+    const send = (termsByVendor?: unknown) => test.app.inject({ method: 'POST', url: '/api/mail/order/batch', headers: test.headers, payload: { ...payload, requestId: randomUUID(), ...(termsByVendor ? { termsByVendor } : {}) } })
+    expect((await send()).statusCode).toBe(400)
+    const terms = { 'VEN-001': { instruction: 'Return unused material with the finished parts.', materials: { [orderPart(1).id]: { source: 'house', specification: 'EN8 round bar', quantity: 10, unit: 'kg', sizeNote: '25 mm diameter', expectedReturn: 2 } } } }
+    expect((await send({ ...terms, 'VEN-001': { ...terms['VEN-001'], instruction: Array(251).fill('word').join(' ') } })).statusCode).toBe(400)
+    const sent = await send(terms)
+    expect(sent.statusCode, sent.body).toBe(200)
+    expect(sent.json().results[0].ok).toBe(true)
+    expect(test.mailer.sent[0].text).toContain('Instruction from PPC: Return unused material with the finished parts.')
+    expect(test.mailer.sent[0].text).toContain('House supplies 10 kg of EN8 round bar')
+    expect(test.mailer.sent[0].text).toContain('Leftover to return: 2 kg')
+    expect(test.mailer.sent[0].html).toContain('Leftover to return: 2 kg')
+    expect(test.database.getState().parts[0].ppc.vendor?.poTerms).toMatchObject({ material: { expectedReturn: 2 } })
+    expect(test.database.getDispatches()[0].data).toMatchObject({ instruction: terms['VEN-001'].instruction, lines: [{ materialTerms: terms['VEN-001'].materials[orderPart(1).id] }] })
+  })
+
+  it('keeps an RFQ vendor instruction and material terms per part', async () => {
+    const test = await setup([part(1)], undefined, undefined, false)
+    const termsByVendor = { 'VEN-001': { instruction: 'Quote separately for material and machining.', materials: { [part(1).id]: { source: 'vendor', specification: 'EN8', quantity: 3, unit: 'pcs' } } } }
+    const sent = await test.app.inject({ method: 'POST', url: '/api/mail/rfq/batch', headers: test.headers, payload: { machineCode: '5069', requestId: randomUUID(), excludedPartIds: [], termsByVendor } })
+    expect(sent.statusCode, sent.body).toBe(200)
+    expect(test.mailer.sent[0].text).toContain('Vendor supplies 3 pcs of EN8')
+    expect(test.database.getState().parts[0].ppc.vendor?.rfqTermsByVendor?.['VEN-001']).toMatchObject({ instruction: termsByVendor['VEN-001'].instruction, material: termsByVendor['VEN-001'].materials[part(1).id] })
+  })
+
+  it('does not pull other failed PO lines into a send when PPC changes the reviewed terms', async () => {
+    const test = await setup([directPart(1), directPart(2)], undefined, undefined, false)
+    const sendMail = test.mailer.send.bind(test.mailer)
+    let reject = true
+    test.mailer.send = async (mail) => { if (reject) { reject = false; throw Object.assign(new Error('Rejected'), { code: 400 }) } return sendMail(mail) }
+    const materials = Object.fromEntries([directPart(1), directPart(2)].map((line) => [line.id, { source: 'vendor', specification: 'EN8', quantity: 1, unit: 'pcs' }]))
+    const request = (instruction: string, onlyPartIds?: string[]) => test.app.inject({ method: 'POST', url: '/api/mail/order/batch', headers: test.headers, payload: { machineCode: '5069', requestId: randomUUID(), excludedPartIds: [], ...(onlyPartIds ? { onlyPartIds } : {}), termsByVendor: { 'VEN-001': { instruction, materials } } } })
+    expect((await request('Machine both parts.')).json().results[0].status).toBe('failed')
+    const changed = await request('Machine the first part only.', [directPart(1).id])
+    expect(changed.statusCode, changed.body).toBe(200)
+    expect(changed.json().results[0].partIds).toEqual([directPart(1).id])
+    expect(test.mailer.sent[0].text).not.toContain(directPart(2).partNo)
+    expect(test.database.getDispatches().map((dispatch) => dispatch.status).sort()).toEqual(['sent', 'superseded'])
+  })
+
   it('sends only the listed parts for a direct bulk order, one PO per vendor, without listing the rest as skipped', async () => {
     const test = await setup([directPart(1), directPart(2), directPart(3, 'VEN-002'), orderPart(4)])
     const response = await test.app.inject({ method: 'POST', url: '/api/mail/order/batch', headers: test.headers, payload: { machineCode: '5069', requestId: randomUUID(), excludedPartIds: [], onlyPartIds: [directPart(1).id, directPart(2).id] } })

@@ -2,11 +2,11 @@ import type { MouseEvent, ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowUpRight, CalendarClock, CalendarPlus, CheckCheck, ChevronRight, Factory, Hourglass, PackageCheck, ReceiptText, RotateCcw, ScanSearch, Send, Stamp, Truck, Undo2, Wrench, type LucideIcon } from 'lucide-react'
 import { dayLabel, daysBetween, validDay } from '../../domain/days'
-import { orderQuantity, requiredPieces } from '../../domain/model'
+import { orderQuantity, partPriority, requiredPieces } from '../../domain/model'
 import { isBackward, pcs, pieces, REORDER_STEPS, reorderProgress, RETURN_STEPS, VERDICT_KEYS, VERDICT_LABEL, type ClosedItem, type ConfirmItem, type ReorderItem, type ReworkItem } from '../../domain/quality'
 import { reworkDue, reworkStage } from '../../domain/receiving'
 import type { InspectionLot, LotSource, Part, ReturnStatus, ReworkBatch, Verdict } from '../../domain/types'
-import { BusyIcon, PartPreview, shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
+import { BusyIcon, PartPreview, PriorityBadge, shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { FindingView } from '../quality/InspectionDrawer'
 import { DueChip } from './stage-ui'
@@ -32,7 +32,7 @@ function PartHead({ part, ctx, tag, aside }: { part: Part; ctx: CardContext; tag
   return <header className={tw('qr-card-head')}>
     <span className={tw('qr-media')}><PartPreview part={part} /></span>
     <div className={tw('qr-title')}>
-      <span className={tw('qr-title-top')}><span className={tw('part-code')}>{part.partNo}</span>{tag}</span>
+      <span className={tw('qr-title-top')}><span className={tw('part-code')}>{part.partNo}</span><PriorityBadge priority={partPriority(part)} />{tag}</span>
       <strong>{part.partName}</strong>
       <small>{part.machineCode} · {ctx.machineName(part.machineCode)} · {part.assemblyName}</small>
     </div>

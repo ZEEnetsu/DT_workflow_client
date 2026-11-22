@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { BatchMailResponse, BatchMailResult } from '../domain/types'
+import type { VendorMailTerms } from '../domain/vendor-terms'
+type TermsByVendor = Record<string, VendorMailTerms>
 
 export interface MailStatus {
   /** 'forbidden': the server answered, but this account may not email vendors. */
@@ -19,10 +21,10 @@ const OFFLINE = 'The mail server is not running. Start it with `pnpm dev` in the
  */
 export type RowMailResponse = BatchMailResponse & { poNumber?: string }
 
-async function post(path: string, partId: string, requestId: string): Promise<RowMailResponse> {
+async function post(path: string, partId: string, requestId: string, termsByVendor?: TermsByVendor): Promise<RowMailResponse> {
   let response: Response
   try {
-    response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partId, requestId }), signal: AbortSignal.timeout(60_000) })
+    response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partId, requestId, termsByVendor }), signal: AbortSignal.timeout(60_000) })
   } catch {
     throw new Error(OFFLINE)
   }
@@ -32,13 +34,13 @@ async function post(path: string, partId: string, requestId: string): Promise<Ro
 }
 
 /** `requestId` stays the same when the same send is retried after a lost reply, so the server never sends twice. */
-export async function sendRfqMail(partId: string, requestId: string): Promise<RowMailResponse> {
-  return post('/api/mail/rfq', partId, requestId)
+export async function sendRfqMail(partId: string, requestId: string, termsByVendor?: TermsByVendor): Promise<RowMailResponse> {
+  return post('/api/mail/rfq', partId, requestId, termsByVendor)
 }
 
 // The server numbers the purchase order and reads price and delivery from the saved quotation.
-export async function sendOrderMail(partId: string, requestId: string): Promise<RowMailResponse> {
-  return post('/api/mail/order', partId, requestId)
+export async function sendOrderMail(partId: string, requestId: string, termsByVendor?: TermsByVendor): Promise<RowMailResponse> {
+  return post('/api/mail/order', partId, requestId, termsByVendor)
 }
 
 /** How the server delivered, for the message after a send: nothing while sending normally. */
@@ -49,8 +51,8 @@ export function deliveryNote(response: { mode: BatchMailResponse['mode']; redire
 }
 
 /** `onlyPartIds` sends just those parts (a direct bulk order); otherwise every ready part on the machine. */
-export async function sendBatchMail(kind: 'rfq' | 'order', machineCode: string, requestId: string, excludedPartIds: string[], onlyPartIds?: string[]): Promise<BatchMailResponse> {
-  const response = await fetch(`/api/mail/${kind}/batch`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ machineCode, requestId, excludedPartIds, ...(onlyPartIds?.length ? { onlyPartIds } : {}) }), signal: AbortSignal.timeout(60_000) })
+export async function sendBatchMail(kind: 'rfq' | 'order', machineCode: string, requestId: string, excludedPartIds: string[], onlyPartIds?: string[], termsByVendor?: TermsByVendor): Promise<BatchMailResponse> {
+  const response = await fetch(`/api/mail/${kind}/batch`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ machineCode, requestId, excludedPartIds, ...(onlyPartIds?.length ? { onlyPartIds } : {}), termsByVendor }), signal: AbortSignal.timeout(60_000) })
   const body = await response.json().catch(() => null)
   if (!response.ok) throw new Error(body?.error ?? `Mail request failed (${response.status}).`)
   return body as BatchMailResponse

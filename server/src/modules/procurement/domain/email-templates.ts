@@ -1,5 +1,6 @@
 import { vendorOrderLabel } from '../../../shared/domain/orders.js'
 import { COMPANY } from './company.js'
+import type { MaterialTerms } from '../../../shared/domain/vendor-terms.js'
 
 export interface PartDetails {
   machineCode: string
@@ -47,6 +48,7 @@ export interface CombinedLine {
   expectedDate?: string
   /** Content-ID of the part's preview picture; without it the row shows an empty tile. */
   previewCid?: string
+  materialTerms?: MaterialTerms
 }
 
 /** Content-ID of the logo; the sender attaches the picture under this ID. */
@@ -100,10 +102,11 @@ interface EmailInput {
   sender: Sender
   poNumber?: string
   date?: Date
+  instruction?: string
 }
 
 /** The vendor document: an RFQ or a purchase order, for one part or a whole parts list. */
-function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date = new Date() }: EmailInput): { html: string; text: string } {
+function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date = new Date(), instruction }: EmailInput): { html: string; text: string } {
   const order = kind === 'ORDER'
   const single = lines.length === 1
   const items = single ? 'item' : 'items'
@@ -138,6 +141,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const cell = 'font-family:' + FONT + ';font-size:13px;line-height:1.5;color:' + BODY + ';'
   const num = 'font-variant-numeric:tabular-nums;white-space:nowrap;'
   const link = (file: FileLink) => `<a href="${esc(file.url)}" style="color:${accent};font-weight:600;text-decoration:none;">${esc(file.label)}</a>`
+  const materialText = (material: MaterialTerms) => `${material.source === 'house' ? 'House supplies' : 'Vendor supplies'} ${material.quantity} ${material.unit} of ${material.specification}${material.sizeNote ? ` · Size: ${material.sizeNote}` : ''}${material.source === 'house' ? ` · Leftover to return: ${material.expectedReturn ?? 0} ${material.unit}` : ''}`
   const thumbnail = (line: CombinedLine) => line.previewCid
     ? `<img src="cid:${esc(line.previewCid)}" width="56" height="42" alt="" style="display:block;width:56px;height:42px;object-fit:contain;border:1px solid ${LINE};border-radius:3px;background:#ffffff;">`
     : `<table role="presentation" cellpadding="0" cellspacing="0" width="56"><tr><td height="42" bgcolor="${PAGE}" style="height:42px;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`
@@ -152,6 +156,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
 <td valign="top" style="${cell}"><div style="font-size:11px;letter-spacing:.03em;color:${MUTED};">${esc(line.part.partNo)}</div>
 <div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.part.partName)}</div>
 <div style="color:${MUTED};">${specsOf(line.part).map(esc).join(' &middot; ')}</div>
+${line.materialTerms ? `<div style="padding-top:4px;color:${INK};">Material: ${esc(materialText(line.materialTerms))}</div>` : ''}
 ${order && perLine && line.expectedDate ? `<div style="color:${MUTED};">Deliver by ${esc(longDate(line.expectedDate))}</div>` : ''}
 ${order && line.price ? `<div class="dt-sm-show" style="display:none;color:${MUTED};${num}">${esc(rupees(line.price))} per piece</div>` : ''}
 <div style="padding-top:4px;font-size:12px;">${line.links.map(link).join(`<span style="color:${LINE};"> &nbsp;|&nbsp; </span>`)}</div></td>
@@ -200,6 +205,7 @@ ${totalRow('Order total', orderTotal === undefined ? '—' : money(orderTotal))}
 ${rows}
 </table></td></tr>
 ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${totals}</table></td></tr>` : ''}
+${instruction ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK};"><strong>Instruction from PPC</strong><div style="padding-top:5px;white-space:pre-wrap;">${esc(instruction)}</div></td></tr>` : ''}
 <tr><td class="dt-pad" style="${pad}padding-top:28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="border-left:2px solid ${accent};padding:2px 0 2px 14px;font-family:${FONT};font-size:13px;line-height:1.6;color:${BODY};">${instructions.map(esc).join('<br>')}</td></tr></table></td></tr>
 <tr><td class="dt-pad" style="${pad}padding-top:26px;padding-bottom:32px;font-family:${FONT};font-size:14px;line-height:1.6;color:${BODY};">Regards,<br><span style="font-weight:600;color:${INK};">${esc(sender.name)}</span><br><span style="color:${MUTED};">${esc(role)} &middot; ${esc(COMPANY.name)}</span></td></tr>
 <tr><td class="dt-pad" bgcolor="${FOOT}" style="${pad}padding-top:22px;padding-bottom:22px;background:${FOOT};border-top:1px solid ${LINE};border-radius:0 0 4px 4px;font-family:${FONT};font-size:12px;line-height:1.7;color:${MUTED};">
@@ -227,12 +233,14 @@ ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" wid
         `   Assembly: ${line.part.assemblyName} · Model: ${vendorOrderLabel(line.part.machineCode)}`,
         line.part.modelNo || line.part.make ? `   Model No.: ${shown(line.part.modelNo)} · Make: ${shown(line.part.make)}` : `   Material: ${line.part.material} · Hardening: ${shown(line.part.hardening)} · Surface treatment: ${shown(line.part.surfaceTreatment)}`,
         `   Quantity: ${line.part.quantity}`,
+        ...(line.materialTerms ? [`   Material terms: ${materialText(line.materialTerms)}`] : []),
         ...(order ? [...(priced ? [`   Unit price: ${line.price ? rupees(line.price) : '—'} · Amount: ${amount === undefined ? '—' : money(amount)}`] : []), ...(line.expectedDate ? [`   Required delivery: ${longDate(line.expectedDate)}`] : [])] : []),
         ...line.links.map((file) => `   - ${file.label}: ${file.url}`),
         '',
       ]
     }),
     ...(order ? [`Total quantity: ${totalQuantity}`, ...(priced ? [`Order total: ${orderTotal === undefined ? '—' : money(orderTotal)}`] : []), ''] : []),
+    ...(instruction ? [`Instruction from PPC: ${instruction}`, ''] : []),
     ...instructions,
     '',
     'Regards,',
@@ -262,9 +270,9 @@ export function orderEmail({ part, vendorName, links, sender, order, previewCid,
 }
 
 /** One vendor's complete parts list, grouped by assembly; a single part is named in the subject, as in a row's own send. */
-export function combinedEmail(kind: Kind, machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string, date?: Date): EmailContent {
+export function combinedEmail(kind: Kind, machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string, date?: Date, instruction?: string): EmailContent {
   const title = kind === 'RFQ' ? 'Request for quotation' : `Purchase order ${poNumber}`
-  const body = renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date })
+  const body = renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date, instruction })
   const only = lines.length === 1 ? lines[0].part : undefined
   return { subject: only ? `${title} · ${only.partNo} · ${only.partName}` : `${title} · Model ${vendorOrderLabel(machineCode)} · ${plural(lines.length, 'part')}`, ...body }
 }

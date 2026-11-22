@@ -33,11 +33,25 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 
 const row = (partNo: string) => [...host.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes(partNo))!
 const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(label) || item.getAttribute('aria-label') === label)
-const setValue = async (control: HTMLInputElement | HTMLSelectElement, value: string) => {
+const setValue = async (control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) => {
   await act(async () => {
     if (control instanceof HTMLSelectElement) { control.value = value; control.dispatchEvent(new Event('change', { bubbles: true })) }
-    else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(control, value); control.dispatchEvent(new Event('input', { bubbles: true })) }
+    else { Object.getOwnPropertyDescriptor(control instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')!.set!.call(control, value); control.dispatchEvent(new Event('input', { bubbles: true })) }
   })
+}
+const fillTerms = async (dialog: Element) => {
+  for (const section of dialog.querySelectorAll('section[aria-label^="Terms for"]')) {
+    await setValue(section.querySelector('textarea')!, 'Make to the attached drawing and confirm the delivery date.')
+    for (const quantity of section.querySelectorAll<HTMLInputElement>('input[type="number"]')) await setValue(quantity, '1')
+    for (const unit of section.querySelectorAll<HTMLSelectElement>('select')) if (unit.querySelector('option[value="kg"]')) await setValue(unit, 'kg')
+  }
+}
+const sendReviewed = async () => {
+  const dialog = host.querySelector('dialog[aria-labelledby="vendor-send-title"]')!
+  await fillTerms(dialog)
+  await act(async () => button('Review email', dialog)!.click())
+  await act(async () => button('Send PO', dialog)!.click())
+  await flush()
 }
 
 async function render(change: (state: AppState) => AppState = (state) => state, options: { page?: 'orders' | 'quotations'; url?: string; mail?: (body: { onlyPartIds?: string[] }, call: number) => unknown } = {}) {
@@ -57,6 +71,27 @@ async function render(change: (state: AppState) => AppState = (state) => state, 
 const submit = async (dialog: Element) => { await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
 
 describe('Order page', () => {
+  it('validates vendor terms beside fields and requires review before sending', async () => {
+    const fetcher = await render()
+    await act(async () => button('Send order for 5069-003-002', row('5069-003-002'))!.click())
+    const dialog = host.querySelector('dialog[aria-labelledby="vendor-send-title"]')!
+    await act(async () => button('Review email', dialog)!.click())
+    expect(dialog.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true')
+    expect(dialog.textContent).toContain('Choose a unit.')
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order')).toBe(false)
+    await fillTerms(dialog)
+    await setValue(dialog.querySelector('textarea')!, Array(251).fill('word').join(' '))
+    await act(async () => button('Review email', dialog)!.click())
+    expect(dialog.textContent).toContain('250 words maximum')
+    expect(dialog.querySelector('h2')?.textContent).toBe('Prepare purchase order')
+    await setValue(dialog.querySelector('textarea')!, 'Please confirm the delivery date.')
+    await act(async () => button('Review email', dialog)!.click())
+    expect(dialog.querySelector('h2')?.textContent).toBe('Review purchase order')
+    expect(dialog.textContent).toContain('To:')
+    await act(async () => button('Send PO', dialog)!.click())
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order')).toBe(true)
+  })
+
   it('identifies a winning quotation without a delivery date and opens its date cell', async () => {
     const missingDate = (state: AppState) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-05' ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor!, quotes: part.ppc.vendor!.quotes.map((quote) => ({ ...quote, expectedDate: '' })) } } } : part) })
     await render(missingDate)
@@ -84,6 +119,7 @@ describe('Order page', () => {
   it('reports a zero-email batch as an error with its server skip reason', async () => {
     const fetcher = await render(undefined, { mail: () => ({ requestId: 'r', mode: 'preview', results: [], skippedPartIds: ['mfg-05'], skippedParts: [{ id: 'mfg-05', partNo: '5069-003-002', reason: 'Correct the winning quotation unit price on Get quotation.' }] }) })
     await act(async () => button('Send all pending orders')!.click())
+    await sendReviewed()
     await flush()
     expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(true)
     expect(host.querySelector('output[aria-label="Notice"]')?.getAttribute('data-kind')).toBe('error')
@@ -122,6 +158,7 @@ describe('Order page', () => {
     expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).not.toBeNull()
     await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
+    await fillTerms(dialog)
 
     // A price is optional, but a blank one makes the whole PO quantities only. The confirm step says so, and that
     // sending locks the vendor; Back saves nothing.
@@ -182,6 +219,7 @@ describe('Order page', () => {
     const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
     await setValue(dialog.querySelector('select')!, 'VEN-006')
     await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
+    await fillTerms(dialog)
     await submit(dialog)
     expect(dialog.textContent).toContain('Sending locks Sierra Industrial Fabrication for this part; only the Director can cancel.')
     expect(dialog.textContent).toContain('1 of 1 part has no price')
@@ -213,6 +251,7 @@ describe('Order page', () => {
     // Confirming sends the combined POs.
     await act(async () => button('Send all pending orders')!.click())
     await act(async () => button('Send without prices', host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!)!.click())
+    await sendReviewed()
     await flush()
     expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(true)
   })
@@ -221,7 +260,7 @@ describe('Order page', () => {
     await render((state) => ({ ...state, parts: state.parts.map((part) => part.partNo === '5069-003-002' ? { ...part, units: 3 } : part) }))
     const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent)
     expect(heads.slice(heads.indexOf('Qty'), heads.indexOf('Qty') + 2)).toEqual(['Qty', 'Batch qty'])
-    expect([...row('5069-003-002').querySelectorAll('td')].slice(4, 6).map((cell) => cell.textContent)).toEqual(['8', '24'])
+    expect([...row('5069-003-002').querySelectorAll('td')].slice(5, 7).map((cell) => cell.textContent)).toEqual(['8', '24'])
   })
 
   it('orders only the replaced pieces on a re-order, marked with its quantity', async () => {
@@ -229,10 +268,10 @@ describe('Order page', () => {
     await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor!, orderQty: 1, reorder: { lotIds: ['l1'], startedAt: '2026-10-14T06:30:00.000Z', startedBy: 'Rahul Mehta' } } } } : part) }))
     const reorder = row('5069-003-001')
     // Qty and Batch qty stay the part's own; the badge carries the pieces this cycle buys.
-    expect([...reorder.querySelectorAll('td')].slice(4, 6).map((cell) => cell.textContent)).toEqual(['2', '2'])
+    expect([...reorder.querySelectorAll('td')].slice(5, 7).map((cell) => cell.textContent)).toEqual(['2', '2'])
     expect(reorder.querySelector('[title="Replaces 1 of 2 required"]')?.textContent).toBe('Re-order · 1 pc')
     // Other parts order their full quantity, without the badge.
-    expect([...row('5069-003-002').querySelectorAll('td')].slice(4, 6).map((cell) => cell.textContent)).toEqual(['8', '8'])
+    expect([...row('5069-003-002').querySelectorAll('td')].slice(5, 7).map((cell) => cell.textContent)).toEqual(['8', '8'])
     expect(row('5069-003-002').textContent).not.toContain('Re-order')
 
     // The direct order prices the replaced piece only.
@@ -275,6 +314,7 @@ describe('Order page', () => {
     expect(fetcher.mock.calls.some(([url]) => url === '/api/parts/batch')).toBe(false)
     await setValue(price, '450.50')
     expect(price.getAttribute('aria-invalid')).toBe('false')
+    await fillTerms(dialog)
     await submit(dialog)
     expect(dialog.textContent).toContain('Sending locks Meridian Toolcraft for this part; only the Director can cancel.')
   })
@@ -286,6 +326,7 @@ describe('Order page', () => {
     await setValue(dialog.querySelector('select')!, 'VEN-006')
     await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
+    await fillTerms(dialog)
     await submit(dialog)
     await act(async () => button('Send PO', dialog)!.click())
     await flush(); await flush()
@@ -305,15 +346,17 @@ describe('Order page', () => {
   it('sends a row through the protected send with a request id, and says when sending is only a preview', async () => {
     const fetcher = await render()
     await act(async () => button('Send order for 5069-003-002', row('5069-003-002'))!.click())
+    await sendReviewed()
     await flush(); await flush()
     const call = fetcher.mock.calls.find(([url]) => url === '/api/mail/order')!
-    expect(JSON.parse(String(call[1]!.body))).toEqual({ partId: 'mfg-05', requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) })
+    expect(JSON.parse(String(call[1]!.body))).toMatchObject({ partId: 'mfg-05', requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), termsByVendor: { 'VEN-002': { instruction: expect.any(String), materials: { 'mfg-05': expect.objectContaining({ unit: 'kg', quantity: 1 }) } } } })
     expect(host.querySelector('output[aria-label="Notice"]')!.textContent).toBe('Purchase order PO-26-00001 for 5069-003-002 emailed to Meridian Toolcraft (preview: saved in server/outbox, not delivered).')
   })
 
   it("offers Retry on a row whose purchase order the last send could not deliver", async () => {
     await render(undefined, { mail: (body) => sentBatch({ onlyPartIds: ['mfg-05'], ...body }, false) })
     await act(async () => button('Send all pending orders')!.click())
+    await sendReviewed()
     await flush(); await flush()
     expect(button('Send order for 5069-003-002', row('5069-003-002'))!.textContent?.trim()).toBe('Retry')
   })

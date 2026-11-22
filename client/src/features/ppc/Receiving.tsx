@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import { ArrowUpRight, CheckCircle2, Clock, History, PackageCheck, RotateCcw, TriangleAlert, Truck } from "lucide-react";
 import { demoUsers } from "../../data/demo";
 import { dayLabel, istToday, validDay } from "../../domain/days";
-import { orderLock, RECEIVING_ON_HOLD, requiredPieces } from "../../domain/model";
+import { orderLock, partPriority, RECEIVING_ON_HOLD, requiredPieces } from "../../domain/model";
 import { cancelledOrders, DELIVERY_TAB_LABEL, DELIVERY_TABS, deliveryState, inDeliveryTab, isDeliveryRow, poGroups, ppcParts, type CancelledOrder, type DeliveryTab } from "../../domain/ppc-stages";
 import { deliveryStage, dueRange } from "../../domain/receiving";
 import type { Cancellation, Part } from "../../domain/types";
@@ -14,7 +14,7 @@ import { useListFilters, type FilterField } from "../../shared/components/Filter
 import { ListHeader } from "../../shared/components/ListHeader";
 import { Pagination, usePagination } from "../../shared/components/Pagination";
 import { ScrollableTable } from "../../shared/components/ScrollableTable";
-import { BusyIcon, PageHeading, PartPreview, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
+import { BusyIcon, PageHeading, PartPreview, PriorityBadge, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
 import { SelectionHint, SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
 import { SheetSaveActions } from "../../shared/sheet/SheetSave";
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
@@ -37,7 +37,7 @@ const EMAIL_STATUS: Record<EmailStatus, { label: string; tone: "blue" | "green" 
   pending: { label: "Sending", tone: "blue" }, sent: { label: "Sent", tone: "green" }, failed: { label: "Not sent", tone: "red" }, uncertain: { label: "Check mailbox", tone: "amber" },
 };
 /** The sheet columns PPC edits here, in display order: the due date (a revised day) and the status. */
-const RECEIVING_COLUMNS = ["vendor.revisedDate", "vendor.deliveryStatus"];
+const RECEIVING_COLUMNS = ["vendor.revisedDate", "vendor.deliveryStatus", "vendor.returnedMaterialQty"];
 // A YYYY-MM-DD day, or a timestamp shown as its India day.
 const day = (value?: string) => value ? <span className="tabular-nums">{dayLabel(validDay(value) ?? istToday(new Date(value)))}</span> : <span className={tw("muted-cell")}>—</span>;
 
@@ -109,7 +109,7 @@ export function ReceivingPage() {
     setJump(null);
   }, [jump, activeFiltered, activePaging.page, activePaging.size]);
   const totals = { open: rows.filter((part) => !stateOf(part).received).length, late: rows.filter((part) => stateOf(part).late).length, soon: rows.filter((part) => stateOf(part).dueSoon).length, received: rows.filter((part) => stateOf(part).received).length };
-  const [dueColumn, statusColumn] = receivingColumns;
+  const [dueColumn, statusColumn, materialReturnColumn] = receivingColumns;
 
   useEffect(() => {
     if (!focusId) return;
@@ -142,12 +142,12 @@ export function ReceivingPage() {
       {queue ? <ScrollableTable>
         <table className={tw("data-table delivery-table")} {...sheet.tableProps}>
           <thead><tr>
-            <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Order date</th>
-            <SheetHeader sheet={sheet} column={dueColumn} /><SheetHeader sheet={sheet} column={statusColumn} />
+            <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Order date</th>
+            <SheetHeader sheet={sheet} column={dueColumn} /><SheetHeader sheet={sheet} column={statusColumn} /><SheetHeader sheet={sheet} column={materialReturnColumn} />
             <th>Receiving date</th><th>Quality</th><th className={tw("action-col")} data-export="skip">Open</th>
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
-            <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={12}><span className={tw("group-row-label")}>
+            <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={14}><span className={tw("group-row-label")}>
               <span className={tw("assembly-group-code")}>{group.poNumber ?? "No PO number"}</span>
               <strong>{vendorName(group.vendorCode)}</strong>
               <span className={tw("po-group-meta")}>Due <PoDue group={group} /></span>
@@ -159,12 +159,12 @@ export function ReceivingPage() {
                 <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
                 <td><PartPreview part={part} /></td>
                 <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /><CancelRequestBadge part={part} /></span></td>
-                <td>{part.assemblyName}</td>
+                <td>{part.assemblyName}</td><td><PriorityBadge priority={partPriority(part)} /></td>
                 <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
                 <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
                 <td>{day(part.ppc.vendor?.orderDate)}</td>
                 <SheetCell sheet={sheet} part={part} column={dueColumn} />
-                <SheetCell sheet={sheet} part={part} column={statusColumn} />
+                <SheetCell sheet={sheet} part={part} column={statusColumn} /><SheetCell sheet={sheet} part={part} column={materialReturnColumn} />
                 <td>{day(part.ppc.vendor?.receivedDate)}</td>
                 <td><QualityCell part={part} /></td>
                 <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open ${part.partNo} in Production planning`} title="Open this part in Production planning" to={`/ppc?part=${encodeURIComponent(part.id)}`}><ArrowUpRight size={15} /></Link></td>

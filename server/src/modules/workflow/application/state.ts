@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { MaterialTerms } from '../../../shared/domain/vendor-terms.js'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { priorityIssue, priorityOf } from '../../../shared/domain/design-rules.js'
@@ -306,6 +307,12 @@ export interface VendorFlow {
   reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
   /** Server-owned: PPC asked the Director to cancel this chosen vendor or open PO; cleared on cancel or dismiss, dropped once Received. */
   cancelRequest?: { at: string; by: string; byId: string; reason: string }
+  /** Terms actually sent to each RFQ recipient, retained for the PO review. */
+  rfqTermsByVendor?: Record<string, { instruction: string; material: MaterialTerms }>
+  /** Terms on the sent PO. Legacy POs have none. */
+  poTerms?: { instruction: string; material: MaterialTerms }
+  /** Cumulative leftover material physically returned with this PO. */
+  returnedMaterialQty?: number
 }
 export interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
 /** Shape of PartRecord.ppc. `vendorHistory` is server-owned and survives every sheet save. */
@@ -342,7 +349,7 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
 // What a sheet save may carry, so nothing unknown is stored. A key not listed is still accepted when it is
 // stored unchanged on the part, so records written by earlier versions stay saveable.
 const PPC_KEYS = ['route', 'vendor', 'material', 'vendorHistory']
-const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'reorder', 'cancelRequest']
+const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'reorder', 'cancelRequest', 'rfqTermsByVendor', 'poTerms', 'returnedMaterialQty']
 const QUOTE_KEYS = ['vendorCode', 'price', 'expectedDate']
 const MATERIAL_KEYS = ['supplier', 'price', 'orderDate', 'expectedDate', 'status', 'assignedMachinist']
 const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -404,6 +411,12 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     if (!direct && asked.some((code) => !codes.includes(code))) throw new DomainError('invalid', 'A vendor who received the RFQ cannot be removed from this route.')
     if (flow.winningVendorCode !== undefined && !isText(flow.winningVendorCode)) throw new DomainError('invalid', 'Choose the winning vendor from the RFQ recipients.')
     for (const key of SERVER_FLOW_KEYS) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by the server.`)
+    for (const key of ['rfqTermsByVendor', 'poTerms'] as const) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by vendor mail.`)
+    if (flow.returnedMaterialQty !== old?.returnedMaterialQty) {
+      const actual = flow.returnedMaterialQty
+      if (!old?.orderSentAt || old.poTerms?.material.source !== 'house') throw new DomainError('forbidden', 'A house-supplied purchase order is required to record returned material.')
+      if (typeof actual !== 'number' || !Number.isFinite(actual) || actual < 0 || actual > old.poTerms.material.quantity) throw new DomainError('invalid', 'Enter a returned material quantity between zero and the supplied quantity.')
+    }
     for (const key of QUALITY_FLOW_KEYS) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by Quality returns.`)
     // Prices and dates are checked as the input standard says when they are new or changed; a value stored
     // earlier is kept as it is, so an old record never makes the part unsaveable.
@@ -436,6 +449,7 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     if (!DELIVERY_STATUSES.includes(flow.deliveryStatus)) throw new DomainError('invalid', 'Invalid delivery status.')
     if (!old?.orderSentAt && flow.deliveryStatus !== 'Not ordered') throw new DomainError('invalid', 'Delivery tracking begins after the order is sent.')
     if (old?.orderSentAt && flow.deliveryStatus === 'Not ordered') throw new DomainError('invalid', 'A sent purchase order is Ordered or Received.')
+    if (flow.deliveryStatus === 'Received' && old?.poTerms?.material.source === 'house' && (flow.returnedMaterialQty ?? -1) < (old.poTerms.material.expectedReturn ?? 0)) throw new DomainError('invalid', 'Record the expected leftover material return before marking the parts Received.')
     // The vendor's revised day belongs to a sent order; once the parts are received it no longer changes.
     if (flow.revisedDate !== undefined && flow.revisedDate !== null && !isText(flow.revisedDate)) throw new DomainError('invalid', 'Revised date must be a real date.')
     const revisedDate = flow.revisedDate?.trim() || undefined
@@ -520,7 +534,7 @@ function batchPriorityOf(before: PartRecord, proposed: PartRecord): PartRecord['
 }
 
 /** What a sheet save may change on an order on hold: whether the vendor's parts were received, and the vendor's revised day. */
-const RECEIVING_KEYS = ['deliveryStatus', 'revisedDate', 'receivedDate', 'cancelRequest']
+const RECEIVING_KEYS = ['deliveryStatus', 'revisedDate', 'receivedDate', 'cancelRequest', 'returnedMaterialQty']
 const withoutReceiving = (part: PartRecord) => ({
   ...part, revision: undefined,
   ppc: { ...part.ppc, vendor: record(part.ppc.vendor) && Object.fromEntries(Object.entries(record(part.ppc.vendor)!).filter(([key]) => !RECEIVING_KEYS.includes(key))) },

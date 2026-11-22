@@ -100,12 +100,13 @@ describe('Receiving', () => {
 
   it('shows Order date, Due date, Status and Receiving date, and works out Delayed from the due day', async () => {
     await render(<ReceivingPage />)
-    expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['Part no.', 'Preview', 'Part name', 'Assembly', 'Qty', 'Batch qty', 'Order date', 'Due date', 'Status', 'Receiving date', 'Quality', 'Open'])
+    expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['Part no.', 'Preview', 'Part name', 'Assembly', 'Priority', 'Qty', 'Batch qty', 'Order date', 'Due date', 'Status', 'Leftover returned', 'Receiving date', 'Quality', 'Open'])
     // Order date 1 Oct, due 5 Oct and past it: Delayed, with the days late; nothing received yet.
-    expect(cells('mfg-03').slice(6, 10)).toEqual(['1 Oct', expect.stringMatching(/^5 Oct\d+d late$/), 'Delayed', '—'])
+    expect(cells('mfg-03').slice(7, 10)).toEqual(['1 Oct', expect.stringMatching(/^5 Oct\d+d late$/), 'Delayed'])
     expect(tab('Delayed').textContent).toBe('Delayed1')
     await act(async () => tab('Received').click())
-    expect(cells('mfg-04').slice(6, 10)).toEqual(['1 Oct', '5 Oct', 'Received', '6 Oct'])
+    expect(cells('mfg-04').slice(7, 10)).toEqual(['1 Oct', '5 Oct', 'Received'])
+    expect(cells('mfg-04')[11]).toBe('6 Oct')
     // The order date is the server's; a received order keeps its due date.
     expect(row('mfg-04')!.querySelector('[data-cell="mfg-04::vendor.orderDate"]')).toBeNull()
     expect(row('mfg-04')!.querySelector('[data-cell="mfg-04::vendor.revisedDate"]')?.getAttribute('title')).toBe('Received: the due date no longer changes.')

@@ -64,13 +64,13 @@ describe('deleting a drawing or CAD file', () => {
     } finally { await app.close() }
   })
 
-  it('keeps the PDF once an RFQ went out, but CAD files only once the purchase order did', async () => {
+  it('keeps PDF and CAD files while an RFQ or purchase order is active', async () => {
     const sent = await setup()
     try {
       const refused = await sent.remove('a1', 'type=PDF&revision=1&reason=Wrong%20drawing')
-      expect(refused.statusCode).toBe(403)
-      expect(refused.json().error).toBe('5069-001-001 was already sent to a vendor. Replace the PDF instead.')
-      expect((await sent.remove('a1', 'type=STEP&revision=1&reason=Wrong%20model')).statusCode).toBe(200)
+      expect(refused.statusCode).toBe(409)
+      expect(refused.json().error).toContain('active vendor RFQ or PO')
+      expect((await sent.remove('a1', 'type=STEP&revision=1&reason=Wrong%20model')).statusCode).toBe(409)
     } finally { await sent.app.close() }
 
     const ordered = await setup(world({ ...rfq, winningVendorCode: 'V1', orderSentAt: at, deliveryStatus: 'Ordered', poNumber: 'PO-26-00001' }))
@@ -78,7 +78,8 @@ describe('deleting a drawing or CAD file', () => {
       const a1 = async () => (await ordered.workspace()).designParts.find((part) => part.id === 'a1')
       expect((await a1())?.sentToVendor).toBe('PO')
       const refused = await ordered.remove('a1', 'type=STEP&revision=1&reason=Wrong%20model')
-      expect(refused.json().error).toBe('5069-001-001 was already sent to a vendor. Replace the STEP instead.')
+      expect(refused.statusCode).toBe(409)
+      expect(refused.json().error).toContain('active vendor RFQ or PO')
       expect((await a1())?.step).toEqual(step)
     } finally { await ordered.app.close() }
   })

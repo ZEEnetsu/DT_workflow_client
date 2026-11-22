@@ -17,4 +17,4 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <DeviceProvider><AuthProvider><DemoProvider><App /></DemoProvider></AuthProvider></DeviceProvider>
     </BrowserRouter>
   </React.StrictMode>,
-)
+);

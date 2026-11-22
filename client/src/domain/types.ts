@@ -83,6 +83,9 @@ export interface VendorFlow {
   reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
   /** Server-owned: PPC asked the Director to cancel this chosen vendor or open PO; cleared on cancel or dismiss, dropped once Received. */
   cancelRequest?: { at: string; by: string; byId: string; reason: string }
+  rfqTermsByVendor?: Record<string, { instruction: string; material: import('./vendor-terms').MaterialTerms }>
+  poTerms?: { instruction: string; material: import('./vendor-terms').MaterialTerms }
+  returnedMaterialQty?: number
 }
 
 export interface MaterialFlow {
@@ -375,6 +378,8 @@ export interface AppState {
   machinists?: Machinist[]
   /** PPC accounts receive only drawing-ready parts; this counts the MFG parts per machine still waiting for a drawing. */
   awaitingDrawings?: Record<string, number>
+  /** Current PDF replacement count and this PPC account's review state, by order part. */
+  drawingReview?: Record<string, { replaceCount: number; needsReview: boolean }>
   /** Designer accounts: published models and their parts lists (parts with machineCode = model code). */
   models?: ModelSummary[]
   designParts?: Part[]

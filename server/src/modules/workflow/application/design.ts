@@ -85,7 +85,7 @@ const ordered = (part: PartRecord) => {
 
 /**
  * How far a model part's copies on open orders went with vendors: 'PO' once a purchase order went out, 'RFQ' once
- * only quotation requests did. Its files can then be replaced but not deleted (an RFQ carries the PDF, a PO the CAD files too).
+ * only quotation requests did. All drawing files stay locked until the Director cancels every active commitment.
  */
 export function sentToVendor(state: WorkflowState, design: Pick<DesignPart, 'id' | 'modelCode'>): 'RFQ' | 'PO' | undefined {
   const open = new Set(openOrdersOf(state, design.modelCode).map((order) => order.code))

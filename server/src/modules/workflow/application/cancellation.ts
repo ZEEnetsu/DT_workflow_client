@@ -89,13 +89,14 @@ export function applyCancellation(part: PartRecord, input: CancelInput, actor: A
   if (input.kind === 'RFQ') {
     const code = input.vendorCode
     const sentAt = flow.rfqSentTo![code]
-    const { winningVendorCode: _winner, winnerChosenAt: _chosen, rfqSentAt: _sentAt, rfqSentTo: _sentTo, ...rest } = live
-    archivedFlow = { ...rest, selectedVendorCodes: [code], rfqSentAt: sentAt, rfqSentTo: { [code]: sentAt }, quotes: flow.quotes.filter((quote) => quote.vendorCode === code) }
+    const { winningVendorCode: _winner, winnerChosenAt: _chosen, rfqSentAt: _sentAt, rfqSentTo: _sentTo, rfqTermsByVendor: _archivedTerms, ...rest } = live
+    archivedFlow = { ...rest, selectedVendorCodes: [code], rfqSentAt: sentAt, rfqSentTo: { [code]: sentAt }, quotes: flow.quotes.filter((quote) => quote.vendorCode === code), ...(flow.rfqTermsByVendor?.[code] ? { rfqTermsByVendor: { [code]: flow.rfqTermsByVendor[code] } } : {}) }
     const rfqSentTo = Object.fromEntries(Object.entries(flow.rfqSentTo ?? {}).filter(([vendor]) => vendor !== code))
     // ISO timestamps sort as text; with no RFQ left the part reads as never asked.
     const earliest = Object.values(rfqSentTo).sort()[0]
-    const { rfqSentAt: _first, rfqSentTo: _all, ...kept } = live
-    next = { ...kept, selectedVendorCodes: flow.selectedVendorCodes.filter((vendor) => vendor !== code), quotes: flow.quotes.filter((quote) => quote.vendorCode !== code), ...(earliest ? { rfqSentAt: earliest, rfqSentTo } : {}) }
+    const { rfqSentAt: _first, rfqSentTo: _all, rfqTermsByVendor: _terms, ...kept } = live
+    const rfqTermsByVendor = Object.fromEntries(Object.entries(flow.rfqTermsByVendor ?? {}).filter(([vendor]) => vendor !== code))
+    next = { ...kept, selectedVendorCodes: flow.selectedVendorCodes.filter((vendor) => vendor !== code), quotes: flow.quotes.filter((quote) => quote.vendorCode !== code), ...(Object.keys(rfqTermsByVendor).length ? { rfqTermsByVendor } : {}), ...(earliest ? { rfqSentAt: earliest, rfqSentTo } : {}) }
   } else {
     // A cancelled purchase order keeps the quantity it asked the vendor for.
     archivedFlow = input.kind === 'PO' ? { ...live, orderQty: orderQuantity(part) } : live

@@ -9,6 +9,7 @@ export function workflowPool(initial: WorkflowState) {
   let version = 0
   let batches = new Map<string, Record<string, unknown>>()
   let dispatches = new Map<string, Record<string, unknown>>()
+  let drawingReviews = new Map<string, { part_id: string; drawing_id: string }>()
   const events: unknown[][] = []
   const notifications: Record<string, unknown>[] = []
   const tails = new Map<string, Promise<void>>()
@@ -24,8 +25,8 @@ export function workflowPool(initial: WorkflowState) {
     const sessionLocks = new Map<string, () => void>()
     let unlock: (() => void) | undefined
     let transaction = false
-    let backup: { state: WorkflowState; version: number; batches: typeof batches; dispatches: typeof dispatches; eventCount: number; notices: typeof notifications } | undefined
-    const snapshot = () => { backup = { state: copy(state), version, batches: new Map([...batches].map(([id, value]) => [id, copy(value)])), dispatches: new Map([...dispatches].map(([id, value]) => [id, copy(value)])), eventCount: events.length, notices: copy(notifications) } }
+    let backup: { state: WorkflowState; version: number; batches: typeof batches; dispatches: typeof dispatches; drawingReviews: typeof drawingReviews; eventCount: number; notices: typeof notifications } | undefined
+    const snapshot = () => { backup = { state: copy(state), version, batches: new Map([...batches].map(([id, value]) => [id, copy(value)])), dispatches: new Map([...dispatches].map(([id, value]) => [id, copy(value)])), drawingReviews: new Map(drawingReviews), eventCount: events.length, notices: copy(notifications) } }
     const query = async (sql: string, values: unknown[] = []) => {
       const rows = (value: unknown[]) => ({ rows: copy(value), rowCount: value.length })
       if (sql.startsWith('select pg_advisory_unlock')) { sessionLocks.get(String(values[0]))?.(); sessionLocks.delete(String(values[0])); return rows([]) }
@@ -33,7 +34,7 @@ export function workflowPool(initial: WorkflowState) {
       if (sql.startsWith('select pg_advisory_xact_lock')) { if (!sessionLocks.has(String(values[0]))) unlock = await lock(String(values[0])); snapshot(); return rows([]) }
       if (sql === 'begin') { transaction = true; if (sessionLocks.size) snapshot(); return rows([]) }
       if (sql === 'commit' || sql === 'rollback') {
-        if (sql === 'rollback' && backup) { state = backup.state; version = backup.version; batches = backup.batches; dispatches = backup.dispatches; events.splice(backup.eventCount); notifications.splice(0, notifications.length, ...backup.notices) }
+        if (sql === 'rollback' && backup) { state = backup.state; version = backup.version; batches = backup.batches; dispatches = backup.dispatches; drawingReviews = backup.drawingReviews; events.splice(backup.eventCount); notifications.splice(0, notifications.length, ...backup.notices) }
         transaction = false; backup = undefined
         unlock?.(); unlock = undefined
         return rows([])
@@ -42,6 +43,8 @@ export function workflowPool(initial: WorkflowState) {
       if (sql.startsWith('insert into workflow_state')) return rows([])
       if (sql.startsWith('update workflow_state')) { state = copy(values[0] as WorkflowState); version = Number(values[1]); return rows([]) }
       if (sql.startsWith('insert into workflow_events')) { events.push(copy(values)); return rows([]) }
+      if (sql.startsWith('select part_id, drawing_id from workflow_drawing_reviews')) return rows([...drawingReviews].filter(([key]) => key.startsWith(`${values[0]}:`)).map(([, value]) => value))
+      if (sql.startsWith('insert into workflow_drawing_reviews')) { drawingReviews.set(`${values[0]}:${values[1]}`, { part_id: String(values[1]), drawing_id: String(values[2]) }); return rows([]) }
       if (sql.startsWith('select * from workflow_mail_batches')) return rows(batches.has(String(values[0])) ? [batches.get(String(values[0]))!] : [])
       if (sql.startsWith('insert into workflow_mail_batches')) {
         const [id, actor_id, machine_code, kind, excluded, skipped, ids] = values

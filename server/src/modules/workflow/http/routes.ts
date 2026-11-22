@@ -101,10 +101,36 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     // PPC works only on drawing-ready parts but still sees how many per machine wait for a Designer PDF.
     const awaitingDrawings: Record<string, number> = {}
     for (const part of state.parts) if (part.kind === 'MFG' && !part.drawing) awaitingDrawings[part.machineCode] = (awaitingDrawings[part.machineCode] ?? 0) + 1
-    return { ...state, parts, awaitingDrawings, audit: state.audit.filter((event) => ids.has(String(event.partId)) || (designIds.has(String(event.partId)) && (event.role === 'Designer' || event.role === 'Director'))), emails: state.emails.filter((event) => {
+    const drawingHistory = new Map<string, { seen: boolean; replacements: number }>()
+    for (const event of [...state.audit].reverse()) {
+      if (!designIds.has(String(event.partId)) || !Array.isArray(event.changes)) continue
+      const drawing = event.changes.find((change: { field?: string }) => change.field === 'drawing') as { before?: unknown; after?: unknown } | undefined
+      if (!drawing) continue
+      const id = String(event.partId)
+      const history = drawingHistory.get(id) ?? { seen: false, replacements: 0 }
+      if (drawing.after) history.replacements += drawing.before || history.seen ? 1 : 0
+      if (drawing.before || drawing.after) history.seen = true
+      drawingHistory.set(id, history)
+    }
+    const replacementCounts = new Map([...drawingHistory].map(([id, history]) => [id, history.replacements]))
+    const reviewed = replacementCounts.size ? await pool.query<{ part_id: string; drawing_id: string }>('select part_id, drawing_id from workflow_drawing_reviews where user_id=$1', [auth.userId]) : { rows: [] }
+    const viewed = new Map(reviewed.rows.map((row) => [row.part_id, row.drawing_id]))
+    const drawingReview = Object.fromEntries(parts.map((part) => [part.id, { replaceCount: replacementCounts.get(part.designId ?? '') ?? 0, needsReview: (replacementCounts.get(part.designId ?? '') ?? 0) > 0 && viewed.get(part.id) !== part.drawing?.id }]))
+    return { ...state, parts, awaitingDrawings, drawingReview, audit: state.audit.filter((event) => ids.has(String(event.partId)) || (designIds.has(String(event.partId)) && (event.role === 'Designer' || event.role === 'Director'))), emails: state.emails.filter((event) => {
       const partIds = Array.isArray(event.partIds) ? event.partIds.map(String) : [String(event.partId)]
       return partIds.every((id) => ids.has(id))
     }) }
+  })
+
+  app.post('/parts/:id/drawing-review', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
+    const auth = requireAuth(request)
+    const { id } = request.params as { id: string }
+    const { drawingId } = z.object({ drawingId: z.string().min(1).max(120) }).strict().parse(request.body)
+    const { state } = await readState(pool)
+    const part = state.parts.find((item) => item.id === id && item.kind === 'MFG')
+    if (!part?.drawing || part.drawing.id !== drawingId) throw new DomainError('conflict', 'The drawing changed. Refresh the sheet and view the current PDF.')
+    await pool.query('insert into workflow_drawing_reviews(user_id,part_id,drawing_id) values($1,$2,$3) on conflict(user_id,part_id) do update set drawing_id=excluded.drawing_id,viewed_at=now()', [auth.userId, id, drawingId])
+    return { reviewed: true }
   })
 
   /** Every batch for "View all batches": published ones for planning, active ones for Quality and Assembly. */
@@ -170,6 +196,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       if (!publishedModel(state, before.modelCode)) throw new DomainError('not_found', 'Publish the project before attaching files.')
       if (type !== 'IMAGE' && before.kind !== 'MFG') throw new DomainError('invalid', 'Only MFG parts accept drawings.')
       if (before.revision !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
+      if (type !== 'IMAGE' && sentToVendor(state, before)) throw new DomainError('conflict', `${before.partNo} has an active vendor RFQ or PO. Ask the Director to cancel every open vendor commitment before changing files.`)
       if (before[rule.field] && !reason) throw new DomainError('invalid', 'Enter a reason before replacing this file.')
       const key = await putPrivate(prepared.data, 'attachments', storageExtension(filename))
       const at = new Date().toISOString()
@@ -213,8 +240,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       const removed = before[field]
       if (!removed) throw new DomainError('invalid', `${before.partNo} has no ${type} to delete.`)
       if (!reason) throw new DomainError('invalid', 'Enter a reason before deleting this file.')
-      const sent = sentToVendor(state, before)
-      if (sent && (type === 'PDF' || sent === 'PO')) throw new DomainError('forbidden', `${before.partNo} was already sent to a vendor. Replace the ${type} instead.`)
+      if (sentToVendor(state, before)) throw new DomainError('conflict', `${before.partNo} has an active vendor RFQ or PO. Ask the Director to cancel every open vendor commitment before changing files.`)
       const at = new Date().toISOString()
       const { [field]: _removed, ...rest } = before
       const after: DesignPart = { ...rest, revision: before.revision + 1 }

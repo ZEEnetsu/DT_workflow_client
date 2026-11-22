@@ -13,7 +13,7 @@ import { useListFilters, type FilterField } from "../../shared/components/Filter
 import { ListHeader } from "../../shared/components/ListHeader";
 import { Pagination, usePagination } from "../../shared/components/Pagination";
 import { ScrollableTable } from "../../shared/components/ScrollableTable";
-import { PageHeading, PartPreview, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
+import { PageHeading, PartPreview, PriorityBadge, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
 import { SelectionHint, SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
 import { SheetSaveActions } from "../../shared/sheet/SheetSave";
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
@@ -113,12 +113,12 @@ export function MachiningPage() {
       <ScrollableTable>
         <table className={tw("data-table machining-table")} {...sheet.tableProps}>
           <thead><tr>
-            <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Material</th>
+            <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Material</th>
             {materialColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} />)}
             <th>Status</th><th>Quality</th><th className={tw("action-col")} data-export="skip">Open</th>
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
-            <tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={15}>
+            <tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={16}>
               <span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? "part" : "parts"}</span></span>
             </td></tr>,
             ...group.parts.map((part) => {
@@ -128,7 +128,7 @@ export function MachiningPage() {
                 <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
                 <td><PartPreview part={part} /></td>
                 <td><strong className={tw("part-name")}>{part.partName}</strong></td>
-                <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+                <td><PriorityBadge priority={partPriority(part)} /></td><td className={tw("number-col quantity-cell")}>{part.quantity}</td>
                 <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
                 <td>{[part.material, part.hardening, part.surfaceTreatment].filter(Boolean).join(" · ") || <span className={tw("muted-cell")}>—</span>}</td>
                 {/* Expected material day: while it is ordered, a chip says how it stands. */}

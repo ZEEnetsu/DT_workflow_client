@@ -93,7 +93,7 @@ const ppcFilterFields: FilterField<Part>[] = [
 ];
 
 export function PpcPage() {
-  const { state } = useDemo();
+  const { state, refresh } = useDemo();
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   // The part drawer and the inline sheet history open independently; a ?part= link opens its part on first load.
@@ -326,7 +326,10 @@ export function PpcPage() {
                         <AttachmentButton
                           attachment={part.drawing}
                           label="View PDF"
+                          attention={state.drawingReview?.[part.id]?.needsReview}
+                          onViewed={() => { void fetch(`/api/parts/${encodeURIComponent(part.id)}/drawing-review`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ drawingId: part.drawing?.id }) }).then((response) => { if (response.ok) return refresh(); throw new Error('Could not record the drawing review.') }).catch(() => undefined) }}
                         />
+                        <small className="mt-1 block text-[11px] text-muted">Replaced {state.drawingReview?.[part.id]?.replaceCount ?? 0} times</small>
                       </td>
                       <SheetCell
                         sheet={sheet}

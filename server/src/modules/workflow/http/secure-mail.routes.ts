@@ -8,7 +8,7 @@ import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { parsePayload, type MailDeps } from '../../procurement/application/send-mail.js'
 import { assertOrderActive, readState, type PartRecord, type WorkflowState } from '../application/state.js'
-import { batchMailRoutes } from './batch-mail.routes.js'
+import { batchMailRoutes, termsSchema } from './batch-mail.routes.js'
 import { sendBatch, type BatchResponse } from '../application/batch-mail.js'
 
 interface VendorFlow { sourcing?: 'RFQ' | 'Direct'; selectedVendorCodes: string[]; rfqSentAt?: string; rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]; winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: string }
@@ -23,7 +23,7 @@ const checkVendor = (vendors: Record<string, unknown>[], code: string) => {
   if (!vendor || typeof vendor.email !== 'string' || !vendor.email.trim() || emailIssue(vendor.email)) throw new DomainError('invalid', `Vendor ${String(vendor?.name ?? code)} has no valid email. The Director can add it in the vendor directory.`)
 }
 /** A row's Send: `requestId` lets a retry after a lost reply find the same send instead of starting another. */
-const singlePayload = z.object({ partId: z.string().trim().min(1, 'Part ID is required.').max(120), requestId: z.uuid().optional() }).strict()
+const singlePayload = z.object({ partId: z.string().trim().min(1, 'Part ID is required.').max(120), requestId: z.uuid().optional(), termsByVendor: termsSchema.optional() }).strict()
 
 /** Why the part cannot be emailed now, in the words the row shows; the send itself goes through the combined dispatch. */
 function checkSingle(state: WorkflowState, part: PartRecord, kind: 'RFQ' | 'ORDER') {
@@ -56,7 +56,7 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
    * failed combined PO that includes the part is retried whole.
    */
   const send = async (body: unknown, kind: 'RFQ' | 'ORDER', auth: AuthContext): Promise<BatchResponse & { poNumber?: string }> => {
-    const { partId, requestId } = parsePayload(singlePayload, body)
+    const { partId, requestId, termsByVendor } = parsePayload(singlePayload, body)
     const { state } = await readState(pool)
     const part = state.parts.find((item) => item.id === partId)
     if (!part) throw new DomainError('not_found', 'Part not found.')
@@ -64,7 +64,7 @@ export const secureMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDep
     try { checkSingle(state, part, kind) } catch (error) {
       if (!requestId || !(await pool.query('select * from workflow_mail_batches where id=$1', [requestId])).rows.length) throw error
     }
-    const response = await sendBatch(pool, deps, kind, { machineCode: part.machineCode, requestId: requestId ?? randomUUID(), excludedPartIds: [], onlyPartIds: [partId] }, auth)
+    const response = await sendBatch(pool, deps, kind, { machineCode: part.machineCode, requestId: requestId ?? randomUUID(), excludedPartIds: [], onlyPartIds: [partId], termsByVendor }, auth)
     const poNumber = response.results.find((result) => result.partIds.includes(partId))?.poNumber
     return poNumber ? { ...response, poNumber } : response
   }

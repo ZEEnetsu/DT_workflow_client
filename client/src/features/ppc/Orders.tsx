@@ -20,10 +20,11 @@ import { dueDisplay } from './columns'
 import { DirectOrderDialog } from './DirectOrderDialog'
 import { ReorderBadge } from './ReorderBadge'
 import { useUnpricedConfirm } from './UnpricedConfirm'
+import { VendorSendReview, sendGroups } from './VendorSendReview'
 import { VendorInfoButton } from './VendorDetails'
 import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
-import { AttachmentButton, BusyIcon, DirectOrderBadge, money, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { AttachmentButton, BusyIcon, DirectOrderBadge, money, PageHeading, PartPreview, PriorityBadge, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type OrderState = 'Not ordered' | 'Delivery date needed' | 'Ready to order' | 'Ordered' | 'Delayed' | 'Received'
 const ORDER_STATES: OrderState[] = ['Not ordered', 'Delivery date needed', 'Ready to order', 'Ordered', 'Delayed', 'Received']
@@ -75,6 +76,7 @@ export function OrderPage() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [ordering, setOrdering] = useState<Part[] | null>(null)
+  const [review, setReview] = useState<{ parts: Part[]; single?: string } | null>(null)
   const unpricedConfirm = useUnpricedConfirm(state.vendors)
   const machineCode = state.selectedMachineCode
   // A completed order is read-only: nothing is ordered or sent for it any more.
@@ -127,7 +129,7 @@ export function OrderPage() {
         filters={filters}
         actions={closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <>
           <button className={tw("button button-secondary toolbar-button")} type="button" disabled={!picked.length || mailBusy} title={picked.length ? 'Order the ticked parts from one vendor, without quotations' : 'Tick parts that have no order yet'} onClick={() => setOrdering(picked)}><Zap size={16} /> Direct order{picked.length ? ` (${picked.length})` : ''}</button>
-          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => unpricedConfirm.confirm(ready, () => void sendAllPending('order'))}><BusyIcon busy={batchSending === 'order'} icon={Send} /> {batchSending === 'order' ? 'Sending orders…' : mailBusy ? 'Sending emails…' : `Send all pending orders (${ready.length})`}</button>
+          <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => unpricedConfirm.confirm(ready, () => setReview({ parts: ready }))}><BusyIcon busy={batchSending === 'order'} icon={Send} /> {batchSending === 'order' ? 'Sending orders…' : mailBusy ? 'Sending emails…' : `Send all pending orders (${ready.length})`}</button>
         </>}
         meta={<><span><b>{visible.length}</b> of {vendorParts.length} parts · {groups.length} assemblies{picked.length ? <> · <b>{picked.length}</b> ticked</> : null}</span><span className="inline-flex flex-wrap items-center gap-2">{notice && <StatusBadge tone={notice.tone}>{notice.text}</StatusBadge>}{pending.length > 0 && <span>{ready.length} ready of {pending.length} pending</span>}</span></>}
       />
@@ -136,8 +138,8 @@ export function OrderPage() {
       <BatchMailSummary kind="order" />
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
-          <thead><tr><th className={tw("sticky-col sticky-head")}><input type="checkbox" data-export="skip" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")} data-export="skip">Open</th></tr></thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={13}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => {
+          <thead><tr><th className={tw("sticky-col sticky-head")}><input type="checkbox" data-export="skip" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")} data-export="skip">Open</th></tr></thead>
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={14}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const quote = winningQuote(flow)
             const vendor = vendorOf(flow.winningVendorCode)
@@ -154,7 +156,7 @@ export function OrderPage() {
               <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
               <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /><CancelRequestBadge part={part} /></span></td>
-              <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+              <td><PriorityBadge priority={partPriority(part)} /></td><td className={tw("number-col quantity-cell")}>{part.quantity}</td>
               <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
               <td>{flow.winningVendorCode
@@ -168,7 +170,7 @@ export function OrderPage() {
                 : closed ? <span className={tw("muted-cell")}>{lock?.label}</span>
                 : direct
                   ? <button className={tw("attachment-link")} type="button" data-export="skip" disabled={mailBusy} aria-label={`Direct order for ${part.partNo}`} title="Order from one vendor without quotations" onClick={() => setOrdering([part])}><Zap size={14} /> Direct order</button>
-                  : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => unpricedConfirm.confirm([part], () => void sendOrderForPart(part.id, demoUsers.ppc))}><BusyIcon busy={busy} icon={failed.has(part.id) ? RotateCcw : Send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>}</td>
+                  : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => unpricedConfirm.confirm([part], () => setReview({ parts: [part], single: part.id }))}><BusyIcon busy={busy} icon={failed.has(part.id) ? RotateCcw : Send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>
           })])}</tbody>
@@ -181,6 +183,7 @@ export function OrderPage() {
       await directOrder(ordering.map((part) => part.id), order)
       setSelected(new Set())
     }} />}
+    {review && <VendorSendReview kind="order" groups={sendGroups('order', review.parts)} vendors={state.vendors} onClose={() => setReview(null)} onConfirm={async (terms) => { if (review.single) { const sent = await sendOrderForPart(review.single, demoUsers.ppc, terms); if (!sent) throw new Error('Purchase order was not sent. Review the result on this sheet.') } else await sendAllPending('order', undefined, terms) }} />}
     {unpricedConfirm.dialog}
   </>
 }

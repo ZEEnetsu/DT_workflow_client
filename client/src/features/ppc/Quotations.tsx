@@ -15,6 +15,7 @@ import { useListFilters, type FilterField } from '../../shared/components/Filter
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { ReorderBadge } from './ReorderBadge'
 import { useUnpricedConfirm } from './UnpricedConfirm'
+import { VendorSendReview, sendGroups } from './VendorSendReview'
 import { SelectionHint, SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetSaveActions } from '../../shared/sheet/SheetSave'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
@@ -23,7 +24,7 @@ import { useDemo } from '../../state/store'
 import { isQuoteField, quoteColumns, VENDOR_SLOTS } from './quoteColumns'
 import { lockedColumns } from './columns'
 import type { Part, Vendor } from '../../domain/types'
-import { AttachmentButton, BusyIcon, PageHeading, PartPreview, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { AttachmentButton, BusyIcon, PageHeading, PartPreview, PriorityBadge, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
 type Stage = 'Needs vendors' | 'Ready for RFQ' | 'Awaiting prices' | 'Choose winner' | 'Winner locked' | 'Direct order' | 'Ready to order' | 'Ordered'
 const stages: Stage[] = ['Needs vendors', 'Ready for RFQ', 'Awaiting prices', 'Choose winner', 'Winner locked', 'Direct order', 'Ready to order', 'Ordered']
@@ -69,6 +70,7 @@ export function QuotationPage() {
   const mail = useMailStatus()
   const [search, setSearch] = useState('')
   const [showHistory, setShowHistory] = useState(false)
+  const [review, setReview] = useState<{ kind: 'rfq' | 'order'; parts: Part[]; single?: string } | null>(null)
   const [jump, setJump] = useState<{ id: string; field: string } | null>(() => searchParams.get('part') ? { id: searchParams.get('part')!, field: 'winner.date' } : null)
   const machineCode = state.selectedMachineCode
   // A completed order is read-only: no quotation changes and no emails.
@@ -132,7 +134,7 @@ export function QuotationPage() {
         actions={<>
           <SheetSaveActions sheet={sheet} />
           <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History size={16} /> Sheet history</button>
-          {closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => void sendAllPending('rfq')}><BusyIcon busy={batchSending === 'rfq'} icon={Send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>}
+          {closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => setReview({ kind: 'rfq', parts: waiting })}><BusyIcon busy={batchSending === 'rfq'} icon={Send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>}
         </>}
         meta={<><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts · {groups.length} assemblies</span></SelectionHint><span className="inline-flex flex-wrap items-center gap-2">{notice && <StatusBadge tone={notice.tone}>{notice.text}</StatusBadge>}{waiting.length > 0 && <span>{waiting.length} waiting for an RFQ</span>}</span></>}
       />
@@ -142,7 +144,7 @@ export function QuotationPage() {
         <table className={tw("data-table quote-table")} {...sheet.tableProps}>
           <thead>
             <tr>
-              <th rowSpan={2} className={tw("sticky-col sticky-head")}>Part no.</th><th rowSpan={2}>Preview</th><th rowSpan={2}>Assembly</th><th rowSpan={2}>Part name</th><th rowSpan={2} className={tw("number-col")}>Qty</th><th rowSpan={2} className={tw("number-col")}>Batch qty</th><th rowSpan={2}>Drawing</th>
+              <th rowSpan={2} className={tw("sticky-col sticky-head")}>Part no.</th><th rowSpan={2}>Preview</th><th rowSpan={2}>Assembly</th><th rowSpan={2}>Part name</th><th rowSpan={2}>Priority</th><th rowSpan={2} className={tw("number-col")}>Qty</th><th rowSpan={2} className={tw("number-col")}>Batch qty</th><th rowSpan={2}>Drawing</th>
               <SheetHeader sheet={sheet} column={columns[0]} rowSpan={2} />
               {VENDOR_SLOTS.map((slot) => <th key={slot} colSpan={2} className={tw("quote-group-head")}>Vendor {slot + 1}</th>)}
               <th colSpan={2} className={tw("quote-group-head")}>Winning quotation</th>
@@ -150,7 +152,7 @@ export function QuotationPage() {
             </tr>
             <tr>{columns.slice(1).map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.key.startsWith('vendor.') ? 'Vendor' : column.key.startsWith('price.') ? 'Unit price ₹' : column.label} className={`thead-sub ${column.className?.includes('quote-slot') ? 'quote-slot' : ''}`} />)}</tr>
           </thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={7 + columns.length + 3}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => {
+          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={8 + columns.length + 3}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const unsent = flow.orderSentAt ? 0 : unsentVendors(flow).length
             const current = stageOf(part)
@@ -163,7 +165,7 @@ export function QuotationPage() {
               <td><PartPreview part={part} /></td>
               <td>{part.assemblyName}</td>
               <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
-              <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
+              <td><PriorityBadge priority={partPriority(part)} /></td><td className={tw("number-col quantity-cell")}>{part.quantity}</td>
               <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
               {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
@@ -174,9 +176,9 @@ export function QuotationPage() {
                 ? flow.orderSentAt
                   ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
                   : closed ? <span className={tw("muted-cell")}>{lock?.label}</span>
-                  : <button className={tw("attachment-link")} type="button" disabled={!!orderRowBlocker} aria-label={`Send purchase order for ${part.partNo}`} title={orderRowBlocker ?? 'Email the purchase order to this vendor'} onClick={() => unpricedConfirm.confirm([part], () => void sendOrderForPart(part.id, demoUsers.ppc))}><BusyIcon busy={ordering} icon={Send} size={14} /> {ordering ? 'Sending…' : 'Send PO'}</button>
+                  : <button className={tw("attachment-link")} type="button" disabled={!!orderRowBlocker} aria-label={`Send purchase order for ${part.partNo}`} title={orderRowBlocker ?? 'Email the purchase order to this vendor'} onClick={() => unpricedConfirm.confirm([part], () => setReview({ kind: 'order', parts: [part], single: part.id }))}><BusyIcon busy={ordering} icon={Send} size={14} /> {ordering ? 'Sending…' : 'Send PO'}</button>
                 : unsent && !closed
-                ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => sendRfqForPart(part.id, demoUsers.ppc)}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
+                ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => setReview({ kind: 'rfq', parts: [part], single: part.id })}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
                 : flow.rfqSentAt ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent to all · {shortDate(lastSent(part))}</span> : <span className={tw("muted-cell")}>Choose vendors</span>}</td>
               <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
             </tr>
@@ -187,6 +189,7 @@ export function QuotationPage() {
       <Pagination {...paging} />
     </section>
     {showHistory && <SheetHistoryPanel sheet="PPC" fields={isQuoteField} onJump={jumpToCell} onClose={() => setShowHistory(false)} />}
+    {review && <VendorSendReview kind={review.kind} groups={sendGroups(review.kind, review.parts)} vendors={state.vendors} onClose={() => setReview(null)} onConfirm={async (terms) => { if (review.single) { const sent = await (review.kind === 'rfq' ? sendRfqForPart(review.single, demoUsers.ppc, terms) : sendOrderForPart(review.single, demoUsers.ppc, terms)); if (!sent) throw new Error('Vendor mail was not sent. Review the result on this sheet.') } else await sendAllPending(review.kind, undefined, terms) }} />}
     {unpricedConfirm.dialog}
   </>
 }
