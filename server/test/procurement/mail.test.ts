@@ -31,7 +31,7 @@ describe('POST /api/mail/rfq', () => {
       expect(mailer.sent).toHaveLength(0)
     } finally { await app.close() }
   })
-  it('uploads the drawing once, shares it with each vendor, sends one email per vendor, and keeps the STEP model for the order', async () => {
+  it('uploads and link-shares the PDF once, sends one email per vendor, and keeps STEP for the order', async () => {
     const { app, mailer, drive } = await testApp()
     const response = await app.inject({
       method: 'POST', url: '/api/mail/rfq',
@@ -44,12 +44,13 @@ describe('POST /api/mail/rfq', () => {
     const body = response.json()
     // An RFQ carries the PDF drawing only; the uploaded STEP model is neither stored nor shared.
     expect(drive.files.map((file) => file.name)).toEqual(['plate.pdf'])
-    expect(drive.shares).toEqual([{ fileId: 'file-1', email: 'quotes@apex.test' }, { fileId: 'file-1', email: 'sales@meridian.noaccount' }])
+    expect(drive.linkShares).toEqual(['file-1'])
+    expect(drive.shares).toEqual([])
     expect(mailer.sent.map((mail) => mail.to)).toEqual(['quotes@apex.test', 'sales@meridian.noaccount'])
     expect(mailer.sent[0].text).toContain('https://drive.test/file-1')
     expect(mailer.sent[0].text).not.toContain('STEP')
     expect(body.links.step).toBeUndefined()
-    expect(body.results.map((result: { ok: boolean; invited: boolean }) => [result.ok, result.invited])).toEqual([[true, false], [true, true]])
+    expect(body.results.map((result: { ok: boolean; invited: boolean }) => [result.ok, result.invited])).toEqual([[true, false], [true, false]])
     expect(body.links.drawing).toEqual({ fileId: 'file-1', url: 'https://drive.test/file-1', originalBytes: pdf.length, storedBytes: pdf.length })
   })
 
@@ -60,9 +61,21 @@ describe('POST /api/mail/rfq', () => {
     expect(response.statusCode).toBe(200)
     expect(drive.files).toHaveLength(0)
     expect(response.json().links.drawing).toEqual({ fileId: 'drive-9', url: 'https://drive.test/drive-9' })
+    expect(drive.linkShares).toEqual(['drive-9'])
     // The person reads what happened; the provider's own words go to the server log.
     expect(response.json().results[0]).toMatchObject({ vendorCode: 'VEN-001', ok: false, error: 'The email could not be sent. Try again.' })
     expect(response.json().results[1]).toMatchObject({ vendorCode: 'VEN-002', ok: true })
+  })
+
+  it('does not send an email when Drive refuses open-link access', async () => {
+    const { app, mailer, drive } = await testApp()
+    drive.shareByLink = async () => { throw new Error('Public sharing blocked') }
+    try {
+      const response = await app.inject({ method: 'POST', url: '/api/mail/rfq', ...await multipart({ payload: rfq({ drawing: { name: 'plate.pdf' } }) }, [{ field: 'drawing', name: 'plate.pdf', content: pdf }]) })
+      expect(response.statusCode).toBe(200)
+      expect(response.json().results).toEqual(expect.arrayContaining([expect.objectContaining({ ok: false, error: expect.stringContaining('anyone with the link') })]))
+      expect(mailer.sent).toEqual([])
+    } finally { await app.close() }
   })
 
   it('sends everything to the test inbox when the redirect switch is on', async () => {
@@ -71,6 +84,7 @@ describe('POST /api/mail/rfq', () => {
     expect(mailer.sent.every((mail) => mail.to === 'tester@company.test')).toBe(true)
     expect(mailer.sent[0].subject).toMatch(/^\[TEST for quotes@apex.test\] Request for quotation/)
     expect(drive.shares.every((share) => share.email === 'tester@company.test')).toBe(true)
+    expect(drive.linkShares).toEqual([])
   })
 
   it('rejects a missing drawing, a wrong file type, and a bad payload', async () => {
@@ -114,6 +128,7 @@ describe('POST /api/mail/order', () => {
       expect(response.statusCode).toBe(400)
       expect(drive.files).toEqual([])
       expect(drive.shares).toEqual([])
+      expect(drive.linkShares).toEqual([])
       expect(mailer.sent).toEqual([])
     } finally { await app.close() }
   })
@@ -133,7 +148,7 @@ describe('POST /api/mail/order', () => {
       expect(response.statusCode, response.body).toBe(200)
       expect(drive.files.map((file) => file.name)).toEqual(['plate.pdf', 'plate.pdf', 'plate.stp', 'plate.DXF'])
       expect(drive.files[3]).toMatchObject({ mimeType: 'image/vnd.dxf', buffer: dxfFixture() })
-      expect(drive.shares).toContainEqual({ fileId: 'file-4', email: recipients[0].email })
+      expect(drive.linkShares).toEqual(['file-1', 'file-2', 'file-3', 'file-4'])
       expect(response.json().links.dxf).toEqual({ fileId: 'file-4', url: 'https://drive.test/file-4' })
       expect(mailer.sent[2].text).toContain('CAD drawing (DXF): https://drive.test/file-4')
       expect(mailer.sent[2].html).toContain('CAD drawing (DXF)</a>')

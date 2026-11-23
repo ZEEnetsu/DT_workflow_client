@@ -16,6 +16,7 @@ import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { ReorderBadge } from './ReorderBadge'
 import { useUnpricedConfirm } from './UnpricedConfirm'
 import { VendorSendReview, sendGroups } from './VendorSendReview'
+import { PartOpenButton } from './PartOpenButton'
 import { SelectionHint, SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetSaveActions } from '../../shared/sheet/SheetSave'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
@@ -180,7 +181,7 @@ export function QuotationPage() {
                 : unsent && !closed
                 ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => setReview({ kind: 'rfq', parts: [part], single: part.id })}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
                 : flow.rfqSentAt ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent to all · {shortDate(lastSent(part))}</span> : <span className={tw("muted-cell")}>Choose vendors</span>}</td>
-              <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
+              <td className={tw("action-col")}><PartOpenButton part={part} /></td>
             </tr>
           })])}</tbody>
         </table>

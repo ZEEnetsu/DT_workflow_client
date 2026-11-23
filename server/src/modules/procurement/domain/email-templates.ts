@@ -115,6 +115,8 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   // One unpriced line makes the whole purchase order quantities only: no price, amount or total anywhere.
   const priced = order && lines.every((line) => !!line.price?.trim())
   const sorted = lines.map((line) => priced ? line : { ...line, price: undefined }).sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
+  const hasDrawingLinks = sorted.some((line) => line.links.length > 0)
+  const forwardingNotice = `Prepared for ${vendorName}. You may forward this ${order ? 'purchase order' : 'quotation request'}${hasDrawingLinks ? ' and its drawing links' : ''} to colleagues working on it.`
   const totalQuantity = sorted.reduce((sum, line) => sum + line.part.quantity, 0)
   const amounts = sorted.map(lineAmount)
   const orderTotal = amounts.every((amount) => amount !== undefined) ? amounts.reduce<number>((sum, amount) => sum + amount!, 0) : undefined
@@ -129,7 +131,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
     ? [['PO date', issued], ['Model', model], ['Deliver by', deliverBy], priced ? ['Order total', orderTotal === undefined ? '—' : money(orderTotal)] : ['Total quantity', String(totalQuantity)]]
     : [['Date', issued], ['Model', model], ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
   const opening = order
-    ? `Please supply the ${items} below in accordance with the linked drawings and the terms of this order.`
+    ? `Please supply the ${items} below in accordance with ${hasDrawingLinks ? 'the linked drawings and ' : ''}the terms of this order.`
     : `We invite your quotation for the ${items} listed below.`
   const instructions = order
     ? [`Please acknowledge this order by reply, confirming the delivery date.`, `Quote ${poNumber} on your invoice and delivery challan.${priced ? ' Unit prices are per piece, as agreed.' : ''}`]
@@ -212,7 +214,7 @@ ${instruction ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-famil
 <div style="font-size:12px;font-weight:700;letter-spacing:.08em;color:${INK};">${esc(COMPANY.name.toUpperCase())}</div>
 <div>${esc(COMPANY.address)}</div>
 <div>${phoneLinks} &nbsp;&middot;&nbsp; <a href="mailto:${COMPANY.email}" style="color:${MUTED};text-decoration:none;">${COMPANY.email}</a> &nbsp;&middot;&nbsp; <a href="${COMPANY.website}" style="color:${accent};text-decoration:none;font-weight:600;">${website}</a></div>
-<div style="margin-top:10px;font-size:11px;color:#9ca3af;">This ${order ? 'purchase order' : 'request'}${sorted.some((line) => line.links.length) ? ' and its drawing links' : ''} ${sorted.some((line) => line.links.length) ? 'are' : 'is'} intended for ${esc(vendorName)} only. Please do not forward ${sorted.some((line) => line.links.length) ? 'them' : 'it'}.</div>
+<div style="margin-top:10px;font-size:11px;color:#9ca3af;">${esc(forwardingNotice)}</div>
 </td></tr>
 </table></td></tr></table></body></html>`
 
@@ -253,7 +255,7 @@ ${instruction ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-famil
     `Phone: ${COMPANY.phones.join(' · ')}`,
     `Email: ${COMPANY.email}`,
     `Web: ${COMPANY.website}`,
-    `This ${order ? 'purchase order' : 'request'}${sorted.some((line) => line.links.length) ? ' and its drawing links' : ''} ${sorted.some((line) => line.links.length) ? 'are' : 'is'} intended for ${vendorName} only. Please do not forward ${sorted.some((line) => line.links.length) ? 'them' : 'it'}.`,
+    forwardingNotice,
   ].join('\n')
   return { html, text }
 }

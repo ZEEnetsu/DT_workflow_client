@@ -26,6 +26,19 @@ describe('email templates', () => {
     expect(order.html).toContain('3D model (STEP)')
   })
 
+  it('allows vendor colleagues to receive forwarded MFG and STD RFQs and orders', () => {
+    for (const kind of ['RFQ', 'ORDER'] as const) {
+      for (const links of [[pdf, step], []]) {
+        const mail = combinedEmail(kind, '5069', 'Apex & Sons', [{ part, links }], sender, kind === 'ORDER' ? 'PO-1' : undefined)
+        const notice = `Prepared for Apex & Sons. You may forward this ${kind === 'ORDER' ? 'purchase order' : 'quotation request'}${links.length ? ' and its drawing links' : ''} to colleagues working on it.`
+        expect(mail.text).toContain(notice)
+        expect(mail.html).toContain(notice.replace('&', '&amp;'))
+        expect(mail.text).not.toContain('Please do not forward')
+        if (kind === 'ORDER' && !links.length) expect(mail.text).not.toContain('linked drawings')
+      }
+    }
+  })
+
   it('builds a purchase order with PO number, price and delivery date', () => {
     const mail = orderEmail({ part, vendorName: 'Apex', links: [pdf], sender, order: { poNumber: 'PO-5069-003-001-20260930', price: '12500', expectedDate: '2026-10-08', quantity: 2 } })
     expect(mail.subject).toBe('Purchase order PO-5069-003-001-20260930 · 5069-003-001 · Punch <mounting> block')

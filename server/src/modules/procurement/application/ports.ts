@@ -37,6 +37,8 @@ export interface FileInput {
 export interface DriveStore {
   /** Reuses `fileId` when it still exists, otherwise uploads `buffer`. */
   ensureFile(file: FileInput): Promise<StoredFile>
+  /** Gives anyone holding the unlisted link read access, including forwarded recipients. */
+  shareByLink(fileId: string): Promise<void>
   /** Grants one email address view access. `invited` is true when Drive had to email an invite. */
   shareWith(fileId: string, email: string): Promise<{ invited: boolean }>
 }

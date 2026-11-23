@@ -33,7 +33,7 @@ export class GmailMailer implements Mailer {
   }
 }
 
-/** Stores drawings in Google Drive and shares each one with the vendors it is emailed to. */
+/** Stores drawings in Google Drive and prepares access before vendor mail is sent. */
 export class GoogleDrive implements DriveStore {
   private api
 
@@ -60,6 +60,49 @@ export class GoogleDrive implements DriveStore {
     })
     if (!created.data.id || !created.data.webViewLink) throw new Error(`Google Drive did not return a link for ${file.name}.`)
     return { fileId: created.data.id, url: created.data.webViewLink }
+  }
+
+  async shareByLink(fileId: string): Promise<void> {
+    const findAnyone = async () => {
+      let pageToken: string | undefined
+      do {
+        const response = await this.api.permissions.list({
+          fileId,
+          fields: 'nextPageToken,permissions(id,type,role,allowFileDiscovery)',
+          pageSize: 100,
+          pageToken,
+          supportsAllDrives: true,
+        })
+        const permission = response.data.permissions?.find((item) => item.type === 'anyone')
+        if (permission) return permission
+        pageToken = response.data.nextPageToken ?? undefined
+      } while (pageToken)
+      return undefined
+    }
+    const ensureReader = async (permission: NonNullable<Awaited<ReturnType<typeof findAnyone>>>) => {
+      if (permission.role === 'reader' && permission.allowFileDiscovery === false) return
+      if (!permission.id) throw new Error(`Google Drive did not identify the link permission for ${fileId}.`)
+      await this.api.permissions.update({
+        fileId,
+        permissionId: permission.id,
+        requestBody: { role: 'reader', allowFileDiscovery: false },
+        supportsAllDrives: true,
+      })
+    }
+    const existing = await findAnyone()
+    if (existing) return ensureReader(existing)
+    try {
+      await this.api.permissions.create({
+        fileId,
+        requestBody: { type: 'anyone', role: 'reader', allowFileDiscovery: false },
+        supportsAllDrives: true,
+      })
+    } catch (error) {
+      if (statusOf(error) !== 409 && statusOf(error) !== 400) throw error
+      const concurrent = await findAnyone()
+      if (!concurrent) throw error
+      await ensureReader(concurrent)
+    }
   }
 
   async shareWith(fileId: string, email: string) {

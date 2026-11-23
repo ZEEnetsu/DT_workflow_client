@@ -36,6 +36,7 @@ export class FakeMailer implements Mailer {
 export class FakeDrive implements DriveStore {
   files: FileInput[] = []
   shares: { fileId: string; email: string }[] = []
+  linkShares: string[] = []
   async ensureFile(file: FileInput) {
     if (file.fileId) return { fileId: file.fileId, url: `https://drive.test/${file.fileId}` }
     this.files.push(file)
@@ -44,6 +45,9 @@ export class FakeDrive implements DriveStore {
   async shareWith(fileId: string, email: string) {
     this.shares.push({ fileId, email })
     return { invited: email.endsWith('.noaccount') }
+  }
+  async shareByLink(fileId: string) {
+    if (!this.linkShares.includes(fileId)) this.linkShares.push(fileId)
   }
 }
 

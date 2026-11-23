@@ -114,7 +114,7 @@ describe('server-only PDF views', () => {
     expect(sent.body).not.toContain('https://drive.test/'); expect(sent.body).not.toContain(previewId)
     expect(sent.json().results).toMatchObject([{ ok: true, status: 'sent' }])
     expect(mailer.sent[0].text).toContain(`https://drive.test/${previewId}`)
-    expect(drive.shares).toContainEqual({ fileId: previewId, email: 'quotes@apexprecision.example' })
+    expect(drive.linkShares).toContain(previewId)
     expect(JSON.stringify(database.getState().emails)).toContain(`https://drive.test/${previewId}`)
     const state = await app.inject({ method: 'GET', url: '/api/workspace', headers: ppc })
     expect(state.body).not.toContain('driveFileId'); expect(state.body).not.toContain('https://drive.test/'); expect(state.json().emails[0].links).toEqual([])

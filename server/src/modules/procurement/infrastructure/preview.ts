@@ -26,6 +26,7 @@ export class PreviewMailer implements Mailer {
 /** Development file store: keeps drawings in outbox/files and links to them through this server. */
 export class PreviewDrive implements DriveStore {
   readonly shares: { fileId: string; email: string }[] = []
+  readonly linkShares: string[] = []
 
   constructor(private outboxDir: string, private publicUrl: string) {}
 
@@ -42,6 +43,10 @@ export class PreviewDrive implements DriveStore {
   async shareWith(fileId: string, email: string) {
     this.shares.push({ fileId, email })
     return { invited: false }
+  }
+
+  async shareByLink(fileId: string) {
+    if (!this.linkShares.includes(fileId)) this.linkShares.push(fileId)
   }
 
   private link(fileId: string, name: string): StoredFile {

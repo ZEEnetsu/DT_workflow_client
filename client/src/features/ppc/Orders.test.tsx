@@ -71,6 +71,17 @@ async function render(change: (state: AppState) => AppState = (state) => state, 
 const submit = async (dialog: Element) => { await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
 
 describe('Order page', () => {
+  it('opens part details over the order sheet without navigating away', async () => {
+    await render()
+    const open = button('Open 5069-003-002 details', row('5069-003-002'))!
+    await act(async () => open.click())
+    expect(document.querySelector('[role="dialog"][aria-label="PPC row 5069-003-002"]')).not.toBeNull()
+    expect(host.textContent).toContain('Purchase orders')
+    expect(row('5069-003-002')).not.toBeNull()
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Close part details"]')!.click())
+    expect(document.querySelector('[role="dialog"][aria-label="PPC row 5069-003-002"]')).toBeNull()
+  })
+
   it('validates vendor terms beside fields and requires review before sending', async () => {
     const fetcher = await render()
     await act(async () => button('Send order for 5069-003-002', row('5069-003-002'))!.click())

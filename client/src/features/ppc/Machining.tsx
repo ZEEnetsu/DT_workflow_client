@@ -22,6 +22,7 @@ import { tw } from "../../shared/styles/classes";
 import { useDemo } from "../../state/store";
 import { lockedColumns, ppcColumns } from "./columns";
 import { QualityCell } from "./QualityCell";
+import { PartOpenButton } from './PartOpenButton'
 import { DueChip, QueueTabs } from "./stage-ui";
 
 const TAB_TONES: Partial<Record<MachiningTab, string>> = { order: "q-tone-rework", awaiting: "q-tone-awaiting", late: "q-tone-reject", assign: "q-tone-rework", assigned: "q-tone-ok" };
@@ -136,7 +137,7 @@ export function MachiningPage() {
                   suffix={column.key === "material.expectedDate" && material.awaiting && material.days !== undefined ? <span className="ml-1.5 inline-flex"><DueChip days={material.days} /></span> : undefined} />)}
                 <td><StatusBadge tone={material.late ? "red" : material.assigned ? "green" : material.readyToAssign || material.toOrder ? "amber" : "blue"}>{material.late ? "Material late" : partStatus(part)}</StatusBadge></td>
                 <td><QualityCell part={part} /></td>
-                <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open ${part.partNo} in Production planning`} title="Open this part in Production planning" to={`/ppc?part=${encodeURIComponent(part.id)}`}><ArrowUpRight size={15} /></Link></td>
+                <td className={tw("action-col")}><PartOpenButton part={part} /></td>
               </tr>;
             }),
           ])}</tbody>

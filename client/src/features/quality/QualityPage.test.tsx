@@ -105,11 +105,11 @@ describe('Quality inspection sheet', () => {
     expect(host.querySelector('nav[aria-label="Machines"]')).toBeNull()
     expect(switcher().getAttribute('aria-label')).toBe('Batch: All orders. Change batch')
     await click(switcher())
-    expect(menu()!.querySelectorAll('p')).toHaveLength(0)
-    expect(options().map((item) => item.querySelector('b')?.textContent)).toEqual(['ALL', '1-BP5069', '1-RS5070'])
+    expect(menu()!.textContent).toContain('Recent orders')
+    expect(options().map((item) => item.querySelector('b')?.textContent ?? item.querySelector('[data-batch-serial]')?.textContent)).toEqual(['ALL', '1-BP5069', '1-RS5070'])
     expect(options().map((item) => item.querySelector('[aria-label$="to inspect"]')?.getAttribute('aria-label') ?? null)).toEqual(['1 to inspect', '1 to inspect', null])
-    // Each batch line: first serial │ model │ name ×machines, with the client or Internal under it.
-    expect(options()[1].textContent).toContain('1-BP5069│5069│Bolt Press×1')
+    // Each batch leads with the machine name, then a concise serial/order/client line.
+    expect(options()[1].textContent).toContain('Bolt Press1 machine1-BP5069Order #1')
     expect(options()[1].textContent).toContain('Tata Motors')
     expect(options()[2].textContent).toContain('Internal')
     expect(menu()!.querySelector('a')?.getAttribute('href')).toBe('/batches?back=%2F')
@@ -369,7 +369,7 @@ describe('Quality inspection sheet', () => {
     const search = menu()!.querySelector('input')!
     expect(document.activeElement).toBe(search)
     await type(search, 'rotary')
-    expect(options().map((item) => item.querySelector('b')?.textContent)).toEqual(['1-RS5070'])
+    expect(options().map((item) => item.querySelector('[data-batch-serial]')?.textContent)).toEqual(['1-RS5070'])
     // Enter takes the first match, closes the list and hands focus back to the dropdown.
     await key(search, 'Enter')
     expect(menu()).toBeNull()

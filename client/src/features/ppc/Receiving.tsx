@@ -25,6 +25,7 @@ import { CancelRequestBadge } from "./CancelRequest";
 import { lockedColumns, ppcColumns } from "./columns";
 import { QualityCell } from "./QualityCell";
 import { ReorderBadge } from "./ReorderBadge";
+import { PartOpenButton } from './PartOpenButton'
 import { DueChip, DueDay, QueueTabs } from "./stage-ui";
 
 /** The receipt queues, then the purchase orders the Director cancelled: a separate, read-only list. */
@@ -167,7 +168,7 @@ export function ReceivingPage() {
                 <SheetCell sheet={sheet} part={part} column={statusColumn} /><SheetCell sheet={sheet} part={part} column={materialReturnColumn} />
                 <td>{day(part.ppc.vendor?.receivedDate)}</td>
                 <td><QualityCell part={part} /></td>
-                <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open ${part.partNo} in Production planning`} title="Open this part in Production planning" to={`/ppc?part=${encodeURIComponent(part.id)}`}><ArrowUpRight size={15} /></Link></td>
+                <td className={tw("action-col")}><PartOpenButton part={part} /></td>
               </tr>;
             }),
           ])}</tbody>

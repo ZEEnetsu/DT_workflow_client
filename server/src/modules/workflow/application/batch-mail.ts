@@ -6,7 +6,7 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { dayIssue, emailIssue, moneyIssue } from '../../../shared/domain/input-rules.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { combinedEmail, type EmailContent, type FileLink, type PartDetails } from '../../procurement/domain/email-templates.js'
-import { logMailFailure, MAIL_FAILURE, storeDrawings, type MailDeps, type SendResult } from '../../procurement/application/send-mail.js'
+import { logMailFailure, MAIL_FAILURE, shareDrawings, storeDrawings, type MailDeps, type SendResult } from '../../procurement/application/send-mail.js'
 import type { InlineImage, StoredFile } from '../../procurement/application/ports.js'
 import { logoImage, partImage, placeholderImage, previewCid, PREVIEW_BUDGET_BYTES, referencedImages } from '../../procurement/infrastructure/email-images.js'
 import { getPrivate } from '../infrastructure/private-files.js'
@@ -337,7 +337,7 @@ async function sendDispatch(pool: pg.Pool, deps: MailDeps, id: string, batch: Ba
       step = 'share'
       const to = dispatch.data.redirectTo ?? dispatch.data.recipient.email
       const ids = new Set(dispatch.data.lines.flatMap((line) => [line.stored!.drawing.fileId, ...(line.stored?.step ? [line.stored.step.fileId] : []), ...(line.stored?.dxf ? [line.stored.dxf.fileId] : [])]))
-      for (const fileId of ids) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
+      invited = await shareDrawings(deps, ids, to)
       const refused = await withWorkflowTransaction(pool, async (transaction) => {
         const latest = (await transaction.query<Dispatch>('select * from workflow_mail_dispatches where id=$1', [id])).rows[0]
         if (!latest || !['prepared', 'failed'].includes(latest.status)) return { ...resultOf(dispatch), status: 'stale', error: 'Parts changed. Start a new Send all pending request.' }
@@ -355,7 +355,7 @@ async function sendDispatch(pool: pg.Pool, deps: MailDeps, id: string, batch: Ba
       const status = step === 'send' && !knownRejection(error) ? 'uncertain' : 'failed'
       logMailFailure(`${step} for ${dispatch.kind} dispatch ${id}`, error)
       // A failure of ours before the send names itself; a provider's or the disk's own words never reach the person.
-      const reason = status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : step === 'send' ? MAIL_FAILURE.rejected : error instanceof DomainError ? error.message : MAIL_FAILURE[step]
+      const reason = status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : step === 'send' ? MAIL_FAILURE.rejected : error instanceof DomainError ? error.message : step === 'share' && !deps.redirectTo ? MAIL_FAILURE.linkShare : MAIL_FAILURE[step]
       const failed: BatchResult = { ...resultOf(dispatch), ok: false, status, error: reason }
       await withWorkflowTransaction(pool, async (transaction) => {
         // A request that superseded this email meanwhile keeps it superseded.

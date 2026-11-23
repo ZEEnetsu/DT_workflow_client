@@ -5,14 +5,12 @@ import { BATCH_LIMIT, batchLine, pickerBatches } from '../../domain/batches'
 import type { Batch } from '../../domain/types'
 import { tw } from '../styles/classes'
 
-/** One batch on one line: `3-BPM5069 │ 5069 │ Bearing Press Machine ×3`. */
+/** The machine name leads; count and identifiers support it without repeating the model code. */
 export function BatchLine({ batch }: { batch: Batch }) {
   const line = batchLine(batch)
   return <span className={tw('batch-line')} title={line.text}>
-    <b className={tw('batch-serial')}>{line.serial}</b><i className={tw('batch-sep')} aria-hidden="true">│</i>
-    <span className={tw('batch-model batch-wide-only')}>{line.model}</span><i className={tw('batch-sep batch-wide-only')} aria-hidden="true">│</i>
     <strong className={tw('batch-name')}>{line.name}</strong>
-    <span className={tw('batch-count')} aria-label={`${line.count} ${line.count === 1 ? 'machine' : 'machines'}`}>×{line.count}</span>
+    <span className={tw('batch-count')}>{line.count} {line.count === 1 ? 'machine' : 'machines'}</span>
   </span>
 }
 
@@ -20,9 +18,10 @@ export function BatchLine({ batch }: { batch: Batch }) {
 function BatchMeta({ batch }: { batch: Batch }) {
   const line = batchLine(batch)
   return <small className={tw('batch-meta')}>
+    <span data-batch-serial className={tw('batch-serial')}>{batch.firstSerial ?? `Model ${line.model}`}</span>
     <span>Order #{line.orderNo}</span>
-    {batch.internal ? <span className={tw('batch-internal')}>Internal</span> : batch.company && <span>· {batch.company}</span>}
-    {batch.status !== 'Active' && <span className={batch.status === 'On hold' ? 'text-warning-ink' : undefined}>· {batch.status}</span>}
+    {batch.internal ? <span className={tw('batch-internal')}>Internal</span> : batch.company && <span>{batch.company}</span>}
+    {batch.status !== 'Active' && <span className={batch.status === 'On hold' ? 'text-warning-ink' : undefined}>{batch.status}</span>}
   </small>
 }
 
@@ -86,6 +85,7 @@ export function BatchPicker({ batches, selected, onSelect, variant = 'top', pinn
     </button>
     {open && <div className={tw('batch-menu')} role="dialog" aria-label="Choose a batch" onKeyDown={onMenuKey}>
       <label className={tw('machine-search')}><Search size={15} aria-hidden="true" /><input ref={search} autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search serial, model or name" aria-label="Search batches" /></label>
+      {!text && <p className="px-2 pt-1 text-[10px] font-bold uppercase tracking-[0.12em] text-muted">Recent orders</p>}
       <div className={tw('batch-list')}>
         {pinned && pinnedShown && <button type="button" data-option className={tw('batch-option')} aria-current={selected === pinned.code ? 'true' : undefined} onClick={() => pick(pinned.code)}>
           <span className={tw('batch-current')}><span className={tw('batch-line')}><b className={tw('batch-all')}>ALL</b><strong className={tw('batch-name')}>{pinned.label}</strong></span><small className={tw('batch-meta')}><span>{pinned.detail}</span></small></span>
@@ -100,7 +100,7 @@ export function BatchPicker({ batches, selected, onSelect, variant = 'top', pinn
         {!items.length && !pinnedShown && <p className={tw('machine-empty')}>No batch matches “{text}”.</p>}
       </div>
       <div className={tw('batch-footer')}>
-        <span>{text ? more > 0 ? `${more} more` : '' : `Newest ${Math.min(BATCH_LIMIT, batches.length)} of ${batches.length}`}</span>
+        <span>{text ? more > 0 ? `${more} more matches` : '' : `${Math.min(BATCH_LIMIT, batches.length)} of ${batches.length} orders`}</span>
         <Link className={tw('batch-view-all')} to={`/batches?back=${encodeURIComponent(back)}`} onClick={() => close(false)}>View all batches<ArrowRight size={14} aria-hidden="true" /></Link>
       </div>
     </div>}

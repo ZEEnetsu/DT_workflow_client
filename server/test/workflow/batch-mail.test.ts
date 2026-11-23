@@ -304,7 +304,7 @@ describe('combined vendor mail', () => {
     expect(JSON.stringify(test.database.getState())).not.toContain('base64')
   })
 
-  it('groups overlapping vendor selections and shares each file only with its intended recipients', async () => {
+  it('groups overlapping vendor selections and link-shares each file once', async () => {
     const test = await setup([part(1, ['VEN-001', 'VEN-002']), part(2), part(3, ['VEN-002'])])
     await test.request()
     expect(test.mailer.sent).toHaveLength(2)
@@ -313,8 +313,8 @@ describe('combined vendor mail', () => {
     expect(test.mailer.sent[0].text).not.toContain('Mounting plate 3')
     expect(test.mailer.sent[1].text).toContain('Mounting plate 3')
     expect(test.mailer.sent[1].text).not.toContain('Mounting plate 2')
-    expect(test.drive.shares.filter((share) => share.email === 'vendor-1@supplier.test')).toHaveLength(2)
-    expect(test.drive.shares.filter((share) => share.email === 'vendor-2@supplier.test')).toHaveLength(2)
+    expect(test.drive.linkShares).toHaveLength(3)
+    expect(test.drive.shares).toEqual([])
   })
 
   it('excludes other machines, STD, in-house, completed RFQs and unsaved parts', async () => {
@@ -476,6 +476,7 @@ describe('combined vendor mail', () => {
     expect(test.mailer.sent[0].text).not.toContain('CAD drawing (DXF)')
     expect(test.drive.files).toHaveLength(1)
     expect(test.drive.shares.every((share) => share.email === 'tester@company.test')).toBe(true)
+    expect(test.drive.linkShares).toEqual([])
     expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf'])
   })
 
@@ -488,7 +489,8 @@ describe('combined vendor mail', () => {
     expect(test.mailer.sent[0].text).toContain('CAD drawing (DXF)')
     expect(test.mailer.sent[0].html).toContain('CAD drawing (DXF)</a>')
     expect(test.drive.files.map((file) => file.name)).toEqual(['plate-1.pdf', 'plate.step', 'plate.dxf'])
-    expect(test.drive.shares).toHaveLength(3)
+    expect(test.drive.linkShares).toHaveLength(3)
+    expect(test.drive.shares).toEqual([])
     expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf', 'plate.step', 'plate.dxf'])
     expect(test.database.getState().parts[0].dxf?.driveFileId).toBe('file-3')
     expect(test.database.getState().designParts?.[0].dxf?.driveFileId).toBeUndefined()
@@ -602,13 +604,16 @@ describe('combined vendor mail', () => {
     expect(test.database.getNotifications().filter((notice) => notice.type === 'design-changed')).toMatchObject([{ role: 'ppc', body: expect.stringContaining(`designer user changed 1 part (${value.partNo}) after the RFQ or purchase order went out`) }])
   })
 
-  it('continues other vendor groups after a file-sharing failure and retries only the failed group', async () => {
+  it('stops before Gmail when link sharing fails and retries the failed group', async () => {
     const test = await setup([part(1, ['VEN-001', 'VEN-002'])])
-    const share = test.drive.shareWith.bind(test.drive)
-    test.drive.shareWith = async (id, email) => { if (email === 'vendor-1@supplier.test') throw new Error('Sharing denied'); return share(id, email) }
+    const share = test.drive.shareByLink.bind(test.drive)
+    let firstAttempt = true
+    test.drive.shareByLink = async (id) => { if (firstAttempt) { firstAttempt = false; throw new Error('Sharing denied') } return share(id) }
     const first = await test.request()
     expect(first.json().results.map((result: { status: string }) => result.status)).toEqual(['failed', 'sent'])
-    test.drive.shareWith = share
+    expect(test.mailer.sent).toHaveLength(1)
+    expect(first.json().results[0].error).toContain('anyone with the link')
+    test.drive.shareByLink = share
     await test.request()
     expect(test.mailer.sent).toHaveLength(2)
     expect(Object.keys((test.database.getState().parts[0].ppc.vendor as { rfqSentTo: object }).rfqSentTo)).toHaveLength(2)

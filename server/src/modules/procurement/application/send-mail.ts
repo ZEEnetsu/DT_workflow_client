@@ -15,6 +15,7 @@ export const invalidRequest = (message: string) => new DomainError('invalid', me
 export const MAIL_FAILURE = {
   store: 'Could not store the drawing for the email. Try again.',
   share: 'Could not share the drawings with the vendor. Try again.',
+  linkShare: 'Could not make the drawing links available to anyone with the link. Check Google Drive sharing settings, then retry.',
   rejected: "The mail service refused this email. Check the vendor's email address, then try again.",
   send: 'The email could not be sent. Try again.',
 } as const
@@ -139,21 +140,30 @@ export async function storeDrawings(deps: MailDeps, files: RfqInput['files'], up
   return { stored: { drawing, step, dxf }, links }
 }
 
-// Shares the drawings with one recipient, then sends; a failure is reported for that vendor only.
+/** Prepares each drawing link before mail is sent. Redirected tests add only test-inbox access. */
+export async function shareDrawings(deps: MailDeps, fileIds: Iterable<string>, to: string): Promise<boolean> {
+  let invited = false
+  for (const fileId of new Set(fileIds)) {
+    if (deps.redirectTo) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
+    else await deps.drive.shareByLink(fileId)
+  }
+  return invited
+}
+
+// Shares the drawings before sending; a failure is reported for that vendor only.
 async function deliver(deps: MailDeps, recipient: Recipient, fileIds: string[], content: EmailContent, images: InlineImage[]): Promise<SendResult> {
   const to = deps.redirectTo ?? recipient.email
   const subject = deps.redirectTo ? `[TEST for ${recipient.email}] ${content.subject}` : content.subject
   const base = { vendorCode: recipient.vendorCode, to, sentAt: new Date().toISOString(), subject, text: content.text }
   let step: 'share' | 'send' = 'share'
   try {
-    let invited = false
-    for (const fileId of fileIds) invited = (await deps.drive.shareWith(fileId, to)).invited || invited
+    const invited = await shareDrawings(deps, fileIds, to)
     step = 'send'
     const { messageId } = await deps.mailer.send({ to, subject, html: content.html, text: content.text, images: referencedImages(content.html, images) })
     return { ...base, ok: true, messageId, invited, sentAt: new Date().toISOString() }
   } catch (error) {
     logMailFailure(`${step === 'share' ? 'sharing drawings with' : 'sending to'} ${recipient.vendorCode}`, error)
-    return { ...base, ok: false, error: MAIL_FAILURE[step] }
+    return { ...base, ok: false, error: step === 'share' && !deps.redirectTo ? MAIL_FAILURE.linkShare : MAIL_FAILURE[step] }
   }
 }
 

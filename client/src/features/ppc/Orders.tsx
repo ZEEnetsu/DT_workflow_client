@@ -21,6 +21,7 @@ import { DirectOrderDialog } from './DirectOrderDialog'
 import { ReorderBadge } from './ReorderBadge'
 import { useUnpricedConfirm } from './UnpricedConfirm'
 import { VendorSendReview, sendGroups } from './VendorSendReview'
+import { PartOpenButton } from './PartOpenButton'
 import { VendorInfoButton } from './VendorDetails'
 import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
@@ -171,7 +172,7 @@ export function OrderPage() {
                 : direct
                   ? <button className={tw("attachment-link")} type="button" data-export="skip" disabled={mailBusy} aria-label={`Direct order for ${part.partNo}`} title="Order from one vendor without quotations" onClick={() => setOrdering([part])}><Zap size={14} /> Direct order</button>
                   : <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendor?.name}`} onClick={() => unpricedConfirm.confirm([part], () => setReview({ parts: [part], single: part.id }))}><BusyIcon busy={busy} icon={failed.has(part.id) ? RotateCcw : Send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>}</td>
-              <td className={tw("action-col")}><Link className={tw("table-action")} aria-label={`Open PPC row ${part.partNo}`} title="Open this part in Production planning" to={`/ppc?part=${part.id}`}><ArrowUpRight size={15} /></Link></td>
+              <td className={tw("action-col")}><PartOpenButton part={part} /></td>
             </tr>
           })])}</tbody>
         </table>
