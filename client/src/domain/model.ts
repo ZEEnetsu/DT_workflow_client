@@ -162,7 +162,7 @@ export function orderLock(machines: Pick<Machine, 'code' | 'status' | 'hold'>[],
 }
 export const orderReadOnly = (machines: Pick<Machine, 'code' | 'status' | 'hold'>[], code: string) => orderLock(machines, code)?.reason ?? null
 /** Vendors are not told about a hold, so Receiving still marks deliveries Received and records a vendor's revised day. */
-export const RECEIVING_ON_HOLD = ['vendor.deliveryStatus', 'vendor.revisedDate']
+export const RECEIVING_ON_HOLD = ['vendor.revisedDate']
 
 /** A line PPC can ask the Director to cancel: a chosen vendor, or a sent purchase order not received yet. */
 export const cancellable = (part: Part) => !!chosenVendor(part) && part.ppc.vendor?.deliveryStatus !== 'Received'

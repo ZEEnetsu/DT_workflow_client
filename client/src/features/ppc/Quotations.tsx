@@ -145,7 +145,7 @@ export function QuotationPage() {
         <table className={tw("data-table quote-table")} {...sheet.tableProps}>
           <thead>
             <tr>
-              <th rowSpan={2} className={tw("sticky-col sticky-head")}>Part no.</th><th rowSpan={2}>Preview</th><th rowSpan={2}>Assembly</th><th rowSpan={2}>Part name</th><th rowSpan={2}>Priority</th><th rowSpan={2} className={tw("number-col")}>Qty</th><th rowSpan={2} className={tw("number-col")}>Batch qty</th><th rowSpan={2}>Drawing</th>
+              <th rowSpan={2} className={tw("mfg-pin-no sticky-head")}>Part no.</th><th rowSpan={2} className={tw("mfg-pin-preview sticky-head")}>Preview</th><th rowSpan={2} className={tw("mfg-pin-name sticky-head")}>Part name</th><th rowSpan={2}>Assembly</th><th rowSpan={2}>Priority</th><th rowSpan={2} className={tw("number-col")}>Qty</th><th rowSpan={2} className={tw("number-col")}>Batch qty</th><th rowSpan={2}>Drawing</th>
               <SheetHeader sheet={sheet} column={columns[0]} rowSpan={2} />
               {VENDOR_SLOTS.map((slot) => <th key={slot} colSpan={2} className={tw("quote-group-head")}>Vendor {slot + 1}</th>)}
               <th colSpan={2} className={tw("quote-group-head")}>Winning quotation</th>
@@ -162,10 +162,10 @@ export function QuotationPage() {
             const ordering = sending[part.id] === 'order'
             const orderRowBlocker = sendBlocker(mail, [sheet.rowPending(part.id), 'Save this row before sending'], [!!orderBlocker(part), orderBlocker(part) ?? ''], [ordering || mailBusy, 'Sending emails…'])
             return <tr className={tw("part-row")} key={part.id}>
-              <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
-              <td><PartPreview part={part} /></td>
+              <td className={tw("mfg-pin-no sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
+              <td className={tw("mfg-pin-preview sticky-body")}><PartPreview part={part} /></td>
+              <td className={tw("mfg-pin-name sticky-body")} title={part.partName}><span className="flex min-w-0 items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
               <td>{part.assemblyName}</td>
-              <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /></span></td>
               <td><PriorityBadge priority={partPriority(part)} /></td><td className={tw("number-col quantity-cell")}>{part.quantity}</td>
               <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>

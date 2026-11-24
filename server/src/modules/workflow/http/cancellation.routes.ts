@@ -11,7 +11,7 @@ import { parsePayload, type MailDeps } from '../../procurement/application/send-
 import { hasUncertainDispatch } from '../application/batch-mail.js'
 import { insertNotice, noticeKindOf, prepareNotice, reconcileNoticeDispatch, sendNoticeDispatch } from '../application/cancel-mail.js'
 import { activeOrder, applyCancellation, CANCEL_KINDS, vendorOrdersView, type CancelKind } from '../application/cancellation.js'
-import { deliveryStage, vendorFlowOf, type ChangeRow } from '../application/quality.js'
+import { deliveryStage, pendingPieces, vendorFlowOf, type ChangeRow } from '../application/quality.js'
 import { readState, withLockedState, withWorkflowLock, type VendorFlow } from '../application/state.js'
 import { issuesText } from '../application/projects.js'
 import { LIMITS } from '../../../shared/domain/input-rules.js'
@@ -88,7 +88,7 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
           const changes: ChangeRow[] = [
             ...(body.kind === 'PO' ? [{ field: 'Purchase order', before: `${flow.poNumber ?? 'Order'} · ${deliveryStage(flow, today)}`, after: 'Cancelled' }] : []),
             { field: 'Vendor', before: vendorName, after: WHAT[body.kind] },
-            { field: 'Cancelled parts', before: '', after: `${before.partNo} · ${before.partName} · ${archived.flow.orderQty ?? part.quantity * (part.units ?? 1)} pcs` },
+            { field: 'Cancelled parts', before: '', after: `${before.partNo} · ${before.partName} · ${body.kind === 'PO' ? pendingPieces(before) : archived.flow.orderQty ?? part.quantity * (part.units ?? 1)} pcs` },
             { field: 'Email', before: '', after: notice ? `${body.kind === 'PO' ? 'Cancellation' : 'Withdrawal'} email to ${vendorName}` : 'None: the order had not gone out' },
           ]
           const event = { id: randomUUID(), batchId: cancellationId, partId: before.id, machineCode: code, actor: auth.displayName, actorId: auth.userId, role: 'Director', at, reason: body.reason, changes, cancellation: { id: cancellationId, kind: body.kind } }

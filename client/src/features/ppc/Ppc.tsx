@@ -250,9 +250,9 @@ export function PpcPage() {
           <table className={tw("data-table ppc-table")} {...sheet.tableProps}>
             <thead>
               <tr>
-                <th className={tw("sticky-col sticky-head")}>Part no.</th>
-                <th>Preview</th>
-                <th>Part name</th>
+                <th className={tw("mfg-pin-no sticky-head")}>Part no.</th>
+                <th className={tw("mfg-pin-preview sticky-head")}>Preview</th>
+                <th className={tw("mfg-pin-name sticky-head")}>Part name</th>
                 <th>Assembly</th>
                 <SheetHeader sheet={sheet} column={priorityColumn} />
                 <th className={tw("number-col")}>Qty</th>
@@ -297,14 +297,14 @@ export function PpcPage() {
                       data-selected={open ? "true" : "false"}
                       key={part.id}
                     >
-                      <td className={tw("sticky-col sticky-body")}>
+                      <td className={tw("mfg-pin-no sticky-body")}>
                         <span className={tw("part-code")}>{part.partNo}</span>
                         <RowButton part={part} onOpen={setOpenPart} mobile />
                       </td>
-                      <td>
+                      <td className={tw("mfg-pin-preview sticky-body")}>
                         <PartPreview part={part} />
                       </td>
-                      <td>
+                      <td className={tw("mfg-pin-name sticky-body")} title={part.partName}>
                         <strong className={tw("part-name")}>
                           {part.partName}
                         </strong>

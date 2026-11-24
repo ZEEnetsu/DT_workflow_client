@@ -170,6 +170,11 @@ const recipes = {
   'sticky-body': '[--pin-fade:var(--surface)] group-hover/part:[--pin-fade:var(--surface-hover)] group-data-[selected=true]/part:[--pin-fade:var(--surface-selected)]',
   'sticky-hover': 'group-hover/part:!bg-surface-hover group-hover/part:[--pin-fade:var(--surface-hover)]',
   'sticky-selected': '!bg-surface-selected [--pin-fade:var(--surface-selected)]',
+  // MFG identity columns share fixed widths so each sticky offset matches the preceding column.
+  'mfg-pin-no': 'sticky-col !w-[136px] !min-w-[136px] !max-w-[136px] max-[640px]:!w-[112px] max-[640px]:!min-w-[112px] max-[640px]:!max-w-[112px]',
+  'mfg-pin-preview': 'sticky-col !left-[136px] !w-[88px] !min-w-[88px] !max-w-[88px] max-[640px]:!left-[112px] max-[640px]:!w-[64px] max-[640px]:!min-w-[64px] max-[640px]:!max-w-[64px] max-[640px]:[&_button]:!w-12',
+  'mfg-pin-name': 'sticky-col !left-[224px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[176px] max-[640px]:!w-[124px] max-[640px]:!min-w-[124px] max-[640px]:!max-w-[124px]',
+  'mfg-pin-name-compact': 'sticky-col !left-[136px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[112px] max-[640px]:!w-[144px] max-[640px]:!min-w-[144px] max-[640px]:!max-w-[144px]',
   'std-pin-part': 'w-[180px] min-w-[180px] max-w-[180px]',
   'std-pin-model': 'sticky left-0 z-[5] w-[180px] min-w-[180px] max-w-[180px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:w-[230px] max-[900px]:min-w-[230px] max-[900px]:max-w-[230px]',
   'std-pin-description': 'sticky left-[180px] z-[5] w-[260px] min-w-[260px] max-w-[260px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:hidden',

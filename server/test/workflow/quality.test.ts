@@ -247,6 +247,8 @@ describe('receiving from the PPC sheet', () => {
     expect(effectiveDue({ ...flow, winningVendorCode: undefined })).toBeUndefined()
     expect(deliveryStage(flow, '2026-10-20')).toBe('Ordered')
     expect(deliveryStage(flow, '2026-10-21')).toBe('Delayed')
+    expect(deliveryStage({ ...flow, deliveryStatus: 'Partially received' }, '2026-10-20')).toBe('Partially received')
+    expect(deliveryStage({ ...flow, deliveryStatus: 'Partially received' }, '2026-10-21')).toBe('Delayed')
     expect(deliveryStage({ ...flow, revisedDate: '2026-10-27' }, '2026-10-21')).toBe('Ordered')
     expect(deliveryStage({ ...flow, deliveryStatus: 'Received' }, '2026-11-30')).toBe('Received')
     expect(deliveryStage({ ...flow, deliveryStatus: 'Not ordered' }, '2026-11-30')).toBe('Not ordered')

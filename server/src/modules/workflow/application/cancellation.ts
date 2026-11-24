@@ -1,6 +1,6 @@
 import { DomainError } from '../../../shared/domain/errors.js'
 import { istDay } from '../../notifications/domain/time.js'
-import { deliveryStage, effectiveDue, orderQuantity, requiredPieces, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type Cancellation } from './quality.js'
+import { deliveryStage, effectiveDue, orderQuantity, pendingPieces, requiredPieces, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type Cancellation } from './quality.js'
 import { defaultVendor, type MachineRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
 import { onBoard } from './order-status.js'
 
@@ -14,7 +14,7 @@ export const CANCEL_KINDS = ['PO', 'Winner', 'RFQ'] as const
 export type CancelKind = Cancellation['kind']
 export interface CancelInput { kind: CancelKind; vendorCode: string; reason: string; note?: string; id: string; dispatchId?: string }
 /** Where one vendor's work on a part stands, as the Director sees it. */
-export type VendorOrderStage = 'RFQ sent' | 'Winner chosen' | 'Ordered' | 'Delayed' | 'Received'
+export type VendorOrderStage = 'RFQ sent' | 'Winner chosen' | 'Ordered' | 'Partially received' | 'Delayed' | 'Received'
 
 export interface VendorOrderLine {
   partId: string; partNo: string; partName: string; assemblyName: string; quantity: number; revision: number
@@ -81,6 +81,7 @@ export function applyCancellation(part: PartRecord, input: CancelInput, actor: A
   const note = input.kind === 'Winner' ? undefined : input.note?.trim()
   const cancellation: Cancellation = {
     id: input.id, kind: input.kind, vendorCode: input.vendorCode, reason, ...(note ? { note } : {}), by: actor.name, byId: actor.id,
+    ...(input.kind === 'PO' && pendingPieces(part, flow) < orderQuantity(part) ? { pendingQty: pendingPieces(part, flow) } : {}),
     ...(input.dispatchId ? { email: { dispatchId: input.dispatchId, status: 'pending' } } : {}),
   }
   const live = withoutRequest(flow)
@@ -100,7 +101,7 @@ export function applyCancellation(part: PartRecord, input: CancelInput, actor: A
   } else {
     // A cancelled purchase order keeps the quantity it asked the vendor for.
     archivedFlow = input.kind === 'PO' ? { ...live, orderQty: orderQuantity(part) } : live
-    next = { ...defaultVendor(), ...(flow.reorder ? { reorder: flow.reorder, ...(flow.orderQty !== undefined ? { orderQty: flow.orderQty } : {}) } : {}) }
+    next = { ...defaultVendor(), ...(flow.reorder ? { reorder: flow.reorder, ...(flow.orderQty !== undefined ? { orderQty: input.kind === 'PO' ? pendingPieces(part, flow) : flow.orderQty } : {}) } : input.kind === 'PO' && pendingPieces(part, flow) < orderQuantity(part) ? { orderQty: pendingPieces(part, flow) } : {}) }
   }
   const archived: ArchivedOrder = { flow: archivedFlow, archivedAt: at, archivedBy: actor.name, reason: 'Cancelled', cancellation }
   return { part: { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor: next, vendorHistory: [...vendorHistoryOf(part), archived] } }, archived }
@@ -143,7 +144,7 @@ export function vendorOrdersView(state: WorkflowState, machineCode: string, now 
         reason: cancellation.reason, ...(cancellation.note ? { note: cancellation.note } : {}), by: cancellation.by, at: archived.archivedAt,
         ...(cancellation.email ? { email: cancellation.email } : {}), lines: [],
       }
-      entry.lines.push({ partId: part.id, partNo: part.partNo, partName: part.partName, quantity: archived.flow.orderQty ?? requiredPieces(part) })
+      entry.lines.push({ partId: part.id, partNo: part.partNo, partName: part.partName, quantity: cancellation.pendingQty ?? archived.flow.orderQty ?? requiredPieces(part) })
       cancelled.set(cancellation.id, entry)
     }
     const flow = vendorFlowOf(part)

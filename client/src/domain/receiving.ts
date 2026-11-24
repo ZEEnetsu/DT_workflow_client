@@ -1,11 +1,27 @@
 import { dayLabel, daysBetween, istToday, validDay } from './days'
-import type { DeliveryStatus, ReturnStatus, ReworkBatch, VendorFlow } from './types'
+import type { DeliveryStatus, InspectionLot, Part, ReturnStatus, ReworkBatch, VendorFlow } from './types'
 
-// Receiving a vendor order, as the server works it out: PPC marks it Received; one not received by the
-// end of its due day is Delayed from the next India day. Delayed is never stored.
+// Receiving a vendor order, as the server works it out: PPC records each arrival; any pending pieces past
+// the due day make it Delayed from the next India day. Delayed is never stored.
 
 /** Where a vendor order stands: the stored status, with Delayed worked out from the due day. */
 export type DeliveryStage = DeliveryStatus | 'Delayed'
+
+export const arrivalLots = (part: Part): InspectionLot[] => {
+  const flow = part.ppc.vendor
+  const ref = flow?.poNumber ?? flow?.orderSentAt
+  return ref ? (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt && (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === ref) : []
+}
+export const orderPieces = (part: Part) => part.ppc.vendor?.orderQty ?? part.quantity * (part.units ?? 1)
+export const receivedPieces = (part: Part) => {
+  const lots = arrivalLots(part)
+  if (lots.length) return lots.reduce((total, lot) => total + lot.qty, 0)
+  const flow = part.ppc.vendor
+  const ref = flow?.poNumber ?? flow?.orderSentAt
+  const tracked = part.quality?.lots.some((lot) => (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === ref)
+  return flow?.deliveryStatus === 'Received' && !tracked ? orderPieces(part) : 0
+}
+export const pendingPieces = (part: Part) => part.ppc.vendor?.deliveryStatus === 'Received' ? 0 : Math.max(0, orderPieces(part) - receivedPieces(part))
 
 type ReceiptFlow = Pick<VendorFlow, 'deliveryStatus' | 'revisedDate' | 'quotes' | 'winningVendorCode'>
 
@@ -32,9 +48,9 @@ export function dueRange(flows: Omit<ReceiptFlow, 'deliveryStatus'>[]) {
 }
 
 export function deliveryStage(flow: ReceiptFlow, today = istToday()): DeliveryStage {
-  if (flow.deliveryStatus !== 'Ordered') return flow.deliveryStatus
+  if (flow.deliveryStatus !== 'Ordered' && flow.deliveryStatus !== 'Partially received') return flow.deliveryStatus
   const due = effectiveDue(flow)
-  return due && today > due ? 'Delayed' : 'Ordered'
+  return due && today > due ? 'Delayed' : flow.deliveryStatus
 }
 
 /**

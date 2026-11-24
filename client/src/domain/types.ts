@@ -6,7 +6,7 @@ export type Priority = 'Urgent' | 'High' | 'Normal'
 export type Route = 'Unassigned' | 'In-house' | 'Vendor'
 export type MaterialStatus = 'Needed' | 'Ordered' | 'Received'
 /** Ordered is set when the purchase order is sent; PPC marks Received. Delayed is derived (domain/receiving.ts). */
-export type DeliveryStatus = 'Not ordered' | 'Ordered' | 'Received'
+export type DeliveryStatus = 'Not ordered' | 'Ordered' | 'Partially received' | 'Received'
 export type MachineStatus = 'Active' | 'On hold' | 'Completed'
 
 /**
@@ -117,7 +117,7 @@ export interface ArchivedOrder {
  * The Director's cancellation of a sent purchase order ('PO'), a chosen vendor before its order went out ('Winner')
  * or one vendor's open RFQ ('RFQ'). `reason` is internal; `note` was added to the vendor's email.
  */
-export interface Cancellation { id: string; kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string; reason: string; note?: string; by: string; byId: string; email?: { dispatchId: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' } }
+export interface Cancellation { id: string; kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string; reason: string; note?: string; by: string; byId: string; pendingQty?: number; email?: { dispatchId: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' } }
 
 export type DefectCategory = 'Dimension' | 'Surface finish' | 'Hardening' | 'Material' | 'Damage' | 'Missing feature' | 'Other'
 export type LotSource = 'Delivery' | 'Replacement' | 'Rework return' | 'Assembly issue'
@@ -151,6 +151,7 @@ export interface InspectionLot {
   vendorCode?: string
   poNumber?: string
   orderRef?: string
+  requestId?: string
   reworkId?: string
   issueId?: string
   deliveredAt: string

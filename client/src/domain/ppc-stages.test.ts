@@ -56,6 +56,8 @@ describe('receiving stage of a vendor order', () => {
     expect(agreedDue(flow)).toBe('2026-10-16')
     expect(deliveryStage(flow, '2026-10-16')).toBe('Ordered')
     expect(deliveryStage(flow, '2026-10-17')).toBe('Delayed')
+    expect(deliveryStage({ ...flow, deliveryStatus: 'Partially received' }, '2026-10-16')).toBe('Partially received')
+    expect(deliveryStage({ ...flow, deliveryStatus: 'Partially received' }, '2026-10-17')).toBe('Delayed')
     const revised = { ...flow, revisedDate: '2026-10-20' }
     expect([agreedDue(revised), effectiveDue(revised)]).toEqual(['2026-10-16', '2026-10-20'])
     expect(deliveryStage(revised, '2026-10-17')).toBe('Ordered')

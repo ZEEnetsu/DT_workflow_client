@@ -61,13 +61,13 @@ function PartRow({ part, compact, selected, today, onOpen }: { part: QualityBoar
   const state = rowState(part)
   const spec = [part.material, part.hardening, part.surfaceTreatment].filter(Boolean).join(' · ')
   return <tr className={tw('part-row q-row')} data-state={state} data-selected={selected} onClick={() => onOpen(part.id)}>
-    <td className={tw('sticky-col sticky-body')}>
+    <td className={tw('mfg-pin-no sticky-body')}>
       <button type="button" data-row-nav data-open-part={part.id} className={tw('q-open')} aria-label={`Open ${part.partNo} · ${part.partName}`} onClick={(event) => { event.stopPropagation(); onOpen(part.id) }}>
         <span className={tw('q-code')}>{part.partNo}</span>
       </button>
     </td>
-    {!compact && <td onClick={stop}><PartPreview part={part} downloadable={false} /></td>}
-    <td><span className={tw('q-part')} data-compact={compact} title={spec ? `${part.partName} · ${spec}` : part.partName}>
+    {!compact && <td className={tw('mfg-pin-preview sticky-body')} onClick={stop}><PartPreview part={part} downloadable={false} /></td>}
+    <td className={tw(`${compact ? 'mfg-pin-name-compact' : 'mfg-pin-name'} sticky-body`)}><span className={tw('q-part')} data-compact={compact} title={spec ? `${part.partName} · ${spec}` : part.partName}>
       <span className={tw('q-part-top')}><strong className={tw('q-part-name')}>{part.partName}</strong>{part.priority !== 'Normal' && <PriorityBadge priority={part.priority} />}</span>
       {spec && <small>{spec}</small>}
     </span></td>
@@ -136,9 +136,9 @@ export function QualitySheet({ sections, showMachines, density, openId, today, i
   return <ScrollableTable>
     <table className={tw('data-table q-sheet')} data-density={density} onKeyDown={onKeyDown}>
       <thead><tr>
-        <th className={tw('sticky-col sticky-head')}>Part no.</th>
-        {!compact && <th>Preview</th>}
-        <th>Part</th><th className={tw('number-col')}>Qty</th><th className={tw('number-col')}>Batch qty</th><th>Pieces</th><th>Status</th>
+        <th className={tw('mfg-pin-no sticky-head')}>Part no.</th>
+        {!compact && <th className={tw('mfg-pin-preview sticky-head')}>Preview</th>}
+        <th className={tw(`${compact ? 'mfg-pin-name-compact' : 'mfg-pin-name'} sticky-head`)}>Part</th><th className={tw('number-col')}>Qty</th><th className={tw('number-col')}>Batch qty</th><th>Pieces</th><th>Status</th>
       </tr></thead>
       <tbody>{sections.flatMap((section) => {
         const held = section.status === 'On hold'

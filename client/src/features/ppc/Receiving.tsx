@@ -7,7 +7,7 @@ import { demoUsers } from "../../data/demo";
 import { dayLabel, istToday, validDay } from "../../domain/days";
 import { orderLock, partPriority, RECEIVING_ON_HOLD, requiredPieces } from "../../domain/model";
 import { cancelledOrders, DELIVERY_TAB_LABEL, DELIVERY_TABS, deliveryState, inDeliveryTab, isDeliveryRow, poGroups, ppcParts, type CancelledOrder, type DeliveryTab } from "../../domain/ppc-stages";
-import { deliveryStage, dueRange } from "../../domain/receiving";
+import { arrivalLots, deliveryStage, dueRange, orderPieces, pendingPieces, receivedPieces } from "../../domain/receiving";
 import type { Cancellation, Part } from "../../domain/types";
 import { retryCancellationEmail } from "../../lib/workflow-api";
 import { useListFilters, type FilterField } from "../../shared/components/Filters";
@@ -27,6 +27,7 @@ import { QualityCell } from "./QualityCell";
 import { ReorderBadge } from "./ReorderBadge";
 import { PartOpenButton } from './PartOpenButton'
 import { DueChip, DueDay, QueueTabs } from "./stage-ui";
+import { ArrivalDialog } from './ArrivalDialog'
 
 /** The receipt queues, then the purchase orders the Director cancelled: a separate, read-only list. */
 type ReceivingTab = DeliveryTab | "cancelled";
@@ -45,10 +46,11 @@ const day = (value?: string) => value ? <span className="tabular-nums">{dayLabel
 /**
  * Receive stage, vendor side: every purchase order sent for the selected machine, grouped by PO (one
  * combined PO per vendor), delayed ones first. PPC records receipts and revised due dates here on the
- * shared PPC sheet; marking Received hands the pieces to Quality.
+ * shared PPC sheet; every recorded arrival hands its pieces to Quality.
  */
 export function ReceivingPage() {
-  const { state } = useDemo();
+  const { state, drafts } = useDemo();
+  const [arrivalId, setArrivalId] = useState<string | null>(null)
   const [params] = useSearchParams();
   const focusId = params.get("part");
   const focusedPage = useRef<string | null>(null);
@@ -67,7 +69,7 @@ export function ReceivingPage() {
 
   const fields = useMemo<FilterField<Part>[]>(() => [
     { key: "vendor", label: "Vendor", values: (part) => part.ppc.vendor?.winningVendorCode, format: (code) => vendorName(code) },
-    { key: "status", label: "Status", values: (part) => part.ppc.vendor && deliveryStage(part.ppc.vendor, today), order: ["Ordered", "Delayed", "Received"] },
+    { key: "status", label: "Status", values: (part) => part.ppc.vendor && deliveryStage(part.ppc.vendor, today), order: ["Ordered", "Partially received", "Delayed", "Received"] },
     { key: "assembly", label: "Assembly", values: (part) => part.assemblyName },
   ], [state.vendors, today]);
   const query = search.trim().toLowerCase();
@@ -110,6 +112,7 @@ export function ReceivingPage() {
     setJump(null);
   }, [jump, activeFiltered, activePaging.page, activePaging.size]);
   const totals = { open: rows.filter((part) => !stateOf(part).received).length, late: rows.filter((part) => stateOf(part).late).length, soon: rows.filter((part) => stateOf(part).dueSoon).length, received: rows.filter((part) => stateOf(part).received).length };
+  const arrivalPart = state.parts.find((part) => part.id === arrivalId)
   const [dueColumn, statusColumn, materialReturnColumn] = receivingColumns;
 
   useEffect(() => {
@@ -121,7 +124,7 @@ export function ReceivingPage() {
   return <>
     <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="Receiving" aside={<Link className={tw("button button-secondary")} to="/ppc/orders"><PackageCheck size={16} /> Purchase orders <ArrowUpRight size={15} /></Link>} />
     <div className={tw("stat-grid")}>
-      <StatCard icon={<Truck size={19} />} label="Open orders" value={totals.open} detail="Parts not received yet" />
+      <StatCard icon={<Truck size={19} />} label="Open orders" value={totals.open} detail="Parts with pieces pending" />
       <StatCard icon={<TriangleAlert size={19} />} label="Delayed" value={totals.late} detail="Past the due date" tone="red" />
       <StatCard icon={<Clock size={19} />} label="Due in 3 days" value={totals.soon} detail="Today included" tone="amber" />
       <StatCard icon={<CheckCircle2 size={19} />} label="Received" value={totals.received} detail="Handed to Quality" tone="green" />
@@ -143,30 +146,32 @@ export function ReceivingPage() {
       {queue ? <ScrollableTable>
         <table className={tw("data-table delivery-table")} {...sheet.tableProps}>
           <thead><tr>
-            <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Assembly</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Order date</th>
-            <SheetHeader sheet={sheet} column={dueColumn} /><SheetHeader sheet={sheet} column={statusColumn} /><SheetHeader sheet={sheet} column={materialReturnColumn} />
+            <th className={tw("mfg-pin-no sticky-head")}>Part no.</th><th className={tw("mfg-pin-preview sticky-head")}>Preview</th><th className={tw("mfg-pin-name sticky-head")}>Part name</th><th>Assembly</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Order date</th>
+            <SheetHeader sheet={sheet} column={dueColumn} /><SheetHeader sheet={sheet} column={statusColumn} /><th>Received / PO</th><SheetHeader sheet={sheet} column={materialReturnColumn} />
             <th>Receiving date</th><th>Quality</th><th className={tw("action-col")} data-export="skip">Open</th>
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
-            <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={14}><span className={tw("group-row-label")}>
+            <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={15}><span className={tw("group-row-label")}>
               <span className={tw("assembly-group-code")}>{group.poNumber ?? "No PO number"}</span>
               <strong>{vendorName(group.vendorCode)}</strong>
               <span className={tw("po-group-meta")}>Due <PoDue group={group} /></span>
-              <span><StatusBadge tone={group.received === group.parts.length ? "green" : group.late ? "red" : "neutral"}>{group.received} of {group.parts.length} received</StatusBadge></span>
+              <span><StatusBadge tone={group.received === group.parts.length ? "green" : group.late ? "red" : "neutral"}>{group.receivedPieces} of {group.orderedPieces} pcs received</StatusBadge></span>
             </span></td></tr>,
             ...group.shown.map((part) => {
               const focused = part.id === focusId;
               return <tr className={tw(`part-row ${focused ? "selected-row" : ""}`)} data-selected={focused} data-part-row={part.id} key={part.id}>
-                <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
-                <td><PartPreview part={part} /></td>
-                <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /><CancelRequestBadge part={part} /></span></td>
+                <td className={tw("mfg-pin-no sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
+                <td className={tw("mfg-pin-preview sticky-body")}><PartPreview part={part} /></td>
+                <td className={tw("mfg-pin-name sticky-body")} title={part.partName}><span className="flex min-w-0 items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /><CancelRequestBadge part={part} /></span></td>
                 <td>{part.assemblyName}</td><td><PriorityBadge priority={partPriority(part)} /></td>
                 <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
                 <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
                 <td>{day(part.ppc.vendor?.orderDate)}</td>
                 <SheetCell sheet={sheet} part={part} column={dueColumn} />
-                <SheetCell sheet={sheet} part={part} column={statusColumn} /><SheetCell sheet={sheet} part={part} column={materialReturnColumn} />
-                <td>{day(part.ppc.vendor?.receivedDate)}</td>
+                <SheetCell sheet={sheet} part={part} column={statusColumn} />
+                <td><span className="block whitespace-nowrap text-sm font-bold tabular-nums">{receivedPieces(part)} / {orderPieces(part)} <span className="font-normal text-muted">({pendingPieces(part)} pending)</span></span><button type="button" className={tw('text-link')} disabled={((!!closed && !lock?.held) && pendingPieces(part) > 0) || !!drafts.PPC.patches[part.id]} title={drafts.PPC.patches[part.id] ? 'Save or discard this row’s pending changes first.' : undefined} onClick={() => setArrivalId(part.id)}>{pendingPieces(part) ? 'Add arrival' : 'Arrival history'}</button></td>
+                <SheetCell sheet={sheet} part={part} column={materialReturnColumn} />
+                <td>{day(arrivalLots(part).at(-1)?.deliveredAt ?? part.ppc.vendor?.receivedDate)}</td>
                 <td><QualityCell part={part} /></td>
                 <td className={tw("action-col")}><PartOpenButton part={part} /></td>
               </tr>;
@@ -180,6 +185,7 @@ export function ReceivingPage() {
       <Pagination {...paging} />
     </section>
     {history && <SheetHistoryPanel sheet="PPC" onJump={(partId, field) => { setSearch(""); filters.clear(); setTab("all"); setJump({ id: partId, field }); }} onClose={() => setHistory(false)} />}
+    {arrivalPart && <ArrivalDialog part={arrivalPart} onClose={() => setArrivalId(null)} />}
   </>;
 }
 
@@ -213,7 +219,7 @@ function CancelledOrders({ lines, total, vendorName }: { lines: CancelledOrder[]
   return <ScrollableTable>
     <table className={tw("data-table delivery-table")}>
       <thead><tr>
-        <th className={tw("sticky-col sticky-head")}>PO no.</th><th>Part</th><th>Vendor</th><th className={tw("number-col")}>Qty</th><th>Cancelled on</th><th>By</th><th>Reason</th><th>Email</th>
+        <th className={tw("sticky-col sticky-head")}>PO no.</th><th>Part</th><th>Vendor</th><th className={tw("number-col")}>Cancelled qty</th><th>Cancelled on</th><th>By</th><th>Reason</th><th>Email</th>
       </tr></thead>
       <tbody>{lines.map(({ key, part, order, cancellation }) => {
         const email = cancellation.email;
@@ -221,7 +227,7 @@ function CancelledOrders({ lines, total, vendorName }: { lines: CancelledOrder[]
           <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{order.flow.poNumber ?? "No PO number"}</span></td>
           <td><span className="grid"><span className={tw("part-code")}>{part.partNo}</span><span className="text-[11.5px] text-muted">{part.partName}</span></span></td>
           <td>{vendorName(cancellation.vendorCode)}</td>
-          <td className={tw("number-col quantity-cell")}>{order.flow.orderQty ?? requiredPieces(part)}</td>
+          <td className={tw("number-col quantity-cell")}>{cancellation.pendingQty ?? order.flow.orderQty ?? requiredPieces(part)}</td>
           <td>{day(order.archivedAt)}</td>
           <td>{cancellation.by}</td>
           <td className="min-w-50 whitespace-normal">{cancellation.reason}</td>

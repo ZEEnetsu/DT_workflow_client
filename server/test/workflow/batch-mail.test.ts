@@ -57,7 +57,7 @@ describe('combined vendor mail', () => {
     expect(sent.statusCode, sent.body).toBe(200)
     expect(sent.json().results[0].ok).toBe(true)
     expect(test.mailer.sent[0].text).toContain('Instruction from PPC: Return unused material with the finished parts.')
-    expect(test.mailer.sent[0].text).toContain('House supplies 10 kg of EN8 round bar')
+    expect(test.mailer.sent[0].text).toContain('Denso Tech supplies 10 kg of EN8 round bar')
     expect(test.mailer.sent[0].text).toContain('Leftover to return: 2 kg')
     expect(test.mailer.sent[0].html).toContain('Leftover to return: 2 kg')
     expect(test.database.getState().parts[0].ppc.vendor?.poTerms).toMatchObject({ material: { expectedReturn: 2 } })
@@ -69,8 +69,9 @@ describe('combined vendor mail', () => {
     const termsByVendor = { 'VEN-001': { instruction: 'Quote separately for material and machining.', materials: { [part(1).id]: { source: 'vendor', specification: 'EN8', quantity: 3, unit: 'pcs' } } } }
     const sent = await test.app.inject({ method: 'POST', url: '/api/mail/rfq/batch', headers: test.headers, payload: { machineCode: '5069', requestId: randomUUID(), excludedPartIds: [], termsByVendor } })
     expect(sent.statusCode, sent.body).toBe(200)
-    expect(test.mailer.sent[0].text).toContain('Vendor supplies 3 pcs of EN8')
-    expect(test.database.getState().parts[0].ppc.vendor?.rfqTermsByVendor?.['VEN-001']).toMatchObject({ instruction: termsByVendor['VEN-001'].instruction, material: termsByVendor['VEN-001'].materials[part(1).id] })
+    expect(test.mailer.sent[0].text).toContain('Vendor supplies raw material')
+    expect(test.mailer.sent[0].text).not.toContain('Vendor supplies 3 pcs')
+    expect(test.database.getState().parts[0].ppc.vendor?.rfqTermsByVendor?.['VEN-001']).toMatchObject({ instruction: termsByVendor['VEN-001'].instruction, material: { source: 'vendor' } })
   })
 
   it('does not pull other failed PO lines into a send when PPC changes the reviewed terms', async () => {

@@ -143,7 +143,9 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const cell = 'font-family:' + FONT + ';font-size:13px;line-height:1.5;color:' + BODY + ';'
   const num = 'font-variant-numeric:tabular-nums;white-space:nowrap;'
   const link = (file: FileLink) => `<a href="${esc(file.url)}" style="color:${accent};font-weight:600;text-decoration:none;">${esc(file.label)}</a>`
-  const materialText = (material: MaterialTerms) => `${material.source === 'house' ? 'House supplies' : 'Vendor supplies'} ${material.quantity} ${material.unit} of ${material.specification}${material.sizeNote ? ` · Size: ${material.sizeNote}` : ''}${material.source === 'house' ? ` · Leftover to return: ${material.expectedReturn ?? 0} ${material.unit}` : ''}`
+  const materialText = (material: MaterialTerms) => material.source === 'vendor'
+    ? 'Vendor supplies raw material'
+    : `Denso Tech supplies ${material.quantity} ${material.unit} of ${material.specification}${material.sizeNote ? ` · Size: ${material.sizeNote}` : ''} · Leftover to return: ${material.expectedReturn} ${material.unit}`
   const thumbnail = (line: CombinedLine) => line.previewCid
     ? `<img src="cid:${esc(line.previewCid)}" width="56" height="42" alt="" style="display:block;width:56px;height:42px;object-fit:contain;border:1px solid ${LINE};border-radius:3px;background:#ffffff;">`
     : `<table role="presentation" cellpadding="0" cellspacing="0" width="56"><tr><td height="42" bgcolor="${PAGE}" style="height:42px;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`

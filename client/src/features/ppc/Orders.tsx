@@ -27,8 +27,8 @@ import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
 import { AttachmentButton, BusyIcon, DirectOrderBadge, money, PageHeading, PartPreview, PriorityBadge, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 
-type OrderState = 'Not ordered' | 'Delivery date needed' | 'Ready to order' | 'Ordered' | 'Delayed' | 'Received'
-const ORDER_STATES: OrderState[] = ['Not ordered', 'Delivery date needed', 'Ready to order', 'Ordered', 'Delayed', 'Received']
+type OrderState = 'Not ordered' | 'Delivery date needed' | 'Ready to order' | 'Ordered' | 'Partially received' | 'Delayed' | 'Received'
+const ORDER_STATES: OrderState[] = ['Not ordered', 'Delivery date needed', 'Ready to order', 'Ordered', 'Partially received', 'Delayed', 'Received']
 /** Sent orders follow receiving (Delayed past the due day); before that a part is ready (vendor and price chosen) or not ordered yet. */
 export function orderState(part: Part): OrderState {
   const flow = part.ppc.vendor
@@ -139,7 +139,7 @@ export function OrderPage() {
       <BatchMailSummary kind="order" />
       <ScrollableTable>
         <table className={tw("data-table order-table")}>
-          <thead><tr><th className={tw("sticky-col sticky-head")}><input type="checkbox" data-export="skip" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th>Preview</th><th>Assembly</th><th>Part name</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")} data-export="skip">Open</th></tr></thead>
+          <thead><tr><th className={tw("mfg-pin-no sticky-head")}><input type="checkbox" data-export="skip" className="mr-2 accent-accent align-middle" aria-label="Tick every part without an order" disabled={!eligible.length} checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} />Part no.</th><th className={tw("mfg-pin-preview sticky-head")}>Preview</th><th className={tw("mfg-pin-name sticky-head")}>Part name</th><th>Assembly</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Drawing</th><th>Vendor</th><th className={tw("number-col")}>Unit price</th><th>Delivery date</th><th>Order status</th><th>Order</th><th className={tw("action-col")} data-export="skip">Open</th></tr></thead>
           <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={14}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => {
             const flow = part.ppc.vendor!
             const quote = winningQuote(flow)
@@ -151,12 +151,12 @@ export function OrderPage() {
             // A completed order takes no more orders, so a chosen vendor there is not 'ready'.
             const state = orderState(part), status = closed && (state === 'Ready to order' || state === 'Delivery date needed') ? 'Not ordered' : state
             return <tr className={tw("part-row")} key={part.id}>
-              <td className={tw("sticky-col sticky-body")}><span className="inline-flex items-center gap-2">{direct
+              <td className={tw("mfg-pin-no sticky-body")}><span className="inline-flex items-center gap-2">{direct
                 ? <input type="checkbox" data-export="skip" className="accent-accent" aria-label={`Tick ${part.partNo} for a direct order`} checked={selected.has(part.id)} onChange={() => toggle(part.id)} />
                 : <span className="inline-block size-[13px]" aria-hidden="true" />}<span className={tw("part-code")}>{part.partNo}</span></span></td>
-              <td><PartPreview part={part} /></td>
+              <td className={tw("mfg-pin-preview sticky-body")}><PartPreview part={part} /></td>
+              <td className={tw("mfg-pin-name sticky-body")} title={part.partName}><span className="flex min-w-0 items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /><CancelRequestBadge part={part} /></span></td>
               <td>{part.assemblyName}</td>
-              <td><span className="inline-flex flex-wrap items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /><CancelRequestBadge part={part} /></span></td>
               <td><PriorityBadge priority={partPriority(part)} /></td><td className={tw("number-col quantity-cell")}>{part.quantity}</td>
               <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
               <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>

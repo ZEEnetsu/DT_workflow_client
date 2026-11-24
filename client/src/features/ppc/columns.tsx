@@ -27,7 +27,7 @@ export const materialStatuses: MaterialStatus[] = [
   "Received",
 ];
 /** What PPC can set once the order is sent; Delayed follows from the due day. */
-export const deliveryStatuses: DeliveryStatus[] = ["Ordered", "Received"];
+export const deliveryStatuses: DeliveryStatus[] = ["Ordered", "Partially received", "Received"];
 export const routeOptions: Route[] = ["Unassigned", "In-house", "Vendor"];
 
 const inHouse = (part: Part) => part.ppc.route === "In-house";
@@ -255,7 +255,7 @@ export function ppcColumns(roster: Machinist[]): SheetColumn[] {
     label: "Status",
     kind: "select",
     applies: vendorRoute,
-    lockReason: orderLock,
+    lockReason: (part) => orderLock(part) ?? 'Use Add arrival on Receiving to record delivered pieces.',
     options: () => deliveryStatuses,
     get: (part) => part.ppc.vendor?.deliveryStatus ?? "",
     set: (part, value) =>

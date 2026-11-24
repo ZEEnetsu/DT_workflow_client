@@ -10,11 +10,14 @@ import { reconcileDispatch, sendBatch } from '../application/batch-mail.js'
 
 export const termsSchema = z.record(z.string(), z.object({
   instruction: z.string().trim().min(1).refine((value) => instructionWords(value) <= 250, 'Instruction must be 250 words or fewer.'),
-  materials: z.record(z.string(), z.object({
-    source: z.enum(['house', 'vendor']), specification: z.string().trim().min(1).max(500),
-    quantity: z.number().finite().nonnegative(), unit: z.enum(MATERIAL_UNITS),
-    sizeNote: z.string().trim().max(500).optional(), expectedReturn: z.number().finite().nonnegative().optional(),
-  }).strict()),
+  materials: z.record(z.string(), z.discriminatedUnion('source', [
+    // Accept older clients that still send vendor material details, then discard those unused fields.
+    z.object({ source: z.literal('vendor'), specification: z.string().optional(), quantity: z.number().optional(), unit: z.enum(MATERIAL_UNITS).optional(), sizeNote: z.string().optional(), expectedReturn: z.number().optional() }).strict(),
+    z.object({ source: z.literal('house'), specification: z.string().trim().min(1).max(500),
+      quantity: z.number().finite().nonnegative(), unit: z.enum(MATERIAL_UNITS),
+      sizeNote: z.string().trim().max(500).optional(), expectedReturn: z.number().finite().nonnegative(),
+    }).strict(),
+  ]).transform((material) => material.source === 'vendor' ? { source: 'vendor' as const } : material)),
 }).strict())
 const payload = z.object({ machineCode: z.string().regex(ORDER_KEY), requestId: z.uuid(), excludedPartIds: z.array(z.string().min(1).max(120)).max(20000).default([]), onlyPartIds: z.array(z.string().min(1).max(120)).max(500).optional(), termsByVendor: termsSchema.optional() }).strict()
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
-import { MATERIAL_UNITS, instructionWords, type MaterialTerms, type VendorMailTerms } from '../../domain/vendor-terms'
+import { MATERIAL_UNITS, instructionWords, type MaterialTerms, type MaterialUnit, type VendorMailTerms } from '../../domain/vendor-terms'
 import type { Part, Vendor } from '../../domain/types'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
@@ -24,9 +24,10 @@ export function initialSendTerms(groups: SendGroup[], kind: 'rfq' | 'order'): Se
     const previous = kind === 'order' ? parts[0]?.ppc.vendor?.rfqTermsByVendor?.[vendorCode] : undefined
     return [vendorCode, {
       instruction: previous?.instruction ?? '',
-      materials: Object.fromEntries(parts.map((part) => [part.id, part.ppc.vendor?.rfqTermsByVendor?.[vendorCode]?.material ?? {
-        source: 'vendor', specification: part.material, quantity: Number.NaN, unit: '' as MaterialTerms['unit'],
-      } as MaterialTerms])),
+      materials: Object.fromEntries(parts.map((part) => {
+        const stored = part.ppc.vendor?.rfqTermsByVendor?.[vendorCode]?.material
+        return [part.id, stored?.source === 'house' ? stored : { source: 'vendor' }]
+      })),
     }]
   }))
 }
@@ -38,7 +39,8 @@ export function termsIssues(groups: SendGroup[], values: SendTerms): string[] {
     const errors = !words || words > 250 ? [`${vendorCode}: instruction must contain 1 to 250 words.`] : []
     for (const part of parts) {
       const material = terms?.materials[part.id]
-      if (!material?.specification.trim() || !Number.isFinite(material.quantity) || material.quantity < 0 || !MATERIAL_UNITS.includes(material.unit)) errors.push(`${part.partNo}: enter material, quantity and unit.`)
+      if (!material) errors.push(`${part.partNo}: choose who supplies the raw material.`)
+      else if (material.source === 'house' && (!material.specification.trim() || !Number.isFinite(material.quantity) || material.quantity < 0 || !MATERIAL_UNITS.includes(material.unit))) errors.push(`${part.partNo}: enter material, quantity and unit.`)
       else if (material.source === 'house' && (material.expectedReturn === undefined || !Number.isFinite(material.expectedReturn) || material.expectedReturn < 0 || material.expectedReturn > material.quantity)) errors.push(`${part.partNo}: enter an expected return from 0 to ${material.quantity} ${material.unit}.`)
     }
     return errors
@@ -46,9 +48,9 @@ export function termsIssues(groups: SendGroup[], values: SendTerms): string[] {
 }
 
 export function VendorTermsFields({ groups, vendors, values, onChange, showErrors }: { groups: SendGroup[]; vendors: Vendor[]; values: SendTerms; onChange: (value: SendTerms) => void; showErrors: boolean }) {
-  const update = (vendorCode: string, partId: string | null, patch: Partial<MaterialTerms> | string) => {
+  const update = (vendorCode: string, partId: string | null, patch: Record<string, unknown> | string) => {
     const group = values[vendorCode]
-    onChange({ ...values, [vendorCode]: partId ? { ...group, materials: { ...group.materials, [partId]: { ...group.materials[partId], ...(patch as Partial<MaterialTerms>) } } } : { ...group, instruction: String(patch) } })
+    onChange({ ...values, [vendorCode]: partId ? { ...group, materials: { ...group.materials, [partId]: 'source' in (patch as object) ? patch as MaterialTerms : { ...group.materials[partId], ...(patch as Record<string, unknown>) } as MaterialTerms } } : { ...group, instruction: String(patch) } })
   }
   return <div className="grid gap-5">
     {groups.map(({ vendorCode, parts }) => {
@@ -67,19 +69,23 @@ export function VendorTermsFields({ groups, vendors, values, onChange, showError
         <div className="mt-4 grid gap-3">{parts.map((part) => {
           const material = group.materials[part.id]
           const field = (label: string, child: React.ReactNode, error?: string) => <label className="grid gap-1 text-xs font-semibold text-ink-soft">{label}{child}{showErrors && error && <span className="text-[11px] font-normal text-danger-ink">{error}</span>}</label>
-          const badSpec = !material.specification.trim()
-          const badQty = !Number.isFinite(material.quantity) || material.quantity < 0
-          const badUnit = !MATERIAL_UNITS.includes(material.unit)
+          const house = material.source === 'house'
+          const badSpec = house && !material.specification.trim()
+          const badQty = house && (!Number.isFinite(material.quantity) || material.quantity < 0)
+          const badUnit = house && !MATERIAL_UNITS.includes(material.unit)
           const badReturn = material.source === 'house' && (material.expectedReturn === undefined || !Number.isFinite(material.expectedReturn) || material.expectedReturn < 0 || material.expectedReturn > material.quantity)
           return <div key={part.id} className="rounded-lg border border-line bg-surface p-3">
             <h4 className="text-xs font-bold text-ink">{part.partNo} · {part.partName}</h4>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {field('Raw material supplied by', <select className={fieldClass} value={material.source} onChange={(event) => update(vendorCode, part.id, { source: event.target.value as MaterialTerms['source'], expectedReturn: event.target.value === 'house' ? material.expectedReturn : undefined })}><option value="vendor">Vendor</option><option value="house">House</option></select>)}
-              {field('Material specification', <input className={fieldClass} value={material.specification} aria-invalid={showErrors && badSpec} onChange={(event) => update(vendorCode, part.id, { specification: event.target.value })} />, badSpec ? 'Enter the raw material specification.' : undefined)}
-              {field('Supplied quantity', <input className={fieldClass} type="number" min="0" step="any" inputMode="decimal" value={Number.isNaN(material.quantity) ? '' : material.quantity} aria-invalid={showErrors && badQty} onChange={(event) => update(vendorCode, part.id, { quantity: event.target.value === '' ? Number.NaN : Number(event.target.value) })} />, badQty ? 'Enter a quantity of zero or more.' : undefined)}
-              {field('Unit', <select className={fieldClass} value={material.unit} aria-invalid={showErrors && badUnit} onChange={(event) => update(vendorCode, part.id, { unit: event.target.value as MaterialTerms['unit'] })}><option value="">Choose unit</option>{MATERIAL_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>, badUnit ? 'Choose a unit.' : undefined)}
-              {field('Dimension or size note · optional', <input className={fieldClass} value={material.sizeNote ?? ''} onChange={(event) => update(vendorCode, part.id, { sizeNote: event.target.value })} />)}
-              {material.source === 'house' && field('Expected leftover return', <input className={fieldClass} type="number" min="0" max={Number.isFinite(material.quantity) ? material.quantity : undefined} step="any" inputMode="decimal" value={material.expectedReturn ?? ''} aria-invalid={showErrors && badReturn} onChange={(event) => update(vendorCode, part.id, { expectedReturn: event.target.value === '' ? undefined : Number(event.target.value) })} />, badReturn ? `Enter a return from 0 to ${Number.isFinite(material.quantity) ? material.quantity : 'the supplied quantity'} ${material.unit || 'units'}.` : undefined)}
+              {field('Raw material supplied by', <select className={fieldClass} value={material.source} onChange={(event) => update(vendorCode, part.id, event.target.value === 'house' ? { source: 'house', specification: part.material, quantity: Number.NaN, unit: '' as MaterialUnit, expectedReturn: undefined } : { source: 'vendor' })}><option value="vendor">Vendor</option><option value="house">Denso Tech</option></select>)}
+              {house && <>
+                {field('Material specification', <input className={fieldClass} value={material.specification} aria-invalid={showErrors && badSpec} onChange={(event) => update(vendorCode, part.id, { specification: event.target.value })} />, badSpec ? 'Enter the raw material specification.' : undefined)}
+                {field('Supplied quantity', <input className={fieldClass} type="number" min="0" step="any" inputMode="decimal" value={Number.isNaN(material.quantity) ? '' : material.quantity} aria-invalid={showErrors && badQty} onChange={(event) => update(vendorCode, part.id, { quantity: event.target.value === '' ? Number.NaN : Number(event.target.value) })} />, badQty ? 'Enter a quantity of zero or more.' : undefined)}
+                {field('Unit', <select className={fieldClass} value={material.unit} aria-invalid={showErrors && badUnit} onChange={(event) => update(vendorCode, part.id, { unit: event.target.value as MaterialUnit })}><option value="">Choose unit</option>{MATERIAL_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>, badUnit ? 'Choose a unit.' : undefined)}
+                {field('Dimension or size note · optional', <input className={fieldClass} value={material.sizeNote ?? ''} onChange={(event) => update(vendorCode, part.id, { sizeNote: event.target.value })} />)}
+                {field('Expected leftover return', <input className={fieldClass} type="number" min="0" max={Number.isFinite(material.quantity) ? material.quantity : undefined} step="any" inputMode="decimal" value={material.expectedReturn ?? ''} aria-invalid={showErrors && badReturn} onChange={(event) => update(vendorCode, part.id, { expectedReturn: event.target.value === '' ? undefined : Number(event.target.value) })} />, badReturn ? `Enter a return from 0 to ${Number.isFinite(material.quantity) ? material.quantity : 'the supplied quantity'} ${material.unit || 'units'}.` : undefined)}
+                <p className="sm:col-span-2 text-xs text-muted">Enter 0 if no leftover material is expected.</p>
+              </>}
             </div>
           </div>
         })}</div>

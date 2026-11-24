@@ -1,7 +1,7 @@
 import { daysBetween, validDay } from './days'
 import { partStatus } from './model'
 import { returnProgress, returnsBadge, type QualityTone, type ReturnTab } from './quality'
-import { deliveryStage, effectiveDue } from './receiving'
+import { effectiveDue, pendingPieces } from './receiving'
 import type { AppState, ArchivedOrder, Cancellation, Part } from './types'
 
 // PPC by lifecycle stage: Plan → Source → Receive → Quality. This file holds the Receive stage's rules
@@ -35,7 +35,7 @@ export function deliveryState(part: Part, today: string): DeliveryState {
   const days = due ? daysBetween(today, due) : undefined
   return {
     due, days, received,
-    late: !!flow && deliveryStage(flow, today) === 'Delayed',
+    late: !!flow && !received && !!due && today > due,
     dueSoon: !received && days !== undefined && days >= 0 && days <= DUE_SOON_DAYS,
   }
 }
@@ -63,6 +63,8 @@ export interface PoGroup {
   days?: number
   late: boolean
   received: number
+  receivedPieces: number
+  orderedPieces: number
   parts: Part[]
 }
 
@@ -83,6 +85,8 @@ export function poGroups(parts: readonly Part[], today: string): PoGroup[] {
       key, poNumber: flow.poNumber, vendorCode: flow.winningVendorCode, sentAt: flow.orderSentAt,
       due: states.find((state) => state.days === days)?.due, days,
       late: states.some((state) => state.late), received: states.filter((state) => state.received).length,
+      receivedPieces: members.reduce((total, part) => total + (part.ppc.vendor?.orderQty ?? part.quantity * (part.units ?? 1)) - pendingPieces(part), 0),
+      orderedPieces: members.reduce((total, part) => total + (part.ppc.vendor?.orderQty ?? part.quantity * (part.units ?? 1)), 0),
       parts: [...members].sort((a, b) => a.partNo.localeCompare(b.partNo)),
     }
   }).sort((a, b) => Number(b.late) - Number(a.late)

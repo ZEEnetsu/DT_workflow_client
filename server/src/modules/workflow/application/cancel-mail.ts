@@ -9,7 +9,7 @@ import { vendorNoticeEmail, type EmailContent, type NoticeKind } from '../../pro
 import { logoImage, referencedImages } from '../../procurement/infrastructure/email-images.js'
 import { knownRejection, withDispatchLock } from './batch-mail.js'
 import { cancellableFlow, withEmailStatus, type CancelKind } from './cancellation.js'
-import { orderQuantity, orderRefOf, vendorFlowOf } from './quality.js'
+import { orderQuantity, orderRefOf, pendingPieces, vendorFlowOf } from './quality.js'
 import { withLockedState, withWorkflowLock, type WorkflowState } from './state.js'
 
 /**
@@ -63,7 +63,7 @@ export function prepareNotice(state: WorkflowState, machineCode: string, input: 
   }).length : 0
   const vendor = state.vendors.find((item) => item.code === input.vendorCode)
   const recipient = { vendorCode: input.vendorCode, name: String(vendor?.name ?? input.vendorCode), email: String(vendor?.email ?? '') }
-  const lines: NoticeLine[] = parts.map((part) => ({ partId: part.id, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: orderQuantity(part) }))
+  const lines: NoticeLine[] = parts.map((part) => ({ partId: part.id, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: input.kind === 'PO' ? pendingPieces(part) : orderQuantity(part) }))
   const note = input.note?.trim() || undefined
   const content = vendorNoticeEmail({ kind, machineCode, vendorName: recipient.name, lines, sender: { name: sender, role: 'Director' }, poNumber, note, remaining })
   return { kind, content, lines, recipient, ...(poNumber ? { poNumber } : {}) }

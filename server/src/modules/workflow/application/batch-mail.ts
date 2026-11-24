@@ -125,7 +125,8 @@ function termsFor(vendorCode: string, lines: Line[], input: BatchInput, prior: D
   if (!words || words > 250) throw new DomainError('invalid', 'Vendor instruction must contain 1 to 250 words.')
   return { instruction: terms.instruction.trim(), lines: lines.map((line) => {
     const material = terms.materials[line.partId]
-    if (!material || !material.specification.trim() || !Number.isFinite(material.quantity) || material.quantity < 0 || !['kg', 'gm', 'mm', 'cm', 'm', 'pcs'].includes(material.unit)) throw new DomainError('invalid', `${line.part.partNo}: complete the material terms.`)
+    if (!material || !['house', 'vendor'].includes(material.source)) throw new DomainError('invalid', `${line.part.partNo}: choose who supplies the material.`)
+    if (material.source === 'house' && (!material.specification.trim() || !Number.isFinite(material.quantity) || material.quantity < 0 || !['kg', 'gm', 'mm', 'cm', 'm', 'pcs'].includes(material.unit))) throw new DomainError('invalid', `${line.part.partNo}: complete the material terms.`)
     if (material.source === 'house' && (material.expectedReturn === undefined || !Number.isFinite(material.expectedReturn) || material.expectedReturn < 0 || material.expectedReturn > material.quantity)) throw new DomainError('invalid', `${line.part.partNo}: expected leftover return must be between zero and the supplied quantity.`)
     return { ...line, materialTerms: material }
   }) }

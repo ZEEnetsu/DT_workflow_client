@@ -43,6 +43,8 @@ export interface InspectionLot {
   vendorCode?: string; poNumber?: string
   /** poNumber ?? orderSentAt of the delivering order; matches a delivery to its lot. */
   orderRef?: string
+  /** Stable client request for a PPC arrival; absent on legacy and other Quality lots. */
+  requestId?: string
   reworkId?: string; issueId?: string
   deliveredAt: string; deliveredBy: string
   verdict?: Verdict
@@ -85,7 +87,7 @@ export interface ArchivedOrder { flow: VendorFlow; archivedAt: string; archivedB
  * The Director's cancellation of a sent purchase order ('PO'), a chosen vendor before its order went out ('Winner')
  * or one vendor's open RFQ ('RFQ'). `reason` is internal; `note` was added to the vendor's email.
  */
-export interface Cancellation { id: string; kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string; reason: string; note?: string; by: string; byId: string; email?: { dispatchId: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' } }
+export interface Cancellation { id: string; kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string; reason: string; note?: string; by: string; byId: string; pendingQty?: number; email?: { dispatchId: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' } }
 /** One machine's build of an assembly, keyed `${machineCode}:${assemblyCode}:${serial}`. */
 export interface AssemblyBuild {
   machineCode: string; assemblyCode: string; serial: number; status: 'In build' | 'Completed'
@@ -119,6 +121,17 @@ export const vendorHistoryOf = (part: PartRecord) => Array.isArray(part.ppc.vend
 export const liveLots = (part: PartRecord) => qualityOf(part).lots.filter((lot) => !lot.voidedAt)
 export const hasLiveLots = (part: PartRecord) => liveLots(part).length > 0
 export const orderRefOf = (flow: VendorFlow) => flow.poNumber ?? flow.orderSentAt
+export const arrivalLots = (part: PartRecord, flow = vendorFlowOf(part)) => flow ? liveLots(part).filter((lot) =>
+  (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === orderRefOf(flow)) : []
+export const receivedPieces = (part: PartRecord, flow = vendorFlowOf(part)) => {
+  if (!flow) return 0
+  const lots = arrivalLots(part, flow)
+  if (lots.length) return lots.reduce((total, lot) => total + lot.qty, 0)
+  const tracked = part.quality?.lots.some((lot) => (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === orderRefOf(flow))
+  if (flow.deliveryStatus === 'Received' && !tracked) return orderQuantity(part)
+  return 0
+}
+export const pendingPieces = (part: PartRecord, flow = vendorFlowOf(part)) => flow ? flow.deliveryStatus === 'Received' ? 0 : Math.max(0, orderQuantity(part) - receivedPieces(part, flow)) : 0
 /** Where a vendor order stands: the stored status, with Delayed worked out from the due day. */
 export type DeliveryStage = DeliveryStatus | 'Delayed'
 type ReceiptFlow = Pick<VendorFlow, 'deliveryStatus' | 'revisedDate' | 'quotes' | 'winningVendorCode'>
@@ -127,9 +140,9 @@ export const effectiveDue = (flow: { revisedDate?: string; winningVendorCode?: s
   dayOf(flow.revisedDate) ?? dayOf(flow.quotes?.find((quote) => quote.vendorCode === flow.winningVendorCode)?.expectedDate)
 /** An order not received by the end of its due day is Delayed from the next India day (`today` is YYYY-MM-DD). */
 export function deliveryStage(flow: ReceiptFlow, today: string): DeliveryStage {
-  if (flow.deliveryStatus !== 'Ordered') return flow.deliveryStatus
+  if (flow.deliveryStatus !== 'Ordered' && flow.deliveryStatus !== 'Partially received') return flow.deliveryStatus
   const due = effectiveDue(flow)
-  return due && today > due ? 'Delayed' : 'Ordered'
+  return due && today > due ? 'Delayed' : flow.deliveryStatus
 }
 /** The day reworked pieces are due back: PPC's revised day once the vendor warned of a delay, else the expected day. */
 export const reworkDue = (batch: Pick<ReworkBatch, 'expectedDate' | 'revisedDate'>) => dayOf(batch.revisedDate) ?? dayOf(batch.expectedDate)
@@ -154,7 +167,7 @@ function orderedQuantity(part: PartRecord, flow: VendorFlow) {
   if (flow.orderQty !== undefined) return flow.orderQty
   const orderRef = orderRefOf(flow)
   const lot = orderRef ? [...liveLots(part)].reverse().find((item) => (item.source === 'Delivery' || item.source === 'Replacement') && item.orderRef === orderRef) : undefined
-  return lot?.qty ?? requiredPieces(part)
+  return lot ? arrivalLots(part, flow).reduce((total, item) => total + item.qty, 0) : requiredPieces(part)
 }
 /** Nothing went to a vendor yet on this order: no RFQ and no purchase order. */
 const nothingSent = (flow: VendorFlow) => !flow.orderSentAt && !flow.rfqSentAt && !Object.keys(flow.rfqSentTo ?? {}).length
@@ -193,11 +206,11 @@ export function pieceLedger(part: PartRecord): PieceLedger {
   const rejectToConfirm = sum(open.map((lot) => lot.verdict!.counts.reject))
   const atVendor = sum(quality.reworks.filter((batch) => batch.status !== 'Received').map((batch) => batch.qty))
   const flow = vendorFlowOf(part)
-  const replacing = flow?.reorder && flow.deliveryStatus !== 'Received' ? flow.orderQty ?? 0 : 0
+  const replacing = flow?.reorder ? pendingPieces(part, flow) : 0
   const reordered = (quality.reorderBacklog?.qty ?? 0) + replacing
   // The original order brings what it asked for: pieces beyond a sent purchase order are short, not pending.
   const originalPending = flow
-    ? (!flow.reorder && flow.deliveryStatus !== 'Received' ? Math.min(orderQuantity(part), required) : 0)
+    ? (!flow.reorder ? Math.min(pendingPieces(part, flow), required) : 0)
     : (live.length ? 0 : required)
   const shortfall = required - (ok + awaiting + reworkToConfirm + rejectToConfirm + atVendor + reordered + originalPending)
   return { required, ok, awaiting, reworkToConfirm, rejectToConfirm, atVendor, reordered, originalPending, shortfall }
@@ -219,7 +232,7 @@ export function qualityStatus(part: PartRecord, ledger = pieceLedger(part)): Qua
 export function qualityLock(part: PartRecord): QualityLock {
   if (part.ppc.route === 'In-house') return { kind: 'in-house', label: 'In-house · awaiting machining' }
   const flow = vendorFlowOf(part)
-  if (flow && (flow.deliveryStatus === 'Ordered' || flow.deliveryStatus === 'Received')) return { kind: 'awaiting-delivery', label: 'Awaiting receipt' }
+  if (flow && ['Ordered', 'Partially received', 'Received'].includes(flow.deliveryStatus)) return { kind: 'awaiting-delivery', label: 'Awaiting receipt' }
   return { kind: 'not-ordered', label: 'Not ordered yet' }
 }
 
@@ -233,7 +246,7 @@ export function qualityIncoming(part: PartRecord, today = istDay(new Date())): Q
   const flow = vendorFlowOf(part)
   if (!flow) return hasLiveLots(part) ? undefined : { stage: 'Not planned' }
   if (flow.deliveryStatus === 'Received') return undefined
-  if (flow.deliveryStatus === 'Ordered') {
+  if (flow.deliveryStatus === 'Ordered' || flow.deliveryStatus === 'Partially received') {
     const due = effectiveDue(flow)
     return { stage: deliveryStage(flow, today) === 'Delayed' ? 'Delayed' : 'Ordered', ...(due ? { due } : {}) }
   }
@@ -296,6 +309,40 @@ export function applyDelivery(before: PartRecord, after: PartRecord, actor: Acto
   if (lot.verdict) throw new DomainError('conflict', `Quality already inspected these pieces of ${after.partNo}, so the receipt cannot be undone.`)
   const voided: InspectionLot = { ...lot, voidedAt: at, voidedBy: actor.name, ...(reason ? { voidReason: reason } : {}) }
   return { part: withQuality(after, { ...quality, revision: quality.revision + 1, lots: replaceLot(quality, voided) }), voided }
+}
+
+/** Each PPC arrival creates one Quality lot; the PO status follows the sum of live arrivals. */
+export function addArrival(part: PartRecord, qty: number, requestId: string, actor: Actor, at: string, returnedMaterialQty?: number): PartRecord {
+  const flow = vendorFlowOf(part)
+  if (!flow?.orderSentAt) throw new DomainError('conflict', 'Send the purchase order before recording an arrival.')
+  if (!Number.isInteger(qty) || qty < 1 || qty > pendingPieces(part, flow)) throw new DomainError('invalid', `Enter 1 to ${pendingPieces(part, flow)} received pieces.`)
+  const material = flow.poTerms?.material
+  if (returnedMaterialQty !== undefined && (material?.source !== 'house' || !Number.isFinite(returnedMaterialQty) || returnedMaterialQty < 0 || returnedMaterialQty > material.quantity)) throw new DomainError('invalid', 'Enter a returned material quantity between zero and the supplied quantity.')
+  const returned = returnedMaterialQty ?? flow.returnedMaterialQty
+  const total = receivedPieces(part, flow) + qty
+  if (total === orderQuantity(part) && material?.source === 'house' && (returned ?? 0) < (material.expectedReturn ?? 0)) throw new DomainError('invalid', 'Record the expected leftover material return before marking the parts Received.')
+  const status = total === orderQuantity(part) ? 'Received' : 'Partially received'
+  const quality = qualityOf(part)
+  const lot: InspectionLot = { id: randomUUID(), requestId, round: nextRound(quality), source: flow.reorder ? 'Replacement' : 'Delivery', qty,
+    ...(flow.winningVendorCode ? { vendorCode: flow.winningVendorCode } : {}), ...(flow.poNumber ? { poNumber: flow.poNumber } : {}),
+    orderRef: orderRefOf(flow), deliveredAt: at, deliveredBy: actor.name }
+  return { ...part, revision: (part.revision ?? 0) + 1,
+    ppc: { ...part.ppc, vendor: { ...flow, deliveryStatus: status, ...(status === 'Received' ? { receivedDate: istDay(new Date(at)), cancelRequest: undefined } : {}), ...(returnedMaterialQty !== undefined ? { returnedMaterialQty } : {}) } },
+    quality: { ...quality, revision: quality.revision + 1, lots: [...quality.lots, lot] } }
+}
+
+/** PPC may correct one arrival while Quality has not inspected its lot. */
+export function voidArrival(part: PartRecord, lotId: string, actor: Actor, at: string, reason: string): PartRecord {
+  const flow = vendorFlowOf(part)
+  const lot = arrivalLots(part, flow).find((item) => item.id === lotId)
+  if (!flow?.orderSentAt || !lot) throw new DomainError('not_found', 'Arrival not found on the current purchase order.')
+  if (lot.verdict) throw new DomainError('conflict', 'Quality already inspected these pieces, so the arrival cannot be removed.')
+  const quality = qualityOf(part)
+  const lots = quality.lots.map((item) => item.id === lotId ? { ...item, voidedAt: at, voidedBy: actor.name, voidReason: reason } : item)
+  const received = receivedPieces({ ...part, quality: { ...quality, lots } }, flow)
+  return { ...part, revision: (part.revision ?? 0) + 1,
+    ppc: { ...part.ppc, vendor: { ...flow, deliveryStatus: received ? 'Partially received' : 'Ordered', receivedDate: undefined } },
+    quality: { ...quality, revision: quality.revision + 1, lots } }
 }
 
 /** Parts marked Received before inspection tracking existed get their lot once, so Quality can inspect them. */

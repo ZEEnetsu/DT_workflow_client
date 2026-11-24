@@ -151,9 +151,9 @@ function PartRow({ part }: { part: JourneyPart }) {
   const steps = JOURNEY_STEPS.map((key) => part.steps[key])
   const gaps = stepGaps(steps)
   return <tr className={tw('part-row')} data-part={part.partNo}>
-    <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{part.partNo}</span></td>
-    <td><PartPreview part={{ partNo: part.partNo, preview: part.preview }} downloadable={false} /></td>
-    <td><span className={tw('journey-part')}><strong title={part.partName}>{part.partName}</strong>{(part.reorder || part.route === 'Direct') && <span className="flex flex-wrap gap-1">
+    <td className={tw('mfg-pin-no sticky-body')}><span className={tw('part-code')}>{part.partNo}</span></td>
+    <td className={tw('mfg-pin-preview sticky-body')}><PartPreview part={{ partNo: part.partNo, preview: part.preview }} downloadable={false} /></td>
+    <td className={tw('mfg-pin-name sticky-body')}><span className={tw('journey-part')}><strong title={part.partName}>{part.partName}</strong>{(part.reorder || part.route === 'Direct') && <span className="flex flex-wrap gap-1">
       {part.reorder && <span className={tw('journey-tag')}><Repeat2 size={11} aria-hidden="true" />Re-order</span>}
       {part.route === 'Direct' && <span className={tw('journey-tag')} title="Ordered from one vendor without quotations"><Zap size={11} aria-hidden="true" />Direct order</span>}
     </span>}</span></td>
@@ -220,7 +220,7 @@ function JourneySheet({ code }: { code: string }) {
   else body = <ScrollableTable>
     <table className={tw('data-table journey-table')}>
       <thead><tr>
-        <th className={tw('sticky-col sticky-head')}>Part no.</th><th>Preview</th><th>Part name</th><th>Material</th>
+        <th className={tw('mfg-pin-no sticky-head')}>Part no.</th><th className={tw('mfg-pin-preview sticky-head')}>Preview</th><th className={tw('mfg-pin-name sticky-head')}>Part name</th><th>Material</th>
         <th className={tw('number-col')}>Qty</th><th className={tw('number-col')}>Batch qty</th>
         {JOURNEY_STEPS.map((key) => <StepHead key={key} label={STEP_LABEL[key]} {...count(key)} />)}
         <StepHead label="Assembled" done={built} total={groups.length} {...builds} />

@@ -13,6 +13,12 @@ export async function workflowState(): Promise<AppState> {
 export async function saveServerParts(sheet: 'Designer' | 'PPC' | 'Quotation', parts: Part[], reason: string) {
   return checked(await fetch('/api/parts/batch', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheet, parts, reason }) })).then((response) => response.json())
 }
+export async function addArrival(partId: string, revision: number, quantity: number, requestId: string, returnedMaterialQty?: number): Promise<{ part: Part }> {
+  return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/arrivals`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, quantity, requestId, ...(returnedMaterialQty !== undefined ? { returnedMaterialQty } : {}) }) })).then((response) => response.json())
+}
+export async function voidArrival(partId: string, lotId: string, revision: number, reason: string): Promise<{ part: Part }> {
+  return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/arrivals/${encodeURIComponent(lotId)}/void`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, reason }) })).then((response) => response.json())
+}
 /** PPC asks the Director to cancel a part's chosen vendor or open purchase order. */
 export async function requestCancellation(partId: string, reason: string, revision: number) {
   return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/cancel-request`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason, revision }) })).then((response) => response.json())

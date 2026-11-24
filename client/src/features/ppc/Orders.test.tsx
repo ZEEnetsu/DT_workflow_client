@@ -88,7 +88,7 @@ describe('Order page', () => {
     const dialog = host.querySelector('dialog[aria-labelledby="vendor-send-title"]')!
     await act(async () => button('Review email', dialog)!.click())
     expect(dialog.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true')
-    expect(dialog.textContent).toContain('Choose a unit.')
+    expect(dialog.textContent).not.toContain('Supplied quantity')
     expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order')).toBe(false)
     await fillTerms(dialog)
     await setValue(dialog.querySelector('textarea')!, Array(251).fill('word').join(' '))
@@ -101,6 +101,33 @@ describe('Order page', () => {
     expect(dialog.textContent).toContain('To:')
     await act(async () => button('Send PO', dialog)!.click())
     expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order')).toBe(true)
+  })
+
+  it('asks Denso Tech for an explicit expected return, including zero, and hides those fields for vendor material', async () => {
+    const fetcher = await render()
+    await act(async () => button('Send order for 5069-003-002', row('5069-003-002'))!.click())
+    const dialog = host.querySelector('dialog[aria-labelledby="vendor-send-title"]')!
+    const source = dialog.querySelector<HTMLSelectElement>('select')!
+    expect([...source.options].map((option) => option.textContent)).toEqual(['Vendor', 'Denso Tech'])
+    expect(dialog.textContent).not.toContain('Expected leftover return')
+    await setValue(source, 'house')
+    expect(dialog.textContent).toContain('Expected leftover return')
+    await setValue(dialog.querySelector('textarea')!, 'Make to the attached drawing.')
+    await setValue(dialog.querySelector<HTMLInputElement>('input[type="number"]')!, '10')
+    await setValue(dialog.querySelectorAll<HTMLSelectElement>('select')[1], 'kg')
+    await act(async () => button('Review email', dialog)!.click())
+    expect(dialog.textContent).toContain('enter an expected return from 0 to 10 kg')
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order')).toBe(false)
+    await setValue([...dialog.querySelectorAll<HTMLInputElement>('input[type="number"]')][1], '0')
+    await act(async () => button('Review email', dialog)!.click())
+    expect(dialog.querySelector('h2')?.textContent).toBe('Review purchase order')
+    await act(async () => button('Back', dialog)!.click())
+    await setValue(source, 'vendor')
+    expect(dialog.textContent).not.toContain('Expected leftover return')
+    await act(async () => button('Review email', dialog)!.click())
+    await act(async () => button('Send PO', dialog)!.click())
+    const call = fetcher.mock.calls.find(([url]) => url === '/api/mail/order')!
+    expect(JSON.parse(String(call[1]!.body)).termsByVendor['VEN-002'].materials['mfg-05']).toEqual({ source: 'vendor' })
   })
 
   it('identifies a winning quotation without a delivery date and opens its date cell', async () => {
@@ -360,7 +387,7 @@ describe('Order page', () => {
     await sendReviewed()
     await flush(); await flush()
     const call = fetcher.mock.calls.find(([url]) => url === '/api/mail/order')!
-    expect(JSON.parse(String(call[1]!.body))).toMatchObject({ partId: 'mfg-05', requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), termsByVendor: { 'VEN-002': { instruction: expect.any(String), materials: { 'mfg-05': expect.objectContaining({ unit: 'kg', quantity: 1 }) } } } })
+    expect(JSON.parse(String(call[1]!.body))).toMatchObject({ partId: 'mfg-05', requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), termsByVendor: { 'VEN-002': { instruction: expect.any(String), materials: { 'mfg-05': { source: 'vendor' } } } } })
     expect(host.querySelector('output[aria-label="Notice"]')!.textContent).toBe('Purchase order PO-26-00001 for 5069-003-002 emailed to Meridian Toolcraft (preview: saved in server/outbox, not delivered).')
   })
 

@@ -9,14 +9,15 @@ import { assemblyConflicts, priorityOf } from '../../../shared/domain/design-rul
 import { issuesText } from '../../../shared/domain/input-schemas.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { FILE_EXTENSIONS } from '../../../shared/domain/file-checks.js'
-import { fileNameIssue } from '../../../shared/domain/input-rules.js'
+import { fileNameIssue, reasonIssue } from '../../../shared/domain/input-rules.js'
 import { isOrderKey, modelCodeOf, ORDER_KEY } from '../../../shared/domain/orders.js'
 import { MAX_CAD_BYTES, MAX_DRAWING_BYTES, prepareAttachment, readAttachment } from '../../../shared/http/attachment-upload.js'
 import { storageExtension } from '../../../shared/storage/ports.js'
 import { requireAny, requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { HEADERS, MAX_PICTURE_BYTES, MAX_WORKBOOK_BYTES, PREVIEW_HEADER, parseWorkbook, type Kind } from '../application/import-workbook.js'
 import { sampleWorkbook } from '../application/sample-workbooks.js'
-import { readState, saveParts, validatePart, withLockedState, type AttachmentRecord, type DesignPart, type PartRecord, type WorkflowState } from '../application/state.js'
+import { readState, saveParts, syncDeliveredNotice, validatePart, withLockedState, type AttachmentRecord, type DesignPart, type PartRecord, type WorkflowState } from '../application/state.js'
+import { addArrival, arrivalLots, vendorFlowOf, voidArrival } from '../application/quality.js'
 import { isPublished, onBoard } from '../application/order-status.js'
 import { imageType } from '../application/workbook-pictures.js'
 import { attachmentFor } from '../application/attachment-access.js'
@@ -163,6 +164,59 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     }
     const saved = await saveParts(pool, auth, { sheet, parts, reason })
     return { ...saved, parts: saved.parts.map((part) => part && withLedger(part)) }
+  })
+
+  const receiptPart = (state: WorkflowState, id: string) => {
+    const index = state.parts.findIndex((part) => part.id === id)
+    const part = state.parts[index]
+    if (!part || part.kind !== 'MFG' || !part.drawing || !vendorFlowOf(part)?.orderSentAt) throw new DomainError('not_found', 'Sent MFG purchase order not found.')
+    const machine = state.machines.find((item) => item.code === part.machineCode)
+    if (!machine || !['Active', 'On hold'].includes(machine.status)) throw new DomainError('conflict', 'This order no longer accepts deliveries.')
+    return { part, index }
+  }
+  app.post('/parts/:id/arrivals', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
+    const auth = requireAuth(request)
+    const { id } = z.object({ id: z.string().min(1).max(120) }).parse(request.params)
+    const body = z.object({ revision: z.number().int().nonnegative(), requestId: z.uuid(), quantity: z.number().int().positive(), returnedMaterialQty: z.number().finite().nonnegative().optional() }).strict().parse(request.body)
+    const saved = await withLockedState(pool, async (state, _, client) => {
+      const { part, index } = receiptPart(state, id)
+      const prior = part.quality?.lots.find((lot) => lot.requestId === body.requestId)
+      if (prior) {
+        if (prior.qty !== body.quantity) throw new DomainError('conflict', 'This arrival request was already used for a different quantity.')
+        return { state, result: part }
+      }
+      if ((part.revision ?? 0) !== body.revision) throw new DomainError('conflict', `${part.partNo} changed after you opened it. Refresh and try again.`)
+      const at = new Date().toISOString()
+      const after = addArrival(part, body.quantity, body.requestId, { id: auth.userId, name: auth.displayName }, at, body.returnedMaterialQty)
+      const parts = [...state.parts]; parts[index] = after
+      const changes = [{ field: 'Arrival', before: '', after: `${body.quantity} pcs received · ${vendorFlowOf(after)?.deliveryStatus}` }]
+      const event = { id: randomUUID(), partId: id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at, reason: '', changes }
+      await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, '', JSON.stringify(changes), at])
+      await syncDeliveredNotice(client, { ...state, parts }, part.machineCode)
+      return { state: { ...state, parts, audit: [event, ...state.audit] }, result: after }
+    })
+    return { part: withLedger(saved) }
+  })
+  app.post('/parts/:id/arrivals/:lotId/void', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
+    const auth = requireAuth(request)
+    const { id, lotId } = z.object({ id: z.string().min(1).max(120), lotId: z.uuid() }).parse(request.params)
+    const body = z.object({ revision: z.number().int().nonnegative(), reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
+    const issue = reasonIssue(body.reason)
+    if (issue) throw new DomainError('invalid', issue)
+    const saved = await withLockedState(pool, async (state, _, client) => {
+      const { part, index } = receiptPart(state, id)
+      if ((part.revision ?? 0) !== body.revision) throw new DomainError('conflict', `${part.partNo} changed after you opened it. Refresh and try again.`)
+      const lot = arrivalLots(part).find((item) => item.id === lotId)
+      const at = new Date().toISOString()
+      const after = voidArrival(part, lotId, { id: auth.userId, name: auth.displayName }, at, body.reason)
+      const parts = [...state.parts]; parts[index] = after
+      const changes = [{ field: 'Arrival', before: `${lot?.qty ?? 0} pcs received`, after: `Voided · ${vendorFlowOf(after)?.deliveryStatus}` }]
+      const event = { id: randomUUID(), partId: id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at, reason: body.reason, changes }
+      await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, body.reason, JSON.stringify(changes), at])
+      await syncDeliveredNotice(client, { ...state, parts }, part.machineCode)
+      return { state: { ...state, parts, audit: [event, ...state.audit] }, result: after }
+    })
+    return { part: withLedger(saved) }
   })
 
   // PPC can't change a chosen vendor; it asks the Director to cancel it.

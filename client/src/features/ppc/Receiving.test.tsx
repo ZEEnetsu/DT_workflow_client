@@ -43,26 +43,18 @@ afterEach(async () => {
   if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal); else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
 })
 
-async function render(page: ReactNode, path = '/ppc/receiving') {
-  const state = seed()
+async function render(page: ReactNode, path = '/ppc/receiving', state = seed()) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/mail/status' ? response({ mode: 'preview', redirectTo: null }) : url === '/api/notifications' ? response({ unread: 0, items: [] }) : response(state)))
   await act(async () => root.render(<MemoryRouter initialEntries={[path]}><AuthProvider initialProfile={profile}><DemoProvider initialState={state} initialReady>{page}</DemoProvider></AuthProvider></MemoryRouter>))
 }
 const fire = (target: Element, type: string) => target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: type === 'dblclick' ? 2 : 1 }))
-async function choose(cell: string, option: string) {
-  const target = host.querySelector(`[data-cell="${cell}"]`)!
-  for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) await act(async () => fire(target, type))
-  const item = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((entry) => entry.textContent?.trim() === option)
-  expect(item, `${option} in ${cell}`).toBeDefined()
-  await act(async () => item!.click())
-}
 const footers = () => [...document.querySelectorAll('[aria-label="Unsaved sheet changes"]')].map((footer) => footer.textContent ?? '')
 /** Opens the save review from the first sheet header's Save button. */
 async function reviewSave() {
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Unsaved sheet changes"] button')].find((button) => button.textContent?.trim().startsWith('Save ('))!.click())
   return document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="save-sheet-title"]')!
 }
-const dialogButton = (dialog: Element, label: string) => [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes(label))!
+const dialogButton = (dialog: Element, label: string) => [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === label)!
 const tab = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent?.startsWith(label))!
 const row = (id: string) => host.querySelector<HTMLTableRowElement>(`[data-part-row="${id}"]`)
 const cells = (id: string) => [...row(id)!.querySelectorAll('td')].map((cell) => cell.textContent?.trim())
@@ -84,29 +76,46 @@ async function typeDate(cell: string, value: string) {
 }
 
 describe('Receiving', () => {
-  it('records a receipt on the shared PPC sheet: Production planning holds the same pending change', async () => {
+  it('records an arrival against the PO balance and sends its quantity to the server', async () => {
     await render(<><ReceivingPage /><PpcPage /></>)
-    // Open shows the parts not received yet; the PO heading counts all three.
     expect(tab('Open').getAttribute('aria-selected')).toBe('true')
-    expect(host.textContent).toContain('1 of 3 received')
+    expect(host.textContent).toContain('2 of 12 pcs received')
     expect(row('mfg-04')).toBeNull()
-    await choose('mfg-05::vendor.deliveryStatus', 'Received')
-    // A forward step needs no reason, and both pages show the one pending cell.
-    expect(footers()).toHaveLength(2)
-    for (const footer of footers()) expect(footer).toContain('1 unsaved')
-    const dialog = await reviewSave()
-    expect(dialog.textContent).toContain('No reason needed')
+    await act(async () => [...row('mfg-05')!.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Add arrival')!.click())
+    const dialog = host.querySelector<HTMLDialogElement>('dialog[aria-labelledby="arrival-title"]')!
+    expect(dialog.textContent).toContain('8')
+    const input = dialog.querySelector<HTMLInputElement>('#arrival-quantity')!
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '3'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    expect(dialog.textContent).toContain('3 received · 5 pending')
+    await act(async () => dialogButton(dialog, 'Record arrival').click())
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/parts/mfg-05/arrivals')!
+    expect(JSON.parse(String(call[1]!.body))).toMatchObject({ quantity: 3, revision: expect.any(Number), requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) })
+  })
+
+  it('completes a Denso Tech PO with no actual leftover return when its expected return is zero', async () => {
+    const state = seed()
+    const parts = state.parts.map((part) => part.id === 'mfg-05' ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor!, poTerms: { instruction: 'Return leftovers', material: { source: 'house' as const, specification: 'EN8', quantity: 10, unit: 'kg' as const, expectedReturn: 0 } } } } } : part)
+    await render(<ReceivingPage />, '/ppc/receiving', { ...state, parts })
+    await act(async () => [...row('mfg-05')!.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Add arrival')!.click())
+    const dialog = host.querySelector<HTMLDialogElement>('dialog[aria-labelledby="arrival-title"]')!
+    const input = dialog.querySelector<HTMLInputElement>('#arrival-quantity')!
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '8'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    await act(async () => dialogButton(dialog, 'Record arrival').click())
+    expect(dialog.textContent).not.toContain('Record at least')
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/parts/mfg-05/arrivals')!
+    expect(JSON.parse(String(call[1]!.body))).toMatchObject({ quantity: 8 })
+    expect(JSON.parse(String(call[1]!.body))).not.toHaveProperty('returnedMaterialQty')
   })
 
   it('shows Order date, Due date, Status and Receiving date, and works out Delayed from the due day', async () => {
     await render(<ReceivingPage />)
-    expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['Part no.', 'Preview', 'Part name', 'Assembly', 'Priority', 'Qty', 'Batch qty', 'Order date', 'Due date', 'Status', 'Leftover returned', 'Receiving date', 'Quality', 'Open'])
+    expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['Part no.', 'Preview', 'Part name', 'Assembly', 'Priority', 'Qty', 'Batch qty', 'Order date', 'Due date', 'Status', 'Received / PO', 'Leftover returned', 'Receiving date', 'Quality', 'Open'])
     // Order date 1 Oct, due 5 Oct and past it: Delayed, with the days late; nothing received yet.
     expect(cells('mfg-03').slice(7, 10)).toEqual(['1 Oct', expect.stringMatching(/^5 Oct\d+d late$/), 'Delayed'])
     expect(tab('Delayed').textContent).toBe('Delayed1')
     await act(async () => tab('Received').click())
     expect(cells('mfg-04').slice(7, 10)).toEqual(['1 Oct', '5 Oct', 'Received'])
-    expect(cells('mfg-04')[11]).toBe('6 Oct')
+    expect(cells('mfg-04')[12]).toBe('6 Oct')
     // The order date is the server's; a received order keeps its due date.
     expect(row('mfg-04')!.querySelector('[data-cell="mfg-04::vendor.orderDate"]')).toBeNull()
     expect(row('mfg-04')!.querySelector('[data-cell="mfg-04::vendor.revisedDate"]')?.getAttribute('title')).toBe('Received: the due date no longer changes.')
@@ -134,17 +143,20 @@ describe('Receiving', () => {
     expect((await reviewSave()).textContent).toContain('No reason needed')
   })
 
-  it('asks for a reason to move a received part back', async () => {
-    await render(<ReceivingPage />)
+  it('asks for a reason before removing an uninspected arrival', async () => {
+    const state = seed()
+    const lot = { id: '019af000-0000-7000-8000-000000000001', round: 1, source: 'Delivery' as const, qty: 2, orderRef: 'PO-26-00011', deliveredAt: '2026-10-06T05:00:00.000Z', deliveredBy: 'PPC' }
+    const parts = state.parts.map((part) => part.id === 'mfg-04' ? { ...part, quality: { revision: 1, lots: [lot], reworks: [], issues: [] } } : part)
+    await render(<ReceivingPage />, '/ppc/receiving', { ...state, parts })
     await act(async () => tab('Received').click())
-    await choose('mfg-04::vendor.deliveryStatus', 'Ordered')
-    const dialog = await reviewSave()
-    expect(dialog.textContent).toContain('Overwrite')
-    const reason = dialog.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reason for changes"]')!
+    await act(async () => [...row('mfg-04')!.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Arrival history')!.click())
+    const dialog = host.querySelector<HTMLDialogElement>('dialog[aria-labelledby="arrival-title"]')!
+    await act(async () => dialogButton(dialog, 'Remove').click())
+    const reason = dialog.querySelector<HTMLTextAreaElement>('#arrival-reason')!
     const write = async (text: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, text); reason.dispatchEvent(new Event('input', { bubbles: true })) }) }
     // The batch reason is checked as the server will: words, not "x"; the message shows once Save is pressed.
     await write('x')
-    await act(async () => dialogButton(dialog, 'Save changes').click())
+    await act(async () => dialogButton(dialog, 'Remove arrival').click())
     expect(dialog.textContent).toContain('Write a short reason in words (at least 4 characters).')
     await write('Marked received by mistake')
     expect(dialog.textContent).not.toContain('Write a short reason')
@@ -196,7 +208,7 @@ describe('cancellations on Receiving and the part panel', () => {
     expect(row('mfg-03')!.querySelector('[title="Rahul Mehta · 12 Oct 2026: Vendor cannot hold the date"]')).not.toBeNull()
     await act(async () => tab('Cancelled').click())
     expect(host.querySelector('[data-cell]')).toBeNull()
-    expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['PO no.', 'Part', 'Vendor', 'Qty', 'Cancelled on', 'By', 'Reason', 'Email'])
+    expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['PO no.', 'Part', 'Vendor', 'Cancelled qty', 'Cancelled on', 'By', 'Reason', 'Email'])
     const cancelled = host.querySelector('[data-cancelled-row="mfg-06:2026-10-12T05:00:00.000Z"]')!
     expect([...cancelled.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual(['PO-26-00007', expect.stringContaining('Guard bracket'), 'Apex Precision Works', '6', '12 Oct', 'Anita Rao', 'Drawing revised', 'Not sent Retry'])
     expect(host.querySelectorAll('[data-cancelled-row]')).toHaveLength(1)

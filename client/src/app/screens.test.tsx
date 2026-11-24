@@ -230,10 +230,10 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('PPC / Receive / 5069')
     expect(page).toContain('PO-26-00011')
     expect(page).toContain('Meridian Toolcraft')
-    expect(page).toContain('0 of 2 received')
+    expect(page).toContain('0 of 10 pcs received')
     expect(page).toMatch(/d late</)
-    // Order Date, Due Date, Status, Receiving Date: the order date is read-only, the due date and status are sheet cells.
-    expect(page).toMatch(/>Order date<\/th>.*>Due date<\/th>.*>Status<\/th>.*>Receiving date<\/th>/)
+    // Order Date, Due Date, Status, quantity progress and Receiving Date are visible on the sheet.
+    expect(page).toMatch(/>Order date<\/th>.*>Due date<\/th>.*>Status<\/th>.*>Received \/ PO<\/th>.*>Receiving date<\/th>/)
     expect(page).toContain('1 Oct')
     expect(page).not.toContain('data-cell="mfg-05::vendor.orderDate"')
     expect(page).toContain('data-cell="mfg-05::vendor.revisedDate"')

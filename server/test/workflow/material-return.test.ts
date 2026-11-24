@@ -27,8 +27,9 @@ describe('purchase order leftover material', () => {
     expect(() => validatePlanning(before, change(before, 'Ordered', 11), [vendor])).toThrow('between zero and the supplied quantity')
   })
 
-  it('permits a zero return once PPC records zero', () => {
+  it('permits a blank actual return when the PO expected zero', () => {
     const before = part({ ...house, material: { ...house.material, expectedReturn: 0 } })
+    expect(validatePlanning(before, change(before, 'Received'), [vendor]).ppc.vendor?.deliveryStatus).toBe('Received')
     expect(validatePlanning(before, change(before, 'Received', 0), [vendor]).ppc.vendor?.deliveryStatus).toBe('Received')
   })
 

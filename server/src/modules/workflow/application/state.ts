@@ -11,7 +11,7 @@ import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from './pdf-access.js'
 import { assertDesignInSync, normalizeState } from './models.js'
-import { applyDelivery, hasLiveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
+import { applyDelivery, arrivalLots, hasLiveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
 import type { PhasePlan } from './phase-plan.js'
 import { partCorrections } from './reason-policy.js'
 import { assertWorkable } from './order-status.js'
@@ -287,7 +287,7 @@ const same = (a: unknown, b: unknown) => canonical(a) === canonical(b)
 const fieldChanges = (before: PartRecord, after: PartRecord) => [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => key !== 'revision' && !same(before[key as keyof PartRecord], after[key as keyof PartRecord])).map((field) => ({ field, before: JSON.stringify(before[field as keyof PartRecord] ?? null), after: JSON.stringify(after[field as keyof PartRecord] ?? null) }))
 
 /** Ordered is set when the purchase order is sent; PPC marks Received. Delayed is derived (quality.ts deliveryStage). */
-export const DELIVERY_STATUSES = ['Not ordered', 'Ordered', 'Received'] as const
+export const DELIVERY_STATUSES = ['Not ordered', 'Ordered', 'Partially received', 'Received'] as const
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number]
 export interface VendorFlow {
   selectedVendorCodes: string[]; rfqSubject: string; rfqBody: string; rfqSentAt?: string
@@ -447,9 +447,11 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     if (chosen && (flow.winningVendorCode !== chosen || !codes.includes(chosen))) throw new DomainError('forbidden', `${before.partNo}: ${CHOSEN_VENDOR_LOCK}`)
     if (flow.winningVendorCode && (!codes.includes(flow.winningVendorCode) || (!direct && !flow.quotes.some((quote) => quote.vendorCode === flow.winningVendorCode && quote.price)))) throw new DomainError('invalid', 'The winning vendor needs a recorded price.')
     if (!DELIVERY_STATUSES.includes(flow.deliveryStatus)) throw new DomainError('invalid', 'Invalid delivery status.')
+    if (flow.deliveryStatus === 'Partially received' && old?.deliveryStatus !== 'Partially received') throw new DomainError('forbidden', 'Use Add arrival to record a partial receipt.')
+    if (old && arrivalLots(before, old).some((lot) => lot.requestId) && flow.deliveryStatus !== old.deliveryStatus) throw new DomainError('forbidden', 'Use Add arrival or void an uninspected arrival to change the receipt status.')
     if (!old?.orderSentAt && flow.deliveryStatus !== 'Not ordered') throw new DomainError('invalid', 'Delivery tracking begins after the order is sent.')
     if (old?.orderSentAt && flow.deliveryStatus === 'Not ordered') throw new DomainError('invalid', 'A sent purchase order is Ordered or Received.')
-    if (flow.deliveryStatus === 'Received' && old?.poTerms?.material.source === 'house' && (flow.returnedMaterialQty ?? -1) < (old.poTerms.material.expectedReturn ?? 0)) throw new DomainError('invalid', 'Record the expected leftover material return before marking the parts Received.')
+    if (flow.deliveryStatus === 'Received' && old?.poTerms?.material.source === 'house' && (flow.returnedMaterialQty ?? 0) < (old.poTerms.material.expectedReturn ?? 0)) throw new DomainError('invalid', 'Record the expected leftover material return before marking the parts Received.')
     // The vendor's revised day belongs to a sent order; once the parts are received it no longer changes.
     if (flow.revisedDate !== undefined && flow.revisedDate !== null && !isText(flow.revisedDate)) throw new DomainError('invalid', 'Revised date must be a real date.')
     const revisedDate = flow.revisedDate?.trim() || undefined

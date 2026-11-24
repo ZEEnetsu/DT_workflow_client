@@ -114,7 +114,7 @@ export function MachiningPage() {
       <ScrollableTable>
         <table className={tw("data-table machining-table")} {...sheet.tableProps}>
           <thead><tr>
-            <th className={tw("sticky-col sticky-head")}>Part no.</th><th>Preview</th><th>Part name</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Material</th>
+            <th className={tw("mfg-pin-no sticky-head")}>Part no.</th><th className={tw("mfg-pin-preview sticky-head")}>Preview</th><th className={tw("mfg-pin-name sticky-head")}>Part name</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Material</th>
             {materialColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} />)}
             <th>Status</th><th>Quality</th><th className={tw("action-col")} data-export="skip">Open</th>
           </tr></thead>
@@ -126,9 +126,9 @@ export function MachiningPage() {
               const material = stateOf(part);
               const focused = part.id === focusId;
               return <tr className={tw(`part-row ${focused ? "selected-row" : ""}`)} data-selected={focused} data-part-row={part.id} key={part.id}>
-                <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
-                <td><PartPreview part={part} /></td>
-                <td><strong className={tw("part-name")}>{part.partName}</strong></td>
+                <td className={tw("mfg-pin-no sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
+                <td className={tw("mfg-pin-preview sticky-body")}><PartPreview part={part} /></td>
+                <td className={tw("mfg-pin-name sticky-body")} title={part.partName}><strong className={tw("part-name")}>{part.partName}</strong></td>
                 <td><PriorityBadge priority={partPriority(part)} /></td><td className={tw("number-col quantity-cell")}>{part.quantity}</td>
                 <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
                 <td>{[part.material, part.hardening, part.surfaceTreatment].filter(Boolean).join(" · ") || <span className={tw("muted-cell")}>—</span>}</td>
