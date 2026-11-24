@@ -28,4 +28,16 @@ describe('class recipes', () => {
   it('lays the top bar out as one flex row above page bars', () => {
     expect(tw('topbar').split(' ')).toEqual(expect.arrayContaining(['flex', 'z-40', 'items-center']))
   })
+
+  it.each([
+    ['mfg-pin-no', 'left-0', 'max-[640px]:!w-[112px]'],
+    ['mfg-pin-preview', '!left-[136px]', 'max-[640px]:!left-[112px]'],
+    ['mfg-pin-name', '!left-[224px]', 'max-[640px]:!left-[176px]'],
+    ['mfg-pin-name-compact', '!left-[136px]', 'max-[640px]:!left-[112px]'],
+  ])('pins %s body cells at the correct desktop and mobile offsets', (recipe, desktop, mobile) => {
+    const classes = tw(`${recipe} sticky-body`).split(' ')
+    expect(classes).toEqual(expect.arrayContaining(['sticky', 'z-[3]', 'bg-surface', desktop, mobile]))
+    expect(classes).not.toContain('sticky-col')
+    expect(tw(`${recipe} sticky-head`).split(' ')).toEqual(expect.arrayContaining(['sticky', '!z-[4]', '!bg-surface-soft']))
+  })
 })

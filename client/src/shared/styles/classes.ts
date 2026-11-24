@@ -9,6 +9,7 @@ const tableAction = 'mx-auto grid size-8 cursor-pointer place-items-center round
 const tableHead = '[&_thead]:relative [&_thead]:z-[5] [&_thead]:bg-surface-soft [&_th]:sticky [&_th]:top-0 [&_th]:z-[2] [&_th]:h-[38px] [&_th]:border-y [&_th]:border-r [&_th]:border-table-grid [&_th:last-child]:border-r-0 [&_th]:bg-surface-soft [&_th]:px-3 [&_th]:text-[12px] [&_th]:font-extrabold [&_th]:tracking-wide [&_th]:text-ink-soft'
 const tableBody = '[&_td]:scroll-mt-[38px] [&_td]:h-[60px] [&_td]:border-b [&_td]:border-r [&_td]:border-table-grid [&_td:last-child]:border-r-0 [&_td]:bg-surface [&_td]:px-3 [&_td]:text-ink-soft [&_tbody_tr:last-child_td]:border-b-0 [&_tbody_tr:hover_td]:bg-surface-hover'
 const tableBase = `w-full min-w-[920px] border-separate border-spacing-0 whitespace-nowrap text-left text-[13px] ${tableHead} ${tableBody}`
+const stickyCol = 'sticky left-0 z-[3] bg-surface shadow-[1px_0_var(--table-grid)] group-data-[overflow=true]/table:after:pointer-events-none group-data-[overflow=true]/table:after:absolute group-data-[overflow=true]/table:after:inset-y-0 group-data-[overflow=true]/table:after:left-full group-data-[overflow=true]/table:after:w-7 group-data-[overflow=true]/table:after:bg-gradient-to-r group-data-[overflow=true]/table:after:from-[var(--pin-fade)] group-data-[overflow=true]/table:after:to-transparent max-[640px]:h-[60px] max-[640px]:min-w-[112px]'
 const focusable = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
 const bandChip = 'inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold [&_b]:font-extrabold [&_b]:tabular-nums'
 // Assembly's solid action buttons: callers add the colour.
@@ -164,17 +165,17 @@ const recipes = {
   'ppc-table': 'min-w-[1840px]',
   'vendor-table': 'min-w-[1050px]',
   'vendor-parts-table': 'min-w-[940px]',
-  'sticky-col': 'sticky left-0 z-[3] bg-surface shadow-[1px_0_var(--table-grid)] group-data-[overflow=true]/table:after:pointer-events-none group-data-[overflow=true]/table:after:absolute group-data-[overflow=true]/table:after:inset-y-0 group-data-[overflow=true]/table:after:left-full group-data-[overflow=true]/table:after:w-7 group-data-[overflow=true]/table:after:bg-gradient-to-r group-data-[overflow=true]/table:after:from-[var(--pin-fade)] group-data-[overflow=true]/table:after:to-transparent max-[640px]:h-[60px] max-[640px]:min-w-[112px]',
+  'sticky-col': stickyCol,
   // Important: the table's [&_th]:z-[2] rule is more specific and would put the pinned header under its neighbours.
   'sticky-head': '!z-[4] !bg-surface-soft [--pin-fade:var(--surface-soft)]',
   'sticky-body': '[--pin-fade:var(--surface)] group-hover/part:[--pin-fade:var(--surface-hover)] group-data-[selected=true]/part:[--pin-fade:var(--surface-selected)]',
   'sticky-hover': 'group-hover/part:!bg-surface-hover group-hover/part:[--pin-fade:var(--surface-hover)]',
   'sticky-selected': '!bg-surface-selected [--pin-fade:var(--surface-selected)]',
   // MFG identity columns share fixed widths so each sticky offset matches the preceding column.
-  'mfg-pin-no': 'sticky-col !w-[136px] !min-w-[136px] !max-w-[136px] max-[640px]:!w-[112px] max-[640px]:!min-w-[112px] max-[640px]:!max-w-[112px]',
-  'mfg-pin-preview': 'sticky-col !left-[136px] !w-[88px] !min-w-[88px] !max-w-[88px] max-[640px]:!left-[112px] max-[640px]:!w-[64px] max-[640px]:!min-w-[64px] max-[640px]:!max-w-[64px] max-[640px]:[&_button]:!w-12',
-  'mfg-pin-name': 'sticky-col !left-[224px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[176px] max-[640px]:!w-[124px] max-[640px]:!min-w-[124px] max-[640px]:!max-w-[124px]',
-  'mfg-pin-name-compact': 'sticky-col !left-[136px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[112px] max-[640px]:!w-[144px] max-[640px]:!min-w-[144px] max-[640px]:!max-w-[144px]',
+  'mfg-pin-no': `${stickyCol} !w-[136px] !min-w-[136px] !max-w-[136px] max-[640px]:!w-[112px] max-[640px]:!min-w-[112px] max-[640px]:!max-w-[112px]`,
+  'mfg-pin-preview': `${stickyCol} !left-[136px] !w-[88px] !min-w-[88px] !max-w-[88px] max-[640px]:!left-[112px] max-[640px]:!w-[64px] max-[640px]:!min-w-[64px] max-[640px]:!max-w-[64px] max-[640px]:[&_button]:!w-12`,
+  'mfg-pin-name': `${stickyCol} !left-[224px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[176px] max-[640px]:!w-[124px] max-[640px]:!min-w-[124px] max-[640px]:!max-w-[124px]`,
+  'mfg-pin-name-compact': `${stickyCol} !left-[136px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[112px] max-[640px]:!w-[144px] max-[640px]:!min-w-[144px] max-[640px]:!max-w-[144px]`,
   'std-pin-part': 'w-[180px] min-w-[180px] max-w-[180px]',
   'std-pin-model': 'sticky left-0 z-[5] w-[180px] min-w-[180px] max-w-[180px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:w-[230px] max-[900px]:min-w-[230px] max-[900px]:max-w-[230px]',
   'std-pin-description': 'sticky left-[180px] z-[5] w-[260px] min-w-[260px] max-w-[260px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:hidden',
