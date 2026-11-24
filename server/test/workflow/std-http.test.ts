@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
+import * as XLSX from 'xlsx'
 import { todayIst } from '../../src/shared/domain/input-rules.js'
 import { emptyState, type WorkflowState } from '../../src/modules/workflow/application/state.js'
 import { FakeDrive, FakeMailer, signIn, testApp } from '../support/harness.js'
@@ -70,6 +71,29 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 1, changes: { inStock: 2 } }], reason: 'Counted stock' })).statusCode).toBe(200)
     expect(database.getState().stdLines!.find((line) => line.id === 'line-1')?.orderQty).toBe(4)
     expect(database.getState().stdLines!.find((line) => line.id === 'other-order')?.orderQty).toBe(3)
+  })
+
+  it('edits optional labels after RFQ and PO send without changing procurement or approvals', async () => {
+    const start = initial()
+    start.machines.push({ code: '5069-2', modelCode: '5069', orderNo: 2, name: 'Bolt press', status: 'Active', serials: [3] })
+    start.stdLines![0] = { ...start.stdLines![0], approvedBy: 'Head', approvedAt: '2026-11-19T00:00:00Z', poSentAt: '2026-11-20T00:00:00Z', poNumber: 'PO-26-00001' }
+    start.stdLines!.push({ id: 'other-order', catalogId: 'catalog-1', orderCode: '5069-2', reqQtyPerMachine: 3, inStock: 0, orderQty: 3, revision: 1, approvedBy: 'Head', approvedAt: '2026-11-19T00:00:00Z', rfqSentTo: { 'VEN-001': '2026-11-20T00:00:00Z' } })
+    const { app, electrical, action, database } = await setup(start)
+    const updated = await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 1, changes: { shortForm: '#R1', remarks: 'Check / 42' } }] })
+    expect(updated.statusCode, updated.body).toBe(200)
+    expect(database.getState().stdCatalog![0]).toMatchObject({ shortForm: '#R1', remarks: 'Check / 42', modelNo: 'R1' })
+    expect(database.getState().stdLines![0]).toMatchObject({ approvedBy: 'Head', poNumber: 'PO-26-00001', revision: 2, orderQty: 5 })
+    expect(database.getState().stdLines!.find((line) => line.id === 'other-order')).toMatchObject({ approvedBy: 'Head', rfqSentTo: { 'VEN-001': '2026-11-20T00:00:00Z' }, revision: 2 })
+    expect(database.getState().audit.some((event) => event.reason === 'STD labels updated')).toBe(true)
+    const clear = await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 2, changes: { shortForm: '', remarks: '' } }] })
+    expect(clear.statusCode, clear.body).toBe(200)
+    expect(database.getState().stdCatalog![0]).toMatchObject({ shortForm: '', remarks: '' })
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 3, changes: { modelNo: 'R2' } }], reason: 'Correction' })).statusCode).toBe(409)
+    const template = await app.inject({ url: '/api/std/orders/5069/template', headers: electrical })
+    expect(template.statusCode).toBe(200)
+    const book = XLSX.read(template.rawPayload, { type: 'buffer' })
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['BOP LIST'], { header: 1, defval: '' })
+    expect(rows[0]).toEqual(['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'SHORT FORM', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK'])
   })
 
   it('adds, batch edits, approves, routes, archives, and restores order STD rows with stable numbers', async () => {

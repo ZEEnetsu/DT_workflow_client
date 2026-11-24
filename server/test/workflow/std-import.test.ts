@@ -5,7 +5,7 @@ import { commitStdImport, parseStdWorkbook, prepareStdImport, STD_HEADERS } from
 import { emptyState, type WorkflowState } from '../../src/modules/workflow/application/state.js'
 
 const samplePath = 'D:/users/Downloads/5069-BOLT PRESSING MACHINE BOP LIST - SAMPLE.xlsx'
-const row = (assemblyName: string, description: string, inStock = 0, partNo = '') => ({ row: 2, assemblyName, category: 'ELEC', partNo, description, modelNo: 'M1', make: 'Maker', reqQtyPerMachine: 3, inStock })
+const row = (assemblyName: string, description: string, inStock = 0, partNo = '') => ({ row: 2, assemblyName, category: 'ELEC', partNo, description, modelNo: 'M1', make: 'Maker', shortForm: '', remarks: '', reqQtyPerMachine: 3, inStock })
 const state = (): WorkflowState => ({ ...emptyState(), machines: [
   { code: '5069', modelCode: '5069', orderNo: 1, name: 'Bolt press', status: 'Active', serials: [1, 2] },
   { code: '5069-2', modelCode: '5069', orderNo: 2, name: 'Bolt press', status: 'Active', serials: [3, 4, 5] },
@@ -13,7 +13,7 @@ const state = (): WorkflowState => ({ ...emptyState(), machines: [
 const workbook = (rows: unknown[][]) => {
   const book = XLSX.utils.book_new()
   const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'ORDER QTY', 'LOCATION', 'CE LINK', 'DATASHEET', 'PRICE PER UNIT(RS.)'], ...rows])
-  sheet.I2 = { t: 'n', v: 999, f: 'G2-H2' }
+  sheet.K2 = { t: 'n', v: 999, f: 'I2-J2' }
   XLSX.utils.book_append_sheet(book, sheet, 'BOP LIST')
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ignore this tab']]), 'BOUGHT OUT LIST')
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer
@@ -22,15 +22,35 @@ const workbook = (rows: unknown[][]) => {
 describe('STD BOP import', () => {
   it('reads only BOP inputs and reports incomplete item rows', () => {
     const parsed = parseStdWorkbook(workbook([
-      ['Cabinet', 'ELEC', '', 'Relay', 'R1', 'Maker', 3, 1, 999, 'ignored', 'ignored', 'ignored', 'ignored'],
-      ['Cabinet', 'ELEC', '', 'Switch', '', 'Maker', 2, ''],
+      ['Cabinet', '', 'ELEC', '', 'RLY', 'Relay', 'R1', 'Maker', 3, 1, 999, 'ignored', 'ignored', 'ignored', 'ignored'],
+      ['Cabinet', 'anything #1', 'ELEC', '', '', 'Switch', '', 'Maker', 2, ''],
     ]), 'bop.xlsx')
-    expect(parsed.rows[0]).toMatchObject({ partNo: '', description: 'Relay', reqQtyPerMachine: 3, inStock: 1 })
+    expect(parsed.rows[0]).toMatchObject({ partNo: '', shortForm: 'RLY', remarks: '', description: 'Relay', reqQtyPerMachine: 3, inStock: 1 })
     expect(parsed.issues).toEqual(expect.arrayContaining([
       expect.objectContaining({ row: 3, column: 'MODEL NO.' }),
       expect.objectContaining({ row: 3, column: 'IN STOCK' }),
     ]))
     expect(parsed.issues.some((issue) => issue.row === 2)).toBe(false)
+  })
+
+  it('requires both new headers, accepts arbitrary literal labels and clears them on reimport', () => {
+    const parsed = parseStdWorkbook(workbook([['Cabinet', 42, 'ELEC', '', '#/1', 'Relay', 'R1', 'Maker', 3, 0]]), 'bop.xlsx')
+    expect(parsed.issues).toEqual([])
+    expect(parsed.rows[0]).toMatchObject({ remarks: '42', shortForm: '#/1' })
+    const initial = state()
+    const first = commitStdImport(initial, '5069', prepareStdImport(initial, '5069', parsed.rows).rows)
+    expect(first.stdCatalog![0]).toMatchObject({ remarks: '42', shortForm: '#/1' })
+    first.stdLines![0] = { ...first.stdLines![0], approvedAt: '2026-11-16T00:00:00Z', approvedBy: 'Head', poSentAt: '2026-11-17T00:00:00Z' }
+    const cleared = prepareStdImport(first, '5069', [{ ...parsed.rows[0], partNo: first.stdCatalog![0].partNo, remarks: '', shortForm: '' }])
+    expect(cleared.issues).toEqual([])
+    const saved = commitStdImport(first, '5069', cleared.rows)
+    expect(saved.stdCatalog![0]).toMatchObject({ remarks: '', shortForm: '' })
+    expect(saved.stdLines![0]).toMatchObject({ approvedBy: 'Head', poSentAt: '2026-11-17T00:00:00Z', orderQty: 6 })
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ASSY NAME', 'MECH/ELEC/PNEU', 'PART NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK']]), 'BOP LIST')
+    const missing = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'old.xlsx')
+    expect(missing.issues.some((issue) => issue.message === 'Expected REMARKS.')).toBe(true)
+    expect(missing.issues.some((issue) => issue.message === 'Expected SHORT FORM.')).toBe(true)
   })
 
   it('allocates alphabetically, keeps numbers stable, and uses independent stock per order', () => {
@@ -70,7 +90,7 @@ describe('STD BOP import', () => {
     expect(book.SheetNames).toContain('BOP LIST')
     expect(book.SheetNames).toContain('BOUGHT OUT LIST')
     const parsed = parseStdWorkbook(buffer, '5069-BOLT PRESSING MACHINE BOP LIST - SAMPLE.xlsx')
-    expect(parsed.rows.length).toBeGreaterThan(200)
-    expect(parsed.issues.some((issue) => issue.column === 'MODEL NO.' || issue.column === 'MAKE')).toBe(true)
+    expect(parsed.rows).toHaveLength(0)
+    expect(parsed.issues.some((issue) => issue.message === 'Expected REMARKS.')).toBe(true)
   })
 })

@@ -6,12 +6,12 @@ import { cleanLine } from '../../../shared/domain/input-rules.js'
 import { modelCodeOf } from '../../../shared/domain/orders.js'
 import type { StdCatalogPart, StdOrderLine, WorkflowState } from './state.js'
 
-export const STD_HEADERS = ['ASSY NAME', 'MECH/ELEC/PNEU', 'PART NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK'] as const
+export const STD_HEADERS = ['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'SHORT FORM', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK'] as const
 export const MAX_STD_WORKBOOK_BYTES = 5 * 1024 * 1024
 export interface StdImportIssue { row: number; column: string; message: string }
 export interface StdImportRow {
   row: number; partNo: string; assemblyName: string; category: string; description: string
-  modelNo: string; make: string; reqQtyPerMachine: number; inStock: number
+  modelNo: string; make: string; shortForm: string; remarks: string; reqQtyPerMachine: number; inStock: number
 }
 export interface PreparedStdRow extends StdImportRow { catalogId: string; lineId: string; orderQty: number; action: 'add' | 'update' }
 const key = (part: Pick<StdImportRow, 'assemblyName' | 'category' | 'description' | 'modelNo' | 'make'>) =>
@@ -22,7 +22,7 @@ const pad = (value: number) => String(value).padStart(3, '0')
 const text = (value: unknown) => cleanLine(value == null ? '' : String(value))
 const count = (value: unknown) => typeof value === 'number' ? value : /^\d+$/.test(text(value)) ? Number(text(value)) : NaN
 
-/** Only the BOP LIST tab and its first eight columns are inputs; the sample's downstream formulas are ignored. */
+/** Only the BOP LIST tab and its first ten columns are inputs; downstream formulas are ignored. */
 export function parseStdWorkbook(buffer: Buffer, filename: string): { rows: StdImportRow[]; issues: StdImportIssue[]; sha256: string } {
   if (!/\.xlsx$/i.test(filename) || !buffer.length || buffer.length > MAX_STD_WORKBOOK_BYTES || !buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) throw new DomainError('invalid', 'Choose an .xlsx BOP LIST workbook smaller than 5 MiB.')
   let book: XLSX.WorkBook
@@ -42,24 +42,24 @@ export function parseStdWorkbook(buffer: Buffer, filename: string): { rows: StdI
   const seen = new Set<string>()
   for (let index = 1; index < grid.length; index++) {
     const cells = grid[index] ?? []
-    const [assembly, category, number, description, modelNo, make, required, stock] = cells
+    const [assembly, remarks, category, number, shortForm, description, modelNo, make, required, stock] = cells
     // A section heading has no actual item attributes. An incomplete item is reviewed, never silently dropped.
-    const item = text(assembly) && text(description) || text(category) || text(make) || Number.isInteger(count(required)) || Number.isInteger(count(stock))
+    const item = text(assembly) && text(description) || text(remarks) || text(shortForm) || text(category) || text(make) || Number.isInteger(count(required)) || Number.isInteger(count(stock)) || STD_HEADERS.some((_, column) => !!sheet[`${XLSX.utils.encode_col(column)}${index + 1}`]?.f)
     if (!item) continue
     const row = index + 1
     const add = (column: number, message: string) => issues.push({ row, column: STD_HEADERS[column], message })
-    for (let column = 0; column < 8; column++) if (sheet[`${XLSX.utils.encode_col(column)}${row}`]?.f) add(column, 'Enter a fixed input value, not a formula.')
+    for (let column = 0; column < STD_HEADERS.length; column++) if (sheet[`${XLSX.utils.encode_col(column)}${row}`]?.f) add(column, 'Enter a fixed input value, not a formula.')
     if (!text(assembly)) add(0, 'Assembly name is required.')
-    if (!['MECH', 'ELEC', 'PNEU'].includes(text(category).toUpperCase())) add(1, 'Choose MECH, ELEC or PNEU.')
-    if (!text(description)) add(3, 'Description is required.')
-    if (!text(modelNo)) add(4, 'Model number is required.')
-    if (!text(make)) add(5, 'Make is required.')
+    if (!['MECH', 'ELEC', 'PNEU'].includes(text(category).toUpperCase())) add(2, 'Choose MECH, ELEC or PNEU.')
+    if (!text(description)) add(5, 'Description is required.')
+    if (!text(modelNo)) add(6, 'Model number is required.')
+    if (!text(make)) add(7, 'Make is required.')
     const reqQtyPerMachine = count(required), inStock = count(stock)
-    if (!Number.isSafeInteger(reqQtyPerMachine) || reqQtyPerMachine < 1 || reqQtyPerMachine > 1_000_000) add(6, 'Required quantity per machine must be a positive whole number.')
-    if (!Number.isSafeInteger(inStock) || inStock < 0 || inStock > 100_000_000) add(7, 'In stock must be a nonnegative whole number.')
-    const parsed: StdImportRow = { row, partNo: text(number), assemblyName: text(assembly), category: text(category).toUpperCase(), description: text(description), modelNo: text(modelNo), make: text(make), reqQtyPerMachine, inStock }
+    if (!Number.isSafeInteger(reqQtyPerMachine) || reqQtyPerMachine < 1 || reqQtyPerMachine > 1_000_000) add(8, 'Required quantity per machine must be a positive whole number.')
+    if (!Number.isSafeInteger(inStock) || inStock < 0 || inStock > 100_000_000) add(9, 'In stock must be a nonnegative whole number.')
+    const parsed: StdImportRow = { row, partNo: text(number), assemblyName: text(assembly), category: text(category).toUpperCase(), description: text(description), modelNo: text(modelNo), make: text(make), shortForm: String(shortForm ?? ''), remarks: String(remarks ?? ''), reqQtyPerMachine, inStock }
     const identity = key(parsed)
-    if (seen.has(identity)) add(3, 'Duplicate STD item in this workbook.')
+    if (seen.has(identity)) add(5, 'Duplicate STD item in this workbook.')
     seen.add(identity)
     rows.push(parsed)
   }
@@ -110,7 +110,7 @@ export function prepareStdImport(state: WorkflowState, orderCode: string, input:
     }
     if (existing && (state.stdDispatches ?? []).some((dispatch) => dispatchHasLine(dispatch, existing.id) && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) { issues.push({ row: item.row, column: 'PART NO.', message: 'A vendor email is pending. Reconcile it before importing this row.' }); continue }
     prepared.push({ ...item, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add' })
-    if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description: item.description, modelNo: item.modelNo, make: item.make })
+    if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description: item.description, modelNo: item.modelNo, make: item.make, shortForm: item.shortForm, remarks: item.remarks })
   }
   return { rows: prepared.sort((a, b) => a.row - b.row), issues }
 }
@@ -119,7 +119,7 @@ export function commitStdImport(state: WorkflowState, orderCode: string, rows: P
   const modelCode = modelCodeOf(orderCode)
   const catalog = [...state.stdCatalog ?? []], lines = [...state.stdLines ?? []]
   for (const row of rows) {
-    const part: StdCatalogPart = { id: row.catalogId, modelCode, partNo: row.partNo, assemblyName: row.assemblyName, category: row.category, description: row.description, modelNo: row.modelNo, make: row.make }
+    const part: StdCatalogPart = { id: row.catalogId, modelCode, partNo: row.partNo, assemblyName: row.assemblyName, category: row.category, description: row.description, modelNo: row.modelNo, make: row.make, shortForm: row.shortForm, remarks: row.remarks }
     const ci = catalog.findIndex((item) => item.id === part.id)
     const oldPart = catalog[ci]
     const detailsChanged = !!oldPart && (oldPart.description !== part.description || oldPart.category !== part.category || oldPart.modelNo !== part.modelNo || oldPart.make !== part.make)

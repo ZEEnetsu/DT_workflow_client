@@ -1,4 +1,4 @@
-export interface StdPart { id: string; modelCode: string; partNo: string; assemblyName: string; category: string; description: string; modelNo: string; make: string }
+export interface StdPart { id: string; modelCode: string; partNo: string; assemblyName: string; category: string; description: string; modelNo: string; make: string; shortForm?: string; remarks?: string }
 export interface StdQuote { vendorCode: string; price: string; expectedAt: string }
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actor: string }
 export interface StdLine {
@@ -14,7 +14,7 @@ export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: s
 
 /** Old STD dispatches predate the Purchase mailbox; their uncertain sends belong to PPC. */
 export const stdReviewMailbox = (dispatch: StdView['dispatches'][number]) => dispatch.senderMailbox ?? 'the previous PPC mailbox'
-export interface StdImportPreview { id: string | null; issues: { row: number; column: string; message: string }[]; rows: { row: number; partNo: string; assemblyName: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update' }[] }
+export interface StdImportPreview { id: string | null; issues: { row: number; column: string; message: string }[]; rows: { row: number; partNo: string; assemblyName: string; shortForm: string; remarks: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update' }[] }
 
 async function checked(response: Response) {
   const body = await response.json().catch(() => null)

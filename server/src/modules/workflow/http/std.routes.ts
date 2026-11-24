@@ -32,6 +32,8 @@ const partFields = {
   description: z.string().trim().min(1).max(500),
   modelNo: z.string().trim().min(1).max(250),
   make: z.string().trim().min(1).max(250),
+  shortForm: z.string().default(''),
+  remarks: z.string().default(''),
   reqQtyPerMachine: z.number().int().min(1).max(1_000_000),
   inStock: z.number().int().min(0).max(100_000_000),
 }
@@ -39,6 +41,7 @@ const addPartAction = z.object({ assemblyName: z.string().trim().min(1).max(250)
 const updateFields = z.object({
   category: partFields.category.optional(), description: partFields.description.optional(),
   modelNo: partFields.modelNo.optional(), make: partFields.make.optional(),
+  shortForm: z.string().optional(), remarks: z.string().optional(),
   reqQtyPerMachine: partFields.reqQtyPerMachine.optional(), inStock: partFields.inStock.optional(),
   purchaseUserId: z.uuid().optional(),
 }).strict()
@@ -141,7 +144,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const code = (request.params as { code: string }).code
     const { state } = await readState(pool)
     const { lines } = view(state, requireAuth(request), code)
-    const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS], ...lines.map((line) => [line.part!.assemblyName, line.part!.category, line.part!.partNo, line.part!.description, line.part!.modelNo, line.part!.make, line.reqQtyPerMachine, line.inStock])])
+    const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS], ...lines.map((line) => [line.part!.assemblyName, line.part!.remarks ?? '', line.part!.category, line.part!.partNo, line.part!.shortForm ?? '', line.part!.description, line.part!.modelNo, line.part!.make, line.reqQtyPerMachine, line.inStock])])
     const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'BOP LIST')
     reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     reply.header('Content-Disposition', `attachment; filename="${code}-STD-BOP.xlsx"`)
@@ -177,14 +180,17 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       for (const row of input.rows) {
         const original = rowOf(state, row.id); current(original, row.revision)
         if (original.orderCode !== code) throw new DomainError('invalid', 'All STD rows must belong to the selected order.')
-        if (original.poSentAt && (Object.keys(row.changes).some((key) => key !== 'purchaseUserId') || users.some((user) => user.id === original.assigneeId && user.status === 'active'))) throw new DomainError('conflict', `${row.id}: cancel the sent PO before editing.`)
-        mailPending(state, original.id)
+        const labelOnly = Object.keys(row.changes).length > 0 && Object.keys(row.changes).every((key) => key === 'shortForm' || key === 'remarks')
+        if (original.poSentAt && !labelOnly && (Object.keys(row.changes).some((key) => key !== 'purchaseUserId') || users.some((user) => user.id === original.assigneeId && user.status === 'active'))) throw new DomainError('conflict', `${row.id}: cancel the sent PO before editing.`)
+        if (!labelOnly) mailPending(state, original.id)
         const index = lines.findIndex((line) => line.id === row.id)
         const partIndex = catalog.findIndex((part) => part.id === original.catalogId)
         if (partIndex < 0) throw new DomainError('conflict', 'STD catalogue item is missing.')
         const part = catalog[partIndex]
-        const updatedPart = { ...part, ...Object.fromEntries((['category', 'description', 'modelNo', 'make'] as const).filter((key) => row.changes[key] !== undefined).map((key) => [key, row.changes[key]])) }
-        if (partKey(updatedPart) !== partKey(part)) {
+        const updatedPart = { ...part, ...Object.fromEntries((['category', 'description', 'modelNo', 'make', 'shortForm', 'remarks'] as const).filter((key) => row.changes[key] !== undefined).map((key) => [key, row.changes[key]])) }
+        const detailsChanged = partKey(updatedPart) !== partKey(part)
+        const labelsChanged = updatedPart.shortForm !== part.shortForm || updatedPart.remarks !== part.remarks
+        if (detailsChanged) {
           if (catalog.some((item) => item.id !== part.id && item.modelCode === part.modelCode && partKey(item) === partKey(updatedPart))) throw new DomainError('conflict', `${part.partNo}: these details duplicate another STD item.`)
           for (let n = 0; n < lines.length; n++) {
             if (lines[n].catalogId !== part.id || lines[n].archivedAt) continue
@@ -195,6 +201,13 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
           }
           catalog[partIndex] = updatedPart
           reasonRequired = true
+        } else if (labelsChanged) {
+          for (let n = 0; n < lines.length; n++) {
+            if (lines[n].catalogId !== part.id || lines[n].archivedAt) continue
+            lines[n] = { ...lines[n], revision: lines[n].revision + 1 }
+            touched.add(lines[n].id)
+          }
+          catalog[partIndex] = updatedPart
         }
         let line = lines[index]
         const qty = row.changes.reqQtyPerMachine ?? line.reqQtyPerMachine
@@ -219,8 +232,10 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       let next: WorkflowState = { ...state, stdCatalog: catalog, stdLines: lines }
       for (const id of touched) {
         const before = beforeLines.get(id)!, after = lines.find((line) => line.id === id)!
-        const label = input.reason || (before.inStock !== after.inStock ? 'Stock corrected' : 'Routed STD part to Purchase')
-        next = await event(client, next, auth, id, label, 'STD sheet', { part: beforeCatalog.get(before.catalogId), line: before }, { part: catalog.find((part) => part.id === after.catalogId), line: after })
+        const oldPart = beforeCatalog.get(before.catalogId), newPart = catalog.find((part) => part.id === after.catalogId)
+        const labelsChanged = oldPart?.shortForm !== newPart?.shortForm || oldPart?.remarks !== newPart?.remarks
+        const label = input.reason || (before.inStock !== after.inStock ? 'Stock corrected' : labelsChanged ? 'STD labels updated' : 'Routed STD part to Purchase')
+        next = await event(client, next, auth, id, label, 'STD sheet', { part: oldPart, line: before }, { part: newPart, line: after })
       }
       return { state: next, result: { updated: touched.size } }
     })

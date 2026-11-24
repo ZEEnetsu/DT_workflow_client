@@ -101,7 +101,7 @@ export interface MachinistRecord { id: string; employeeId: string; name: string;
 /** A stable STD item identity on a model. Stock and procurement never live here. */
 export interface StdCatalogPart {
   id: string; modelCode: string; partNo: string; assemblyName: string; category: string
-  description: string; modelNo: string; make: string
+  description: string; modelNo: string; make: string; shortForm?: string; remarks?: string
 }
 export interface StdQuote { vendorCode: string; price: string; expectedAt: string }
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actorId: string; actor: string }
