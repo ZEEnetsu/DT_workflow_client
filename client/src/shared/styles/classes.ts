@@ -179,6 +179,8 @@ const recipes = {
   'std-pin-part': 'w-[180px] min-w-[180px] max-w-[180px]',
   'std-pin-model': 'sticky left-0 z-[5] w-[180px] min-w-[180px] max-w-[180px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:w-[230px] max-[900px]:min-w-[230px] max-[900px]:max-w-[230px]',
   'std-pin-description': 'sticky left-[180px] z-[5] w-[260px] min-w-[260px] max-w-[260px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:hidden',
+  'std-main-pin-model': 'sticky left-[260px] z-[5] w-[180px] min-w-[180px] max-w-[180px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:left-0 max-[900px]:w-[230px] max-[900px]:min-w-[230px] max-[900px]:max-w-[230px]',
+  'std-main-pin-description': 'sticky left-0 z-[5] w-[260px] min-w-[260px] max-w-[260px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:hidden',
   'part-row': 'group/part',
   'selected-row': '[&_td]:!bg-surface-selected',
   'number-col': 'text-right',
