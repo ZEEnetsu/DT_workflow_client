@@ -30,17 +30,17 @@ afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals() })
 it('orders the Electrical identity and quantity columns, then saves a double-click Purchase assignment', async () => {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   await act(async () => { await Promise.resolve() })
-  expect([...document.querySelectorAll('thead th')].slice(0, 9).map((item) => item.textContent)).toEqual(['Part no.', 'Description', 'Model no.', 'REQ QTY/MC', 'Make', 'Assembly name', 'Category', 'Purchase Person', 'IN STOCK'])
+  expect([...document.querySelectorAll('thead th')].slice(0, 10).map((item) => item.textContent)).toEqual(['Part no.', 'Description', 'Model no.', 'REQ QTY/MC', 'Make', 'IN STOCK', 'ORDER QTY', 'Assembly name', 'Category', 'Purchase Person'])
   const cells = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')
   expect(cells[0].textContent).toBe('5069-001-001')
   expect(cells[1].querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('Relay')
   expect(cells[2].querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('R1')
-  expect([cells[3].textContent, cells[4].textContent, cells[5].textContent]).toEqual(['3', 'Maker', 'Electrical'])
-  expect(cells[6].querySelector('.bg-accent-soft')?.textContent).toBe('ELEC')
+  expect([cells[3].textContent, cells[4].textContent, cells[5].textContent, cells[6].textContent, cells[7].textContent]).toEqual(['3', 'Maker', '1', '5', 'Electrical'])
+  expect(cells[8].querySelector('.bg-accent-soft')?.textContent).toBe('ELEC')
   expect(cells[1].className).toContain('left-0')
   expect(cells[2].className).toContain('left-[260px]')
   expect(cells[2].className).toContain('max-[900px]:left-0')
-  const cell = cells[7]
+  const cell = cells[9]
   await act(async () => cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
   const option = [...document.querySelectorAll('[role="option"]')].find((item) => item.textContent?.includes('Buyer One'))!
   await act(async () => option.dispatchEvent(new MouseEvent('click', { bubbles: true })))
@@ -54,7 +54,7 @@ it('orders the Electrical identity and quantity columns, then saves a double-cli
 it('explains why Purchase assignment is unavailable before quantity approval', async () => {
   const unapproved: StdView = { ...data, lines: [{ ...data.lines[0], approvedAt: undefined, approvedBy: undefined }] }
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={unapproved} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
-  const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[7]
+  const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[9]
   expect(cell.title).toContain('Approve the calculated order quantity')
   await act(async () => cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
   expect(document.querySelector('[role="option"]')).toBeNull()
@@ -63,7 +63,7 @@ it('explains why Purchase assignment is unavailable before quantity approval', a
 it('explains when no active Purchase account can be selected', async () => {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   expect(document.querySelector('[role="status"]')?.textContent).toContain('No active Purchase account')
-  const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[7]
+  const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[9]
   expect(cell.title).toContain('No active Purchase account')
   await act(async () => cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
   expect(document.querySelector('[role="option"]')).toBeNull()
@@ -83,7 +83,7 @@ it('blocks and dims edit and delete after a purchase order is sent', async () =>
 
 it('saves a stock-only sheet correction without requiring a reason', async () => {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
-  const stock = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[8]
+  const stock = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[5]
   await act(async () => stock.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
   const input = stock.querySelector<HTMLInputElement>('input')!
   await act(async () => {
@@ -101,7 +101,7 @@ it('saves a stock-only sheet correction without requiring a reason', async () =>
 it('uses a distinct theme chip for each STD category', async () => {
   const lines = (['ELEC', 'PNEU', 'MECH'] as const).map((category, index) => ({ ...data.lines[0], id: `line-${index}`, part: { ...data.lines[0].part, id: `catalog-${index}`, partNo: `5069-001-00${index + 1}`, category } }))
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
-  const chips = [...document.querySelectorAll('tbody td:nth-child(7) .inline-flex')]
+  const chips = [...document.querySelectorAll('tbody td:nth-child(9) .inline-flex')]
   expect(chips.map((chip) => [chip.textContent, chip.className])).toEqual([
     ['ELEC', expect.stringContaining('bg-accent-soft')],
     ['PNEU', expect.stringContaining('bg-purple-soft')],
@@ -134,7 +134,7 @@ it('filters unreceived and partially received parts without hiding Pending order
 it('leaves middle-click auto-scroll available and Escape clears cell selection without losing drafts', async () => {
   const lines = [data.lines[0], { ...data.lines[0], id: 'line-2', part: { ...data.lines[0].part, id: 'catalog-2', partNo: '5069-001-002' } }]
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
-  const cells = [...document.querySelectorAll('tbody tr')].filter((row) => row.querySelectorAll('td').length > 1).map((row) => row.querySelectorAll('td')[8])
+  const cells = [...document.querySelectorAll('tbody tr')].filter((row) => row.querySelectorAll('td').length > 1).map((row) => row.querySelectorAll('td')[5])
   const middle = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 1 })
   await act(async () => cells[0].dispatchEvent(middle))
   expect(middle.defaultPrevented).toBe(false)
