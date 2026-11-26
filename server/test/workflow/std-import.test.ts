@@ -25,6 +25,48 @@ const approvedWorkbook = (rows: unknown[][]) => {
 }
 
 describe('STD BOP import', () => {
+  it('imports the STD parts list layout when its BOP list tab is empty, keeping assigned numbers and approvers', () => {
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+      ['PART NO', 'LABEL NO', 'DESCRIPTION', 'MODEL NO', 'REQ QTY', 'MAKE ', 'INSTOCK QTY', 'ORDER QTY', 'Assembly name', 'Category', 'APPROVED BY', 'REMARKS'],
+      ['5070-901-001', 'PLC-01', 'PLC', 'FX5U', 1, 'Mitsubishi', 5, '', 'PANEL', 'ELEC', 'DSN', ''],
+      ['5070-902-001', 'DCV-1', 'Valve', '4WE10', 2, '', 0, '', 'POWER PACK', 'MECH', '', ''],
+    ]), 'HYD PRESS 30T STD PART LIST')
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([]), 'BOP list')
+    const parsed = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'parts.xlsx')
+    expect(parsed.issues).toEqual([])
+    expect(parsed.rows.map((item) => [item.partNo, item.shortForm, item.approvedBy])).toEqual([['5070-901-001', 'PLC-01', 'DSN'], ['5070-902-001', 'DCV-1', undefined]])
+    const initial = { ...emptyState(), machines: [{ code: '5070', modelCode: '5070', orderNo: 1, name: 'Hydraulic press', status: 'Active' as const, serials: [1] }] }
+    const prepared = prepareStdImport(initial, '5070', parsed.rows)
+    expect(prepared.issues).toEqual([])
+    expect(prepared.rows.map((item) => item.partNo)).toEqual(['5070-901-001', '5070-902-001'])
+    const saved = commitStdImport(initial, '5070', prepared.rows)
+    expect(saved.stdLines?.map((line) => line.approvedBy)).toEqual(['DSN', undefined])
+    expect(saved.stdCatalog?.find((part) => part.partNo === '5070-902-001')?.make).toBe('')
+    const reimport = prepareStdImport(saved, '5070', parsed.rows)
+    expect(reimport.issues).toEqual([])
+    expect(reimport.rows.map((item) => item.action)).toEqual(['update', 'update'])
+    const wrongModel = prepareStdImport(initial, '5070', [{ ...parsed.rows[0], partNo: '5071-901-001' }])
+    expect(wrongModel.issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 2, column: 'PART NO' })]))
+    const reusedAssembly = prepareStdImport(initial, '5070', [parsed.rows[0], { ...parsed.rows[1], partNo: '5070-901-002' }])
+    expect(reusedAssembly.issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 3, column: 'PART NO', message: 'This assembly number belongs to another assembly.' })]))
+  })
+
+  it('finds a BOP LIST by its headers when the worksheet tab was renamed', () => {
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Other data']]), 'BOUGHT OUT LIST')
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[...STD_HEADERS], ['Cabinet', '', 'ELEC', '', 'L-17', 'Relay', 'R1', 'Maker', 3, 1]]), 'Sheet1')
+    const parsed = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'renamed.xlsx')
+    expect(parsed.issues).toEqual([])
+    expect(parsed.rows[0]).toMatchObject({ shortForm: 'L-17', description: 'Relay' })
+  })
+
+  it('explains when an STD sheet report is uploaded instead of a BOP LIST', () => {
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Part no.', 'Model no.', 'Description', 'Assembly name', 'APPROVED BY']]), 'STD parts 5070')
+    expect(() => parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'report.xlsx')).toThrow(/STD parts 5070.*Numbered list/)
+  })
+
   it('reads only BOP inputs and reports incomplete item rows', () => {
     const parsed = parseStdWorkbook(workbook([
       ['Cabinet', '', 'ELEC', '', 'RLY', 'Relay', 'R1', 'Maker', 3, 1, 999, 'ignored', 'ignored', 'ignored', 'ignored'],
@@ -92,6 +134,44 @@ describe('STD BOP import', () => {
     const changed = commitStdImport(same, '5069', prepareStdImport(same, '5069', [row('Alpha', 'Relay', 6, prepared.rows[0].partNo)]).rows)
     expect(changed.stdLines![0].orderQty).toBe(0)
     expect(changed.stdLines![0].approvedBy).toBeUndefined()
+  })
+
+  it('accepts blank Make on new BOP rows and keeps saved Make on numbered and unnumbered reimports', () => {
+    const blank = parseStdWorkbook(workbook([['Cabinet', '', 'ELEC', '', 'L1', 'Relay', 'R1', '', 3, 1]]), 'bop.xlsx')
+    expect(blank.issues).toEqual([])
+    expect(commitStdImport(state(), '5069', prepareStdImport(state(), '5069', blank.rows).rows).stdCatalog![0].make).toBe('')
+
+    const initial = state()
+    const first = prepareStdImport(initial, '5069', [{ ...row('Cabinet', 'Relay', 1), approvedBy: 'Head' }])
+    const saved = commitStdImport(initial, '5069', first.rows, '2026-11-26T09:00:00Z')
+    saved.stdLines![0] = { ...saved.stdLines![0], poSentAt: '2026-11-26T10:00:00Z' }
+    const upload = { ...row('Cabinet', 'Relay', 1, first.rows[0].partNo), make: '' }
+    const numbered = prepareStdImport(saved, '5069', [upload])
+    expect(numbered.issues).toEqual([])
+    expect(numbered.rows[0]).toMatchObject({ make: 'Maker', approvalPreview: 'Head', action: 'update' })
+    const kept = commitStdImport(saved, '5069', numbered.rows)
+    expect(kept.stdCatalog![0].make).toBe('Maker')
+    expect(kept.stdLines![0]).toMatchObject({ approvedBy: 'Head', approvedAt: '2026-11-26T09:00:00Z' })
+    const unnumbered = prepareStdImport(saved, '5069', [{ ...upload, partNo: '' }])
+    expect(unnumbered.issues).toEqual([])
+    expect(unnumbered.rows[0]).toMatchObject({ catalogId: first.rows[0].catalogId, make: 'Maker', action: 'update' })
+  })
+
+  it('flags ambiguous blank Make and keeps approval resets for an explicit Make change', () => {
+    const initial = state()
+    const first = prepareStdImport(initial, '5069', [
+      { ...row('Cabinet', 'Relay', 1), make: 'Maker A' },
+      { ...row('Cabinet', 'Relay', 1), row: 3, make: 'Maker B' },
+    ])
+    const saved = commitStdImport(initial, '5069', first.rows)
+    const ambiguous = prepareStdImport(saved, '5069', [{ ...row('Cabinet', 'Relay', 1), make: '' }])
+    expect(ambiguous.rows).toEqual([])
+    expect(ambiguous.issues).toEqual(expect.arrayContaining([expect.objectContaining({ column: 'MAKE', message: expect.stringContaining('Several saved parts match') })]))
+
+    saved.stdLines![0] = { ...saved.stdLines![0], approvedBy: 'Head', approvedAt: '2026-11-26T09:00:00Z' }
+    const changed = prepareStdImport(saved, '5069', [{ ...row('Cabinet', 'Relay', 1, first.rows[0].partNo), make: 'Different' }])
+    expect(changed.rows[0].approvalPreview).toBeUndefined()
+    expect(commitStdImport(saved, '5069', changed.rows).stdLines![0].approvedAt).toBeUndefined()
   })
 
   it('imports named approvals per row and leaves blank rows waiting for Electrical Head', () => {

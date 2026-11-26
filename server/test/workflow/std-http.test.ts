@@ -32,6 +32,17 @@ async function setup(start = initial(), senders?: { ppc: FakeMailer; purchase: F
 }
 
 describe('STD role and purchasing HTTP flow', () => {
+  it('keeps manual Make required while a blank imported Make can be approved and routed', async () => {
+    const start = initial()
+    start.stdCatalog![0] = { ...start.stdCatalog![0], make: '' }
+    const { app, action, electrical, purchase, buyer1 } = await setup(start)
+    expect((await action('POST', 'orders/5069/lines', electrical, { assemblyName: 'Electrical', category: 'ELEC', description: 'Fuse', modelNo: 'F1', make: '', reqQtyPerMachine: 2, inStock: 0 })).statusCode).toBe(400)
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 1, changes: { make: '' } }], reason: 'Check Make' })).statusCode).toBe(400)
+    expect((await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })).statusCode).toBe(200)
+    expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 2, purchaseUserId: buyer1.id })).statusCode).toBe(200)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).json().lines[0].part.make).toBe('')
+  })
+
   it('uses the shared Purchase sender for STD orders and cancellations', async () => {
     const senders = { ppc: new FakeMailer(), purchase: new FakeMailer() }
     const { app, action, electrical, purchase, buyer1, database } = await setup(initial(), senders)
