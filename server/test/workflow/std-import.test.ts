@@ -75,9 +75,38 @@ describe('STD BOP import', () => {
     expect(parsed.rows[0]).toMatchObject({ partNo: '', shortForm: 'RLY', remarks: '', description: 'Relay', reqQtyPerMachine: 3, inStock: 1 })
     expect(parsed.issues).toEqual(expect.arrayContaining([
       expect.objectContaining({ row: 3, column: 'MODEL NO.' }),
-      expect.objectContaining({ row: 3, column: 'IN STOCK' }),
     ]))
+    expect(parsed.rows[1].inStock).toBe(0)
     expect(parsed.issues.some((issue) => issue.row === 2)).toBe(false)
+  })
+
+  it('accepts blank stock and Description and zero required quantity in either layout', () => {
+    const bop = parseStdWorkbook(workbook([['Cabinet', '', 'ELEC', '', 'L1', '', 'R1', '', 0, '']]), 'bop.xlsx')
+    expect(bop.issues).toEqual([])
+    expect(bop.rows[0]).toMatchObject({ description: '', reqQtyPerMachine: 0, inStock: 0 })
+    expect(prepareStdImport(state(), '5069', bop.rows).rows[0].orderQty).toBe(0)
+
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+      ['PART NO', 'LABEL NO', 'DESCRIPTION', 'MODEL NO', 'REQ QTY', 'MAKE', 'INSTOCK QTY', 'ORDER QTY', 'ASSEMBLY NAME', 'CATEGORY', 'APPROVED BY', 'REMARKS'],
+      ['5070-901-001', 'L1', '', 'R1', 0, '', '', '', 'Cabinet', 'ELEC', '', ''],
+    ]), 'STD PARTS')
+    const list = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'parts.xlsx')
+    expect(list.issues).toEqual([])
+    expect(list.rows[0]).toMatchObject({ description: '', reqQtyPerMachine: 0, inStock: 0 })
+  })
+
+  it('requires a filled required quantity and rejects negative or fractional quantities', () => {
+    const parsed = parseStdWorkbook(workbook([
+      ['Cabinet', '', 'ELEC', '', 'L1', '', 'R1', '', '', 0],
+      ['Cabinet', '', 'ELEC', '', 'L2', '', 'R2', '', -1, 0],
+      ['Cabinet', '', 'ELEC', '', 'L3', '', 'R3', '', 1.5, 0],
+      ['Cabinet', '', 'ELEC', '', 'L4', '', 'R4', '', 1, -1],
+      ['Cabinet', '', 'ELEC', '', 'L5', '', 'R5', '', 1, 0.5],
+    ]), 'bop.xlsx')
+    expect(parsed.issues.map((issue) => [issue.row, issue.column])).toEqual([
+      [2, 'REQ QTY/MC'], [3, 'REQ QTY/MC'], [4, 'REQ QTY/MC'], [5, 'IN STOCK'], [6, 'IN STOCK'],
+    ])
   })
 
   it('uses Label No. in new workbooks, accepts old Short Form headers, and clears labels on reimport', () => {
@@ -155,6 +184,28 @@ describe('STD BOP import', () => {
     const unnumbered = prepareStdImport(saved, '5069', [{ ...upload, partNo: '' }])
     expect(unnumbered.issues).toEqual([])
     expect(unnumbered.rows[0]).toMatchObject({ catalogId: first.rows[0].catalogId, make: 'Maker', action: 'update' })
+  })
+
+  it('keeps a saved Description on blank numbered and unique unnumbered reimports', () => {
+    const initial = state()
+    const first = prepareStdImport(initial, '5069', [{ ...row('Cabinet', 'Relay', 1), approvedBy: 'Head' }])
+    const saved = commitStdImport(initial, '5069', first.rows, '2026-11-26T09:00:00Z')
+    saved.stdLines![0] = { ...saved.stdLines![0], poSentAt: '2026-11-26T10:00:00Z' }
+    for (const partNo of [first.rows[0].partNo, '']) {
+      const prepared = prepareStdImport(saved, '5069', [{ ...row('Cabinet', '', 1, partNo), make: '' }])
+      expect(prepared.issues).toEqual([])
+      expect(prepared.rows[0]).toMatchObject({ action: 'update', description: 'Relay', approvalPreview: 'Head' })
+      expect(commitStdImport(saved, '5069', prepared.rows).stdCatalog![0].description).toBe('Relay')
+    }
+  })
+
+  it('reports ambiguous blank Description matches instead of merging saved parts', () => {
+    const initial = state()
+    const first = prepareStdImport(initial, '5069', [row('Cabinet', 'Relay'), { ...row('Cabinet', 'Switch'), row: 3 }])
+    const saved = commitStdImport(initial, '5069', first.rows)
+    const prepared = prepareStdImport(saved, '5069', [row('Cabinet', '')])
+    expect(prepared.rows).toEqual([])
+    expect(prepared.issues).toEqual(expect.arrayContaining([expect.objectContaining({ column: 'DESCRIPTION', message: expect.stringContaining('Several saved parts match') })]))
   })
 
   it('flags ambiguous blank Make and keeps approval resets for an explicit Make change', () => {

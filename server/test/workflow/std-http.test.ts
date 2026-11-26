@@ -32,6 +32,19 @@ async function setup(start = initial(), senders?: { ppc: FakeMailer; purchase: F
 }
 
 describe('STD role and purchasing HTTP flow', () => {
+  it('allows a blank Description and zero required quantity but does not route a zero-order part', async () => {
+    const { action, electrical, buyer1, database } = await setup()
+    const added = await action('POST', 'orders/5069/lines', electrical, { assemblyName: 'Electrical', category: 'ELEC', description: '', modelNo: 'Z0', make: 'Maker', reqQtyPerMachine: 0, inStock: 0 })
+    expect(added.statusCode, added.body).toBe(200)
+    expect(added.json().part.description).toBe('')
+    expect(added.json().line.orderQty).toBe(0)
+    const line = added.json().line
+    expect((await action('POST', `lines/${line.id}/approve`, electrical, { revision: line.revision })).statusCode).toBe(200)
+    expect((await action('POST', `lines/${line.id}/assign`, electrical, { revision: line.revision + 1, purchaseUserId: buyer1.id })).statusCode).toBe(400)
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: line.id, revision: line.revision + 1, changes: { purchaseUserId: buyer1.id } }] })).statusCode).toBe(400)
+    expect(database.getState().stdLines?.find((item) => item.id === line.id)?.assigneeId).toBeUndefined()
+  })
+
   it('keeps manual Make required while a blank imported Make can be approved and routed', async () => {
     const start = initial()
     start.stdCatalog![0] = { ...start.stdCatalog![0], make: '' }
@@ -45,7 +58,9 @@ describe('STD role and purchasing HTTP flow', () => {
 
   it('uses the shared Purchase sender for STD orders and cancellations', async () => {
     const senders = { ppc: new FakeMailer(), purchase: new FakeMailer() }
-    const { app, action, electrical, purchase, buyer1, database } = await setup(initial(), senders)
+    const start = initial()
+    start.stdCatalog![0] = { ...start.stdCatalog![0], description: '' }
+    const { app, action, electrical, purchase, buyer1, database } = await setup(start, senders)
     const director = await signIn(app, 'director')
     expect((await app.inject({ url: '/api/std/mail/status', headers: purchase })).json()).toMatchObject({ mode: 'google', account: 'purchase@example.test' })
     expect((await app.inject({ url: '/api/std/mail/status', headers: director })).statusCode).toBe(200)
@@ -55,6 +70,8 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 4 })).json().status).toBe('sent')
     expect((await action('POST', 'lines/line-1/cancel', director, { revision: 5, reason: 'No longer needed' })).json().status).toBe('sent')
     expect(senders.purchase.sent).toHaveLength(2)
+    expect(senders.purchase.sent[0].subject).toContain('R1')
+    expect(senders.purchase.sent[1].html).toContain('R1')
     expect(senders.ppc.sent).toHaveLength(0)
     expect(database.getState().stdDispatches?.map((dispatch) => dispatch.senderMailbox)).toEqual(['purchase@example.test', 'purchase@example.test'])
   })
@@ -167,11 +184,10 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).json().lines[0].receivedQty).toBe(5)
   })
 
-  it('blocks zero shortage sourcing and supports RFQ before choosing a quotation', async () => {
+  it('blocks zero shortage routing and supports RFQ before choosing a quotation', async () => {
     const { action, electrical, purchase, buyer1, mailer, database } = await setup()
     expect((await action('POST', 'lines/line-2/approve', electrical, { revision: 1 })).statusCode).toBe(200)
-    expect((await action('POST', 'lines/line-2/assign', electrical, { revision: 2, purchaseUserId: buyer1.id })).statusCode).toBe(200)
-    expect((await action('PUT', 'lines/line-2/sourcing', purchase, { revision: 3, sourcing: 'Direct', chosenVendorCode: 'VEN-001', rfqVendorCodes: [], quotes: [] })).statusCode).toBe(409)
+    expect((await action('POST', 'lines/line-2/assign', electrical, { revision: 2, purchaseUserId: buyer1.id })).statusCode).toBe(400)
     expect((await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })).statusCode).toBe(200)
     expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 2, purchaseUserId: buyer1.id })).statusCode).toBe(200)
     expect((await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: '' }] })).statusCode).toBe(200)

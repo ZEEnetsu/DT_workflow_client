@@ -27,6 +27,39 @@ beforeEach(() => {
 })
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals() })
 
+const enter = async (input: HTMLInputElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+it('adds a part with blank Description and zero required quantity', async () => {
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Add part')!.click())
+  const field = (name: string) => [...document.querySelectorAll<HTMLLabelElement>('dialog label')].find((label) => label.textContent?.includes(name))!.querySelector('input')!
+  expect([...document.querySelectorAll<HTMLLabelElement>('dialog label')].find((label) => label.textContent?.includes('Description'))?.textContent).toContain('Optional')
+  await enter(field('Assembly name'), 'Electrical')
+  await enter(field('Model no.'), 'Z0')
+  await enter(field('Make'), 'Maker')
+  await enter(field('REQ QTY/MC'), '0')
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((button) => button.textContent === 'Add part')!.click())
+  const saved = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/orders/5069/lines'))!
+  expect(JSON.parse(saved[1].body)).toMatchObject({ description: '', reqQtyPerMachine: 0 })
+})
+
+it('edits Description to blank and required quantity to zero with a reason', async () => {
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Edit 5069-001-001"]')!.click())
+  const field = (name: string) => [...document.querySelectorAll<HTMLLabelElement>('dialog label')].find((label) => label.textContent?.includes(name))!.querySelector('input')!
+  await enter(field('Description'), '')
+  await enter(field('REQ QTY/MC'), '0')
+  await enter(field('Reason for correction'), 'Verified list')
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((button) => button.textContent === 'Save part')!.click())
+  const saved = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/lines/batch'))!
+  expect(JSON.parse(saved[1].body)).toMatchObject({ reason: 'Verified list', rows: [{ changes: { description: '', reqQtyPerMachine: 0 } }] })
+})
+
 it('orders the Electrical identity and quantity columns, then saves a double-click Purchase assignment', async () => {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   await act(async () => { await Promise.resolve() })

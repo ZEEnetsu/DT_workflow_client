@@ -16,6 +16,8 @@ export interface StdImportRow {
 export interface PreparedStdRow extends StdImportRow { catalogId: string; lineId: string; orderQty: number; action: 'add' | 'update'; approvalPreview?: string }
 const keyWithoutMake = (part: Pick<StdImportRow, 'assemblyName' | 'category' | 'description' | 'modelNo'>) =>
   [part.assemblyName, part.category, part.description, part.modelNo].map((value) => cleanLine(value).toLocaleUpperCase('en')).join('\u0000')
+const keyWithoutDescriptionAndMake = (part: Pick<StdImportRow, 'assemblyName' | 'category' | 'modelNo'>) =>
+  [part.assemblyName, part.category, part.modelNo].map((value) => cleanLine(value).toLocaleUpperCase('en')).join('\u0000')
 const key = (part: Pick<StdImportRow, 'assemblyName' | 'category' | 'description' | 'modelNo' | 'make'>) =>
   `${keyWithoutMake(part)}\u0000${cleanLine(part.make).toLocaleUpperCase('en')}`
 const catalogKey = (part: StdCatalogPart) => key(part)
@@ -69,17 +71,16 @@ export function parseStdWorkbook(buffer: Buffer, filename: string): { rows: StdI
     const cells = grid[index] ?? []
     const [assembly, remarks, category, number, shortForm, description, modelNo, make, required, stock] = columns.map((column) => cells[column])
     // A section heading has no actual item attributes. An incomplete item is reviewed, never silently dropped.
-    const item = text(assembly) && text(description) || text(number) || text(remarks) || text(shortForm) || text(category) || text(make) || Number.isInteger(count(required)) || Number.isInteger(count(stock)) || columns.some((column) => !!sheet[`${XLSX.utils.encode_col(column)}${index + 1}`]?.f)
+    const item = text(assembly) && text(description) || text(number) || text(remarks) || text(shortForm) || text(category) || text(modelNo) || text(make) || Number.isInteger(count(required)) || Number.isInteger(count(stock)) || columns.some((column) => !!sheet[`${XLSX.utils.encode_col(column)}${index + 1}`]?.f)
     if (!item) continue
     const row = index + 1
     const add = (column: number, message: string) => issues.push({ row, column: partsList ? text(header[columns[column]]) : STD_HEADERS[column], message })
     for (let column = 0; column < STD_HEADERS.length; column++) if (sheet[`${XLSX.utils.encode_col(columns[column])}${row}`]?.f) add(column, 'Enter a fixed input value, not a formula.')
     if (!text(assembly)) add(0, 'Assembly name is required.')
     if (!['MECH', 'ELEC', 'PNEU'].includes(text(category).toUpperCase())) add(2, 'Choose MECH, ELEC or PNEU.')
-    if (!text(description)) add(5, 'Description is required.')
     if (!text(modelNo)) add(6, 'Model number is required.')
-    const reqQtyPerMachine = count(required), inStock = count(stock)
-    if (!Number.isSafeInteger(reqQtyPerMachine) || reqQtyPerMachine < 1 || reqQtyPerMachine > 1_000_000) add(8, 'Required quantity per machine must be a positive whole number.')
+    const reqQtyPerMachine = count(required), inStock = text(stock) ? count(stock) : 0
+    if (!Number.isSafeInteger(reqQtyPerMachine) || reqQtyPerMachine < 0 || reqQtyPerMachine > 1_000_000) add(8, 'Required quantity per machine must be a nonnegative whole number.')
     if (!Number.isSafeInteger(inStock) || inStock < 0 || inStock > 100_000_000) add(9, 'In stock must be a nonnegative whole number.')
     const approvalCell = approvalColumn === undefined ? '' : cells[approvalColumn]
     const approvedBy = text(approvalCell)
@@ -134,15 +135,19 @@ export function prepareStdImport(state: WorkflowState, orderCode: string, input:
   const usedNumbers = new Set<string>()
   for (const item of sorted) {
     if (invalidNumbers.has(item)) continue
-    const withoutMake = !item.make ? catalog.filter((part) => part.modelCode === modelCode && keyWithoutMake(part) === keyWithoutMake(item)) : []
+    const withoutMake = item.description && !item.make ? catalog.filter((part) => part.modelCode === modelCode && keyWithoutMake(part) === keyWithoutMake(item)) : []
+    const withoutDescription = !item.description ? catalog.filter((part) => part.modelCode === modelCode && keyWithoutDescriptionAndMake(part) === keyWithoutDescriptionAndMake(item) && (!item.make || cleanLine(part.make).toLocaleUpperCase('en') === cleanLine(item.make).toLocaleUpperCase('en'))) : []
     if (!item.partNo && withoutMake.length > 1) { issues.push({ row: item.row, column: 'MAKE', message: 'Several saved parts match without Make. Enter the existing part number or fill Make.' }); continue }
-    const match = item.partNo ? catalog.find((part) => part.modelCode === modelCode && part.partNo === item.partNo) : item.make ? catalog.find((part) => part.modelCode === modelCode && catalogKey(part) === key(item)) : withoutMake[0]
+    if (!item.partNo && withoutDescription.length > 1) { issues.push({ row: item.row, column: 'DESCRIPTION', message: 'Several saved parts match without Description. Enter the existing part number or fill Description.' }); continue }
+    const match = item.partNo ? catalog.find((part) => part.modelCode === modelCode && part.partNo === item.partNo) : item.description ? item.make ? catalog.find((part) => part.modelCode === modelCode && catalogKey(part) === key(item)) : withoutMake[0] : withoutDescription[0]
     if (item.partNo && !match && !item.preassignedPartNo) { issues.push({ row: item.row, column: 'PART NO.', message: 'Unknown STD part number; leave it blank for a new item.' }); continue }
     if (item.partNo && !match && !item.make && withoutMake.length > 1) { issues.push({ row: item.row, column: 'MAKE', message: 'Several saved parts match without Make. Use an existing part number or fill Make.' }); continue }
-    const sameItem = item.partNo && !match && item.preassignedPartNo ? item.make ? catalog.find((part) => part.modelCode === modelCode && catalogKey(part) === key(item)) : withoutMake[0] : undefined
+    if (item.partNo && !match && withoutDescription.length > 1) { issues.push({ row: item.row, column: 'DESCRIPTION', message: 'Several saved parts match without Description. Use an existing part number or fill Description.' }); continue }
+    const sameItem = item.partNo && !match && item.preassignedPartNo ? item.description ? item.make ? catalog.find((part) => part.modelCode === modelCode && catalogKey(part) === key(item)) : withoutMake[0] : withoutDescription[0] : undefined
     if (sameItem) { issues.push({ row: item.row, column: 'PART NO', message: `This STD part already exists as ${sameItem.partNo}.` }); continue }
     if (match && match.assemblyName.toUpperCase() !== item.assemblyName.toUpperCase()) { issues.push({ row: item.row, column: 'ASSY NAME', message: 'An existing part cannot move to another assembly.' }); continue }
     const make = item.make || match?.make || ''
+    const description = item.description || match?.description || ''
     const assemblyCode = codes.get(item.assemblyName.toUpperCase())!
     let partNo = match?.partNo ?? (item.preassignedPartNo ? item.partNo : undefined)
     if (!partNo) {
@@ -156,16 +161,16 @@ export function prepareStdImport(state: WorkflowState, orderCode: string, input:
     const existing = match && lines.find((line) => line.orderCode === orderCode && line.catalogId === match.id)
     const orderQty = Math.max(item.reqQtyPerMachine * (order.serials?.length ?? 1) - item.inStock, 0)
     if (existing?.poSentAt && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock)) { issues.push({ row: item.row, column: 'IN STOCK', message: 'This part has a sent PO. Cancel it before changing quantity or stock.' }); continue }
-    if (existing?.poSentAt && (match?.description !== item.description || match?.category !== item.category || match?.modelNo !== item.modelNo || match?.make !== make)) { issues.push({ row: item.row, column: 'DESCRIPTION', message: 'This part has a sent PO. Cancel it before changing its details.' }); continue }
-    if (match && (match.description !== item.description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== make) && lines.some((line) => line.catalogId === match.id && line.poSentAt)) {
+    if (existing?.poSentAt && (match?.description !== description || match?.category !== item.category || match?.modelNo !== item.modelNo || match?.make !== make)) { issues.push({ row: item.row, column: 'DESCRIPTION', message: 'This part has a sent PO. Cancel it before changing its details.' }); continue }
+    if (match && (match.description !== description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== make) && lines.some((line) => line.catalogId === match.id && line.poSentAt)) {
       issues.push({ row: item.row, column: 'DESCRIPTION', message: 'Another order has a sent PO for this part. Cancel it before changing shared details.' }); continue
     }
     if (existing && (state.stdDispatches ?? []).some((dispatch) => dispatchHasLine(dispatch, existing.id) && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) { issues.push({ row: item.row, column: 'PART NO.', message: 'A vendor email is pending. Reconcile it before importing this row.' }); continue }
-    const detailsChanged = !!match && (match.description !== item.description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== make)
+    const detailsChanged = !!match && (match.description !== description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== make)
     const approvalPreview = existing && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock || detailsChanged)
       ? undefined : existing?.poSentAt ? existing.approvedBy : item.approvedBy ?? existing?.approvedBy
-    prepared.push({ ...item, make, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add', approvalPreview })
-    if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description: item.description, modelNo: item.modelNo, make, shortForm: item.shortForm, remarks: item.remarks })
+    prepared.push({ ...item, description, make, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add', approvalPreview })
+    if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description, modelNo: item.modelNo, make, shortForm: item.shortForm, remarks: item.remarks })
   }
   return { rows: prepared.sort((a, b) => a.row - b.row), issues }
 }

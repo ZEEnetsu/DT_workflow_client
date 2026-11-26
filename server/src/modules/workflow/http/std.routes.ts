@@ -29,12 +29,12 @@ const expectedAction = z.object({ revision, revisedExpectedAt: z.string(), reaso
 const receiptAction = z.object({ revision, quantity: z.number().int().positive(), receivedAt: z.string(), reason: z.string().trim().max(1000).default('') }).strict()
 const partFields = {
   category: z.enum(['MECH', 'ELEC', 'PNEU']),
-  description: z.string().trim().min(1).max(500),
+  description: z.string().trim().max(500),
   modelNo: z.string().trim().min(1).max(250),
   make: z.string().trim().min(1).max(250),
   shortForm: z.string().default(''),
   remarks: z.string().default(''),
-  reqQtyPerMachine: z.number().int().min(1).max(1_000_000),
+  reqQtyPerMachine: z.number().int().min(0).max(1_000_000),
   inStock: z.number().int().min(0).max(100_000_000),
 }
 const addPartAction = z.object({ assemblyName: z.string().trim().min(1).max(250), ...partFields }).strict()
@@ -221,6 +221,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
         if (row.changes.purchaseUserId && row.changes.purchaseUserId !== line.assigneeId) {
           const person = people.get(row.changes.purchaseUserId)
           if (!person) throw new DomainError('invalid', `${part.partNo}: choose an active Purchase account.`)
+          if (line.orderQty === 0) throw new DomainError('invalid', `${part.partNo}: no quantity needs purchasing.`)
           if (!line.approvedAt && !line.poSentAt) throw new DomainError('invalid', `${part.partNo}: approve its calculated quantity before routing.`)
           line = { ...line, assigneeId: person.id, assigneeName: person.displayName, revision: line.revision + 1 }
           touched.add(line.id)
@@ -333,6 +334,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
       if (line.assigneeId === account.id) throw new DomainError('conflict', 'This Purchase account is already responsible for the part.')
+      if (line.orderQty === 0) throw new DomainError('invalid', 'No quantity needs purchasing.')
       if (!line.approvedAt && !line.poSentAt) throw new DomainError('invalid', 'Approve the order quantity before assigning Purchase.')
       if (line.poSentAt && users.some((user) => user.id === line.assigneeId && user.status === 'active')) throw new DomainError('conflict', 'A sent PO may be reassigned only if its Purchase account is disabled.')
       const next = { ...line, revision: line.revision + 1, assigneeId: account.id, assigneeName: account.displayName }

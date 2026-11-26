@@ -41,9 +41,9 @@ const record = async (client: pg.PoolClient, state: WorkflowState, actor: AuthCo
   return { ...state, audit: [event, ...state.audit] }
 }
 const contentFor = (kind: StdDispatch['kind'], part: StdCatalogPart, line: StdOrderLine, vendorName: string, sender: string, poNumber?: string, reason?: string, remaining = 0) => {
-  if (kind === 'CANCEL') return vendorNoticeEmail({ kind: 'CANCEL', machineCode: line.orderCode, vendorName, lines: [{ partNo: part.partNo, partName: part.description, assemblyName: part.assemblyName, quantity: line.orderQty }], sender: { name: sender, role: 'Director' }, poNumber, note: reason, remaining })
+  if (kind === 'CANCEL') return vendorNoticeEmail({ kind: 'CANCEL', machineCode: line.orderCode, vendorName, lines: [{ partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty }], sender: { name: sender, role: 'Director' }, poNumber, note: reason, remaining })
   const quote = (line.quotes ?? []).find((item) => item.vendorCode === line.chosenVendorCode)
-  return combinedEmail(kind, line.orderCode, vendorName, [{ part: { machineCode: line.orderCode, partNo: part.partNo, partName: part.description, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(kind === 'ORDER' ? { price: quote?.price || undefined, expectedDate: quote?.expectedAt } : {}) }], { name: sender, role: 'Purchase' }, poNumber)
+  return combinedEmail(kind, line.orderCode, vendorName, [{ part: { machineCode: line.orderCode, partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(kind === 'ORDER' ? { price: quote?.price || undefined, expectedDate: quote?.expectedAt } : {}) }], { name: sender, role: 'Purchase' }, poNumber)
 }
 
 export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMailDeps }> = async (app, { pool, deps }) => {
@@ -169,7 +169,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
     for (const { dispatch, entries, vendor } of prepared) {
       let sentAt: string
       try {
-        const lines = entries.map(({ line, part }) => ({ part: { machineCode: orderCode, partNo: part.partNo, partName: part.description, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(input.kind === 'ORDER' ? { price: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.price || undefined, expectedDate: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.expectedAt } : {}) }))
+        const lines = entries.map(({ line, part }) => ({ part: { machineCode: orderCode, partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(input.kind === 'ORDER' ? { price: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.price || undefined, expectedDate: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.expectedAt } : {}) }))
         const content = combinedEmail(input.kind, orderCode, vendor.name, lines, { name: auth.displayName, role: 'Purchase' }, dispatch.poNumber)
         if (deps.redirectTo) content.subject = `[TEST for ${vendor.email}] ${content.subject}`
         await deps.mailer.send({ to: dispatch.to, ...content, images: referencedImages(content.html, [logoImage()]) })
