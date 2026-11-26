@@ -56,6 +56,31 @@ function importPool() {
 }
 
 describe('HTTP workbook preview and commit', () => {
+  it('routes named STD approvals from the workbook and audits a later approver change', async () => {
+    const database = importPool()
+    const { app } = await testApp({ pool: database.pool })
+    const electrical = await signIn(app, 'electrical')
+    const upload = async (name: string) => {
+      const workbook = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+        ['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'SHORT FORM', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK', 'APPROVED BY'],
+        ['Cabinet', '', 'ELEC', database.getState().stdCatalog?.[0]?.partNo ?? '', 'L1', 'Relay', 'R1', 'Maker', 3, 1, name],
+      ]), 'BOP LIST')
+      const form = await multipart({}, [{ field: 'file', name: 'STD-BOP.xlsx', content: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer }])
+      return app.inject({ method: 'POST', url: '/api/std/orders/5069/imports/preview', headers: { ...electrical, ...form.headers }, payload: form.payload })
+    }
+    const first = await upload('Designer One')
+    expect(first.statusCode, first.body).toBe(200)
+    expect(first.json().rows[0].approvalPreview).toBe('Designer One')
+    expect((await app.inject({ method: 'POST', url: `/api/std/imports/${first.json().id}/commit`, headers: electrical })).statusCode).toBe(200)
+    expect(database.getState().stdLines?.[0]).toMatchObject({ approvedBy: 'Designer One', approvalSource: 'workbook' })
+    const second = await upload('Designer Two')
+    expect(second.statusCode, second.body).toBe(200)
+    expect((await app.inject({ method: 'POST', url: `/api/std/imports/${second.json().id}/commit`, headers: electrical })).statusCode).toBe(200)
+    expect(database.getState().stdLines?.[0].approvedBy).toBe('Designer Two')
+    expect(database.eventChanges.some((value) => JSON.parse(String(value))[0]?.field === 'APPROVED BY' && JSON.parse(String(value))[0]?.after === 'Designer Two')).toBe(true)
+    await app.close()
+  })
   it('stores a SolidWorks list (number and name in one cell) as separate part number and name', async () => {
     const database = importPool()
     const { app } = await testApp({ pool: database.pool })

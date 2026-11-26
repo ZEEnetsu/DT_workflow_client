@@ -3,7 +3,7 @@ export interface StdQuote { vendorCode: string; price: string; expectedAt: strin
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actor: string }
 export interface StdLine {
   id: string; catalogId: string; orderCode: string; reqQtyPerMachine: number; inStock: number; orderQty: number; revision: number
-  approvedBy?: string; approvedAt?: string; assigneeId?: string; assigneeName?: string
+  approvedBy?: string; approvedAt?: string; approvalSource?: 'workbook' | 'electrical'; assigneeId?: string; assigneeName?: string
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>; quotes?: StdQuote[]; chosenVendorCode?: string
   poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string; receipts?: StdReceipt[]; receivedQty: number; cancelledAt?: string
   sentUnitPrice?: string
@@ -14,7 +14,7 @@ export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: s
 
 /** Old STD dispatches predate the Purchase mailbox; their uncertain sends belong to PPC. */
 export const stdReviewMailbox = (dispatch: StdView['dispatches'][number]) => dispatch.senderMailbox ?? 'the previous PPC mailbox'
-export interface StdImportPreview { id: string | null; issues: { row: number; column: string; message: string }[]; rows: { row: number; partNo: string; assemblyName: string; shortForm: string; remarks: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update' }[] }
+export interface StdImportPreview { id: string | null; issues: { row: number; column: string; message: string }[]; rows: { row: number; partNo: string; assemblyName: string; shortForm: string; remarks: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update'; approvalPreview?: string }[] }
 
 async function checked(response: Response) {
   const body = await response.json().catch(() => null)

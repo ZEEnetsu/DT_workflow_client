@@ -18,6 +18,11 @@ const workbook = (rows: unknown[][]) => {
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ignore this tab']]), 'BOUGHT OUT LIST')
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer
 }
+const approvedWorkbook = (rows: unknown[][]) => {
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'ORDER QTY', 'APPROVED BY'], ...rows]), 'BOP LIST')
+  return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+}
 
 describe('STD BOP import', () => {
   it('reads only BOP inputs and reports incomplete item rows', () => {
@@ -33,9 +38,14 @@ describe('STD BOP import', () => {
     expect(parsed.issues.some((issue) => issue.row === 2)).toBe(false)
   })
 
-  it('requires both new headers, accepts arbitrary literal labels and clears them on reimport', () => {
+  it('uses Label No. in new workbooks, accepts old Short Form headers, and clears labels on reimport', () => {
     const parsed = parseStdWorkbook(workbook([['Cabinet', 42, 'ELEC', '', '#/1', 'Relay', 'R1', 'Maker', 3, 0]]), 'bop.xlsx')
     expect(parsed.issues).toEqual([])
+    const legacyBook = XLSX.utils.book_new()
+    const legacyHeaders: string[] = [...STD_HEADERS]
+    legacyHeaders[4] = 'SHORT FORM'
+    XLSX.utils.book_append_sheet(legacyBook, XLSX.utils.aoa_to_sheet([legacyHeaders, ['Cabinet', '', 'ELEC', '', 'OLD', 'Relay', 'R1', 'Maker', 3, 0]]), 'BOP LIST')
+    expect(parseStdWorkbook(XLSX.write(legacyBook, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'legacy.xlsx').rows[0].shortForm).toBe('OLD')
     expect(parsed.rows[0]).toMatchObject({ remarks: '42', shortForm: '#/1' })
     const initial = state()
     const first = commitStdImport(initial, '5069', prepareStdImport(initial, '5069', parsed.rows).rows)
@@ -50,7 +60,7 @@ describe('STD BOP import', () => {
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ASSY NAME', 'MECH/ELEC/PNEU', 'PART NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK']]), 'BOP LIST')
     const missing = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'old.xlsx')
     expect(missing.issues.some((issue) => issue.message === 'Expected REMARKS.')).toBe(true)
-    expect(missing.issues.some((issue) => issue.message === 'Expected SHORT FORM.')).toBe(true)
+    expect(missing.issues.some((issue) => issue.message === 'Expected LABEL NO.')).toBe(true)
   })
 
   it('allocates alphabetically, keeps numbers stable, and uses independent stock per order', () => {
@@ -82,6 +92,47 @@ describe('STD BOP import', () => {
     const changed = commitStdImport(same, '5069', prepareStdImport(same, '5069', [row('Alpha', 'Relay', 6, prepared.rows[0].partNo)]).rows)
     expect(changed.stdLines![0].orderQty).toBe(0)
     expect(changed.stdLines![0].approvedBy).toBeUndefined()
+  })
+
+  it('imports named approvals per row and leaves blank rows waiting for Electrical Head', () => {
+    const parsed = parseStdWorkbook(approvedWorkbook([
+      ['Cabinet', '', 'ELEC', '', 'L1', 'Relay', 'R1', 'Maker', 3, 1, '', 'Designer One'],
+      ['Cabinet', '', 'ELEC', '', 'L2', 'Switch', 'S1', 'Maker', 2, 0, '', ''],
+    ]), 'bop.xlsx')
+    expect(parsed.issues).toEqual([])
+    const prepared = prepareStdImport(state(), '5069', parsed.rows)
+    expect(prepared.rows.map((entry) => entry.approvalPreview)).toEqual(['Designer One', undefined])
+    const saved = commitStdImport(state(), '5069', prepared.rows, '2026-11-26T09:00:00Z')
+    expect(saved.stdLines![0]).toMatchObject({ approvedBy: 'Designer One', approvedAt: '2026-11-26T09:00:00Z', approvalSource: 'workbook' })
+    expect(saved.stdLines![1].approvedAt).toBeUndefined()
+  })
+
+  it('preserves blank reimports, replaces changed names, and resets approval on corrected values', () => {
+    const initial = state()
+    const first = prepareStdImport(initial, '5069', [{ ...row('Alpha', 'Relay', 1), approvedBy: 'Designer One' }])
+    const saved = commitStdImport(initial, '5069', first.rows, '2026-11-26T09:00:00Z')
+    const partNo = first.rows[0].partNo
+    const renamed = commitStdImport(saved, '5069', prepareStdImport(saved, '5069', [{ ...row('Alpha', 'Relay', 1, partNo), approvedBy: 'Designer Two' }]).rows, '2026-11-26T10:00:00Z')
+    expect(renamed.stdLines![0]).toMatchObject({ approvedBy: 'Designer Two', approvedAt: '2026-11-26T10:00:00Z', approvalSource: 'workbook' })
+    const blank = commitStdImport(renamed, '5069', prepareStdImport(renamed, '5069', [row('Alpha', 'Relay', 1, partNo)]).rows)
+    expect(blank.stdLines![0]).toMatchObject({ approvedBy: 'Designer Two', approvedAt: '2026-11-26T10:00:00Z' })
+    const corrected = commitStdImport(blank, '5069', prepareStdImport(blank, '5069', [{ ...row('Alpha', 'Relay', 2, partNo), approvedBy: 'Designer Three' }]).rows)
+    expect(corrected.stdLines![0].approvedAt).toBeUndefined()
+    expect(corrected.stdLines![0].approvedBy).toBeUndefined()
+    const revisedPart = commitStdImport(blank, '5069', prepareStdImport(blank, '5069', [{ ...row('Alpha', 'New relay', 1, partNo), approvedBy: 'Designer Three' }]).rows)
+    expect(revisedPart.stdLines![0].approvedAt).toBeUndefined()
+  })
+
+  it('rejects numeric, formula, and duplicate APPROVED BY cells without rejecting legacy BOP headers', () => {
+    const numeric = approvedWorkbook([['Cabinet', '', 'ELEC', '', 'L1', 'Relay', 'R1', 'Maker', 3, 1, '', 42]])
+    expect(parseStdWorkbook(numeric, 'bop.xlsx').issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 2, column: 'APPROVED BY' })]))
+    const book = XLSX.utils.book_new()
+    const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'APPROVED BY', 'Approved by'], ['Cabinet', '', 'ELEC', '', '', 'Relay', 'R1', 'Maker', 3, 1, 'Name']])
+    XLSX.utils.book_append_sheet(book, sheet, 'BOP LIST')
+    expect(parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'bop.xlsx').issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 1, column: 'APPROVED BY' })]))
+    sheet.L1 = undefined as never
+    sheet.K2 = { t: 's', v: 'Name', f: 'A2' }
+    expect(parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'bop.xlsx').issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 2, column: 'APPROVED BY' })]))
   })
 
   it.skipIf(!existsSync(samplePath))('reads the supplied two-tab sample and flags its incomplete rows', () => {

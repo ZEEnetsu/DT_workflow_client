@@ -131,7 +131,7 @@ export async function changeMachineCount(pool: pg.Pool, auth: AuthContext, key: 
       if (line.orderCode !== key || line.poSentAt) return line
       const orderQty = Math.max(0, line.reqQtyPerMachine * nextSerials.length - line.inStock)
       if (orderQty === line.orderQty) return line
-      return { ...line, orderQty, revision: line.revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
+      return { ...line, orderQty, revision: line.revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, approvalSource: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
     })
     const updated: WorkflowState = { ...state, models, machines: state.machines.map((item) => item.code === key ? next : item), stdLines, audit: [event, ...state.audit] }
     return { state: updated, result: { order: next, impact } }

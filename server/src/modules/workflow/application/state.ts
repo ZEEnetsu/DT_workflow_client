@@ -118,6 +118,8 @@ export interface StdDispatch {
 export interface StdOrderLine {
   id: string; catalogId: string; orderCode: string; reqQtyPerMachine: number; inStock: number; orderQty: number
   revision: number; approvedById?: string; approvedBy?: string; approvedAt?: string
+  /** Where the current approval came from; absent on historical rows. */
+  approvalSource?: 'workbook' | 'electrical'
   archivedAt?: string; archivedBy?: string
   assigneeId?: string; assigneeName?: string
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>

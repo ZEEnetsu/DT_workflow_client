@@ -6,23 +6,24 @@ import { cleanLine } from '../../../shared/domain/input-rules.js'
 import { modelCodeOf } from '../../../shared/domain/orders.js'
 import type { StdCatalogPart, StdOrderLine, WorkflowState } from './state.js'
 
-export const STD_HEADERS = ['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'SHORT FORM', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK'] as const
+export const STD_HEADERS = ['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'LABEL NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK'] as const
 export const MAX_STD_WORKBOOK_BYTES = 5 * 1024 * 1024
 export interface StdImportIssue { row: number; column: string; message: string }
 export interface StdImportRow {
   row: number; partNo: string; assemblyName: string; category: string; description: string
-  modelNo: string; make: string; shortForm: string; remarks: string; reqQtyPerMachine: number; inStock: number
+  modelNo: string; make: string; shortForm: string; remarks: string; reqQtyPerMachine: number; inStock: number; approvedBy?: string
 }
-export interface PreparedStdRow extends StdImportRow { catalogId: string; lineId: string; orderQty: number; action: 'add' | 'update' }
+export interface PreparedStdRow extends StdImportRow { catalogId: string; lineId: string; orderQty: number; action: 'add' | 'update'; approvalPreview?: string }
 const key = (part: Pick<StdImportRow, 'assemblyName' | 'category' | 'description' | 'modelNo' | 'make'>) =>
   [part.assemblyName, part.category, part.description, part.modelNo, part.make].map((value) => cleanLine(value).toLocaleUpperCase('en')).join('\u0000')
 const catalogKey = (part: StdCatalogPart) => key(part)
 const alphabetical = (a: string, b: string) => a.toLocaleUpperCase('en').localeCompare(b.toLocaleUpperCase('en'), 'en') || a.localeCompare(b, 'en')
 const pad = (value: number) => String(value).padStart(3, '0')
 const text = (value: unknown) => cleanLine(value == null ? '' : String(value))
+const headerKey = (value: unknown) => text(value).replace(/[.\s/]+/g, '').toUpperCase()
 const count = (value: unknown) => typeof value === 'number' ? value : /^\d+$/.test(text(value)) ? Number(text(value)) : NaN
 
-/** Only the BOP LIST tab and its first ten columns are inputs; downstream formulas are ignored. */
+/** The first ten BOP LIST columns and an optional APPROVED BY column are inputs. */
 export function parseStdWorkbook(buffer: Buffer, filename: string): { rows: StdImportRow[]; issues: StdImportIssue[]; sha256: string } {
   if (!/\.xlsx$/i.test(filename) || !buffer.length || buffer.length > MAX_STD_WORKBOOK_BYTES || !buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) throw new DomainError('invalid', 'Choose an .xlsx BOP LIST workbook smaller than 5 MiB.')
   let book: XLSX.WorkBook
@@ -35,9 +36,13 @@ export function parseStdWorkbook(buffer: Buffer, filename: string): { rows: StdI
   const issues: StdImportIssue[] = []
   const header = grid[0] ?? []
   for (let column = 0; column < STD_HEADERS.length; column++) {
-    if (text(header[column]).replace(/[.\s/]+/g, '').toUpperCase() !== STD_HEADERS[column].replace(/[.\s/]+/g, '').toUpperCase()) issues.push({ row: 1, column: XLSX.utils.encode_col(column), message: `Expected ${STD_HEADERS[column]}.` })
+    const actual = headerKey(header[column]), expected = headerKey(STD_HEADERS[column])
+    if (actual !== expected && !(column === 4 && actual === 'SHORTFORM')) issues.push({ row: 1, column: XLSX.utils.encode_col(column), message: `Expected ${STD_HEADERS[column]}${STD_HEADERS[column].endsWith('.') ? '' : '.'}` })
   }
+  const approvalColumns = header.flatMap((value, column) => column >= STD_HEADERS.length && headerKey(value) === 'APPROVEDBY' ? [column] : [])
+  if (approvalColumns.length > 1) issues.push({ row: 1, column: 'APPROVED BY', message: 'Keep only one APPROVED BY column.' })
   if (issues.length) return { rows: [], issues, sha256: createHash('sha256').update(buffer).digest('hex') }
+  const approvalColumn = approvalColumns[0]
   const rows: StdImportRow[] = []
   const seen = new Set<string>()
   for (let index = 1; index < grid.length; index++) {
@@ -57,7 +62,11 @@ export function parseStdWorkbook(buffer: Buffer, filename: string): { rows: StdI
     const reqQtyPerMachine = count(required), inStock = count(stock)
     if (!Number.isSafeInteger(reqQtyPerMachine) || reqQtyPerMachine < 1 || reqQtyPerMachine > 1_000_000) add(8, 'Required quantity per machine must be a positive whole number.')
     if (!Number.isSafeInteger(inStock) || inStock < 0 || inStock > 100_000_000) add(9, 'In stock must be a nonnegative whole number.')
-    const parsed: StdImportRow = { row, partNo: text(number), assemblyName: text(assembly), category: text(category).toUpperCase(), description: text(description), modelNo: text(modelNo), make: text(make), shortForm: String(shortForm ?? ''), remarks: String(remarks ?? ''), reqQtyPerMachine, inStock }
+    const approvalCell = approvalColumn === undefined ? '' : cells[approvalColumn]
+    const approvedBy = text(approvalCell)
+    if (approvalColumn !== undefined && sheet[`${XLSX.utils.encode_col(approvalColumn)}${row}`]?.f) issues.push({ row, column: 'APPROVED BY', message: 'Enter a fixed name, not a formula.' })
+    if (approvedBy && (typeof approvalCell !== 'string' || approvedBy.length > 250)) issues.push({ row, column: 'APPROVED BY', message: 'Enter an approver name of at most 250 characters.' })
+    const parsed: StdImportRow = { row, partNo: text(number), assemblyName: text(assembly), category: text(category).toUpperCase(), description: text(description), modelNo: text(modelNo), make: text(make), shortForm: String(shortForm ?? ''), remarks: String(remarks ?? ''), reqQtyPerMachine, inStock, ...(approvedBy ? { approvedBy } : {}) }
     const identity = key(parsed)
     if (seen.has(identity)) add(5, 'Duplicate STD item in this workbook.')
     seen.add(identity)
@@ -109,13 +118,16 @@ export function prepareStdImport(state: WorkflowState, orderCode: string, input:
       issues.push({ row: item.row, column: 'DESCRIPTION', message: 'Another order has a sent PO for this part. Cancel it before changing shared details.' }); continue
     }
     if (existing && (state.stdDispatches ?? []).some((dispatch) => dispatchHasLine(dispatch, existing.id) && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) { issues.push({ row: item.row, column: 'PART NO.', message: 'A vendor email is pending. Reconcile it before importing this row.' }); continue }
-    prepared.push({ ...item, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add' })
+    const detailsChanged = !!match && (match.description !== item.description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== item.make)
+    const approvalPreview = existing && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock || detailsChanged)
+      ? undefined : existing?.poSentAt ? existing.approvedBy : item.approvedBy ?? existing?.approvedBy
+    prepared.push({ ...item, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add', approvalPreview })
     if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description: item.description, modelNo: item.modelNo, make: item.make, shortForm: item.shortForm, remarks: item.remarks })
   }
   return { rows: prepared.sort((a, b) => a.row - b.row), issues }
 }
 
-export function commitStdImport(state: WorkflowState, orderCode: string, rows: PreparedStdRow[]): WorkflowState {
+export function commitStdImport(state: WorkflowState, orderCode: string, rows: PreparedStdRow[], approvedAt = new Date().toISOString()): WorkflowState {
   const modelCode = modelCodeOf(orderCode)
   const catalog = [...state.stdCatalog ?? []], lines = [...state.stdLines ?? []]
   for (const row of rows) {
@@ -128,7 +140,7 @@ export function commitStdImport(state: WorkflowState, orderCode: string, rows: P
       for (let index = 0; index < lines.length; index++) {
         if (lines[index].catalogId !== part.id || lines[index].archivedAt) continue
         if ((state.stdDispatches ?? []).some((dispatch) => dispatchHasLine(dispatch, lines[index].id) && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) throw new DomainError('conflict', 'Settle pending STD vendor email before changing shared details.')
-        lines[index] = { ...lines[index], revision: lines[index].revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
+        lines[index] = { ...lines[index], revision: lines[index].revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, approvalSource: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
       }
     }
     if (ci < 0) catalog.push(part)
@@ -139,8 +151,14 @@ export function commitStdImport(state: WorkflowState, orderCode: string, rows: P
     const changed = before && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine)
     const next: StdOrderLine = before ? { ...before, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: before.revision + 1, archivedAt: undefined, archivedBy: undefined } : { id: row.lineId, catalogId: row.catalogId, orderCode, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: 1 }
     if (changed) {
-      delete next.approvedBy; delete next.approvedById; delete next.approvedAt
+      delete next.approvedBy; delete next.approvedById; delete next.approvedAt; delete next.approvalSource
       delete next.rfqSentTo; delete next.chosenVendorCode; delete next.quotes
+    }
+    if (!changed && !detailsChanged && !before?.poSentAt && row.approvedBy && (next.approvedBy !== row.approvedBy || !next.approvedAt)) {
+      next.approvedBy = row.approvedBy
+      next.approvedById = undefined
+      next.approvedAt = approvedAt
+      next.approvalSource = 'workbook'
     }
     if (li < 0) lines.push(next); else lines[li] = next
   }

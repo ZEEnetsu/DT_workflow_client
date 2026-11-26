@@ -30,7 +30,7 @@ afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals() })
 it('orders the Electrical identity and quantity columns, then saves a double-click Purchase assignment', async () => {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   await act(async () => { await Promise.resolve() })
-  expect([...document.querySelectorAll('thead th')].slice(0, 12).map((item) => item.textContent)).toEqual(['Part no.', 'Short form', 'Description', 'Model no.', 'REQ QTY/MC', 'Make', 'IN STOCK', 'ORDER QTY', 'Assembly name', 'Remarks', 'Category', 'Purchase Person'])
+  expect([...document.querySelectorAll('thead th')].slice(0, 12).map((item) => item.textContent)).toEqual(['Part no.', 'Label No.', 'Description', 'Model no.', 'REQ QTY/MC', 'Make', 'IN STOCK', 'ORDER QTY', 'Assembly name', 'Remarks', 'Category', 'Purchase Person'])
   const cells = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')
   expect(cells[0].textContent).toBe('5069-001-001')
   expect(cells[1].querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('RLY')
@@ -65,6 +65,19 @@ it('explains why Purchase assignment is unavailable before quantity approval', a
   expect(document.querySelector('[role="option"]')).toBeNull()
 })
 
+it('approves one unfilled row from its Approved by cell without a header bulk action', async () => {
+  const unapproved: StdView = { ...data, lines: [{ ...data.lines[0], approvedAt: undefined, approvedBy: undefined }] }
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={unapproved} accounts={[]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  expect(document.querySelector('section[aria-label="STD main sheet"] button[aria-label="Approve 5069-001-001"]')).toBeTruthy()
+  expect([...document.querySelectorAll('button')].some((button) => /^Approve \d+$/.test(button.textContent?.trim() ?? ''))).toBe(false)
+  await act(async () => (document.querySelector('button[aria-label="Approve 5069-001-001"]') as HTMLButtonElement).click())
+  expect(document.querySelector('dialog')?.textContent).toContain('3 required per machine × 2 machines − 1 in stock = 5 to order')
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((button) => button.textContent === 'Approve part')!.click())
+  const request = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/lines/line-1/approve'))!
+  expect(JSON.parse(request[1].body)).toEqual({ revision: 2 })
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes('approve-batch'))).toBe(false)
+})
+
 it('explains when no active Purchase account can be selected', async () => {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   expect(document.querySelector('[role="status"]')?.textContent).toContain('No active Purchase account')
@@ -81,14 +94,14 @@ it('offers label editing but blocks deletion after a purchase order is sent', as
   const remove = document.querySelector<HTMLButtonElement>('button[aria-label^="Delete 5069-001-001"]')!
   expect(edit.disabled).toBe(false)
   expect(remove.disabled).toBe(true)
-  expect(edit.title).toContain('Short form and Remarks')
+  expect(edit.title).toContain('Label No. and Remarks')
   expect(remove.parentElement?.title).toContain('PO sent')
   const cells = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')
   expect(cells[1].tabIndex).toBe(0)
   expect(cells[9].tabIndex).toBe(0)
   expect(cells[2].tabIndex).toBe(-1)
   await act(async () => edit.click())
-  expect(document.querySelector('dialog')?.textContent).toContain('Only Short form and Remarks can change')
+  expect(document.querySelector('dialog')?.textContent).toContain('Only Label No. and Remarks can change')
   expect(document.querySelector('dialog input[type="number"]')).toBeNull()
   const remarks = document.querySelector<HTMLTextAreaElement>('dialog textarea')!
   await act(async () => {
@@ -100,7 +113,7 @@ it('offers label editing but blocks deletion after a purchase order is sent', as
   expect(JSON.parse(saved[1].body)).toMatchObject({ reason: '', rows: [{ changes: { remarks: 'Updated note\nwith detail' } }] })
 })
 
-it('clears Short form after PO send without requiring a reason', async () => {
+it('clears Label No. after PO send without requiring a reason', async () => {
   const sent: StdView = { ...data, lines: [{ ...data.lines[0], poSentAt: '2026-11-18T10:00:00Z', poNumber: 'PO-26-00001' }] }
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={sent} accounts={[]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   const short = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[1]
@@ -112,7 +125,7 @@ it('clears Short form after PO send without requiring a reason', async () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   })
   await act(async () => [...document.querySelectorAll('button')].find((item) => item.textContent?.includes('Save (1)'))!.click())
-  expect(document.querySelector('dialog')?.textContent).toContain('Short form:')
+  expect(document.querySelector('dialog')?.textContent).toContain('Label No.:')
   expect(document.querySelector('dialog textarea')).toBeNull()
   await act(async () => [...document.querySelectorAll('button')].find((item) => item.textContent === 'Save changes')!.click())
   const saved = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/lines/batch'))!

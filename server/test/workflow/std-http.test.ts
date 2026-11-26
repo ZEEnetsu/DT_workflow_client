@@ -93,7 +93,7 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(template.statusCode).toBe(200)
     const book = XLSX.read(template.rawPayload, { type: 'buffer' })
     const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['BOP LIST'], { header: 1, defval: '' })
-    expect(rows[0]).toEqual(['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'SHORT FORM', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK'])
+    expect(rows[0]).toEqual(['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'LABEL NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK', 'APPROVED BY'])
   })
 
   it('adds, batch edits, approves, routes, archives, and restores order STD rows with stable numbers', async () => {

@@ -51,7 +51,7 @@ const archiveAction = z.object({ revision, reason: z.string().trim().min(1).max(
 const partKey = (part: { assemblyName: string; category: string; description: string; modelNo: string; make: string }) =>
   [part.assemblyName, part.category, part.description, part.modelNo, part.make].map((value) => cleanLine(value).toLocaleUpperCase('en')).join('\u0000')
 const resetApproval = (line: StdOrderLine): StdOrderLine => ({
-  ...line, approvedBy: undefined, approvedById: undefined, approvedAt: undefined,
+  ...line, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, approvalSource: undefined,
   rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined,
 })
 const rowOf = (state: WorkflowState, id: string) => {
@@ -144,7 +144,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const code = (request.params as { code: string }).code
     const { state } = await readState(pool)
     const { lines } = view(state, requireAuth(request), code)
-    const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS], ...lines.map((line) => [line.part!.assemblyName, line.part!.remarks ?? '', line.part!.category, line.part!.partNo, line.part!.shortForm ?? '', line.part!.description, line.part!.modelNo, line.part!.make, line.reqQtyPerMachine, line.inStock])])
+    const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'APPROVED BY'], ...lines.map((line) => [line.part!.assemblyName, line.part!.remarks ?? '', line.part!.category, line.part!.partNo, line.part!.shortForm ?? '', line.part!.description, line.part!.modelNo, line.part!.make, line.reqQtyPerMachine, line.inStock, line.approvedBy ?? ''])])
     const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'BOP LIST')
     reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     reply.header('Content-Disposition', `attachment; filename="${code}-STD-BOP.xlsx"`)
@@ -251,7 +251,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
         const line = rowOf(state, row.id); current(line, row.revision)
         if (line.orderCode !== code || line.poSentAt) throw new DomainError('conflict', 'This STD part cannot be approved on the selected order.')
         mailPending(state, line.id)
-        const approved: StdOrderLine = { ...line, approvedById: auth.userId, approvedBy: auth.displayName, approvedAt: new Date().toISOString(), cancelledAt: undefined, cancelledBy: undefined, revision: line.revision + 1 }
+        const approved: StdOrderLine = { ...line, approvedById: auth.userId, approvedBy: auth.displayName, approvedAt: new Date().toISOString(), approvalSource: 'electrical', cancelledAt: undefined, cancelledBy: undefined, revision: line.revision + 1 }
         lines[lines.findIndex((item) => item.id === line.id)] = approved
         next = await event(client, next, auth, line.id, 'Verified calculated order quantity', 'APPROVED BY', line.approvedBy ?? null, auth.displayName)
       }
@@ -291,7 +291,14 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       if (batch.actor_id !== auth.userId) throw new DomainError('forbidden', 'Only the previewing Electrical Head may commit this import.')
       if (batch.status !== 'preview' || batch.expires_at < new Date() || batch.state_version !== version) throw new DomainError('conflict', 'Import preview is stale. Upload the workbook again.')
       assertOrderActive(state, batch.machine_code)
-      const next = commitStdImport(state, batch.machine_code, batch.rows)
+      let next = commitStdImport(state, batch.machine_code, batch.rows)
+      for (const row of batch.rows) {
+        const before = (state.stdLines ?? []).find((line) => line.id === row.lineId)
+        const after = next.stdLines?.find((line) => line.id === row.lineId)
+        if (before && after?.approvalSource === 'workbook' && before.approvedBy !== after.approvedBy) {
+          next = await event(client, next, auth, row.lineId, `Imported approval from ${batch.filename}`, 'APPROVED BY', before.approvedBy ?? null, after.approvedBy)
+        }
+      }
       next.stdImportedOrders = [...new Set([...(state.stdImportedOrders ?? []), batch.machine_code])]
       await client.query('update workflow_imports set status=$2 where id=$1', [id, 'committed'])
       return { state: await event(client, next, auth, null, `Imported ${batch.filename}`, 'STD BOP import', null, `${batch.rows.length} rows`), result: { count: batch.rows.length } }
@@ -303,7 +310,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
       if (line.poSentAt) throw new DomainError('conflict', 'Cancel the sent PO before correcting stock.')
       const machineCount = orderFor(state, line.orderCode).serials?.length ?? 1
-      const next = { ...line, inStock, orderQty: Math.max(line.reqQtyPerMachine * machineCount - inStock, 0), revision: line.revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
+      const next = { ...line, inStock, orderQty: Math.max(line.reqQtyPerMachine * machineCount - inStock, 0), revision: line.revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, approvalSource: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
       return { state: await event(client, changed, auth, line.id, reason, 'IN STOCK', line.inStock, inStock), result: { line: next } }
     })
@@ -313,7 +320,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
       if (line.poSentAt) throw new DomainError('conflict', 'A sent PO cannot be approved again.')
-      const next = { ...line, revision: line.revision + 1, approvedById: auth.userId, approvedBy: auth.displayName, approvedAt: new Date().toISOString(), cancelledAt: undefined, cancelledBy: undefined }
+      const next = { ...line, revision: line.revision + 1, approvedById: auth.userId, approvedBy: auth.displayName, approvedAt: new Date().toISOString(), approvalSource: 'electrical' as const, cancelledAt: undefined, cancelledBy: undefined }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
       return { state: await event(client, changed, auth, line.id, 'Verified calculated order quantity', 'APPROVED BY', line.approvedBy ?? null, auth.displayName), result: { line: next } }
     })
