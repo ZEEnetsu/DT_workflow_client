@@ -160,15 +160,15 @@ export function prepareStdImport(state: WorkflowState, orderCode: string, input:
     usedNumbers.add(partNo)
     const existing = match && lines.find((line) => line.orderCode === orderCode && line.catalogId === match.id)
     const orderQty = Math.max(item.reqQtyPerMachine * (order.serials?.length ?? 1) - item.inStock, 0)
-    if (existing?.poSentAt && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock)) { issues.push({ row: item.row, column: 'IN STOCK', message: 'This part has a sent PO. Cancel it before changing quantity or stock.' }); continue }
-    if (existing?.poSentAt && (match?.description !== description || match?.category !== item.category || match?.modelNo !== item.modelNo || match?.make !== make)) { issues.push({ row: item.row, column: 'DESCRIPTION', message: 'This part has a sent PO. Cancel it before changing its details.' }); continue }
-    if (match && (match.description !== description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== make) && lines.some((line) => line.catalogId === match.id && line.poSentAt)) {
-      issues.push({ row: item.row, column: 'DESCRIPTION', message: 'Another order has a sent PO for this part. Cancel it before changing shared details.' }); continue
+    if ((existing?.poSentAt || existing?.purchaseRoute === 'minor' && existing.receipts?.length) && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock || existing.orderQty !== orderQty)) { issues.push({ row: item.row, column: 'IN STOCK', message: 'A sent PO or Minor receipt locks quantity and stock.' }); continue }
+    if ((existing?.poSentAt || existing?.purchaseRoute === 'minor' && existing.receipts?.length) && (match?.description !== description || match?.category !== item.category || match?.modelNo !== item.modelNo || match?.make !== make)) { issues.push({ row: item.row, column: 'DESCRIPTION', message: 'A sent PO or Minor receipt locks part details.' }); continue }
+    if (match && (match.description !== description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== make) && lines.some((line) => line.catalogId === match.id && (line.poSentAt || line.purchaseRoute === 'minor' && line.receipts?.length))) {
+      issues.push({ row: item.row, column: 'DESCRIPTION', message: 'Another order has a sent PO or Minor receipt for this part.' }); continue
     }
     if (existing && (state.stdDispatches ?? []).some((dispatch) => dispatchHasLine(dispatch, existing.id) && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) { issues.push({ row: item.row, column: 'PART NO.', message: 'A vendor email is pending. Reconcile it before importing this row.' }); continue }
     const detailsChanged = !!match && (match.description !== description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== make)
     const approvalPreview = existing && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock || detailsChanged)
-      ? undefined : existing?.poSentAt ? existing.approvedBy : item.approvedBy ?? existing?.approvedBy
+      ? undefined : existing?.poSentAt || existing?.purchaseRoute === 'minor' && existing.receipts?.length ? existing.approvedBy : item.approvedBy ?? existing?.approvedBy
     prepared.push({ ...item, description, make, partNo, catalogId: match?.id ?? randomUUID(), lineId: existing?.id ?? randomUUID(), orderQty, action: existing ? 'update' : 'add', approvalPreview })
     if (!match) catalog.push({ id: prepared.at(-1)!.catalogId, modelCode, partNo, assemblyName: item.assemblyName, category: item.category, description, modelNo: item.modelNo, make, shortForm: item.shortForm, remarks: item.remarks })
   }
@@ -184,7 +184,7 @@ export function commitStdImport(state: WorkflowState, orderCode: string, rows: P
     const oldPart = catalog[ci]
     const detailsChanged = !!oldPart && (oldPart.description !== part.description || oldPart.category !== part.category || oldPart.modelNo !== part.modelNo || oldPart.make !== part.make)
     if (detailsChanged) {
-      if (lines.some((item) => item.catalogId === part.id && item.poSentAt)) throw new DomainError('conflict', 'A sent PO on this model locks the shared STD details.')
+      if (lines.some((item) => item.catalogId === part.id && (item.poSentAt || item.purchaseRoute === 'minor' && item.receipts?.length))) throw new DomainError('conflict', 'A sent PO or Minor receipt locks the shared STD details.')
       for (let index = 0; index < lines.length; index++) {
         if (lines[index].catalogId !== part.id || lines[index].archivedAt) continue
         if ((state.stdDispatches ?? []).some((dispatch) => dispatchHasLine(dispatch, lines[index].id) && (dispatch.status === 'sending' || dispatch.status === 'uncertain'))) throw new DomainError('conflict', 'Settle pending STD vendor email before changing shared details.')
@@ -195,14 +195,14 @@ export function commitStdImport(state: WorkflowState, orderCode: string, rows: P
     else catalog[ci] = part
     const li = lines.findIndex((item) => item.id === row.lineId)
     const before = lines[li]
-    if (before?.poSentAt && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine)) throw new DomainError('conflict', 'A sent PO locks its stock and quantity.')
+    if ((before?.poSentAt || before?.purchaseRoute === 'minor' && before.receipts?.length) && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine || before.orderQty !== row.orderQty)) throw new DomainError('conflict', 'A sent PO or Minor receipt locks its stock and quantity.')
     const changed = before && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine)
     const next: StdOrderLine = before ? { ...before, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: before.revision + 1, archivedAt: undefined, archivedBy: undefined } : { id: row.lineId, catalogId: row.catalogId, orderCode, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: 1 }
     if (changed) {
       delete next.approvedBy; delete next.approvedById; delete next.approvedAt; delete next.approvalSource
       delete next.rfqSentTo; delete next.chosenVendorCode; delete next.quotes
     }
-    if (!changed && !detailsChanged && !before?.poSentAt && row.approvedBy && (next.approvedBy !== row.approvedBy || !next.approvedAt)) {
+    if (!changed && !detailsChanged && !before?.poSentAt && !(before?.purchaseRoute === 'minor' && before.receipts?.length) && row.approvedBy && (next.approvedBy !== row.approvedBy || !next.approvedAt)) {
       next.approvedBy = row.approvedBy
       next.approvedById = undefined
       next.approvedAt = approvedAt

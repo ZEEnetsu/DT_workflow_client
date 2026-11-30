@@ -3,7 +3,7 @@
  * RBAC: routes check permissions, never role names, so a role's reach changes here only.
  */
 
-export const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical', 'purchase'] as const
+export const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical', 'purchase', 'purchase_minor'] as const
 export type Role = (typeof ROLES)[number]
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -15,7 +15,8 @@ export const ROLE_LABELS: Record<Role, string> = {
   quality: 'Quality',
   assembly: 'Assembly',
   electrical: 'Electrical Head',
-  purchase: 'Purchase',
+  purchase: 'Purchase Major',
+  purchase_minor: 'Purchase Minor',
 }
 
 /** Permission catalog, grouped by bounded context: `resource:action`. */
@@ -61,6 +62,7 @@ export const PERMISSIONS = {
   'std:assign': 'Assign standard parts to Purchase accounts',
   'std:purchase': 'Source and order assigned standard parts',
   'std:receive': 'Record receipts of assigned standard parts',
+  'std:minor:receive': 'Receive assigned minor standard parts directly',
   'std:cancel': 'Cancel standard-part purchase orders',
   // quality
   'quality:read': 'View the Quality inspection board and finding photos',
@@ -88,6 +90,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],
   electrical: ['std:read', 'std:import', 'std:approve', 'std:assign'],
   purchase: ['std:read', 'std:purchase', 'std:receive', 'vendors:read'],
+  purchase_minor: ['std:read', 'std:minor:receive'],
 }
 
 export function permissionsFor(roles: readonly Role[]): Permission[] {
@@ -113,7 +116,8 @@ export const WORKSPACES: readonly Workspace[] = [
   { key: 'quality', label: 'Quality', path: '/quality', role: 'quality' },
   { key: 'assembly', label: 'Assembly', path: '/assembly', role: 'assembly' },
   { key: 'electrical', label: 'Electrical Head', path: '/electrical', role: 'electrical' },
-  { key: 'purchase', label: 'Purchase', path: '/purchase', role: 'purchase' },
+  { key: 'purchase', label: 'Purchase Major', path: '/purchase', role: 'purchase' },
+  { key: 'purchase_minor', label: 'Purchase Minor', path: '/purchase-minor', role: 'purchase_minor' },
 ]
 
 export function workspacesFor(roles: readonly Role[]) {

@@ -10,7 +10,7 @@ import { useStdOrder } from './StdOrderScope'
 export function StdWorkspace() {
   const { orders, code } = useStdOrder()
   const [data, setData] = useState<StdView | null>(null)
-  const [accounts, setAccounts] = useState<{ id: string; name: string; loginId: string }[]>([])
+  const [accounts, setAccounts] = useState<{ id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }[]>([])
   const [accountsLoaded, setAccountsLoaded] = useState(false)
   const [preview, setPreview] = useState<StdImportPreview | null>(null)
   const [busy, setBusy] = useState(false)

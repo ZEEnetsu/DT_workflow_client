@@ -59,7 +59,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
         if (line.cancelledAt && !line.poSentAt) return { state, result: { kind: 'prior', prior: [...state.stdDispatches ?? []].reverse().find((item) => item.lineId === id && item.kind === 'CANCEL' && item.status === 'sent') } }
         if (!line.poSentAt || !line.poNumber || (line.receipts ?? []).length) throw new DomainError('conflict', 'Only an unreceived sent PO can be cancelled.')
       } else {
-        if (!canPurchaseStdLine(auth, line.assigneeId)) throw new DomainError('forbidden', 'This STD part is assigned to another Purchase account.')
+        if (!canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute)) throw new DomainError('forbidden', 'This STD part is assigned to another Purchase account.')
         assertOrderActive(state, line.orderCode)
         if (!line.approvedAt || !line.orderQty || line.cancelledAt) throw new DomainError('conflict', 'This STD part is not ready for vendor mail.')
       }
@@ -131,7 +131,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
       for (const row of input.rows) {
         const line = lineOf(state, row.id), part = catalog.get(line.catalogId)
         if (!part) throw new DomainError('conflict', 'STD catalogue item is missing.')
-        if (line.orderCode !== orderCode || !canPurchaseStdLine(auth, line.assigneeId) || !line.approvedAt || !line.orderQty || line.cancelledAt) throw new DomainError('forbidden', 'The selected STD part is not ready for this Purchase account.')
+        if (line.orderCode !== orderCode || !canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute) || !line.approvedAt || !line.orderQty || line.cancelledAt) throw new DomainError('forbidden', 'The selected STD part is not ready for this Purchase account.')
         const alreadyDone = input.kind === 'ORDER' ? !!line.poSentAt : !!line.rfqVendorCodes?.length && line.rfqVendorCodes.every((code) => !!line.rfqSentTo?.[code])
         if (line.revision !== row.revision && !alreadyDone) throw new DomainError('conflict', 'STD part changed. Refresh before sending vendor mail.')
         const codes = input.kind === 'RFQ' ? (line.rfqVendorCodes ?? []).filter((code) => !line.rfqSentTo?.[code]) : line.poSentAt ? [] : line.chosenVendorCode ? [line.chosenVendorCode] : []
@@ -223,7 +223,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
       const dispatch = (state.stdDispatches ?? []).find((item) => item.id === id)
       if (!dispatch || !['sending', 'uncertain'].includes(dispatch.status)) throw new DomainError('conflict', 'There is no uncertain STD email to reconcile.')
       const lines = dispatchLineIds(dispatch).map((lineId) => lineOf(state, lineId))
-      if (dispatch.kind === 'CANCEL' ? !auth.permissions.includes('std:cancel') : lines.some((line) => !canPurchaseStdLine(auth, line.assigneeId))) throw new DomainError('forbidden', 'This account cannot reconcile the vendor email.')
+      if (dispatch.kind === 'CANCEL' ? !auth.permissions.includes('std:cancel') : lines.some((line) => !canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute))) throw new DomainError('forbidden', 'This account cannot reconcile the vendor email.')
       if (input.delivery === 'not-sent') {
         const changed = { ...state, stdDispatches: state.stdDispatches!.map((item) => item.id === id ? { ...item, status: 'failed' as const } : item) }
         let recorded: WorkflowState = changed

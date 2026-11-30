@@ -41,4 +41,9 @@ describe('STD delay and pending status', () => {
     expect(stdDelay({ ...base, poSentAt: undefined }, '2026-11-25')).toBeUndefined()
     expect(stdDelay({ ...base, expectedAt: undefined }, '2026-11-25')).toBeUndefined()
   })
+  it('shows a direct Minor receipt as Received without a PO', () => {
+    const minor = { ...base, purchaseRoute: 'minor' as const, poSentAt: undefined, expectedAt: undefined, receivedQty: 2 }
+    expect(stdStatus(minor)).toBe('Received')
+    expect(stdPending(minor)).toBe(false)
+  })
 })

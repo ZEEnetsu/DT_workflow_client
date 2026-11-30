@@ -30,6 +30,17 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('Standard parts')
     expect(page).not.toContain('Select model')
   })
+  it('gives Purchase Minor a single sheet shell without a sidebar or machine picker', () => {
+    const minor: Profile = { ...profile, user: { ...profile.user, roles: ['purchase_minor'] }, permissions: ['std:read', 'std:minor:receive'], workspaces: [{ key: 'purchase_minor', label: 'Purchase Minor', path: '/purchase-minor' }] }
+    const page = renderRoute('/purchase-minor', minor)
+    expect(page).toContain('Minor parts')
+    expect(page).toContain('aria-label="Account options"')
+    expect(page).toContain('aria-label="Dark mode"')
+    expect(page).not.toContain('<aside')
+    expect(page).not.toContain('Machine order:')
+    expect(page).not.toContain('Purchase orders')
+    expect(renderRoute('/purchase/quotations', minor)).toContain('Access denied')
+  })
   it('guides Designer and PPC when no project has been published', () => {
     const state = { ...createSeedState(), machines: [], parts: [], selectedMachineCode: '' }
     for (const route of ['/designer', '/ppc', '/ppc/quotations', '/ppc/orders']) {

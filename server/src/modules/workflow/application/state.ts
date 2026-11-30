@@ -122,6 +122,8 @@ export interface StdOrderLine {
   approvalSource?: 'workbook' | 'electrical'
   archivedAt?: string; archivedBy?: string
   assigneeId?: string; assigneeName?: string
+  /** Absent on older assignments, which are Purchase Major. */
+  purchaseRoute?: 'major' | 'minor'; routedAt?: string
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>
   quotes?: StdQuote[]; chosenVendorCode?: string
   poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string

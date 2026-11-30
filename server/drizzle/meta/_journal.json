@@ -64,6 +64,13 @@
       "when": 1795392000000,
       "tag": "0008_drawing_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795910400000,
+      "tag": "0009_purchase_minor_role",
+      "breakpoints": true
     }
   ]
 }

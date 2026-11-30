@@ -13,13 +13,14 @@ import { assertOrderActive, readState, withLockedState, type StdOrderLine, type 
 import { putPrivate } from '../infrastructure/private-files.js'
 import { stdMailRoutes } from './std-mail.routes.js'
 import { dispatchHasLine } from '../application/std-dispatch.js'
-import { canPurchaseStdLine } from '../application/std-access.js'
+import { canPurchaseStdLine, canReceiveMinorStdLine } from '../application/std-access.js'
 import type { PurchaseMailDeps } from '../../procurement/application/send-mail.js'
 
 const revision = z.number().int().nonnegative()
 const lineAction = z.object({ revision }).strict()
 const stockAction = z.object({ revision, inStock: z.number().int().min(0).max(100_000_000), reason: z.string().trim().max(1000).default('') }).strict()
-const assignAction = z.object({ revision, purchaseUserId: z.uuid() }).strict()
+const purchaseRoute = z.enum(['major', 'minor'])
+const assignAction = z.object({ revision, purchaseUserId: z.uuid(), purchaseRoute: purchaseRoute.default('major') }).strict()
 const quote = z.object({ vendorCode: z.string().min(1), price: z.string().trim().max(30), expectedAt: z.string().max(30) })
 const sourcingAction = z.object({ revision, sourcing: z.enum(['RFQ', 'Direct']), rfqVendorCodes: z.array(z.string().min(1)).max(5).default([]), quotes: z.array(quote).max(5).default([]), chosenVendorCode: z.string().optional() }).strict()
 const sourcingBatchAction = z.object({ rows: z.array(z.object({ id: z.string().min(1), ...sourcingAction.shape }).strict()).min(1).max(500) }).strict()
@@ -44,6 +45,7 @@ const updateFields = z.object({
   shortForm: z.string().optional(), remarks: z.string().optional(),
   reqQtyPerMachine: partFields.reqQtyPerMachine.optional(), inStock: partFields.inStock.optional(),
   purchaseUserId: z.uuid().optional(),
+  purchaseRoute: purchaseRoute.optional(),
 }).strict()
 const batchAction = z.object({ rows: z.array(z.object({ id: z.string().min(1), revision, changes: updateFields }).strict()).min(1).max(500), reason: z.string().trim().max(1000).default('') }).strict()
 const approveBatchAction = z.object({ rows: z.array(z.object({ id: z.string().min(1), revision }).strict()).min(1).max(500) }).strict()
@@ -60,8 +62,9 @@ const rowOf = (state: WorkflowState, id: string) => {
   return line
 }
 const purchaseLine = (line: StdOrderLine, auth: AuthContext) => {
-  if (!canPurchaseStdLine(auth, line.assigneeId)) throw new DomainError('forbidden', 'This STD part is assigned to another Purchase account.')
+  if (!canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute)) throw new DomainError('forbidden', 'This STD part is assigned to another Purchase account.')
 }
+const minorReceived = (line: StdOrderLine) => line.purchaseRoute === 'minor' && !!line.receipts?.length
 const current = (line: StdOrderLine, expected: number) => {
   if (line.revision !== expected) throw new DomainError('conflict', 'STD part changed. Refresh before saving.')
 }
@@ -87,7 +90,7 @@ const isoAt = (value: string) => {
   return date.toISOString()
 }
 const event = async (client: pg.PoolClient, state: WorkflowState, auth: AuthContext, partId: string | null, reason: string, field: string, before: unknown, after: unknown) => {
-  const role = auth.permissions.includes('std:import') ? 'Electrical Head' : auth.permissions.includes('std:cancel') ? 'Director' : 'Purchase'
+  const role = auth.permissions.includes('std:import') ? 'Electrical Head' : auth.permissions.includes('std:cancel') ? 'Director' : partId && state.stdLines?.find((line) => line.id === partId)?.purchaseRoute === 'minor' ? 'Purchase Minor' : 'Purchase Major'
   const record = { id: randomUUID(), partId, actor: auth.displayName, actorId: auth.userId, role, at: new Date().toISOString(), reason, changes: [{ field, before, after }], std: true }
   await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [record.id, partId, auth.userId, auth.displayName, role, reason, JSON.stringify(record.changes), record.at])
   return { ...state, audit: [record, ...state.audit] }
@@ -118,7 +121,7 @@ const sourcedLine = (state: WorkflowState, line: StdOrderLine, input: z.infer<ty
 const view = (state: WorkflowState, auth: AuthContext, code: string) => {
   const order = orderFor(state, code)
   const catalog = new Map((state.stdCatalog ?? []).map((item) => [item.id, item]))
-  const lines = (state.stdLines ?? []).filter((line) => !line.archivedAt && line.orderCode === code && (auth.permissions.includes('std:import') || canPurchaseStdLine(auth, line.assigneeId)))
+  const lines = (state.stdLines ?? []).filter((line) => !line.archivedAt && line.orderCode === code && (auth.permissions.includes('std:import') || canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute)))
     .map((line) => ({ ...line, part: catalog.get(line.catalogId), receivedQty: (line.receipts ?? []).reduce((sum, receipt) => sum + receipt.quantity, 0) }))
     .filter((line) => !!line.part)
     .sort((a, b) => a.part!.partNo.localeCompare(b.part!.partNo))
@@ -131,7 +134,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
   await app.register(stdMailRoutes, { pool, deps })
   app.get('/std/orders', { preHandler: requirePermission('std:read') }, async (request) => {
     const auth = requireAuth(request), { state } = await readState(pool)
-    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => !line.archivedAt && line.orderCode === order.code && canPurchaseStdLine(auth, line.assigneeId)))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, serials: order.serials ?? [] })) }
+    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => !line.archivedAt && line.orderCode === order.code && (canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute) || canReceiveMinorStdLine(auth, line.assigneeId, line.purchaseRoute))))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, serials: order.serials ?? [] })) }
   })
   app.get('/std/orders/:code', { preHandler: requirePermission('std:read') }, async (request) => view((await readState(pool)).state, requireAuth(request), (request.params as { code: string }).code))
   app.get('/std/cancellable', { preHandler: requirePermission('std:cancel') }, async () => {
@@ -139,7 +142,17 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const catalog = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))
     return { lines: (state.stdLines ?? []).filter((line) => !line.archivedAt && line.poSentAt && !(line.receipts ?? []).length).map((line) => ({ id: line.id, revision: line.revision, orderCode: line.orderCode, poNumber: line.poNumber, poSentAt: line.poSentAt, orderQty: line.orderQty, part: catalog.get(line.catalogId), dispatches: (state.stdDispatches ?? []).filter((item) => item.lineId === line.id && item.kind === 'CANCEL') })).filter((line) => line.part) }
   })
-  app.get('/std/purchase-accounts', { preHandler: requirePermission('std:assign') }, async () => ({ accounts: (await identity.listUsers()).filter((user) => user.status === 'active' && user.roles.includes('purchase')).map((user) => ({ id: user.id, name: user.displayName, loginId: user.loginId })) }))
+  app.get('/std/purchase-accounts', { preHandler: requirePermission('std:assign') }, async () => ({ accounts: (await identity.listUsers()).filter((user) => user.status === 'active').flatMap((user) => (['purchase', 'purchase_minor'] as const).filter((role) => user.roles.includes(role)).map((role) => ({ id: user.id, name: user.displayName, loginId: user.loginId, purchaseRoute: role === 'purchase' ? 'major' as const : 'minor' as const }))).sort((a, b) => a.purchaseRoute.localeCompare(b.purchaseRoute) || a.name.localeCompare(b.name) || a.loginId.localeCompare(b.loginId)) }))
+  app.get('/std/minor/lines', { preHandler: requirePermission('std:minor:receive') }, async (request) => {
+    const auth = requireAuth(request), { state } = await readState(pool)
+    const catalog = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))
+    const orders = new Map(state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted').map((order) => [order.code, order]))
+    return { lines: (state.stdLines ?? []).filter((line) => !line.archivedAt && canReceiveMinorStdLine(auth, line.assigneeId, line.purchaseRoute) && orders.has(line.orderCode)).flatMap((line) => {
+      const part = catalog.get(line.catalogId)
+      if (!part) return []
+      return [{ id: line.id, orderCode: line.orderCode, machineName: orders.get(line.orderCode)!.name, orderStatus: orders.get(line.orderCode)!.status, orderQty: line.orderQty, receivedQty: (line.receipts ?? []).reduce((sum, receipt) => sum + receipt.quantity, 0), revision: line.revision, approvedAt: line.approvedAt, poSentAt: line.poSentAt, routedAt: line.routedAt, part: { partNo: part.partNo, description: part.description, modelNo: part.modelNo, make: part.make } }]
+    }).sort((a, b) => (b.routedAt ?? '').localeCompare(a.routedAt ?? '') || b.orderCode.localeCompare(a.orderCode) || a.id.localeCompare(b.id)) }
+  })
   app.get('/std/orders/:code/template', { preHandler: requirePermission('std:import') }, async (request, reply) => {
     const code = (request.params as { code: string }).code
     const { state } = await readState(pool)
@@ -169,7 +182,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const auth = requireAuth(request), code = (request.params as { code: string }).code, input = batchAction.parse(request.body)
     if (new Set(input.rows.map((row) => row.id)).size !== input.rows.length) throw new DomainError('invalid', 'A STD part may appear only once in a save.')
     const users = await identity.listUsers()
-    const people = new Map(users.filter((user) => user.status === 'active' && user.roles.includes('purchase')).map((user) => [user.id, user]))
+    const people = new Map(users.filter((user) => user.status === 'active' && (user.roles.includes('purchase') || user.roles.includes('purchase_minor'))).map((user) => [user.id, user]))
     return withLockedState(pool, async (state, _, client) => {
       assertOrderActive(state, code)
       const catalog = [...state.stdCatalog ?? []], lines = [...state.stdLines ?? []]
@@ -179,9 +192,11 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       let reasonRequired = false
       for (const row of input.rows) {
         const original = rowOf(state, row.id); current(original, row.revision)
+        if (row.changes.purchaseRoute && !row.changes.purchaseUserId) throw new DomainError('invalid', `${row.id}: choose a Purchase Person with the route.`)
+        if (minorReceived(original) && Object.keys(row.changes).some((key) => !['shortForm', 'remarks'].includes(key))) throw new DomainError('conflict', `${row.id}: a received Minor part cannot be changed or rerouted.`)
         if (original.orderCode !== code) throw new DomainError('invalid', 'All STD rows must belong to the selected order.')
         const labelOnly = Object.keys(row.changes).length > 0 && Object.keys(row.changes).every((key) => key === 'shortForm' || key === 'remarks')
-        if (original.poSentAt && !labelOnly && (Object.keys(row.changes).some((key) => key !== 'purchaseUserId') || users.some((user) => user.id === original.assigneeId && user.status === 'active'))) throw new DomainError('conflict', `${row.id}: cancel the sent PO before editing.`)
+        if (original.poSentAt && !labelOnly && (Object.keys(row.changes).some((key) => key !== 'purchaseUserId' && key !== 'purchaseRoute') || users.some((user) => user.id === original.assigneeId && user.status === 'active') || row.changes.purchaseRoute === 'minor')) throw new DomainError('conflict', `${row.id}: cancel the sent PO before editing.`)
         if (!labelOnly) mailPending(state, original.id)
         const index = lines.findIndex((line) => line.id === row.id)
         const partIndex = catalog.findIndex((part) => part.id === original.catalogId)
@@ -194,7 +209,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
           if (catalog.some((item) => item.id !== part.id && item.modelCode === part.modelCode && partKey(item) === partKey(updatedPart))) throw new DomainError('conflict', `${part.partNo}: these details duplicate another STD item.`)
           for (let n = 0; n < lines.length; n++) {
             if (lines[n].catalogId !== part.id || lines[n].archivedAt) continue
-            if (lines[n].poSentAt) throw new DomainError('conflict', `${part.partNo}: another order has a sent PO. Cancel it before changing shared details.`)
+            if (lines[n].poSentAt || minorReceived(lines[n])) throw new DomainError('conflict', `${part.partNo}: a sent PO or Minor receipt locks shared details.`)
             mailPending(state, lines[n].id)
             lines[n] = { ...resetApproval(lines[n]), revision: lines[n].revision + 1 }
             touched.add(lines[n].id)
@@ -218,12 +233,13 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
           if (quantityChanged) reasonRequired = true
           touched.add(line.id)
         }
-        if (row.changes.purchaseUserId && row.changes.purchaseUserId !== line.assigneeId) {
+        if (row.changes.purchaseUserId && (row.changes.purchaseUserId !== line.assigneeId || (row.changes.purchaseRoute ?? 'major') !== (line.purchaseRoute ?? 'major'))) {
           const person = people.get(row.changes.purchaseUserId)
-          if (!person) throw new DomainError('invalid', `${part.partNo}: choose an active Purchase account.`)
+          const route = row.changes.purchaseRoute ?? 'major'
+          if (!person?.roles.includes(route === 'minor' ? 'purchase_minor' : 'purchase')) throw new DomainError('invalid', `${part.partNo}: choose an active Purchase ${route} account.`)
           if (line.orderQty === 0) throw new DomainError('invalid', `${part.partNo}: no quantity needs purchasing.`)
           if (!line.approvedAt && !line.poSentAt) throw new DomainError('invalid', `${part.partNo}: approve its calculated quantity before routing.`)
-          line = { ...line, assigneeId: person.id, assigneeName: person.displayName, revision: line.revision + 1 }
+          line = { ...line, assigneeId: person.id, assigneeName: person.displayName, purchaseRoute: route, routedAt: new Date().toISOString(), revision: line.revision + 1 }
           touched.add(line.id)
         }
         lines[index] = line
@@ -250,7 +266,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       let next: WorkflowState = state
       for (const row of input.rows) {
         const line = rowOf(state, row.id); current(line, row.revision)
-        if (line.orderCode !== code || line.poSentAt) throw new DomainError('conflict', 'This STD part cannot be approved on the selected order.')
+        if (line.orderCode !== code || line.poSentAt || minorReceived(line)) throw new DomainError('conflict', 'This STD part cannot be approved on the selected order.')
         mailPending(state, line.id)
         const approved: StdOrderLine = { ...line, approvedById: auth.userId, approvedBy: auth.displayName, approvedAt: new Date().toISOString(), approvalSource: 'electrical', cancelledAt: undefined, cancelledBy: undefined, revision: line.revision + 1 }
         lines[lines.findIndex((item) => item.id === line.id)] = approved
@@ -263,7 +279,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const auth = requireAuth(request), input = archiveAction.parse(request.body)
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, (request.params as { id: string }).id); current(line, input.revision); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
-      if (line.poSentAt) throw new DomainError('conflict', 'Cancel the sent PO before deleting this STD part.')
+      if (line.poSentAt || minorReceived(line)) throw new DomainError('conflict', 'A sent PO or Minor receipt locks this STD part.')
       const archived = { ...line, archivedAt: new Date().toISOString(), archivedBy: auth.displayName, revision: line.revision + 1 }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? archived : item) }
       return { state: await event(client, changed, auth, line.id, input.reason, 'STD part archived', line.orderCode, null), result: { id: line.id } }
@@ -309,7 +325,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const auth = requireAuth(request), { revision: expected, inStock, reason } = stockAction.parse(request.body)
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
-      if (line.poSentAt) throw new DomainError('conflict', 'Cancel the sent PO before correcting stock.')
+      if (line.poSentAt || minorReceived(line)) throw new DomainError('conflict', 'A sent PO or Minor receipt locks stock.')
       const machineCount = orderFor(state, line.orderCode).serials?.length ?? 1
       const next = { ...line, inStock, orderQty: Math.max(line.reqQtyPerMachine * machineCount - inStock, 0), revision: line.revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, approvalSource: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
@@ -320,24 +336,26 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const auth = requireAuth(request), { revision: expected } = lineAction.parse(request.body)
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
-      if (line.poSentAt) throw new DomainError('conflict', 'A sent PO cannot be approved again.')
+      if (line.poSentAt || minorReceived(line)) throw new DomainError('conflict', 'A sent PO or Minor receipt locks approval.')
       const next = { ...line, revision: line.revision + 1, approvedById: auth.userId, approvedBy: auth.displayName, approvedAt: new Date().toISOString(), approvalSource: 'electrical' as const, cancelledAt: undefined, cancelledBy: undefined }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
       return { state: await event(client, changed, auth, line.id, 'Verified calculated order quantity', 'APPROVED BY', line.approvedBy ?? null, auth.displayName), result: { line: next } }
     })
   })
   app.post('/std/lines/:id/assign', { preHandler: requirePermission('std:assign') }, async (request) => {
-    const auth = requireAuth(request), { revision: expected, purchaseUserId } = assignAction.parse(request.body)
+    const auth = requireAuth(request), { revision: expected, purchaseUserId, purchaseRoute: route } = assignAction.parse(request.body)
     const users = await identity.listUsers()
-    const account = users.find((user) => user.id === purchaseUserId && user.status === 'active' && user.roles.includes('purchase'))
+    const account = users.find((user) => user.id === purchaseUserId && user.status === 'active' && user.roles.includes(route === 'minor' ? 'purchase_minor' : 'purchase'))
     if (!account) throw new DomainError('invalid', 'Choose an active Purchase account.')
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, (request.params as { id: string }).id); current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
-      if (line.assigneeId === account.id) throw new DomainError('conflict', 'This Purchase account is already responsible for the part.')
+      if (line.assigneeId === account.id && (line.purchaseRoute ?? 'major') === route) throw new DomainError('conflict', 'This Purchase account is already responsible for the part.')
+      if (minorReceived(line)) throw new DomainError('conflict', 'A received Minor part cannot be rerouted.')
       if (line.orderQty === 0) throw new DomainError('invalid', 'No quantity needs purchasing.')
       if (!line.approvedAt && !line.poSentAt) throw new DomainError('invalid', 'Approve the order quantity before assigning Purchase.')
       if (line.poSentAt && users.some((user) => user.id === line.assigneeId && user.status === 'active')) throw new DomainError('conflict', 'A sent PO may be reassigned only if its Purchase account is disabled.')
-      const next = { ...line, revision: line.revision + 1, assigneeId: account.id, assigneeName: account.displayName }
+      if (line.poSentAt && route === 'minor') throw new DomainError('conflict', 'A sent PO must remain with Purchase Major.')
+      const next = { ...line, revision: line.revision + 1, assigneeId: account.id, assigneeName: account.displayName, purchaseRoute: route, routedAt: new Date().toISOString() }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
       return { state: await event(client, changed, auth, line.id, 'Routed to Purchase', 'Purchase Person', line.assigneeName ?? null, account.displayName), result: { line: next } }
     })
@@ -425,6 +443,20 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       const next = { ...line, revision: line.revision + 1, receipts: [...line.receipts ?? [], { id: randomUUID(), quantity: input.quantity, receivedAt, actorId: auth.userId, actor: auth.displayName }] }
       const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
       return { state: await event(client, changed, auth, line.id, input.reason || 'STD delivery received', 'RECEIVED DATE / INSTOCK CHECK DATE', received, received + input.quantity), result: { line: next } }
+    })
+  })
+  app.post('/std/minor/lines/:id/receive', { preHandler: requirePermission('std:minor:receive') }, async (request) => {
+    const auth = requireAuth(request), { revision: expected } = lineAction.parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, (request.params as { id: string }).id)
+      if (!canReceiveMinorStdLine(auth, line.assigneeId, line.purchaseRoute)) throw new DomainError('forbidden', 'This Minor part is assigned to another account.')
+      current(line, expected); assertOrderActive(state, line.orderCode); mailPending(state, line.id)
+      if (!line.approvedAt || !line.assigneeId || !line.orderQty || line.poSentAt || line.cancelledAt) throw new DomainError('invalid', 'This part is not ready for a direct Minor receipt.')
+      if (line.receipts?.length) throw new DomainError('conflict', 'This Minor part has already been received.')
+      const receivedAt = new Date().toISOString()
+      const next = { ...line, revision: line.revision + 1, receipts: [{ id: randomUUID(), quantity: line.orderQty, receivedAt, actorId: auth.userId, actor: auth.displayName }] }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === line.id ? next : item) }
+      return { state: await event(client, changed, auth, line.id, 'Minor part received directly', 'RECEIVED DATE / INSTOCK CHECK DATE', 0, line.orderQty), result: { line: next } }
     })
   })
 }

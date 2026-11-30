@@ -3,13 +3,18 @@ export interface StdQuote { vendorCode: string; price: string; expectedAt: strin
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actor: string }
 export interface StdLine {
   id: string; catalogId: string; orderCode: string; reqQtyPerMachine: number; inStock: number; orderQty: number; revision: number
-  approvedBy?: string; approvedAt?: string; approvalSource?: 'workbook' | 'electrical'; assigneeId?: string; assigneeName?: string
+  approvedBy?: string; approvedAt?: string; approvalSource?: 'workbook' | 'electrical'; assigneeId?: string; assigneeName?: string; purchaseRoute?: 'major' | 'minor'; routedAt?: string
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>; quotes?: StdQuote[]; chosenVendorCode?: string
   poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string; receipts?: StdReceipt[]; receivedQty: number; cancelledAt?: string
   sentUnitPrice?: string
   part: StdPart
 }
 export interface StdOrder { code: string; name: string; status: string; machineCount: number; serials?: number[]; imported?: boolean }
+export interface MinorLine {
+  id: string; orderCode: string; machineName: string; orderStatus: string; orderQty: number; receivedQty: number; revision: number
+  approvedAt?: string; poSentAt?: string; routedAt?: string
+  part: Pick<StdPart, 'partNo' | 'description' | 'modelNo' | 'make'>
+}
 export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: string; name: string; email: string }[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; status: string; error?: string; poNumber?: string; senderMailbox?: string }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
 
 /** Old STD dispatches predate the Purchase mailbox; their uncertain sends belong to PPC. */
@@ -23,7 +28,8 @@ async function checked(response: Response) {
 }
 export const listStdOrders = async (): Promise<{ orders: StdOrder[] }> => checked(await fetch('/api/std/orders', { credentials: 'same-origin' }))
 export const getStdOrder = async (code: string): Promise<StdView> => checked(await fetch(`/api/std/orders/${encodeURIComponent(code)}`, { credentials: 'same-origin' }))
-export const purchaseAccounts = async (): Promise<{ accounts: { id: string; name: string; loginId: string }[] }> => checked(await fetch('/api/std/purchase-accounts', { credentials: 'same-origin' }))
+export const purchaseAccounts = async (): Promise<{ accounts: { id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }[] }> => checked(await fetch('/api/std/purchase-accounts', { credentials: 'same-origin' }))
+export const minorLines = async (): Promise<{ lines: MinorLine[] }> => checked(await fetch('/api/std/minor/lines', { credentials: 'same-origin' }))
 export const cancellableStd = async (): Promise<{ lines: { id: string; revision: number; orderCode: string; poNumber?: string; poSentAt?: string; orderQty: number; part: StdPart; dispatches: StdView['dispatches'] }[] }> => checked(await fetch('/api/std/cancellable', { credentials: 'same-origin' }))
 export async function previewStdImport(code: string, file: File): Promise<StdImportPreview> {
   const form = new FormData(); form.append('file', file)

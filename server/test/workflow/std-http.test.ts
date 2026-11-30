@@ -32,6 +32,60 @@ async function setup(start = initial(), senders?: { ppc: FakeMailer; purchase: F
 }
 
 describe('STD role and purchasing HTTP flow', () => {
+  it('keeps an explicit route when the assigned account holds both Purchase roles', async () => {
+    const { app, accounts, action, electrical, database } = await setup()
+    await accounts!.identity.createUser({ loginId: 'dualbuyer', displayName: 'Dual Buyer', roles: ['purchase', 'purchase_minor'] }, {}, { cli: true })
+    const dual = (await accounts!.identity.listUsers()).find((user) => user.loginId === 'dualbuyer')!
+    const dualSession = await signIn(app, 'dualbuyer')
+    expect((await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })).statusCode).toBe(200)
+    expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 2, purchaseUserId: dual.id, purchaseRoute: 'minor' })).statusCode).toBe(200)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: dualSession })).statusCode).toBe(404)
+    expect((await app.inject({ url: '/api/std/minor/lines', headers: dualSession })).json().lines.map((line: { id: string }) => line.id)).toEqual(['line-1'])
+    expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 3, purchaseUserId: dual.id, purchaseRoute: 'major' })).statusCode).toBe(200)
+    expect(database.getState().stdLines![0]).toMatchObject({ purchaseRoute: 'major', routedAt: expect.any(String) })
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: dualSession })).json().lines.map((line: { id: string }) => line.id)).toEqual(['line-1'])
+    expect((await app.inject({ url: '/api/std/minor/lines', headers: dualSession })).json().lines).toEqual([])
+  })
+
+  it('routes Minor parts across orders, sorts latest routing first, and receives each only once without a PO', async () => {
+    const start = initial()
+    start.machines.push({ code: '5070', modelCode: '5070', orderNo: 1, name: 'Rotary machine', status: 'Active', serials: [1] })
+    start.stdCatalog!.push({ id: 'catalog-3', modelCode: '5070', partNo: '5070-001-001', assemblyName: 'Electrical', category: 'ELEC', description: 'Fuse', modelNo: 'F1', make: 'Maker' })
+    start.stdLines!.push({ id: 'line-3', catalogId: 'catalog-3', orderCode: '5070', reqQtyPerMachine: 2, inStock: 0, orderQty: 2, revision: 1 })
+    const { app, accounts, action, electrical, purchase, buyer1, database } = await setup(start)
+    await accounts!.identity.createUser({ loginId: 'minor1', displayName: 'Minor One', roles: ['purchase_minor'] }, {}, { cli: true })
+    const minorAccount = (await accounts!.identity.listUsers()).find((user) => user.loginId === 'minor1')!
+    const minor = await signIn(app, 'minor1')
+    const picker = (await app.inject({ url: '/api/std/purchase-accounts', headers: electrical })).json().accounts
+    expect(picker).toEqual(expect.arrayContaining([{ id: buyer1.id, name: 'Buyer One', loginId: 'buyer1', purchaseRoute: 'major' }, { id: minorAccount.id, name: 'Minor One', loginId: 'minor1', purchaseRoute: 'minor' }]))
+    expect((await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })).statusCode).toBe(200)
+    expect((await action('POST', 'lines/line-3/approve', electrical, { revision: 1 })).statusCode).toBe(200)
+    expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 2, purchaseUserId: minorAccount.id, purchaseRoute: 'minor' })).statusCode).toBe(200)
+    expect((await action('POST', 'orders/5070/lines/batch', electrical, { rows: [{ id: 'line-3', revision: 2, changes: { purchaseUserId: minorAccount.id, purchaseRoute: 'minor' } }] })).statusCode).toBe(200)
+    const minorView = (await app.inject({ url: '/api/std/minor/lines', headers: minor })).json().lines
+    expect(minorView.map((line: { id: string }) => line.id)).toEqual(['line-3', 'line-1'])
+    expect(minorView[0]).not.toHaveProperty('quotes')
+    expect(minorView[0]).not.toHaveProperty('rfqVendorCodes')
+    expect((await app.inject({ url: '/api/std/minor/lines', headers: purchase })).statusCode).toBe(403)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).statusCode).toBe(404)
+    expect((await action('POST', 'minor/lines/line-1/receive', purchase, { revision: 3 })).statusCode).toBe(403)
+    expect((await action('PUT', 'lines/line-1/sourcing', minor, { revision: 3, sourcing: 'Direct', chosenVendorCode: 'VEN-001' })).statusCode).toBe(403)
+    const received = await action('POST', 'minor/lines/line-1/receive', minor, { revision: 3 })
+    expect(received.statusCode, received.body).toBe(200)
+    expect(received.json().line.receipts[0]).toMatchObject({ quantity: 5, actor: 'Minor One' })
+    expect((await action('POST', 'minor/lines/line-1/receive', minor, { revision: 3 })).statusCode).toBe(409)
+    expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 4, purchaseUserId: buyer1.id, purchaseRoute: 'major' })).statusCode).toBe(409)
+    expect((await action('POST', 'orders/5069/lines/batch', electrical, { rows: [{ id: 'line-1', revision: 4, changes: { inStock: 2 } }] })).statusCode).toBe(409)
+    expect(database.getState().stdLines!.find((line) => line.id === 'line-1')?.receipts).toHaveLength(1)
+    expect((await app.inject({ url: '/api/std/minor/lines', headers: minor })).json().lines.find((line: { id: string }) => line.id === 'line-1').receivedQty).toBe(5)
+    const director = await signIn(app, 'director')
+    const switched = await app.inject({ method: 'PUT', url: '/api/auth/active-role', headers: director, payload: { role: 'purchase_minor' } })
+    expect(switched.statusCode, switched.body).toBe(200)
+    expect((await app.inject({ url: '/api/std/minor/lines', headers: director })).json().lines).toHaveLength(2)
+    expect((await action('POST', 'minor/lines/line-3/receive', director, { revision: 3 })).statusCode).toBe(200)
+    expect(database.getState().audit[0]).toMatchObject({ actor: switched.json().user.displayName, role: 'Purchase Minor' })
+  })
+
   it('allows a blank Description and zero required quantity but does not route a zero-order part', async () => {
     const { action, electrical, buyer1, database } = await setup()
     const added = await action('POST', 'orders/5069/lines', electrical, { assemblyName: 'Electrical', category: 'ELEC', description: '', modelNo: 'Z0', make: 'Maker', reqQtyPerMachine: 0, inStock: 0 })
@@ -88,7 +142,7 @@ describe('STD role and purchasing HTTP flow', () => {
     const receipt = await app.inject({ method: 'POST', url: '/api/std/lines/line-2/receipts', headers: director, payload: { revision: 1, quantity: 1, receivedAt: '2026-11-20', reason: 'Checked delivery' } })
     expect(receipt.statusCode, receipt.body).toBe(200)
     expect(database.getState().stdLines![1]).toMatchObject({ assigneeId: buyer2.id, receipts: [{ actorId: switched.json().user.id, actor: switched.json().user.displayName }] })
-    expect(database.getState().audit[0]).toMatchObject({ actorId: switched.json().user.id, actor: switched.json().user.displayName, role: 'Purchase' })
+    expect(database.getState().audit[0]).toMatchObject({ actorId: switched.json().user.id, actor: switched.json().user.displayName, role: 'Purchase Major' })
   })
   it('keeps order stock local and blocks catalogue corrections while another order has a sent PO', async () => {
     const start = initial()

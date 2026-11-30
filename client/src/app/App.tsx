@@ -20,6 +20,7 @@ import {
   Layers3,
   LayoutGrid,
   Moon,
+  PackageCheck,
   PanelLeftClose,
   PanelLeftOpen,
   Route as RouteIcon,
@@ -36,6 +37,7 @@ import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
 import { StdWorkspace } from "../features/std/StdWorkspace";
 import { StdPurchase } from "../features/std/StdPurchase";
+import { StdPurchaseMinor } from "../features/std/StdPurchaseMinor";
 import { StdOrderPicker, StdOrderProvider } from "../features/std/StdOrderScope";
 import { PpcPage } from "../features/ppc/Ppc";
 import { ReceivingPage } from "../features/ppc/Receiving";
@@ -171,6 +173,7 @@ function WorkspaceApp() {
   // The nav scrolls sideways below 850 px (see the sidebar-nav recipe).
   const navEdges = useScrollEdges(navRef, "(max-width: 850px)");
   const location = useLocation();
+  const inMinor = location.pathname.startsWith('/purchase-minor') && has('std:minor:receive');
   const navigate = useNavigate();
   const previousRole = useRef(profile?.activeRole);
   useEffect(() => {
@@ -188,7 +191,7 @@ function WorkspaceApp() {
   const ppcPage = inPpc ? ppcPageOf(location.pathname) : undefined;
   const onBatches = location.pathname === "/batches";
   const developerPage = developerPageOf(location.pathname);
-  const section = location.pathname.startsWith('/electrical') ? 'Electrical Head' : location.pathname.startsWith('/purchase') ? 'Purchase' : location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
+  const section = location.pathname.startsWith('/electrical') ? 'Electrical Head' : location.pathname.startsWith('/purchase-minor') ? 'Purchase Minor' : location.pathname.startsWith('/purchase') ? 'Purchase Major' : location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
     ? "Designer"
     : ppcPage?.item.label ?? "Production planning");
 
@@ -198,7 +201,7 @@ function WorkspaceApp() {
   const SectionIcon = ppcPage?.item.icon ?? developerPage?.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
   // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
   const allMachines = location.pathname === "/ppc/quality-returns" || onBatches;
-  const onStdPage = location.pathname === '/electrical' || location.pathname.startsWith('/purchase');
+  const onStdPage = location.pathname === '/electrical' || location.pathname.startsWith('/purchase/');
   const showStdPicker = canStd && onStdPage;
   const showPicker = ((canDesigner || canPpc) && !allMachines) || showStdPicker;
   const selectedBatch = state.machines.find((machine) => machine.code === state.selectedMachineCode);
@@ -261,10 +264,10 @@ function WorkspaceApp() {
   if ((canDesigner || canPpc) && !ready) return <main className="grid min-h-dvh place-items-center bg-page p-5 text-ink" role="status">{loadError ? <div className="max-w-lg rounded-2xl bg-surface p-6 shadow-sm"><h1 className="text-xl font-semibold">Workspace unavailable</h1><p className="mt-2 text-sm text-danger-ink">{loadError}</p><button className="mt-4 rounded-xl bg-accent px-4 py-2 text-white" onClick={() => void refresh().catch(() => undefined)}>Retry</button></div> : 'Loading workspace…'}</main>;
   return (
     <div
-      className={tw("app-shell")}
+      className={`${tw("app-shell")} ${inMinor ? '!grid-cols-[minmax(0,1fr)]' : ''}`}
       data-collapsed={sidebarCollapsed ? "true" : "false"}
     >
-      <aside className={tw("sidebar")}>
+      {!inMinor && <aside className={tw("sidebar")}>
         <div className={tw("sidebar-brand-row")}>
           <Link
             className={tw("brand")}
@@ -336,6 +339,7 @@ function WorkspaceApp() {
           {canPpc && <PpcNav flat={ppcFlat} open={ppcOpen} active={inPpc} counts={ppcCounts} has={has} onToggle={() => setPpcOpen((value) => !value)} pathname={location.pathname} userId={profile?.user.id} collapsed={sidebarCollapsed} />}
           {has('std:import') && <NavLink to="/electrical" title="Electrical Head" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Electrical Head</span></NavLink>}
           {has('std:purchase') && <><div className={tw('nav-label')}>PURCHASE / STD</div><NavLink to="/purchase/quotations" title="Get quotation" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Get quotation</span></NavLink><NavLink to="/purchase/orders" title="Purchase orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Purchase orders</span></NavLink><NavLink to="/purchase/receiving" title="Receiving" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Receiving</span></NavLink></>}
+          {has('std:minor:receive') && <NavLink to="/purchase-minor" title="Purchase Minor" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><PackageCheck size={17} /><span>Purchase Minor</span></NavLink>}
           {has('std:cancel') && <NavLink to="/director/std-orders" title="STD orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>STD orders</span></NavLink>}
           {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
           {has('vendors:create') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Building2 size={17} /><span>Vendors</span></NavLink>}
@@ -370,11 +374,12 @@ function WorkspaceApp() {
           onToggle={toggleTheme}
           className={tw("desktop-theme")}
         />
-      </aside>
+      </aside>}
       <div className={tw("main-frame")}>
         <header className={tw("topbar")} data-scrolled={scrolled}>
           <div className={tw("topbar-leading")}>
-            {showStdPicker ? <StdOrderPicker /> : showPicker && <MachinePicker />}
+            {inMinor ? <><Link to="/purchase-minor" className="shrink-0 text-sm font-extrabold text-ink">Denso Tech</Link><span className="truncate text-sm font-semibold text-muted">Purchase Minor</span>{has('std:purchase') && <Link to="/purchase/quotations" className="shrink-0 text-xs font-semibold text-accent">Major</Link>}</> : showStdPicker ? <StdOrderPicker /> : showPicker && <MachinePicker />}
+            {!inMinor && <>
             <nav className={tw("topbar-breadcrumb")} aria-label="Breadcrumb" data-picker={showPicker}>
               <span className={tw("crumb-icon")} aria-hidden="true"><SectionIcon size={15} /></span>
               <span className={tw("crumb-text crumb-mid")}>Workspace</span>
@@ -383,8 +388,10 @@ function WorkspaceApp() {
               <ChevronRight size={14} className={tw("breadcrumb-slash crumb-mid")} aria-hidden="true" />
               <strong aria-current="page">{crumb}</strong>
             </nav>
+            </>}
           </div>
           <div className={tw("topbar-actions")}>
+            {inMinor && <ThemeSwitch theme={theme} onToggle={toggleTheme} />}
             <NotificationBell />
             <span data-divider className={tw("user-divider")} aria-hidden="true" />
             <AccountMenu />
@@ -407,6 +414,7 @@ function WorkspaceApp() {
             <Route path="/purchase/quotations" element={has('std:purchase') ? <StdPurchase page="quotations" /> : <AccessDenied />} />
             <Route path="/purchase/orders" element={has('std:purchase') ? <StdPurchase page="orders" /> : <AccessDenied />} />
             <Route path="/purchase/receiving" element={has('std:purchase') ? <StdPurchase page="receiving" /> : <AccessDenied />} />
+            <Route path="/purchase-minor" element={has('std:minor:receive') ? <StdPurchaseMinor /> : <AccessDenied />} />
             <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />

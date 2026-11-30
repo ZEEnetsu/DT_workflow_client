@@ -61,7 +61,7 @@ it('edits Description to blank and required quantity to zero with a reason', asy
 })
 
 it('orders the Electrical identity and quantity columns, then saves a double-click Purchase assignment', async () => {
-  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={data} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1', purchaseRoute: 'major' }]} onUpload={() => {}} busy={false} onAction={async (action) => { await action(); return true }} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   await act(async () => { await Promise.resolve() })
   expect([...document.querySelectorAll('thead th')].slice(0, 12).map((item) => item.textContent)).toEqual(['Part no.', 'Label No.', 'Description', 'Model no.', 'REQ QTY/MC', 'Make', 'IN STOCK', 'ORDER QTY', 'Assembly name', 'Remarks', 'Category', 'Purchase Person'])
   const cells = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')
@@ -86,12 +86,12 @@ it('orders the Electrical identity and quantity columns, then saves a double-cli
   await act(async () => [...document.querySelectorAll('button')].find((item) => item.textContent?.includes('Save (1)'))!.click())
   await act(async () => [...document.querySelectorAll('button')].find((item) => item.textContent === 'Save changes')!.click())
   const saved = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/lines/batch'))!
-  expect(JSON.parse(saved[1].body)).toMatchObject({ rows: [{ id: 'line-1', revision: 2, changes: { purchaseUserId: 'buyer-1' } }] })
+  expect(JSON.parse(saved[1].body)).toMatchObject({ rows: [{ id: 'line-1', revision: 2, changes: { purchaseUserId: 'buyer-1', purchaseRoute: 'major' } }] })
 })
 
 it('explains why Purchase assignment is unavailable before quantity approval', async () => {
   const unapproved: StdView = { ...data, lines: [{ ...data.lines[0], approvedAt: undefined, approvedBy: undefined }] }
-  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={unapproved} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1' }]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={unapproved} accounts={[{ id: 'buyer-1', name: 'Buyer One', loginId: 'buyer1', purchaseRoute: 'major' }]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   const cell = document.querySelectorAll('tbody tr')[1].querySelectorAll('td')[11]
   expect(cell.title).toContain('Approve the calculated order quantity')
   await act(async () => cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))

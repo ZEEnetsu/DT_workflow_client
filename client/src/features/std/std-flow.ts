@@ -12,7 +12,7 @@ export function stdDay(value?: string): string | undefined {
 
 export const stdDueDay = (line: StdLine) => stdDay(line.revisedExpectedAt ?? line.expectedAt)
 export const stdPending = (line: StdLine) => line.orderQty > 0 && line.receivedQty < line.orderQty
-export const stdComplete = (line: StdLine) => !!line.poSentAt && line.orderQty > 0 && line.receivedQty >= line.orderQty
+export const stdComplete = (line: StdLine) => (!!line.poSentAt || line.purchaseRoute === 'minor') && line.orderQty > 0 && line.receivedQty >= line.orderQty
 
 /** Signed calendar days against the effective due date; open orders are quiet until overdue. */
 export function stdDelay(line: StdLine, today = istToday()): number | undefined {

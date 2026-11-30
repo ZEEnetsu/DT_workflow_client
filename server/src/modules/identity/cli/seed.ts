@@ -15,7 +15,8 @@ const SEED_USERS: { loginId: string; displayName: string; roles: Role[] }[] = [
   { loginId: 'quality', displayName: 'Quality Lead', roles: ['quality'] },
   { loginId: 'assembly', displayName: 'Assembly Lead', roles: ['assembly'] },
   { loginId: 'electrical', displayName: 'Electrical Lead', roles: ['electrical'] },
-  { loginId: 'purchase', displayName: 'Purchase', roles: ['purchase'] },
+  { loginId: 'purchase', displayName: 'Purchase Major', roles: ['purchase'] },
+  { loginId: 'purchase-minor', displayName: 'Purchase Minor', roles: ['purchase_minor'] },
 ]
 
 const { identity, close, config } = cliIdentity()
