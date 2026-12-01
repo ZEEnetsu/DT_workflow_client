@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Award, PackageCheck, Truck } from 'lucide-react'
+import { Award, LayoutGrid, PackageCheck, Truck } from 'lucide-react'
 import { PageHeading } from '../../shared/components/ui'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { tw } from '../../shared/styles/classes'
@@ -10,15 +10,16 @@ import { useStdOrder } from './StdOrderScope'
 import { StdQuotation } from './StdQuotation'
 import { StdOrders } from './StdOrders'
 import { StdReceiving } from './StdReceiving'
+import { StdMajorMain } from './StdMajorMain'
 import { StdTruncatedText } from './StdTruncatedText'
 
-export type PurchasePage = 'quotations' | 'orders' | 'receiving'
+export type PurchasePage = 'main' | 'quotations' | 'orders' | 'receiving'
 export type PurchaseAction = <T>(action: () => Promise<T>, success: string) => Promise<T>
 export type MailAction = (kind: 'RFQ' | 'ORDER', lines: StdLine[]) => Promise<void>
 export interface PurchaseProps { data: StdView; busy: boolean; act: PurchaseAction; mail: MailAction }
 
-const titles: Record<PurchasePage, string> = { quotations: 'Get quotation', orders: 'Purchase orders', receiving: 'Receiving' }
-const pages = [{ key: 'quotations', icon: Award }, { key: 'orders', icon: Truck }, { key: 'receiving', icon: PackageCheck }] as const
+const titles: Record<PurchasePage, string> = { main: 'Main sheet', quotations: 'Get quotation', orders: 'Purchase orders', receiving: 'Receiving' }
+const pages = [{ key: 'main', icon: LayoutGrid }, { key: 'quotations', icon: Award }, { key: 'orders', icon: Truck }, { key: 'receiving', icon: PackageCheck }] as const
 
 export function StdPurchase({ page }: { page: PurchasePage }) {
   const { code, orders } = useStdOrder()
@@ -30,6 +31,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
   const refresh = async (current = code) => { if (current) setData(await getStdOrder(current)) }
   useEffect(() => {
     setData(null); setError(''); setNotice('')
+    if (page === 'main') return
     void refresh(code).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load assigned STD parts.'))
   }, [code, page])
   const act: PurchaseAction = async (action, success) => {
@@ -54,8 +56,9 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
     {mailNotice(sender) && <p role="status" className={`${tw('mail-banner')} mb-4 text-sm`}>{mailNotice(sender)?.text}</p>}
     <PersistentMessage scope={`std-purchase-${code}-error`} text={error} onDismiss={() => setError('')} className={`${tw('mail-banner')} mb-4 text-danger-ink`} />
     <PersistentMessage scope={`std-purchase-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className={`${tw('mail-banner')} mb-4`} />
-    {!orders.length && <section className={`${tw('surface')} mb-5 p-6 text-sm text-muted`}>No STD parts have been assigned to this account yet.</section>}
-    {data && <>
+    {!orders.length && <section className={`${tw('surface')} mb-5 p-6 text-sm text-muted`}>No published machine orders with STD parts yet.</section>}
+    {page === 'main' && code && <StdMajorMain code={code} />}
+    {page !== 'main' && data && <>
       <StdDispatchReview data={data} busy={busy} act={act} mail={mail} />
       {page === 'quotations' ? <StdQuotation data={data} busy={busy} act={act} mail={mail} /> : page === 'orders' ? <StdOrders data={data} busy={busy} act={act} mail={mail} /> : <StdReceiving data={data} busy={busy} act={act} mail={mail} />}
     </>}
@@ -75,6 +78,6 @@ function StdDispatchReview({ data, busy, act, mail }: PurchaseProps) {
 export function StdIdentityHead({ first }: { first?: ReactNode }) {
   return <><th className={tw('std-pin-part')}>{first ?? 'Part no.'}</th><th className={tw('std-pin-model sticky-head')}>Model no.</th><th className={tw('std-pin-description sticky-head')}>Description</th></>
 }
-export function StdIdentityCells({ line, first }: { line: StdLine; first?: ReactNode }) {
+export function StdIdentityCells({ line, first }: { line: Pick<StdLine, 'part'>; first?: ReactNode }) {
   return <><td className={tw('std-pin-part')}><span className="inline-flex items-center gap-2">{first}<b className={tw('part-code')}>{line.part.partNo}</b></span></td><td className={tw('std-pin-model sticky-body')}><StdTruncatedText text={line.part.modelNo} kind="model" /><span data-export="skip" className="hidden max-[900px]:block"><StdTruncatedText text={line.part.description} kind="description" /></span></td><td className={tw('std-pin-description sticky-body')}><StdTruncatedText text={line.part.description} kind="description" /></td></>
 }

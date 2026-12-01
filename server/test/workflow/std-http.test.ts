@@ -32,6 +32,34 @@ async function setup(start = initial(), senders?: { ppc: FakeMailer; purchase: F
 }
 
 describe('STD role and purchasing HTTP flow', () => {
+  it('shows every STD line in the Major overview without granting actions on other routes', async () => {
+    const start = initial()
+    start.machines.push({ code: '5070', modelCode: '5070', orderNo: 1, name: 'Second machine', status: 'Active', serials: [1] })
+    start.stdCatalog!.push({ id: 'catalog-3', modelCode: '5070', partNo: '5070-001-001', assemblyName: 'Controls', category: 'ELEC', description: 'Fuse', modelNo: 'F1', make: 'Maker' })
+    start.stdLines!.push({ id: 'line-3', catalogId: 'catalog-3', orderCode: '5070', reqQtyPerMachine: 1, inStock: 0, orderQty: 1, revision: 1 })
+    const { app, accounts, database, buyer1, buyer2, purchase, electrical, action } = await setup(start)
+    const state = database.getState()
+    database.setState({ ...state, stdLines: state.stdLines!.map((line) => line.id === 'line-1'
+      ? { ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, assigneeName: buyer1.displayName, purchaseRoute: 'major', chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '100', expectedAt: '2026-12-10' }] }
+      : line.id === 'line-2' ? { ...line, orderQty: 2, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer2.id, assigneeName: buyer2.displayName, purchaseRoute: 'minor', receipts: [{ id: 'receipt-1', quantity: 1, receivedAt: '2026-11-25T00:00:00Z', actorId: buyer2.id, actor: buyer2.displayName }] }
+      : line) })
+    const orders = (await app.inject({ url: '/api/std/orders', headers: purchase })).json().orders
+    expect(orders.map((order: { code: string }) => order.code)).toEqual(['5069', '5070'])
+    const response = await app.inject({ url: '/api/std/orders/5069/major-overview', headers: purchase })
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json().lines.map((line: { id: string; canAct: boolean }) => [line.id, line.canAct])).toEqual([['line-1', true], ['line-2', false]])
+    expect(response.json().lines[0]).toMatchObject({ vendorName: 'Apex Precision Works', purchaseRoute: 'major' })
+    expect(response.json().lines[0]).not.toHaveProperty('quotes')
+    expect(response.json().lines[1]).toMatchObject({ purchaseRoute: 'minor', receivedQty: 1 })
+    expect((await app.inject({ url: '/api/std/orders/5070/major-overview', headers: purchase })).json().lines.map((line: { id: string }) => line.id)).toEqual(['line-3'])
+    expect((await app.inject({ url: '/api/std/orders/5069/major-overview', headers: electrical })).statusCode).toBe(403)
+    await accounts!.identity.createUser({ loginId: 'minor1', displayName: 'Minor One', roles: ['purchase_minor'] }, {}, { cli: true })
+    const minor = await signIn(app, 'minor1')
+    expect((await app.inject({ url: '/api/std/orders/5069/major-overview', headers: minor })).statusCode).toBe(403)
+    expect((await action('POST', 'minor/lines/line-2/receive', purchase, { revision: 1 })).statusCode).toBe(403)
+    expect((await action('PUT', 'lines/line-2/sourcing', purchase, { revision: 1, sourcing: 'Direct', chosenVendorCode: 'VEN-001' })).statusCode).toBe(403)
+  })
+
   it('keeps an explicit route when the assigned account holds both Purchase roles', async () => {
     const { app, accounts, action, electrical, database } = await setup()
     await accounts!.identity.createUser({ loginId: 'dualbuyer', displayName: 'Dual Buyer', roles: ['purchase', 'purchase_minor'] }, {}, { cli: true })
@@ -39,7 +67,7 @@ describe('STD role and purchasing HTTP flow', () => {
     const dualSession = await signIn(app, 'dualbuyer')
     expect((await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })).statusCode).toBe(200)
     expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 2, purchaseUserId: dual.id, purchaseRoute: 'minor' })).statusCode).toBe(200)
-    expect((await app.inject({ url: '/api/std/orders/5069', headers: dualSession })).statusCode).toBe(404)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: dualSession })).json().lines).toEqual([])
     expect((await app.inject({ url: '/api/std/minor/lines', headers: dualSession })).json().lines.map((line: { id: string }) => line.id)).toEqual(['line-1'])
     expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 3, purchaseUserId: dual.id, purchaseRoute: 'major' })).statusCode).toBe(200)
     expect(database.getState().stdLines![0]).toMatchObject({ purchaseRoute: 'major', routedAt: expect.any(String) })
@@ -67,7 +95,7 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(minorView[0]).not.toHaveProperty('quotes')
     expect(minorView[0]).not.toHaveProperty('rfqVendorCodes')
     expect((await app.inject({ url: '/api/std/minor/lines', headers: purchase })).statusCode).toBe(403)
-    expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).statusCode).toBe(404)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).json().lines).toEqual([])
     expect((await action('POST', 'minor/lines/line-1/receive', purchase, { revision: 3 })).statusCode).toBe(403)
     expect((await action('PUT', 'lines/line-1/sourcing', minor, { revision: 3, sourcing: 'Direct', chosenVendorCode: 'VEN-001' })).statusCode).toBe(403)
     const received = await action('POST', 'minor/lines/line-1/receive', minor, { revision: 3 })
@@ -211,8 +239,8 @@ describe('STD role and purchasing HTTP flow', () => {
   it('approves and routes to one active buyer, isolates rows, and records a direct PO and partial deliveries', async () => {
     const { app, database, accounts, buyer1, buyer2, electrical, purchase, other, action, mailer } = await setup()
     expect((await app.inject({ url: '/api/std/orders/5069', headers: await signIn(app, 'designer') })).statusCode).toBe(403)
-    expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).statusCode).toBe(404)
-    expect((await app.inject({ url: '/api/std/orders/5069', headers: other })).statusCode).toBe(404)
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).json().lines).toEqual([])
+    expect((await app.inject({ url: '/api/std/orders/5069', headers: other })).json().lines).toEqual([])
     expect((await app.inject({ url: '/api/std/orders/5069', headers: electrical })).json().lines).toHaveLength(2)
     await accounts!.identity.setStatus(buyer2.id, 'disabled', {}, { cli: true })
     expect((await app.inject({ url: '/api/std/purchase-accounts', headers: electrical })).json().accounts.map((user: { id: string }) => user.id)).toEqual([buyer1.id])

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AuthProvider, type Profile } from '../../state/auth'
 import { StdOrderProvider } from './StdOrderScope'
 import { StdPurchase, type PurchasePage } from './StdPurchase'
-import type { StdView } from './std-api'
+import type { StdMajorOverview, StdView } from './std-api'
 
 const profile: Profile = { user: { id: 'buyer', loginId: 'buyer', displayName: 'Buyer One', roles: ['purchase'] }, permissions: ['std:read', 'std:purchase', 'std:receive'], workspaces: [{ key: 'purchase', label: 'Purchase', path: '/purchase' }], comingSoon: [] }
 const line: StdView['lines'][number] = {
@@ -17,6 +17,7 @@ const line: StdView['lines'][number] = {
 const view: StdView = { order: { code: '5069', name: 'Press', status: 'Active', machineCount: 1 }, lines: [line], vendors: [{ code: 'VEN-001', name: 'Apex', email: 'apex@example.com' }], dispatches: [], events: [] }
 let root: Root
 let currentView: StdView
+let currentOverview: StdMajorOverview
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -25,7 +26,8 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="test-root"></div>'
   root = createRoot(document.getElementById('test-root')!)
   currentView = view
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url === '/api/std/orders' ? { orders: [view.order] } : currentView), { headers: { 'Content-Type': 'application/json' } })))
+  currentOverview = { order: view.order, lines: [{ ...line, receipts: [], canAct: true }] }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url === '/api/std/orders' ? { orders: [view.order] } : url.endsWith('/major-overview') ? currentOverview : currentView), { headers: { 'Content-Type': 'application/json' } })))
 })
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals() })
 
@@ -42,7 +44,31 @@ it('shows a separate quotation sheet with five vendor slots and no STD drawer', 
   expect(sheet.querySelectorAll('thead th[class*="sticky"]').length).toBe(2)
   expect(sheet.textContent).toContain('Main relay')
   expect(document.querySelector('[data-row-editor]')).toBeNull()
-  expect([...document.querySelectorAll('nav[aria-label="STD Purchase sheets"] a')].map((link) => link.textContent)).toEqual(['Get quotation', 'Purchase orders', 'Receiving'])
+  expect([...document.querySelectorAll('nav[aria-label="STD Purchase sheets"] a')].map((link) => link.textContent)).toEqual(['Main sheet', 'Get quotation', 'Purchase orders', 'Receiving'])
+})
+
+it('shows all routes in the Major main sheet while Minor and unassigned rows stay view only', async () => {
+  currentOverview = { order: view.order, lines: [
+    { ...line, canAct: true, chosenVendorCode: 'VEN-001', vendorName: 'Apex', poSentAt: '2026-11-20T00:00:00Z', expectedAt: '2026-11-24', receivedQty: 1, receipts: [{ quantity: 1, receivedAt: '2026-11-23T00:00:00Z' }] },
+    { ...line, id: 'line-2', part: { ...line.part, partNo: '5069-001-002', description: 'Minor switch' }, purchaseRoute: 'minor', assigneeName: 'Minor Buyer', canAct: false, chosenVendorCode: undefined, receivedQty: 2, receipts: [{ quantity: 2, receivedAt: '2026-11-25T00:00:00Z' }] },
+    { ...line, id: 'line-3', part: { ...line.part, partNo: '5069-001-003', description: 'Unrouted fuse' }, approvedAt: undefined, assigneeId: undefined, assigneeName: undefined, receipts: [], canAct: false },
+  ] }
+  await render('main')
+  const sheet = document.querySelector('section[aria-label="Purchase Major main sheet"]')!
+  expect(sheet).toBeTruthy()
+  expect(sheet.querySelectorAll('tbody tr')).toHaveLength(3)
+  expect([...sheet.querySelectorAll('thead th')].map((head) => head.textContent)).toEqual(expect.arrayContaining(['Route', 'Vendor', 'Next step', 'Current status', 'Delivery due', 'Received on', 'Delay']))
+  expect(sheet.textContent).toContain('Minor switch')
+  expect(sheet.textContent).toContain('Unrouted fuse')
+  expect(sheet.textContent).toContain('Apex')
+  expect(sheet.textContent).toContain('2026-11-23')
+  expect(sheet.querySelectorAll('tbody a[href="/purchase/receiving"]')).toHaveLength(1)
+  expect(sheet.querySelectorAll('tbody tr')[1].querySelector('a')).toBeNull()
+  expect(sheet.textContent).toContain('Purchase Minor')
+  const search = sheet.querySelector<HTMLInputElement>('input[placeholder="Search part, vendor or Purchase Person"]')!
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Minor switch'); search.dispatchEvent(new Event('input', { bubbles: true })) })
+  expect(sheet.querySelectorAll('tbody tr')).toHaveLength(1)
+  expect(sheet.textContent).not.toContain('Unrouted fuse')
 })
 
 it('lets part numbers scroll away while keeping long descriptions inside pinned cells', async () => {

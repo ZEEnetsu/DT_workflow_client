@@ -15,7 +15,7 @@ const businessRoles: { role: Role; label: string; path: string }[] = [
   { role: 'designer', label: 'Designer', path: '/designer' },
   { role: 'ppc', label: 'PPC', path: '/ppc' },
   { role: 'electrical', label: 'Electrical Head', path: '/electrical' },
-  { role: 'purchase', label: 'Purchase Major', path: '/purchase/quotations' },
+  { role: 'purchase', label: 'Purchase Major', path: '/purchase/main' },
   { role: 'purchase_minor', label: 'Purchase Minor', path: '/purchase-minor' },
   { role: 'quality', label: 'Quality', path: '/quality' },
   { role: 'assembly', label: 'Assembly', path: '/assembly' },

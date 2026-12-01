@@ -126,7 +126,7 @@ const view = (state: WorkflowState, auth: AuthContext, code: string) => {
     .filter((line) => !!line.part)
     .sort((a, b) => a.part!.partNo.localeCompare(b.part!.partNo))
   const ids = new Set(lines.map((line) => line.id))
-  if (!auth.permissions.includes('std:import') && !ids.size) throw new DomainError('not_found', 'No assigned STD parts on this order.')
+  if (!auth.permissions.includes('std:import') && !auth.permissions.includes('std:purchase') && !ids.size) throw new DomainError('not_found', 'No assigned STD parts on this order.')
   return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, imported: !!state.stdImportedOrders?.includes(code) }, lines, vendors: auth.permissions.includes('std:purchase') ? state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email })) : [], dispatches: (state.stdDispatches ?? []).filter((item) => [...ids].some((id) => dispatchHasLine(item, id))), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
 }
 
@@ -134,9 +134,31 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
   await app.register(stdMailRoutes, { pool, deps })
   app.get('/std/orders', { preHandler: requirePermission('std:read') }, async (request) => {
     const auth = requireAuth(request), { state } = await readState(pool)
-    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => !line.archivedAt && line.orderCode === order.code && (canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute) || canReceiveMinorStdLine(auth, line.assigneeId, line.purchaseRoute))))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, serials: order.serials ?? [] })) }
+    return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => !line.archivedAt && line.orderCode === order.code && (auth.permissions.includes('std:purchase') || canReceiveMinorStdLine(auth, line.assigneeId, line.purchaseRoute))))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, serials: order.serials ?? [] })) }
   })
   app.get('/std/orders/:code', { preHandler: requirePermission('std:read') }, async (request) => view((await readState(pool)).state, requireAuth(request), (request.params as { code: string }).code))
+  app.get('/std/orders/:code/major-overview', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), { state } = await readState(pool)
+    const order = orderFor(state, (request.params as { code: string }).code)
+    if (order.status === 'Draft' || order.status === 'Deleted') throw new DomainError('not_found', 'Order not found.')
+    const catalog = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))
+    const vendors = new Map(state.vendors.map((vendor) => [String(vendor.code), String(vendor.name)]))
+    const lines = (state.stdLines ?? []).filter((line) => !line.archivedAt && line.orderCode === order.code).flatMap((line) => {
+      const part = catalog.get(line.catalogId)
+      if (!part) return []
+      return [{
+        id: line.id, part, reqQtyPerMachine: line.reqQtyPerMachine, inStock: line.inStock, orderQty: line.orderQty,
+        approvedBy: line.approvedBy, approvedAt: line.approvedAt, assigneeId: line.assigneeId, assigneeName: line.assigneeName,
+        purchaseRoute: line.purchaseRoute, chosenVendorCode: line.chosenVendorCode,
+        vendorName: line.chosenVendorCode ? vendors.get(line.chosenVendorCode) ?? line.chosenVendorCode : undefined,
+        poSentAt: line.poSentAt, expectedAt: line.expectedAt, revisedExpectedAt: line.revisedExpectedAt,
+        receipts: (line.receipts ?? []).map((receipt) => ({ quantity: receipt.quantity, receivedAt: receipt.receivedAt })),
+        receivedQty: (line.receipts ?? []).reduce((sum, receipt) => sum + receipt.quantity, 0),
+        canAct: canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute),
+      }]
+    }).sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
+    return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1 }, lines }
+  })
   app.get('/std/cancellable', { preHandler: requirePermission('std:cancel') }, async () => {
     const { state } = await readState(pool)
     const catalog = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))

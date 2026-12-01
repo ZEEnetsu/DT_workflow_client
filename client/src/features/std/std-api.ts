@@ -16,6 +16,8 @@ export interface MinorLine {
   part: Pick<StdPart, 'partNo' | 'description' | 'modelNo' | 'make'>
 }
 export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: string; name: string; email: string }[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; status: string; error?: string; poNumber?: string; senderMailbox?: string }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
+export type StdOverviewLine = Pick<StdLine, 'id' | 'part' | 'reqQtyPerMachine' | 'inStock' | 'orderQty' | 'approvedBy' | 'approvedAt' | 'assigneeId' | 'assigneeName' | 'purchaseRoute' | 'chosenVendorCode' | 'poSentAt' | 'expectedAt' | 'revisedExpectedAt' | 'receivedQty'> & { receipts: Pick<StdReceipt, 'quantity' | 'receivedAt'>[]; vendorName?: string; canAct: boolean }
+export interface StdMajorOverview { order: StdOrder; lines: StdOverviewLine[] }
 
 /** Old STD dispatches predate the Purchase mailbox; their uncertain sends belong to PPC. */
 export const stdReviewMailbox = (dispatch: StdView['dispatches'][number]) => dispatch.senderMailbox ?? 'the previous PPC mailbox'
@@ -28,6 +30,7 @@ async function checked(response: Response) {
 }
 export const listStdOrders = async (): Promise<{ orders: StdOrder[] }> => checked(await fetch('/api/std/orders', { credentials: 'same-origin' }))
 export const getStdOrder = async (code: string): Promise<StdView> => checked(await fetch(`/api/std/orders/${encodeURIComponent(code)}`, { credentials: 'same-origin' }))
+export const getStdMajorOverview = async (code: string): Promise<StdMajorOverview> => checked(await fetch(`/api/std/orders/${encodeURIComponent(code)}/major-overview`, { credentials: 'same-origin' }))
 export const purchaseAccounts = async (): Promise<{ accounts: { id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }[] }> => checked(await fetch('/api/std/purchase-accounts', { credentials: 'same-origin' }))
 export const minorLines = async (): Promise<{ lines: MinorLine[] }> => checked(await fetch('/api/std/minor/lines', { credentials: 'same-origin' }))
 export const cancellableStd = async (): Promise<{ lines: { id: string; revision: number; orderCode: string; poNumber?: string; poSentAt?: string; orderQty: number; part: StdPart; dispatches: StdView['dispatches'] }[] }> => checked(await fetch('/api/std/cancellable', { credentials: 'same-origin' }))

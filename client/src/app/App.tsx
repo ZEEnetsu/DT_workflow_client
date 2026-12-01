@@ -338,7 +338,7 @@ function WorkspaceApp() {
           </NavLink>}
           {canPpc && <PpcNav flat={ppcFlat} open={ppcOpen} active={inPpc} counts={ppcCounts} has={has} onToggle={() => setPpcOpen((value) => !value)} pathname={location.pathname} userId={profile?.user.id} collapsed={sidebarCollapsed} />}
           {has('std:import') && <NavLink to="/electrical" title="Electrical Head" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Electrical Head</span></NavLink>}
-          {has('std:purchase') && <><div className={tw('nav-label')}>PURCHASE / STD</div><NavLink to="/purchase/quotations" title="Get quotation" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Get quotation</span></NavLink><NavLink to="/purchase/orders" title="Purchase orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Purchase orders</span></NavLink><NavLink to="/purchase/receiving" title="Receiving" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Receiving</span></NavLink></>}
+          {has('std:purchase') && <><div className={tw('nav-label')}>PURCHASE / STD</div><NavLink to="/purchase/main" title="Main sheet" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><LayoutGrid size={17} /><span>Main sheet</span></NavLink><NavLink to="/purchase/quotations" title="Get quotation" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Get quotation</span></NavLink><NavLink to="/purchase/orders" title="Purchase orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Purchase orders</span></NavLink><NavLink to="/purchase/receiving" title="Receiving" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Receiving</span></NavLink></>}
           {has('std:minor:receive') && <NavLink to="/purchase-minor" title="Purchase Minor" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><PackageCheck size={17} /><span>Purchase Minor</span></NavLink>}
           {has('std:cancel') && <NavLink to="/director/std-orders" title="STD orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>STD orders</span></NavLink>}
           {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
@@ -378,7 +378,7 @@ function WorkspaceApp() {
       <div className={tw("main-frame")}>
         <header className={tw("topbar")} data-scrolled={scrolled}>
           <div className={tw("topbar-leading")}>
-            {inMinor ? <><Link to="/purchase-minor" className="shrink-0 text-sm font-extrabold text-ink">Denso Tech</Link><span className="truncate text-sm font-semibold text-muted">Purchase Minor</span>{has('std:purchase') && <Link to="/purchase/quotations" className="shrink-0 text-xs font-semibold text-accent">Major</Link>}</> : showStdPicker ? <StdOrderPicker /> : showPicker && <MachinePicker />}
+            {inMinor ? <><Link to="/purchase-minor" className="shrink-0 text-sm font-extrabold text-ink">Denso Tech</Link><span className="truncate text-sm font-semibold text-muted">Purchase Minor</span>{has('std:purchase') && <Link to="/purchase/main" className="shrink-0 text-xs font-semibold text-accent">Major</Link>}</> : showStdPicker ? <StdOrderPicker /> : showPicker && <MachinePicker />}
             {!inMinor && <>
             <nav className={tw("topbar-breadcrumb")} aria-label="Breadcrumb" data-picker={showPicker}>
               <span className={tw("crumb-icon")} aria-hidden="true"><SectionIcon size={15} /></span>
@@ -410,7 +410,8 @@ function WorkspaceApp() {
             <Route path="/director/projects/:code/journey" element={has('projects:read') ? <PartJourneyPage /> : <AccessDenied />} />
             <Route path="/designer" element={canDesigner ? (state.machines.length ? <DesignerPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/electrical" element={has('std:import') ? <StdWorkspace /> : <AccessDenied />} />
-            <Route path="/purchase" element={has('std:purchase') ? <Navigate to="/purchase/quotations" replace /> : <AccessDenied />} />
+            <Route path="/purchase" element={has('std:purchase') ? <Navigate to="/purchase/main" replace /> : <AccessDenied />} />
+            <Route path="/purchase/main" element={has('std:purchase') ? <StdPurchase page="main" /> : <AccessDenied />} />
             <Route path="/purchase/quotations" element={has('std:purchase') ? <StdPurchase page="quotations" /> : <AccessDenied />} />
             <Route path="/purchase/orders" element={has('std:purchase') ? <StdPurchase page="orders" /> : <AccessDenied />} />
             <Route path="/purchase/receiving" element={has('std:purchase') ? <StdPurchase page="receiving" /> : <AccessDenied />} />

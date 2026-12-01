@@ -1,6 +1,8 @@
 import { daysBetween, istToday, validDay } from '../../domain/days'
 import type { StdLine } from './std-api'
 
+type FlowLine = Pick<StdLine, 'orderQty' | 'receivedQty' | 'poSentAt' | 'expectedAt' | 'revisedExpectedAt' | 'purchaseRoute' | 'chosenVendorCode' | 'approvedAt' | 'assigneeId'> & { receipts?: Pick<NonNullable<StdLine['receipts']>[number], 'receivedAt'>[] }
+
 /** STD records created before the date-only sheets may still contain timestamps. */
 export function stdDay(value?: string): string | undefined {
   if (!value) return undefined
@@ -10,12 +12,12 @@ export function stdDay(value?: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : istToday(date)
 }
 
-export const stdDueDay = (line: StdLine) => stdDay(line.revisedExpectedAt ?? line.expectedAt)
-export const stdPending = (line: StdLine) => line.orderQty > 0 && line.receivedQty < line.orderQty
-export const stdComplete = (line: StdLine) => (!!line.poSentAt || line.purchaseRoute === 'minor') && line.orderQty > 0 && line.receivedQty >= line.orderQty
+export const stdDueDay = (line: FlowLine) => stdDay(line.revisedExpectedAt ?? line.expectedAt)
+export const stdPending = (line: FlowLine) => line.orderQty > 0 && line.receivedQty < line.orderQty
+export const stdComplete = (line: FlowLine) => (!!line.poSentAt || line.purchaseRoute === 'minor') && line.orderQty > 0 && line.receivedQty >= line.orderQty
 
 /** Signed calendar days against the effective due date; open orders are quiet until overdue. */
-export function stdDelay(line: StdLine, today = istToday()): number | undefined {
+export function stdDelay(line: FlowLine, today = istToday()): number | undefined {
   const due = stdDueDay(line)
   if (!line.poSentAt || !due) return undefined
   if (stdComplete(line)) {
@@ -26,7 +28,7 @@ export function stdDelay(line: StdLine, today = istToday()): number | undefined 
   return late > 0 ? late : undefined
 }
 
-export function stdStatus(line: StdLine, today = istToday()) {
+export function stdStatus(line: FlowLine, today = istToday()) {
   if (stdComplete(line)) return 'Received'
   if (line.poSentAt) return stdDelay(line, today) ? 'Delayed' : 'Ordered'
   if (line.orderQty === 0) return 'In stock'

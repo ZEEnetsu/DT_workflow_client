@@ -40,6 +40,7 @@ describe('role routes and visible controls', () => {
     expect(page).not.toContain('Machine order:')
     expect(page).not.toContain('Purchase orders')
     expect(renderRoute('/purchase/quotations', minor)).toContain('Access denied')
+    expect(renderRoute('/purchase/main', minor)).toContain('Access denied')
   })
   it('guides Designer and PPC when no project has been published', () => {
     const state = { ...createSeedState(), machines: [], parts: [], selectedMachineCode: '' }
