@@ -95,6 +95,30 @@ describe('email templates', () => {
     expect(mail.text).toContain('Order total: ₹19,862')
   })
 
+  it('adds STD GST and optional terms after parts only when every vendor line is priced', () => {
+    const priced = combinedEmail('ORDER', '5069', 'Apex', [
+      { part: { ...part, partNo: '5069-003-001', quantity: 2 }, links: [], price: '1.01' },
+      { part: { ...part, partNo: '5069-003-002', quantity: 1 }, links: [], price: '2.01' },
+    ], sender, 'PO-26-00100', undefined, undefined, { paymentTerms: 'Net 30', freight: 'At actuals', warranty: '<12 months>', delivery: '', packingAndForwarding: 'Included' })
+    expect(priced.text).toContain('Subtotal: ₹4.03\nGST (18%): ₹0.73\nGrand total: ₹4.76')
+    expect(priced.text.indexOf('2. 5069-003-002')).toBeLessThan(priced.text.indexOf('PO terms'))
+    expect(priced.text).toContain('Warranty: <12 months>')
+    expect(priced.text).not.toContain('\nDelivery:')
+    expect(priced.html).toContain('Warranty')
+    expect(priced.html).toContain('&lt;12 months&gt;')
+    expect(priced.html).not.toContain('Delivery</td>')
+    const partial = combinedEmail('ORDER', '5069', 'Apex', [
+      { part: { ...part, partNo: '5069-003-001' }, links: [], price: '1.01' },
+      { part: { ...part, partNo: '5069-003-002' }, links: [] },
+    ], sender, 'PO-26-00101', undefined, undefined, {})
+    for (const body of [partial.text, partial.html]) {
+      expect(body).toContain('18%')
+      for (const word of ['₹', 'Subtotal', 'Grand total', 'GST (18%)']) expect(body).not.toContain(word)
+    }
+    expect(partial.text).toContain('GST rate: 18%')
+    expect(combinedEmail('ORDER', '5069', 'Apex', [{ part, links: [], price: '1.01' }], sender, 'MFG-1').text).toContain('Order total: ₹2.02')
+  })
+
   it('sends a purchase order with any unpriced line as quantities only, with no price anywhere', () => {
     const line = (partNo: string, price: string, quantity: number) => ({ part: { ...part, partNo, quantity }, links: [pdf], price, expectedDate: '2026-10-28' })
     const mail = combinedEmail('ORDER', '5069', 'Apex', [line('5069-001-001', '1840.5', 4), line('5069-001-002', '', 2)], sender, 'PO-26-00007')

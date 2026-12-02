@@ -6,6 +6,7 @@ import { priorityIssue, priorityOf } from '../../../shared/domain/design-rules.j
 import { cleanLine, dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, reasonIssue, textIssue } from '../../../shared/domain/input-rules.js'
 import { partNumberPattern } from '../../../shared/domain/orders.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
+import type { PoTextTerms } from '../../procurement/domain/email-templates.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
@@ -113,6 +114,8 @@ export interface StdDispatch {
   to: string; poNumber?: string; sentAt?: string; error?: string
   /** Sending account for mailbox review. Absent on dispatches made before the Purchase cutover. */
   senderMailbox?: string
+  /** Written PO terms frozen with this send attempt for review and retry. */
+  poTerms?: PoTextTerms
 }
 /** One machine order's independently approved stock and purchasing record. */
 export interface StdOrderLine {

@@ -114,7 +114,7 @@ const sourcedLine = (state: WorkflowState, line: StdOrderLine, input: z.infer<ty
   if (input.sourcing === 'RFQ' && input.chosenVendorCode && !line.rfqSentTo?.[input.chosenVendorCode]) throw new DomainError('invalid', 'Send the RFQ before choosing its quotation.')
   if (input.chosenVendorCode) {
     const chosen = quotes.find((item) => item.vendorCode === input.chosenVendorCode)
-    if (!chosen?.expectedAt || input.sourcing === 'RFQ' && !chosen.price) throw new DomainError('invalid', 'The chosen vendor needs a delivery date and, for RFQ, an agreed price.')
+    if (!chosen || input.sourcing === 'RFQ' && !chosen.price || input.sourcing === 'Direct' && !chosen.expectedAt) throw new DomainError('invalid', input.sourcing === 'RFQ' ? 'The winning vendor needs an agreed price.' : 'A direct order needs a delivery date.')
   }
   return { ...line, revision: line.revision + 1, sourcing: input.sourcing, rfqVendorCodes: input.sourcing === 'RFQ' ? codes : [], quotes, chosenVendorCode: input.chosenVendorCode, rfqSentTo: line.rfqSentTo }
 }
@@ -150,6 +150,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
         id: line.id, part, reqQtyPerMachine: line.reqQtyPerMachine, inStock: line.inStock, orderQty: line.orderQty,
         approvedBy: line.approvedBy, approvedAt: line.approvedAt, assigneeId: line.assigneeId, assigneeName: line.assigneeName,
         purchaseRoute: line.purchaseRoute, chosenVendorCode: line.chosenVendorCode,
+        readyForPo: !!line.chosenVendorCode && !!line.quotes?.find((quote) => quote.vendorCode === line.chosenVendorCode && quote.expectedAt && (line.sourcing === 'Direct' || quote.price && line.rfqSentTo?.[quote.vendorCode])),
         vendorName: line.chosenVendorCode ? vendors.get(line.chosenVendorCode) ?? line.chosenVendorCode : undefined,
         poSentAt: line.poSentAt, expectedAt: line.expectedAt, revisedExpectedAt: line.revisedExpectedAt,
         receipts: (line.receipts ?? []).map((receipt) => ({ quantity: receipt.quantity, receivedAt: receipt.receivedAt })),

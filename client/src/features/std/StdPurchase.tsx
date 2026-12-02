@@ -5,13 +5,14 @@ import { PageHeading } from '../../shared/components/ui'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { tw } from '../../shared/styles/classes'
 import { mailNotice, useMailStatus } from '../../lib/api'
-import { getStdOrder, sendStdMail, stdAction, stdReviewMailbox, type StdLine, type StdView } from './std-api'
+import { getStdOrder, sendStdMail, stdAction, stdReviewMailbox, type StdLine, type StdPoTermsByVendor, type StdView } from './std-api'
 import { useStdOrder } from './StdOrderScope'
 import { StdQuotation } from './StdQuotation'
 import { StdOrders } from './StdOrders'
 import { StdReceiving } from './StdReceiving'
 import { StdMajorMain } from './StdMajorMain'
 import { StdTruncatedText } from './StdTruncatedText'
+import { StdMailReview } from './StdMailReview'
 
 export type PurchasePage = 'main' | 'quotations' | 'orders' | 'receiving'
 export type PurchaseAction = <T>(action: () => Promise<T>, success: string) => Promise<T>
@@ -28,9 +29,10 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [review, setReview] = useState<{ kind: 'RFQ' | 'ORDER'; ids: string[] } | null>(null)
   const refresh = async (current = code) => { if (current) setData(await getStdOrder(current)) }
   useEffect(() => {
-    setData(null); setError(''); setNotice('')
+    setData(null); setError(''); setNotice(''); setReview(null)
     if (page === 'main') return
     void refresh(code).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load assigned STD parts.'))
   }, [code, page])
@@ -40,14 +42,15 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
     catch (cause) { await refresh().catch(() => undefined); setError(cause instanceof Error ? cause.message : 'Action failed.'); throw cause }
     finally { setBusy(false) }
   }
-  const mail: MailAction = async (kind, lines) => {
+  const send = async (kind: 'RFQ' | 'ORDER', lines: StdLine[], terms?: StdPoTermsByVendor) => {
     if (!lines.length) return
     await act(async () => {
-      const result = await sendStdMail(code, kind, lines.map((line) => ({ id: line.id, revision: line.revision })))
+      const result = await sendStdMail(code, kind, lines.map((line) => ({ id: line.id, revision: line.revision })), terms)
       const failed = result.results.filter((item) => item.status !== 'sent')
-      if (failed.length) throw new Error(failed.map((item) => `${item.vendorCode}: ${item.error ?? item.status}`).join(' · '))
-    }, `${kind === 'RFQ' ? 'RFQ' : 'Purchase order'} email${lines.length === 1 ? '' : 's'} sent.`)
+      if (failed.length) throw new Error(`${result.results.length - failed.length} vendor email${result.results.length - failed.length === 1 ? '' : 's'} sent. ${failed.map((item) => `${item.vendorCode}: ${item.error ?? item.status}`).join(' · ')}`)
+    }, `${kind === 'RFQ' ? 'RFQ' : 'Purchase order'} vendor mail sent.`)
   }
+  const mail: MailAction = async (kind, lines) => { if (lines.length) setReview({ kind, ids: lines.map((line) => line.id) }) }
 
   return <>
     <PageHeading eyebrow="PURCHASE / STD" title={titles[page]} />
@@ -61,6 +64,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
     {page !== 'main' && data && <>
       <StdDispatchReview data={data} busy={busy} act={act} mail={mail} />
       {page === 'quotations' ? <StdQuotation data={data} busy={busy} act={act} mail={mail} /> : page === 'orders' ? <StdOrders data={data} busy={busy} act={act} mail={mail} /> : <StdReceiving data={data} busy={busy} act={act} mail={mail} />}
+      {review && <StdMailReview kind={review.kind} lines={review.ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line)} data={data} mailStatus={sender} onClose={() => setReview(null)} onConfirm={(terms) => send(review.kind, review.ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line), terms)} />}
     </>}
   </>
 }

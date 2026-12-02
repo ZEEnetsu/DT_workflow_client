@@ -12,7 +12,7 @@ import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
 import { StdIdentityCells, StdIdentityHead } from './StdPurchase'
 
 const routeOf = (line: StdOverviewLine) => !line.assigneeId ? 'Unrouted' : line.purchaseRoute === 'minor' ? 'Purchase Minor' : 'Purchase Major'
-const statusOf = (line: StdOverviewLine) => line.purchaseRoute === 'minor' && line.assigneeId && !stdComplete(line) ? 'Awaiting Minor receipt' : stdStatus(line)
+const statusOf = (line: StdOverviewLine) => line.purchaseRoute === 'minor' && line.assigneeId && !stdComplete(line) ? 'Awaiting Minor receipt' : line.chosenVendorCode && !line.readyForPo && !line.poSentAt ? 'Delivery date needed' : stdStatus(line)
 const nextOf = (line: StdOverviewLine): { label: string; path?: string } => {
   if (line.orderQty === 0) return { label: 'In stock' }
   if (!line.approvedAt) return { label: 'Awaiting approval' }
@@ -20,7 +20,7 @@ const nextOf = (line: StdOverviewLine): { label: string; path?: string } => {
   if (line.purchaseRoute === 'minor') return { label: stdComplete(line) ? 'Received by Minor' : 'Purchase Minor receipt' }
   if (stdComplete(line)) return { label: 'Received', path: '/purchase/receiving' }
   if (line.poSentAt) return { label: 'Track receipt', path: '/purchase/receiving' }
-  if (line.chosenVendorCode) return { label: 'Purchase orders', path: '/purchase/orders' }
+  if (line.chosenVendorCode) return line.readyForPo ? { label: 'Purchase orders', path: '/purchase/orders' } : { label: 'Add delivery date', path: '/purchase/quotations' }
   return { label: 'Get quotation', path: '/purchase/quotations' }
 }
 const toneOf = (line: StdOverviewLine) => {

@@ -49,6 +49,13 @@ async function enter(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('change', { bubbles: true }))
   })
 }
+async function enterArea(input: HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
 async function click(label: string) {
   const button = [...document.querySelectorAll('dialog button')].find((item) => item.textContent?.includes(label)) as HTMLButtonElement
   expect(button).toBeTruthy()
@@ -69,6 +76,8 @@ it('searches vendors by code, selects with keyboard, and calculates a single-par
   await enter(dialog.querySelector<HTMLInputElement>('#std-direct-date')!, todayIst())
   await enter(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-001-001"]')!, '125.50')
   expect(dialog.querySelector('[aria-label="Order summary"]')?.textContent).toContain('₹251')
+  expect(dialog.querySelector('[aria-label="Order summary"]')?.textContent).toContain('GST (18%)₹45.18')
+  expect(dialog.querySelector('[aria-label="Order summary"]')?.textContent).toContain('Grand total₹296.18')
   await click('Review direct order')
   expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')?.textContent).toContain('Apex Components')
 })
@@ -98,12 +107,35 @@ it('retries the email without saving the direct-order terms again', async () => 
   await enter(vendor, 'Apex')
   await act(async () => vendor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
   await enter(dialog.querySelector<HTMLInputElement>('#std-direct-date')!, todayIst())
+  await enterArea(dialog.querySelector<HTMLTextAreaElement>('#std-direct-po-paymentTerms')!, 'Net 30')
   await click('Review direct order')
   expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')?.textContent).toContain('quantities only')
+  expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')?.textContent).toContain('Net 30')
   await click('Send PO')
   expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Mailbox unavailable')
   expect(dialog.querySelector<HTMLInputElement>('[role="combobox"]')?.disabled).toBe(true)
   await click('Retry sending')
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/direct-orders'))).toHaveLength(1)
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/mail/batch'))).toHaveLength(2)
+  const sends = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/mail/batch'))
+  for (const [, options] of sends) expect(JSON.parse(String(options.body)).poTermsByVendor).toEqual({ 'VEN-001': { paymentTerms: 'Net 30' } })
+})
+
+it('blocks a PO term above 50 words before saving the direct order', async () => {
+  const dialog = await render([line])
+  const vendor = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!
+  await act(async () => vendor.focus())
+  await enter(vendor, 'Apex')
+  await act(async () => vendor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  await enter(dialog.querySelector<HTMLInputElement>('#std-direct-date')!, todayIst())
+  const field = dialog.querySelector<HTMLTextAreaElement>('#std-direct-po-warranty')!
+  const fifty = Array.from({ length: 50 }, (_, index) => `word${index}`).join(' ')
+  await enterArea(field, `${fifty} extra`)
+  expect(field.getAttribute('aria-invalid')).toBe('true')
+  await click('Review direct order')
+  expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')).toBeNull()
+  expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/direct-orders'))).toBe(false)
+  await enterArea(field, fifty)
+  await click('Review direct order')
+  expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')).toBeTruthy()
 })

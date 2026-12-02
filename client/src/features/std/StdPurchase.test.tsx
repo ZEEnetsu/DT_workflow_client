@@ -21,6 +21,7 @@ let currentOverview: StdMajorOverview
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.setAttribute('open', '') } })
   window.localStorage.clear()
   window.sessionStorage.clear()
   document.body.innerHTML = '<div id="test-root"></div>'
@@ -29,7 +30,7 @@ beforeEach(() => {
   currentOverview = { order: view.order, lines: [{ ...line, receipts: [], canAct: true }] }
   vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url === '/api/std/orders' ? { orders: [view.order] } : url.endsWith('/major-overview') ? currentOverview : currentView), { headers: { 'Content-Type': 'application/json' } })))
 })
-afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals() })
+afterEach(() => { act(() => root.unmount()); Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal'); vi.unstubAllGlobals() })
 
 async function render(page: PurchasePage) {
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdPurchase page={page} /></StdOrderProvider></AuthProvider></MemoryRouter>))
@@ -40,11 +41,103 @@ it('shows a separate quotation sheet with five vendor slots and no STD drawer', 
   await render('quotations')
   const sheet = document.querySelector('section[aria-label="STD Get quotation sheet"]')!
   expect(sheet).toBeTruthy()
-  expect(sheet.querySelectorAll('thead th').length).toBe(14)
+  expect(sheet.querySelectorAll('thead th').length).toBe(15)
   expect(sheet.querySelectorAll('thead th[class*="sticky"]').length).toBe(2)
   expect(sheet.textContent).toContain('Main relay')
   expect(document.querySelector('[data-row-editor]')).toBeNull()
   expect([...document.querySelectorAll('nav[aria-label="STD Purchase sheets"] a')].map((link) => link.textContent)).toEqual(['Main sheet', 'Get quotation', 'Purchase orders', 'Receiving'])
+})
+
+it('offers a priced RFQ vendor as winner before a delivery date is entered', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: '' }] }] }
+  await render('quotations')
+  const price = document.querySelector<HTMLInputElement>('input[aria-label="Quote price from Apex for 5069-001-001"]')!
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(price, '80'); price.dispatchEvent(new Event('input', { bubbles: true })) })
+  const winner = document.querySelector<HTMLSelectElement>('select[aria-label="Winning vendor for 5069-001-001"]')!
+  expect([...winner.options].map((option) => option.value)).toContain('VEN-001')
+  await act(async () => { winner.value = 'VEN-001'; winner.dispatchEvent(new Event('change', { bubbles: true })) })
+  expect(document.querySelector<HTMLInputElement>('input[aria-label="Delivery date for 5069-001-001"]')?.disabled).toBe(false)
+  expect(document.body.textContent).toContain('Required before sending PO')
+})
+
+it('reviews STD PO recipients and parts before sending', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' }, chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '80', expectedAt: '2026-12-10' }] }] }
+  const calls: string[] = []
+  const bodies: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    calls.push(url)
+    if (url.endsWith('/mail/batch')) bodies.push(JSON.parse(String(options?.body)))
+    const value = url === '/api/std/orders' ? { orders: [view.order] } : url === '/api/std/mail/status' ? { mode: 'google', redirectTo: 'test@example.com' } : url.endsWith('/mail/batch') ? { results: [{ vendorCode: 'VEN-001', lineIds: ['line-1'], status: 'sent' }], mode: 'simulated' } : currentView
+    return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+  }))
+  await render('orders')
+  expect(document.querySelector('section[aria-label="STD Purchase orders sheet"]')?.textContent).toContain('2026-12-10')
+  const rowSend = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD Purchase orders sheet"] tbody button')].find((button) => button.textContent?.includes('Send PO'))!
+  await act(async () => rowSend.click())
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
+  expect(dialog.textContent).toContain('apex@example.com')
+  expect(dialog.textContent).toContain('every email goes to test@example.com')
+  expect(dialog.textContent).toContain('5069-001-001')
+  expect(dialog.textContent).toContain('Due 2026-12-10')
+  expect(dialog.textContent).toContain('GST (18%)')
+  expect(dialog.textContent).toContain('₹28.80')
+  expect(calls.some((url) => url.endsWith('/mail/batch'))).toBe(false)
+  const payment = dialog.querySelector<HTMLTextAreaElement>('#std-po-VEN-001-paymentTerms')!
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(payment, 'Net 30'); payment.dispatchEvent(new Event('input', { bubbles: true })) })
+  expect(dialog.textContent).toContain('Payment termsNet 30')
+  const confirm = [...dialog.querySelectorAll('button')].find((button) => button.textContent?.includes('Send POs'))!
+  await act(async () => confirm.click())
+  expect(calls.some((url) => url.endsWith('/mail/batch'))).toBe(true)
+  expect(bodies[0]).toMatchObject({ poTermsByVendor: { 'VEN-001': { paymentTerms: 'Net 30' } } })
+})
+
+it('keeps PO terms and totals separate for each vendor in a combined review', async () => {
+  currentView = { ...view, lines: [
+    { ...line, sourcing: 'Direct', chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '10', expectedAt: '2026-12-10' }] },
+    { ...line, id: 'line-2', catalogId: 'catalog-2', part: { ...line.part, id: 'catalog-2', partNo: '5069-001-002' }, sourcing: 'Direct', chosenVendorCode: 'VEN-002', quotes: [{ vendorCode: 'VEN-002', price: '', expectedAt: '2026-12-10' }] },
+  ], vendors: [...view.vendors, { code: 'VEN-002', name: 'Meridian', email: 'meridian@example.com' }] }
+  await render('orders')
+  const send = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD Purchase orders sheet"] button')].find((button) => button.textContent?.includes('Send all pending orders'))!
+  await act(async () => send.click())
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
+  const apex = dialog.querySelector('section[aria-label="Email to Apex"]')!
+  const meridian = dialog.querySelector('section[aria-label="Email to Meridian"]')!
+  expect(apex.textContent).toContain('Grand total₹23.60')
+  expect(meridian.textContent).toContain('Quantities only · GST 18%')
+  expect(meridian.textContent).not.toContain('Grand total')
+  const warranty = dialog.querySelector<HTMLTextAreaElement>('#std-po-VEN-002-warranty')!
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(warranty, 'word '.repeat(51)); warranty.dispatchEvent(new Event('input', { bubbles: true })) })
+  expect(warranty.getAttribute('aria-invalid')).toBe('true')
+  expect([...dialog.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Send POs'))?.disabled).toBe(true)
+})
+
+it('prefills a failed PO retry with its saved vendor terms', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'Direct', chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: '2026-12-10' }] }], dispatches: [{ id: 'dispatch-1', lineId: 'line-1', lineIds: ['line-1'], kind: 'ORDER', vendorCode: 'VEN-001', status: 'failed', poNumber: 'PO-26-00001', poTerms: { warranty: '12 months' } }] }
+  await render('orders')
+  const retry = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD vendor email review"] button')].find((button) => button.textContent?.includes('Retry email'))!
+  await act(async () => retry.click())
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
+  expect(dialog.querySelector<HTMLTextAreaElement>('#std-po-VEN-001-warranty')?.value).toBe('12 months')
+  expect(dialog.textContent).toContain('Warranty12 months')
+})
+
+it('reviews only unsent RFQ recipients before sending', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' } }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  await render('quotations')
+  const send = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD Get quotation sheet"] button')].find((button) => button.textContent?.includes('Send all pending RFQs'))!
+  await act(async () => send.click())
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
+  expect(dialog.textContent).toContain('beacon@example.com')
+  expect(dialog.textContent).not.toContain('apex@example.com')
+  expect(dialog.textContent).toContain('Qty 2')
+})
+
+it('directs a saved winner without a date back to quotations', async () => {
+  currentOverview = { order: view.order, lines: [{ ...line, receipts: [], canAct: true, chosenVendorCode: 'VEN-001', vendorName: 'Apex', readyForPo: false }] }
+  await render('main')
+  const sheet = document.querySelector('section[aria-label="Purchase Major main sheet"]')!
+  expect(sheet.textContent).toContain('Delivery date needed')
+  expect(sheet.querySelector('a[href="/purchase/quotations"]')?.textContent).toBe('Add delivery date')
 })
 
 it('shows all routes in the Major main sheet while Minor and unassigned rows stay view only', async () => {

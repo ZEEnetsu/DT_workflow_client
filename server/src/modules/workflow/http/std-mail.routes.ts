@@ -6,16 +6,19 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { canPurchaseStdLine } from '../application/std-access.js'
 import { requireAny, requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
-import { combinedEmail, vendorNoticeEmail } from '../../procurement/domain/email-templates.js'
+import { combinedEmail, vendorNoticeEmail, type PoTextTerms } from '../../procurement/domain/email-templates.js'
 import { logoImage, referencedImages } from '../../procurement/infrastructure/email-images.js'
 import { knownRejection } from '../application/batch-mail.js'
 import { logMailFailure, type PurchaseMailDeps } from '../../procurement/application/send-mail.js'
 import { assertOrderActive, nextPoNumber, withLockedState, type StdCatalogPart, type StdDispatch, type StdOrderLine, type WorkflowState } from '../application/state.js'
 import { dispatchHasLine, dispatchLineIds } from '../application/std-dispatch.js'
 
-const requestSchema = z.object({ requestId: z.uuid().optional(), revision: z.number().int().nonnegative(), reason: z.string().trim().max(1000).optional() }).strict()
+const poTerm = z.string().trim().refine((value) => !value || value.split(/\s+/u).length <= 50, 'Use 50 words or fewer.').optional()
+const poTermsSchema = z.object({ paymentTerms: poTerm, freight: poTerm, delivery: poTerm, warranty: poTerm, packingAndForwarding: poTerm }).strict()
+const cleanPoTerms = (terms?: PoTextTerms): PoTextTerms => Object.fromEntries(Object.entries(terms ?? {}).filter(([, value]) => !!value?.trim()))
+const requestSchema = z.object({ requestId: z.uuid().optional(), revision: z.number().int().nonnegative(), reason: z.string().trim().max(1000).optional(), poTerms: poTermsSchema.optional() }).strict()
 const reconcileSchema = z.object({ mailboxChecked: z.literal(true), delivery: z.enum(['sent', 'not-sent']), messageId: z.string().max(250).optional() }).strict()
-const batchSchema = z.object({ kind: z.enum(['RFQ', 'ORDER']), rows: z.array(z.object({ id: z.string().min(1), revision: z.number().int().nonnegative() }).strict()).min(1).max(500), requestId: z.uuid() }).strict()
+const batchSchema = z.object({ kind: z.enum(['RFQ', 'ORDER']), rows: z.array(z.object({ id: z.string().min(1), revision: z.number().int().nonnegative() }).strict()).min(1).max(500), requestId: z.uuid(), poTermsByVendor: z.record(z.string(), poTermsSchema).optional() }).strict()
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const lineOf = (state: WorkflowState, id: string) => {
   const line = (state.stdLines ?? []).find((item) => item.id === id)
@@ -40,15 +43,16 @@ const record = async (client: pg.PoolClient, state: WorkflowState, actor: AuthCo
   await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, line.id, actor.userId, actor.displayName, role, field, JSON.stringify(changes), at])
   return { ...state, audit: [event, ...state.audit] }
 }
-const contentFor = (kind: StdDispatch['kind'], part: StdCatalogPart, line: StdOrderLine, vendorName: string, sender: string, poNumber?: string, reason?: string, remaining = 0) => {
+const contentFor = (kind: StdDispatch['kind'], part: StdCatalogPart, line: StdOrderLine, vendorName: string, sender: string, poNumber?: string, reason?: string, remaining = 0, poTerms?: PoTextTerms) => {
   if (kind === 'CANCEL') return vendorNoticeEmail({ kind: 'CANCEL', machineCode: line.orderCode, vendorName, lines: [{ partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty }], sender: { name: sender, role: 'Director' }, poNumber, note: reason, remaining })
   const quote = (line.quotes ?? []).find((item) => item.vendorCode === line.chosenVendorCode)
-  return combinedEmail(kind, line.orderCode, vendorName, [{ part: { machineCode: line.orderCode, partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(kind === 'ORDER' ? { price: quote?.price || undefined, expectedDate: quote?.expectedAt } : {}) }], { name: sender, role: 'Purchase' }, poNumber)
+  return combinedEmail(kind, line.orderCode, vendorName, [{ part: { machineCode: line.orderCode, partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(kind === 'ORDER' ? { price: quote?.price || undefined, expectedDate: quote?.expectedAt } : {}) }], { name: sender, role: 'Purchase' }, poNumber, undefined, undefined, kind === 'ORDER' ? poTerms ?? {} : undefined)
 }
 
 export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMailDeps }> = async (app, { pool, deps }) => {
   app.get('/std/mail/status', { preHandler: requireAny('std:purchase', 'std:cancel') }, async () => ({ mode: deps.mode, redirectTo: deps.redirectTo ?? null, fromAddress: deps.fromAddress ?? null, account: await deps.sender?.() ?? null, ready: true }))
-  const send = async (id: string, kind: StdDispatch['kind'], vendorCode: string | undefined, auth: AuthContext, revision: number, reason?: string) => {
+  const send = async (id: string, kind: StdDispatch['kind'], vendorCode: string | undefined, auth: AuthContext, revision: number, reason?: string, poTerms?: PoTextTerms) => {
+    const terms = kind === 'ORDER' ? cleanPoTerms(poTerms) : undefined
     type Prepared = { kind: 'prior'; prior?: StdDispatch } | { kind: 'ready'; dispatch: StdDispatch; line: StdOrderLine; part: StdCatalogPart; vendor: { code: string; name: string; email: string }; sender: string; remaining: number }
     const prepared = await withLockedState<Prepared>(pool, async (state) => {
       const line = lineOf(state, id), part = catalogOf(state, line)
@@ -76,7 +80,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
       if (kind === 'CANCEL' && line.cancelledAt) return { state, result: { kind: 'prior', prior: (state.stdDispatches ?? []).find((item) => item.lineId === id && item.kind === kind && item.status === 'sent') } }
       const vendor = supplier(state, code)
       if ((state.stdDispatches ?? []).some((item) => dispatchHasLine(item, id) && (item.status === 'sending' || item.status === 'uncertain'))) throw new DomainError('conflict', 'A vendor email is pending. Check the sending mailbox before another message.')
-      const signature = hash({ kind, line: { ...line, revision: undefined }, part, vendor, reason: kind === 'CANCEL' ? reason : undefined })
+      const signature = hash({ kind, line: { ...line, revision: undefined }, part, vendor, reason: kind === 'CANCEL' ? reason : undefined, poTerms: terms })
       const dispatches = [...state.stdDispatches ?? []]
       const prior = [...dispatches].reverse().find((item) => item.lineId === id && item.kind === kind && item.vendorCode === code && item.status !== 'superseded' && item.status !== 'sent')
       if (prior?.status === 'sending' || prior?.status === 'uncertain') throw new DomainError('conflict', 'Email delivery may have succeeded. Check the sending mailbox before retrying.')
@@ -84,7 +88,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
       if (kind === 'ORDER' && !poNumber) { const numbered = nextPoNumber(state); nextState = numbered.state; poNumber = numbered.poNumber }
       const retry = prior?.status === 'failed' && prior.signature === signature
       if (prior && !retry) dispatches[dispatches.indexOf(prior)] = { ...prior, status: 'superseded' }
-      const dispatch: StdDispatch = { id: retry ? prior.id : randomUUID(), lineId: id, kind, vendorCode: code, status: 'sending', signature, to: deps.redirectTo ?? vendor.email, senderMailbox: deps.fromAddress ?? 'purchase@preview.local', ...(poNumber ? { poNumber } : {}) }
+      const dispatch: StdDispatch = { id: retry ? prior.id : randomUUID(), lineId: id, kind, vendorCode: code, status: 'sending', signature, to: deps.redirectTo ?? vendor.email, senderMailbox: deps.fromAddress ?? 'purchase@preview.local', ...(poNumber ? { poNumber } : {}), ...(terms ? { poTerms: terms } : {}) }
       if (retry) dispatches[dispatches.indexOf(prior)] = dispatch; else dispatches.push(dispatch)
       const remaining = kind === 'CANCEL' ? (state.stdLines ?? []).filter((item) => item.id !== line.id && !item.archivedAt && item.poNumber === line.poNumber && !!item.poSentAt).length : 0
       return { state: { ...nextState, stdDispatches: dispatches }, result: { kind: 'ready', dispatch, line, part, vendor, sender: auth.displayName, remaining } }
@@ -93,7 +97,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
     const { dispatch, line, part, vendor, sender, remaining } = prepared
     let sentAt: string, messageId: string
     try {
-      const content = contentFor(kind, part, line, vendor.name, sender, dispatch.poNumber, reason, remaining)
+      const content = contentFor(kind, part, line, vendor.name, sender, dispatch.poNumber, reason, remaining, dispatch.poTerms)
       if (deps.redirectTo) content.subject = `[TEST for ${vendor.email}] ${content.subject}`
       const sent = await deps.mailer.send({ to: dispatch.to, ...content, images: referencedImages(content.html, [logoImage()]) })
       sentAt = new Date().toISOString(); messageId = sent.messageId
@@ -121,6 +125,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
   }
   app.post('/std/orders/:code/mail/batch', { preHandler: requirePermission('std:purchase') }, async (request) => {
     const auth = requireAuth(request), input = batchSchema.parse(request.body), orderCode = (request.params as { code: string }).code
+    if (input.kind === 'RFQ' && input.poTermsByVendor) throw new DomainError('invalid', 'PO terms apply only to purchase orders.')
     if (new Set(input.rows.map((row) => row.id)).size !== input.rows.length) throw new DomainError('invalid', 'Choose each STD part once.')
     type Entry = { line: StdOrderLine; part: StdCatalogPart }
     type Prepared = { dispatch: StdDispatch; entries: Entry[]; vendor: { code: string; name: string; email: string } }
@@ -146,20 +151,22 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
           current.push({ line, part }); groups.set(code, current)
         }
       }
+      if (input.poTermsByVendor && Object.keys(input.poTermsByVendor).some((code) => !groups.has(code))) throw new DomainError('invalid', 'PO terms include a vendor without a pending order.')
       let working = state
       const dispatches = [...state.stdDispatches ?? []]
       const ready: Prepared[] = []
       for (const [code, entries] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
         const vendor = supplier(state, code)
+        const poTerms = input.kind === 'ORDER' ? cleanPoTerms(input.poTermsByVendor?.[code]) : undefined
         const ids = entries.map(({ line }) => line.id).sort()
         if ((state.stdDispatches ?? []).some((item) => (item.status === 'sending' || item.status === 'uncertain') && ids.some((id) => dispatchHasLine(item, id)))) throw new DomainError('conflict', 'A vendor email is pending. Check the sending mailbox before another message.')
-        const signature = hash({ kind: input.kind, orderCode, code, entries: entries.map(({ line, part }) => ({ line: { ...line, revision: undefined }, part })).sort((a, b) => a.part.partNo.localeCompare(b.part.partNo)) })
+        const signature = hash({ kind: input.kind, orderCode, code, poTerms, entries: entries.map(({ line, part }) => ({ line: { ...line, revision: undefined }, part })).sort((a, b) => a.part.partNo.localeCompare(b.part.partNo)) })
         const prior = [...dispatches].reverse().find((item) => item.kind === input.kind && item.vendorCode === code && item.status === 'failed' && dispatchLineIds(item).length === ids.length && ids.every((id) => dispatchHasLine(item, id)))
         const retry = prior?.signature === signature
         if (prior && !retry) dispatches[dispatches.indexOf(prior)] = { ...prior, status: 'superseded' }
         let poNumber = retry ? prior.poNumber : undefined
         if (input.kind === 'ORDER' && !poNumber) { const numbered = nextPoNumber(working); working = numbered.state; poNumber = numbered.poNumber }
-        const dispatch: StdDispatch = { id: retry ? prior.id : randomUUID(), lineId: ids[0], lineIds: ids, kind: input.kind, vendorCode: code, status: 'sending', signature, to: deps.redirectTo ?? vendor.email, senderMailbox: deps.fromAddress ?? 'purchase@preview.local', requestId: input.requestId, ...(poNumber ? { poNumber } : {}) }
+        const dispatch: StdDispatch = { id: retry ? prior.id : randomUUID(), lineId: ids[0], lineIds: ids, kind: input.kind, vendorCode: code, status: 'sending', signature, to: deps.redirectTo ?? vendor.email, senderMailbox: deps.fromAddress ?? 'purchase@preview.local', requestId: input.requestId, ...(poNumber ? { poNumber } : {}), ...(poTerms ? { poTerms } : {}) }
         if (retry) dispatches[dispatches.indexOf(prior)] = dispatch; else dispatches.push(dispatch)
         ready.push({ dispatch, entries, vendor })
       }
@@ -170,7 +177,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
       let sentAt: string
       try {
         const lines = entries.map(({ line, part }) => ({ part: { machineCode: orderCode, partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(input.kind === 'ORDER' ? { price: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.price || undefined, expectedDate: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.expectedAt } : {}) }))
-        const content = combinedEmail(input.kind, orderCode, vendor.name, lines, { name: auth.displayName, role: 'Purchase' }, dispatch.poNumber)
+        const content = combinedEmail(input.kind, orderCode, vendor.name, lines, { name: auth.displayName, role: 'Purchase' }, dispatch.poNumber, undefined, undefined, input.kind === 'ORDER' ? dispatch.poTerms ?? {} : undefined)
         if (deps.redirectTo) content.subject = `[TEST for ${vendor.email}] ${content.subject}`
         await deps.mailer.send({ to: dispatch.to, ...content, images: referencedImages(content.html, [logoImage()]) })
         sentAt = new Date().toISOString()
@@ -206,14 +213,16 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
   })
   app.post('/std/lines/:id/rfq/:vendorCode/send', { preHandler: requirePermission('std:purchase') }, async (request) => {
     const input = requestSchema.parse(request.body ?? {})
+    if (input.poTerms) throw new DomainError('invalid', 'PO terms apply only to purchase orders.')
     return send((request.params as { id: string }).id, 'RFQ', (request.params as { vendorCode: string }).vendorCode, requireAuth(request), input.revision)
   })
   app.post('/std/lines/:id/order/send', { preHandler: requirePermission('std:purchase') }, async (request) => {
     const input = requestSchema.parse(request.body ?? {})
-    return send((request.params as { id: string }).id, 'ORDER', undefined, requireAuth(request), input.revision)
+    return send((request.params as { id: string }).id, 'ORDER', undefined, requireAuth(request), input.revision, undefined, input.poTerms)
   })
   app.post('/std/lines/:id/cancel', { preHandler: requirePermission('std:cancel') }, async (request) => {
     const input = requestSchema.parse(request.body ?? {})
+    if (input.poTerms) throw new DomainError('invalid', 'PO terms apply only to purchase orders.')
     if (!input.reason) throw new DomainError('invalid', 'Give a cancellation reason.')
     return send((request.params as { id: string }).id, 'CANCEL', undefined, requireAuth(request), input.revision, input.reason)
   })
