@@ -89,7 +89,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   quality: ['quality:read', 'quality:inspect', 'drawings:read'],
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],
   electrical: ['std:read', 'std:import', 'std:approve', 'std:assign'],
-  purchase: ['std:read', 'std:purchase', 'std:receive', 'vendors:read'],
+  purchase: ['std:read', 'std:purchase', 'std:receive', 'vendors:read', 'vendors:create', 'vendors:write'],
   purchase_minor: ['std:read', 'std:minor:receive'],
 }
 

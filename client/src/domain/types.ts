@@ -263,6 +263,10 @@ export interface ModelSummary {
 export interface Vendor {
   code: string
   revision?: number
+  /** Server-calculated permission for the current session. */
+  canEdit?: boolean
+  /** Server-owned origin; older vendors do not have one. */
+  createdByRole?: 'director' | 'purchase'
   name: string
   email: string
   phone: string

@@ -34,6 +34,31 @@ const routed = (state: { current: typeof vendor & Record<string, unknown> }) => 
   : response({ vendors: [state.current], history: [] }))
 
 describe('Director vendors', () => {
+  it('gives Purchase Major a directory and limits profile editing to Purchase-added vendors', async () => {
+    const state = { current: { ...vendor, canEdit: false, createdByRole: 'director' } as typeof vendor & Record<string, unknown> }
+    const fetcher = routed(state)
+    vi.stubGlobal('fetch', fetcher)
+    await act(async () => root.render(<MemoryRouter initialEntries={['/purchase/vendors']}><Routes><Route path="/purchase/vendors" element={<DirectorVendorsPage mode="purchase" />} /><Route path="/purchase/vendors/:code" element={<DirectorVendorsPage mode="purchase" />} /></Routes></MemoryRouter>))
+    await flush()
+    expect(host.textContent).toContain('Vendor directory')
+    expect(host.querySelector<HTMLAnchorElement>('a[aria-label="Open vendor Precision Works"]')?.getAttribute('href')).toBe('/purchase/vendors/VEN-008')
+    await act(async () => host.querySelector<HTMLAnchorElement>('a[aria-label="Open vendor Precision Works"]')!.click())
+    await flush()
+    expect(host.textContent).toContain('Company and contact')
+    expect(host.textContent).toContain('Work and ratings')
+    expect(host.textContent).not.toContain('Parts & quotes')
+    expect(host.textContent).not.toContain('Mail history')
+    expect(host.textContent).not.toContain('Edit vendor details')
+    state.current = { ...state.current, canEdit: true, createdByRole: 'purchase' }
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<MemoryRouter initialEntries={['/purchase/vendors/VEN-008']}><Routes><Route path="/purchase/vendors/:code" element={<DirectorVendorsPage mode="purchase" />} /></Routes></MemoryRouter>))
+    await flush()
+    await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('Edit vendor details'))!.click())
+    expect(host.querySelector('form[aria-label="Vendor details editor"]')).not.toBeNull()
+    expect(host.textContent).not.toContain('Delete vendor')
+  })
+
   it('collects the register attributes, requires a vendor type, and reports failures without losing input', async () => {
     const created = { ...vendor, revision: 1, categories: ['Job work', 'Hardware'] }
     const fetcher = vi.fn().mockResolvedValueOnce(response({ error: 'Could not create vendor' }, 500)).mockResolvedValueOnce(response(created))

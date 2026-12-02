@@ -41,8 +41,12 @@ const editPayload = z.object({ ...details, phone: phone(), revision: z.number().
 const deletePayload = z.object({ revision: z.number().int().nonnegative() }).strict()
 
 type Change = { field: string; before: unknown; after: unknown }
+const directorVendorAccess = (auth: AuthContext) => auth.permissions.includes('vendors:delete')
+const canEditVendor = (auth: AuthContext, vendor: Record<string, unknown>) =>
+  auth.permissions.includes('vendors:write') && !vendor.deletedAt && (directorVendorAccess(auth) || vendor.createdByRole === 'purchase')
+const visibleVendor = (auth: AuthContext, vendor: Record<string, unknown>) => ({ ...vendor, revision: vendor.revision ?? 0, canEdit: canEditVendor(auth, vendor) })
 async function record(client: pg.PoolClient, state: WorkflowState, auth: AuthContext, code: string, reason: string, changes: Change[]) {
-  const event = { id: randomUUID(), partId: null, vendorCode: code, actor: auth.displayName, actorId: auth.userId, role: 'Director', at: new Date().toISOString(), reason, changes }
+  const event = { id: randomUUID(), partId: null, vendorCode: code, actor: auth.displayName, actorId: auth.userId, role: directorVendorAccess(auth) ? 'Director' : 'Purchase Major', at: new Date().toISOString(), reason, changes }
   await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
   return [event, ...state.audit]
 }
@@ -125,20 +129,25 @@ export function vendorProfile(state: WorkflowState, code: string, today = istDay
 }
 
 export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
-  // One profile page for PPC and the Director; the Director has no workspace access, so it comes from here.
+  // Purchase sees directory details only; PPC and the Director retain their MFG activity view.
   app.get('/vendors/:code/profile', { preHandler: requirePermission('vendors:read') }, async (request) => {
     const auth = requireAuth(request)
     const { code } = request.params as { code: string }
     const { state } = await readState(pool)
+    if (!auth.permissions.includes('parts:read') && !auth.permissions.includes('projects:read')) {
+      const vendor = state.vendors.find((item) => item.code === code)
+      if (!vendor) throw new DomainError('not_found', 'Vendor not found.')
+      return { vendor: visibleVendor(auth, vendor), parts: [], emails: [], history: [] }
+    }
     const profile = vendorProfile(state, code)
-    const history = auth.permissions.includes('vendors:create') ? state.audit.filter((event) => event.vendorCode === code) : []
-    return withoutPdfDownloads({ ...profile, history }, auth)
+    const history = directorVendorAccess(auth) ? state.audit.filter((event) => event.vendorCode === code) : []
+    return withoutPdfDownloads({ ...profile, vendor: visibleVendor(auth, profile.vendor), history }, auth)
   })
 
   app.get('/vendors', { preHandler: requirePermission('vendors:read') }, async (request) => {
     const { state } = await readState(pool)
-    const director = requireAuth(request).permissions.includes('vendors:create')
-    return { vendors: state.vendors.map((vendor) => ({ ...vendor, revision: vendor.revision ?? 0 })), history: director ? state.audit.filter((event) => typeof event.vendorCode === 'string') : [] }
+    const auth = requireAuth(request)
+    return { vendors: state.vendors.map((vendor) => visibleVendor(auth, vendor)), history: directorVendorAccess(auth) ? state.audit.filter((event) => typeof event.vendorCode === 'string') : [] }
   })
 
   app.post('/vendors', { preHandler: requirePermission('vendors:create') }, async (request) => {
@@ -151,9 +160,9 @@ export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, {
       // Deleted vendors keep their codes, so a code is never handed out twice.
       const largest = Math.max(0, ...state.vendors.map((vendor) => /^VEN-\d+$/.test(String(vendor.code)) ? Number(String(vendor.code).slice(4)) : 0))
       const code = `VEN-${String(largest + 1).padStart(3, '0')}`
-      const vendor = { ...parsed.data, code, revision: 1 }
+      const vendor = { ...parsed.data, code, revision: 1, createdByRole: directorVendorAccess(auth) ? 'director' : 'purchase' }
       const audit = await record(client, state, auth, code, 'Vendor created', Object.entries(parsed.data).filter(([, after]) => !blank(after)).map(([field, after]) => ({ field, before: null, after: historyValue(after) })))
-      return { state: { ...state, vendors: [...state.vendors, vendor], audit }, result: vendor }
+      return { state: { ...state, vendors: [...state.vendors, vendor], audit }, result: visibleVendor(auth, vendor) }
     })
   })
 
@@ -165,15 +174,16 @@ export const vendorRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, {
     const { revision, ...next } = parsed.data
     return withLockedState(pool, async (state, _, client) => {
       const { index, vendor: before } = vendorAt(state, code, revision)
+      if (!canEditVendor(auth, before)) throw new DomainError('forbidden', 'Purchase Major can edit only vendors added by Purchase Major.')
       // Checked when the email changes, so vendors that shared one before this rule can still be edited.
       const taken = next.email.toLowerCase() !== String(before.email ?? '').trim().toLowerCase() ? emailTaken(state, next.email, code) : undefined
       if (taken) throw new DomainError('conflict', taken)
       const changes = FIELDS.filter((field) => !same(before[field], next[field])).map((field) => ({ field, before: historyValue(before[field]), after: historyValue(next[field]) }))
-      if (!changes.length) return { state, result: { ...before, revision } }
+      if (!changes.length) return { state, result: visibleVendor(auth, before) }
       const vendor = { ...before, ...next, revision: revision + 1 }
       const audit = await record(client, state, auth, code, 'Vendor edited', changes)
       const vendors = [...state.vendors]; vendors[index] = vendor
-      return { state: { ...state, vendors, audit }, result: vendor }
+      return { state: { ...state, vendors, audit }, result: visibleVendor(auth, vendor) }
     })
   })
 

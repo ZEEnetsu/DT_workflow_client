@@ -45,7 +45,7 @@ it('shows a separate quotation sheet with five vendor slots and no STD drawer', 
   expect(sheet.querySelectorAll('thead th[class*="sticky"]').length).toBe(2)
   expect(sheet.textContent).toContain('Main relay')
   expect(document.querySelector('[data-row-editor]')).toBeNull()
-  expect([...document.querySelectorAll('nav[aria-label="STD Purchase sheets"] a')].map((link) => link.textContent)).toEqual(['Main sheet', 'Get quotation', 'Purchase orders', 'Receiving'])
+  expect([...document.querySelectorAll('nav[aria-label="STD Purchase sheets"] a')].map((link) => link.textContent)).toEqual(['Main sheet', 'Get quotation', 'Purchase orders', 'Receiving', 'Vendor directory'])
 })
 
 it('offers a priced RFQ vendor as winner before a delivery date is entered', async () => {

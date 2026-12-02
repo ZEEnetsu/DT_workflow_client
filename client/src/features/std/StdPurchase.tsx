@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Award, LayoutGrid, PackageCheck, Truck } from 'lucide-react'
+import { Award, Building2, LayoutGrid, PackageCheck, Truck } from 'lucide-react'
 import { PageHeading } from '../../shared/components/ui'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { tw } from '../../shared/styles/classes'
@@ -54,7 +54,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
 
   return <>
     <PageHeading eyebrow="PURCHASE / STD" title={titles[page]} />
-    <nav className="mb-4 flex flex-wrap gap-2" aria-label="STD Purchase sheets">{pages.map(({ key, icon: Icon }) => <Link key={key} to={`/purchase/${key}`} aria-current={page === key ? 'page' : undefined} className={tw(`button ${page === key ? 'button-primary' : 'button-secondary'}`)}><Icon size={16} />{titles[key]}</Link>)}</nav>
+    <nav className="mb-4 flex flex-wrap gap-2" aria-label="STD Purchase sheets">{pages.map(({ key, icon: Icon }) => <Link key={key} to={`/purchase/${key}`} aria-current={page === key ? 'page' : undefined} className={tw(`button ${page === key ? 'button-primary' : 'button-secondary'}`)}><Icon size={16} />{titles[key]}</Link>)}<Link to="/purchase/vendors" className={tw('button button-secondary')}><Building2 size={16} />Vendor directory</Link></nav>
     {sender.state === 'ready' && <p className="mb-3 break-words text-sm text-muted">Purchase sender: <strong className="text-ink">{sender.account ?? sender.fromAddress ?? 'Purchase preview mailbox'}</strong> · {sender.mode}</p>}
     {mailNotice(sender) && <p role="status" className={`${tw('mail-banner')} mb-4 text-sm`}>{mailNotice(sender)?.text}</p>}
     <PersistentMessage scope={`std-purchase-${code}-error`} text={error} onDismiss={() => setError('')} className={`${tw('mail-banner')} mb-4 text-danger-ink`} />

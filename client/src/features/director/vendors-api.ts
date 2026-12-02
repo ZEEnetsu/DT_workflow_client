@@ -54,5 +54,5 @@ export interface VendorPartActivity {
   cancelled?: boolean
 }
 export interface VendorProfileData { vendor: Vendor; parts: VendorPartActivity[]; emails: EmailLog[]; history: VendorEvent[] }
-/** The same profile for PPC and the Director; history is filled only for the Director. */
+/** PPC and the Director receive activity; Purchase Major receives directory details only. */
 export const getVendorProfile = (code: string): Promise<VendorProfileData> => request(`/${encodeURIComponent(code)}/profile`)

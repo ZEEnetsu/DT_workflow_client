@@ -11,6 +11,53 @@ const part = (id: string, partNo: string, vendor: Record<string, unknown>): Part
 const withParts = (...parts: PartRecord[]): WorkflowState => ({ ...emptyState(), machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts })
 
 describe('Director vendor management', () => {
+  it('lets any Purchase Major edit Purchase-added vendors, but not Director or legacy vendors', async () => {
+    const initial = emptyState()
+    initial.machines = [{ code: '5069', name: 'Machine', status: 'Active' }]
+    initial.emails = [{ id: 'private-mail', vendorCode: 'VEN-001', subject: 'MFG RFQ', body: 'MFG details' }]
+    const database = workflowPool(initial)
+    const { app, accounts } = await testApp({ pool: database.pool })
+    try {
+      await accounts!.identity.createUser({ loginId: 'buyer1', displayName: 'Buyer One', roles: ['purchase'] }, {}, { cli: true })
+      await accounts!.identity.createUser({ loginId: 'buyer2', displayName: 'Buyer Two', roles: ['purchase'] }, {}, { cli: true })
+      await accounts!.identity.createUser({ loginId: 'minorbuyer', displayName: 'Minor Buyer', roles: ['purchase_minor'] }, {}, { cli: true })
+      const first = await signIn(app, 'buyer1')
+      const second = await signIn(app, 'buyer2')
+      const director = await signIn(app, 'director')
+      const minor = await signIn(app, 'minorbuyer')
+      const created = await app.inject({ method: 'POST', url: '/api/vendors', headers: first, payload: fields })
+      expect(created.statusCode).toBe(200)
+      expect(created.json()).toMatchObject({ createdByRole: 'purchase', canEdit: true })
+      const code = created.json().code as string
+      const stdVendors = (await app.inject({ method: 'GET', url: '/api/std/orders/5069', headers: first })).json().vendors
+      expect(stdVendors).toContainEqual({ code, name: fields.name, email: fields.email })
+      expect(database.getState().audit[0]).toMatchObject({ actor: 'Buyer One', role: 'Purchase Major', reason: 'Vendor created' })
+      const directory = (await app.inject({ method: 'GET', url: '/api/vendors', headers: second })).json()
+      expect(directory.vendors.find((vendor: { code: string }) => vendor.code === code).canEdit).toBe(true)
+      expect(directory.vendors.find((vendor: { code: string }) => vendor.code === 'VEN-001').canEdit).toBe(false)
+      expect(directory.history).toEqual([])
+      const profile = (await app.inject({ method: 'GET', url: '/api/vendors/VEN-001/profile', headers: second })).json()
+      expect(profile).toMatchObject({ parts: [], emails: [], history: [] })
+      expect(profile.vendor.canEdit).toBe(false)
+      expect((await app.inject({ method: 'PATCH', url: '/api/vendors/VEN-001', headers: second, payload: { ...fields, revision: 0 } })).statusCode).toBe(403)
+      const edited = await app.inject({ method: 'PATCH', url: `/api/vendors/${code}`, headers: second, payload: { ...fields, name: 'Updated Works', revision: 1 } })
+      expect(edited.statusCode).toBe(200)
+      expect(edited.json()).toMatchObject({ name: 'Updated Works', revision: 2, canEdit: true })
+      expect(database.getState().audit[0]).toMatchObject({ actor: 'Buyer Two', role: 'Purchase Major', reason: 'Vendor edited' })
+      expect((await app.inject({ method: 'DELETE', url: `/api/vendors/${code}`, headers: second, payload: { revision: 2 } })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'GET', url: '/api/vendors', headers: minor })).statusCode).toBe(403)
+      const directorVendor = await app.inject({ method: 'POST', url: '/api/vendors', headers: director, payload: { ...fields, name: 'Director Works', email: 'director@precision.example' } })
+      expect(directorVendor.json()).toMatchObject({ createdByRole: 'director', canEdit: true })
+      expect((await app.inject({ method: 'PATCH', url: `/api/vendors/${directorVendor.json().code}`, headers: first, payload: { ...fields, name: 'Unwanted edit', email: 'director@precision.example', revision: 1 } })).statusCode).toBe(403)
+      expect((await app.inject({ method: 'GET', url: '/api/vendors', headers: director })).json().history.length).toBeGreaterThan(0)
+      expect((await app.inject({ method: 'PUT', url: '/api/auth/active-role', headers: director, payload: { role: 'purchase' } })).statusCode).toBe(200)
+      const switched = await app.inject({ method: 'POST', url: '/api/vendors', headers: director, payload: { ...fields, name: 'Switched Works', email: 'switched@precision.example' } })
+      expect(switched.json()).toMatchObject({ createdByRole: 'purchase', canEdit: true })
+      expect(database.getState().audit[0]).toMatchObject({ actor: 'director user', role: 'Purchase Major' })
+      expect((await app.inject({ method: 'GET', url: '/api/vendors', headers: director })).json().history).toEqual([])
+    } finally { await app.close() }
+  })
+
   it('enforces permissions for all eight roles, including direct requests and foreign origins', async () => {
     const database = workflowPool(emptyState())
     const { app } = await testApp({ pool: database.pool })
