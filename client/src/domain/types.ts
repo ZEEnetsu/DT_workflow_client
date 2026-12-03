@@ -101,9 +101,13 @@ export interface PpcFlow {
   route: Route
   vendor?: VendorFlow
   material?: MaterialFlow
+  /** Order-specific in-house sequence. Blank types exist only in an unsaved sheet draft. */
+  operations?: OperationStep[]
   /** Server-owned: earlier orders closed by a re-order or a Director cancellation, kept for history. */
   vendorHistory?: ArchivedOrder[]
 }
+
+export interface OperationStep { type: '' | 'VMC' | 'Milling M/C' | 'CNC' | 'Lathe' | 'Surface Grinder' | 'Drilling M/C' | 'Welding' | 'Tapping'; hoursPerPiece: string }
 
 export interface ArchivedOrder {
   flow: VendorFlow

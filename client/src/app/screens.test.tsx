@@ -65,6 +65,16 @@ describe('role routes and visible controls', () => {
     expect(renderRoute('/ppc', ppc)).toContain('href="/ppc/machinists"')
   })
 
+  it('shows an editable five-step operation sheet only to PPC', () => {
+    const page = renderRoute('/ppc/operations')
+    expect(page).toContain('Operation planning')
+    expect(page).toContain('Operation route sheet')
+    expect(page).toContain('Operation 5')
+    expect(page).toContain('data-cell="mfg-01::operations.0.type"')
+    expect(page).toContain('Known batch hours')
+    expect(renderRoute('/ppc/operations', { ...profile, permissions: ['parts:read'] })).toContain('Access denied')
+  })
+
   it('links the login to public Privacy Policy and Terms of Service pages', () => {
     const login = renderRoute('/login', null)
     expect(login).toContain('href="/terms"')

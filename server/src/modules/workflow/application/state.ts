@@ -15,6 +15,7 @@ import { assertDesignInSync, normalizeState } from './models.js'
 import { applyDelivery, arrivalLots, hasLiveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
 import type { PhasePlan } from './phase-plan.js'
 import { partCorrections } from './reason-policy.js'
+import { validateOperations, type OperationStep } from './operation-plan.js'
 import { assertWorkable } from './order-status.js'
 
 export interface PartRecord {
@@ -325,7 +326,7 @@ export interface VendorFlow {
 }
 export interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
 /** Shape of PartRecord.ppc. `vendorHistory` is server-owned and survives every sheet save. */
-export interface PpcFlow { route: 'Unassigned' | 'In-house' | 'Vendor'; vendor?: VendorFlow; material?: MaterialFlow; vendorHistory?: ArchivedOrder[] }
+export interface PpcFlow { route: 'Unassigned' | 'In-house' | 'Vendor'; vendor?: VendorFlow; material?: MaterialFlow; operations?: OperationStep[]; vendorHistory?: ArchivedOrder[] }
 /** Keys of the vendor flow only the server sets: mail actions, the receiving day, PPC's cancellation request, and Quality re-orders. */
 const SERVER_FLOW_KEYS = ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber', 'receivedDate', 'cancelRequest'] as const
 const QUALITY_FLOW_KEYS = ['orderQty', 'reorder'] as const
@@ -357,7 +358,7 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
 
 // What a sheet save may carry, so nothing unknown is stored. A key not listed is still accepted when it is
 // stored unchanged on the part, so records written by earlier versions stay saveable.
-const PPC_KEYS = ['route', 'vendor', 'material', 'vendorHistory']
+const PPC_KEYS = ['route', 'vendor', 'material', 'operations', 'vendorHistory']
 const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'reorder', 'cancelRequest', 'rfqTermsByVendor', 'poTerms', 'returnedMaterialQty']
 const QUOTE_KEYS = ['vendorCode', 'price', 'expectedDate']
 const MATERIAL_KEYS = ['supplier', 'price', 'orderDate', 'expectedDate', 'status', 'assignedMachinist']
@@ -507,7 +508,10 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
       supplier: supplier.changed ? cleanLine(supplier.value) : supplier.value,
       price: price.value.trim(), orderDate: orderDate.value.trim(), expectedDate: expectedDate.value.trim(), status: material.status, assignedMachinist: assigned.value,
     }
-    return { ...proposed, ppc: { route, material: cleaned } }
+    // Older clients may omit this newer field while saving material; that must not erase a plan.
+    const submittedOperations = submittedPpc.operations === undefined ? before.ppc.operations : submittedPpc.operations
+    const operations = submittedOperations === undefined ? [] : validateOperations(before.partNo, submittedOperations)
+    return { ...proposed, ppc: { route, material: cleaned, ...(operations.length ? { operations } : {}) } }
   }
   return { ...proposed, ppc: { route: 'Unassigned' } }
 }

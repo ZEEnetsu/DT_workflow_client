@@ -69,7 +69,7 @@ export const fieldOf = (column: SheetColumn, part: Part) => typeof column.field 
 const signature = (patches: PatchMap) => JSON.stringify(patches, (_, value) => value instanceof File ? `file:${value.name}:${value.size}:${value.lastModified}` : value)
 const isTyped = (kind: CellKind) => kind === 'text' || kind === 'number' || kind === 'date'
 export const canEdit = (column: SheetColumn, part: Part, saved: Part) => (column.applies?.(part) ?? true) && !column.lockReason?.(part, saved)
-const hadDownstreamWork = (part: Part) => !!(part.ppc.vendor?.rfqSentAt || part.ppc.vendor?.winningVendorCode || part.ppc.vendor?.orderSentAt || part.ppc.material?.assignedMachinist || part.ppc.material?.status === 'Ordered' || part.ppc.material?.status === 'Received')
+const hadDownstreamWork = (part: Part) => !!(part.ppc.vendor?.rfqSentAt || part.ppc.vendor?.winningVendorCode || part.ppc.vendor?.orderSentAt || part.ppc.material?.assignedMachinist || part.ppc.material?.status === 'Ordered' || part.ppc.material?.status === 'Received' || part.ppc.operations?.length)
 const onControl = (target: EventTarget) => target instanceof HTMLElement && !!target.closest('button, input, a, label')
 export interface GridPoint { row: number; column: number }
 
@@ -142,12 +142,12 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
     for (const column of allColumns) {
       if (!(column.key in row) || !(column.applies?.(part) ?? true)) continue
       const next = column.set(part, row[column.key])
-      if (row[column.key] instanceof File || column.get(next) !== column.get(original)) {
+      if (row[column.key] instanceof File || column.get(next) !== column.get(original) || sheet === 'Operations' && JSON.stringify(next) !== JSON.stringify(part)) {
         kept[column.key] = row[column.key]
         part = next
       }
     }
-    return kept
+    return sheet === 'Operations' && JSON.stringify(part) === JSON.stringify(original) ? {} : kept
   }
 
   const applyEdits = (edits: { partId: string; key: string; value: CellValue }[]) => {
@@ -157,7 +157,13 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
       const original = partById(edit.partId)
       const column = columnByKey(edit.key)
       if (!original || !column || !canEdit(column, candidateOf(original, next), original)) continue
-      const row = prune(original, { ...next[edit.partId], [edit.key]: edit.value })
+      const row = sheet === 'Operations'
+        ? (() => {
+          const target = column.set(candidateOf(original, next), edit.value)
+          const rebased = Object.fromEntries(allColumns.flatMap((item) => item.get(target) === item.get(original) ? [] : [[item.key, item.get(target)]]))
+          return prune(original, rebased)
+        })()
+        : prune(original, { ...next[edit.partId], [edit.key]: edit.value })
       if (Object.keys(row).length) next[edit.partId] = row
       else delete next[edit.partId]
       applied++

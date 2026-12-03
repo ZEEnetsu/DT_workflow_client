@@ -11,6 +11,7 @@ import {
   History,
   PanelRightOpen,
   RotateCcw,
+  Route as RouteIcon,
   Truck,
   Users,
 } from "lucide-react";
@@ -338,13 +339,16 @@ export function PpcPage() {
                       />
                       <td>
                         {part.ppc.route === "In-house" ? (
-                          <Link
-                            className={tw("next-step-link")}
-                            to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}
-                            title={`${machiningStep(part)} · open in In-house machining`}
-                          >
-                            <Cog size={14} /><span>{machiningStep(part)}</span>
-                          </Link>
+                          <div className="flex flex-col items-start gap-1.5">
+                            <Link
+                              className={tw("next-step-link")}
+                              to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}
+                              title={`${machiningStep(part)} · open in In-house machining`}
+                            >
+                              <Cog size={14} /><span>{machiningStep(part)}</span>
+                            </Link>
+                            <Link className="inline-flex items-center gap-1 text-[11px] font-bold text-accent hover:underline" to={`/ppc/operations?part=${encodeURIComponent(part.id)}`}><RouteIcon size={12} /> Plan operations</Link>
+                          </div>
                         ) : returnProgress(part) ? (
                           <ReturnStep part={part} />
                         ) : part.ppc.route === "Vendor" && part.ppc.vendor?.orderSentAt ? (

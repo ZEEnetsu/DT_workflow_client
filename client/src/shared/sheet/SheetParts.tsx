@@ -48,6 +48,8 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     autoFocus
     className={tw('cell-editor')}
     type={column.kind === 'text' ? 'text' : column.kind}
+    inputMode={column.kind === 'number' ? 'decimal' : undefined}
+    step={column.kind === 'number' ? 'any' : undefined}
     value={editing.value}
     aria-label={`${column.label} for ${part.partNo}`}
     onFocus={(event) => {

@@ -7,6 +7,7 @@ import { isDirect, partPriority, requiredPieces, winningQuote } from "../../doma
 import { orderLabel } from "../../domain/orders";
 import { partTimeline, type TimelineStep } from "../../domain/part-timeline";
 import { ppcStatus } from "../../domain/ppc-stages";
+import { formatHours, operationTotals } from "../../domain/operations";
 import { pcs, RETURN_TABS, returnBoard, sumSegments } from "../../domain/quality";
 import { deliveryDelay, effectiveDue } from "../../domain/receiving";
 import type { ArchivedOrder, Part, PieceLedger, VendorFlow } from "../../domain/types";
@@ -156,6 +157,7 @@ function OrderCard({ part, flow, vendorName }: { part: Part; flow: VendorFlow; v
 function InHouseCard({ part }: { part: Part }) {
   const material = part.ppc.material;
   const status = material?.status ?? "Needed";
+  const plan = operationTotals(part);
   return <section className={tw("pd-card")} aria-label="In-house">
     <div className={tw("pd-card-head")}>
       <span className={tw("flow-icon green")}><Factory size={18} /></span>
@@ -163,12 +165,14 @@ function InHouseCard({ part }: { part: Part }) {
       <StatusBadge tone={status === "Received" ? "green" : "amber"}>Material {status.toLowerCase()}</StatusBadge>
     </div>
     <dl className={tw("pd-dl")}>
+      <div className="col-span-full"><dt>Operation plan</dt><dd>{plan.status === 'Unplanned' ? 'Not planned' : <>{part.ppc.operations?.map((step) => step.type).join(' → ')}<small>{formatHours(plan.knownHours)} known batch hr{plan.missing ? ` · ${plan.missing} estimate${plan.missing === 1 ? '' : 's'} pending` : ''}</small></>}</dd></div>
       <div className="col-span-full"><dt>Supplier</dt><dd>{material?.supplier || <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div><dt>Ordered</dt><dd>{material?.orderDate ? dayLabel(material.orderDate) : <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div><dt>Material due</dt><dd>{material?.expectedDate ? dayLabel(material.expectedDate) : <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div className="col-span-full"><dt>Machinist</dt><dd>{material?.assignedMachinist || <span className={tw("muted-cell")}>Not assigned</span>}</dd></div>
     </dl>
     <div className={tw("pd-actions")}>
+      <Link className={tw("button button-secondary")} to={`/ppc/operations?part=${encodeURIComponent(part.id)}`}>Plan operations <ArrowUpRight size={15} /></Link>
       <Link className={tw("button button-primary")} to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}>In-house machining <ArrowUpRight size={15} /></Link>
     </div>
   </section>;

@@ -3,6 +3,7 @@ import { istToday } from './days'
 import { dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue } from './input-rules'
 import { modelCodeOf, partNumberPattern } from './orders'
 import { deliveryStage } from './receiving'
+import { operationField, operationIssues } from './operations'
 import type { AppState, AuditEvent, Change, DemoUser, EmailLog, Machine, MailResponse, MailSendResult, Part, Quote, Role, VendorFlow } from './types'
 
 const id = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
@@ -57,6 +58,10 @@ function trackedFields(part: Part): Record<string, unknown> {
     'Raw material expected date': material?.expectedDate,
     'Raw material status': material?.status,
     'Assigned Mechanist': material?.assignedMachinist,
+    ...Object.fromEntries(Array.from({ length: 5 }, (_, index) => [
+      [operationField(index, 'type'), part.ppc.operations?.[index]?.type],
+      [operationField(index, 'hours'), part.ppc.operations?.[index]?.hoursPerPiece],
+    ]).flat()),
   }
 }
 
@@ -179,6 +184,7 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
     issues.push({ field: 'Part number', message: 'This part number is already used on the model.' })
   }
   if (!Number.isInteger(candidate.quantity) || candidate.quantity < 1) issues.push({ field: 'Required quantity', message: 'Required quantity must be a whole number above zero.' })
+  issues.push(...operationIssues(candidate))
   const routeLock = before && before.ppc.route !== candidate.ppc.route ? routeLockReason(before) : null
   if (routeLock) issues.push({ field: 'Route', message: routeLock })
 

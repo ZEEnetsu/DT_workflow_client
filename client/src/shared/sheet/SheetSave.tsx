@@ -84,7 +84,7 @@ export function SaveSheetDialog({ sheet, onClose }: { sheet: SheetController; on
           </li>
         })}
       </ol>
-      {resets.length > 0 && <p className={tw('save-warning')}><TriangleAlert size={16} aria-hidden="true" /><span>Changing the route clears quotation, order, material or assignment details on <b>{resets.join(', ')}</b>. The old actions stay in history.</span></p>}
+      {resets.length > 0 && <p className={tw('save-warning')}><TriangleAlert size={16} aria-hidden="true" /><span>Changing the route clears quotation, order, material, assignment or operation-plan details on <b>{resets.join(', ')}</b>. The old actions stay in history.</span></p>}
       {choices.length > 0 && <p className={tw('save-warning')}><Lock size={16} aria-hidden="true" /><span>{choices.length === 1 ? <>Choosing <b>{choices[0]}</b> locks it; only the Director can cancel.</> : <>Choosing these vendors locks the parts; only the Director can cancel: <b>{choices.join(' · ')}</b></>}</span></p>}
       {needsReason
         ? <label className={tw('q-field')}>

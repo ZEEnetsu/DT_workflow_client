@@ -42,6 +42,7 @@ import { StdOrderPicker, StdOrderProvider } from "../features/std/StdOrderScope"
 import { PpcPage } from "../features/ppc/Ppc";
 import { ReceivingPage } from "../features/ppc/Receiving";
 import { MachiningPage } from "../features/ppc/Machining";
+import { OperationPlanningPage } from "../features/ppc/OperationPlanning";
 import { QuotationPage } from "../features/ppc/Quotations";
 import { OrderPage } from "../features/ppc/Orders";
 import { QualityReturnsPage } from "../features/ppc/QualityReturns";
@@ -419,6 +420,7 @@ function WorkspaceApp() {
             <Route path="/purchase/vendors/:code" element={has('std:purchase') && has('vendors:read') ? <DirectorVendorsPage mode="purchase" /> : <AccessDenied />} />
             <Route path="/purchase-minor" element={has('std:minor:receive') ? <StdPurchaseMinor /> : <AccessDenied />} />
             <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/operations" element={canPpc ? (state.machines.length ? <OperationPlanningPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/receiving" element={canPpc ? (state.machines.length ? <ReceivingPage /> : <NoPublishedMachine />) : <AccessDenied />} />

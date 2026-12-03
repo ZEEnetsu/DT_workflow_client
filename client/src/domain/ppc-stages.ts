@@ -175,7 +175,7 @@ export function ppcStatus(part: Part): PpcStatus {
 
 // ---- Sidebar counts ----
 
-export interface PpcCounts { plan: number; quotations: number; orders: number; receiving: number; machining: number; returns: number }
+export interface PpcCounts { plan: number; operations: number; quotations: number; orders: number; receiving: number; machining: number; returns: number }
 
 /**
  * What waits at each stage. Plan, Source and Receive count the selected machine; Quality returns
@@ -187,6 +187,7 @@ export function ppcNavCounts(state: Pick<AppState, 'parts' | 'machines' | 'selec
   const active = new Set(state.machines.filter((machine) => machine.status === 'Active').map((machine) => machine.code))
   return {
     plan: parts.filter((part) => part.ppc.route === 'Unassigned').length,
+    operations: parts.filter((part) => part.ppc.route === 'In-house' && (!part.ppc.operations?.length || part.ppc.operations.some((step) => !step.hoursPerPiece))).length,
     // Vendor parts still needing an RFQ: no vendors chosen yet, or a chosen vendor not yet emailed.
     quotations: vendorParts.filter(({ ppc: { vendor: flow } }) => !flow!.winningVendorCode && flow!.sourcing !== 'Direct'
       && (!flow!.selectedVendorCodes.length || flow!.selectedVendorCodes.some((code) => !flow!.rfqSentTo?.[code]))).length,

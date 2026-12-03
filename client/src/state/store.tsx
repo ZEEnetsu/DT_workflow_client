@@ -23,10 +23,10 @@ export type CellValue = string | number | File
 export type PatchMap = Record<string, Record<string, CellValue>>
 type SavedCell = { partId: string; key: string }
 /** Each editable sheet keeps its own unsaved edits. */
-export type SheetId = 'Designer' | 'PPC' | 'Quotation'
+export type SheetId = 'Designer' | 'PPC' | 'Quotation' | 'Operations'
 interface SheetDraft { patches: PatchMap; undo: PatchMap[] }
 const emptyDraft = (): SheetDraft => ({ patches: {}, undo: [] })
-const emptyDrafts = (): Record<SheetId, SheetDraft> => ({ Designer: emptyDraft(), PPC: emptyDraft(), Quotation: emptyDraft() })
+const emptyDrafts = (): Record<SheetId, SheetDraft> => ({ Designer: emptyDraft(), PPC: emptyDraft(), Quotation: emptyDraft(), Operations: emptyDraft() })
 const emptyWorkspace = (): AppState => ({ version: 3, selectedMachineCode: '', machines: [], vendors: [], importedFiles: {}, parts: [], audit: [], emails: [] })
 const readStored = (key: string) => { try { return window.localStorage.getItem(key) } catch { return null } }
 const store = (key: string, value: string) => { try { window.localStorage.setItem(key, value) } catch { /* Browser storage is optional. */ } }
@@ -388,7 +388,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   }
   const selectOrder = (code: string) => {
     if (state.selectedMachineCode === code) return true
-    if (!confirmDiscard(['PPC', 'Quotation'], 'order')) return false
+    if (!confirmDiscard(['PPC', 'Quotation', 'Operations'], 'order')) return false
     store('denso-selected-machine', code)
     setState((current) => ({ ...current, selectedMachineCode: code }))
     return true
