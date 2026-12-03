@@ -36,6 +36,8 @@ export interface OrderTerms {
 
 /** Optional written terms used by STD Purchase orders. */
 export interface PoTextTerms { paymentTerms?: string; freight?: string; delivery?: string; warranty?: string; packingAndForwarding?: string }
+/** Optional requested terms used by STD quotation requests. */
+export interface RfqTextTerms { price?: string; freight?: string; packingAndForwarding?: string; delivery?: string; payment?: string; validity?: string; insurance?: string }
 
 export interface EmailContent {
   subject: string
@@ -108,10 +110,12 @@ interface EmailInput {
   instruction?: string
   /** Present for STD POs, including when no optional written term was entered. */
   stdPoTerms?: PoTextTerms
+  /** Present for STD RFQs, including when no optional written term was entered. */
+  stdRfqTerms?: RfqTextTerms
 }
 
 /** The vendor document: an RFQ or a purchase order, for one part or a whole parts list. */
-function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date = new Date(), instruction, stdPoTerms }: EmailInput): { html: string; text: string } {
+function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date = new Date(), instruction, stdPoTerms, stdRfqTerms }: EmailInput): { html: string; text: string } {
   const order = kind === 'ORDER'
   const stdPo = order && stdPoTerms !== undefined
   const single = lines.length === 1
@@ -129,7 +133,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const subtotalPaise = priced && stdPo ? amounts.reduce<number>((sum, amount) => sum + Math.round(amount! * 100), 0) : undefined
   const gstPaise = subtotalPaise === undefined ? undefined : Math.round(subtotalPaise * 18 / 100)
   const grandTotal = gstPaise === undefined ? undefined : (subtotalPaise! + gstPaise) / 100
-  const termEntries = stdPoTerms ? ([['Payment terms', stdPoTerms.paymentTerms], ['Freight', stdPoTerms.freight], ['Delivery', stdPoTerms.delivery], ['Warranty', stdPoTerms.warranty], ['Packing and forwarding', stdPoTerms.packingAndForwarding]] as const).filter(([, value]) => !!value?.trim()) : []
+  const termEntries = stdPoTerms ? ([['Payment terms', stdPoTerms.paymentTerms], ['Freight', stdPoTerms.freight], ['Delivery', stdPoTerms.delivery], ['Warranty', stdPoTerms.warranty], ['Packing and forwarding', stdPoTerms.packingAndForwarding]] as const).filter(([, value]) => !!value?.trim()) : stdRfqTerms ? ([['Price', stdRfqTerms.price], ['Freight', stdRfqTerms.freight], ['Packing and Forwarding', stdRfqTerms.packingAndForwarding], ['Delivery', stdRfqTerms.delivery], ['Payment', stdRfqTerms.payment], ['Validity', stdRfqTerms.validity], ['Insurance', stdRfqTerms.insurance]] as const).filter(([, value]) => !!value?.trim()) : []
   // One delivery day for the whole order heads it; lines due on different days each carry their own.
   const days = [...new Set(sorted.map((line) => line.expectedDate ?? '').filter(Boolean))].sort()
   const perLine = days.length > 1
@@ -193,7 +197,8 @@ ${priced ? `<td class="dt-sm-hide" valign="top" align="right" style="${cell}${nu
 ${priced ? `${single ? '' : `<tr><td style="${cell}padding:0 24px 6px 0;">Total quantity</td><td align="right" style="${cell}${num}padding:0 0 6px;color:${INK};">${totalQuantity}</td></tr>`}
 ${stdPo ? `<tr><td style="${cell}padding:0 24px 6px 0;">Subtotal</td><td align="right" style="${cell}${num}padding:0 0 6px;color:${INK};">${money(subtotalPaise! / 100)}</td></tr><tr><td style="${cell}padding:0 24px 6px 0;">GST (18%)</td><td align="right" style="${cell}${num}padding:0 0 6px;color:${INK};">${money(gstPaise! / 100)}</td></tr>${totalRow('Grand total', money(grandTotal!))}` : totalRow('Order total', orderTotal === undefined ? '—' : money(orderTotal))}` : `${totalRow('Total quantity', String(totalQuantity))}${stdPo ? `<tr><td style="${cell}padding:8px 24px 0 0;">GST rate</td><td align="right" style="${cell}${num}padding:8px 0 0;color:${INK};">18%</td></tr>` : ''}`}
 </table></td></tr>` : ''
-  const termsHtml = termEntries.length ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK};"><strong>PO terms</strong><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-top:8px;">${termEntries.map(([label, value]) => `<tr><td valign="top" style="${cell}padding:5px 16px 5px 0;white-space:nowrap;color:${MUTED};">${esc(label)}</td><td style="${cell}padding:5px 0;white-space:pre-wrap;overflow-wrap:anywhere;">${esc(value!.trim())}</td></tr>`).join('')}</table></td></tr>` : ''
+  const termsLabel = order ? 'PO terms' : 'RFQ terms'
+  const termsHtml = termEntries.length ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK};"><strong>${termsLabel}</strong><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-top:8px;">${termEntries.map(([label, value]) => `<tr><td valign="top" style="${cell}padding:5px 16px 5px 0;white-space:nowrap;color:${MUTED};">${esc(label)}</td><td style="${cell}padding:5px 0;white-space:pre-wrap;overflow-wrap:anywhere;">${esc(value!.trim())}</td></tr>`).join('')}</table></td></tr>` : ''
   const detailCells = details.map(([name, value], index) => `<td class="dt-stack" valign="top" width="25%" style="padding:14px ${index === details.length - 1 ? 0 : 12}px 14px ${index ? 14 : 0}px;${index ? `border-left:1px solid ${LINE};` : ''}">${caps(name)}<div style="font-family:${FONT};padding-top:4px;font-size:14px;font-weight:600;color:${INK};${num}">${esc(value)}</div></td>`).join('')
   const phoneLinks = COMPANY.phones.map((phone) => `<a href="tel:${phone.replace(/[^\d+]/g, '')}" style="color:${MUTED};text-decoration:none;">${esc(phone)}</a>`).join(' &nbsp;&middot;&nbsp; ')
   const website = COMPANY.website.replace(/^https?:\/\//, '')
@@ -256,7 +261,7 @@ ${instruction ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-famil
       ]
     }),
     ...(order ? [`Total quantity: ${totalQuantity}`, ...(priced ? stdPo ? [`Subtotal: ${money(subtotalPaise! / 100)}`, `GST (18%): ${money(gstPaise! / 100)}`, `Grand total: ${money(grandTotal!)}`] : [`Order total: ${orderTotal === undefined ? '—' : money(orderTotal)}`] : stdPo ? ['GST rate: 18%'] : []), ''] : []),
-    ...(termEntries.length ? ['PO terms', ...termEntries.map(([label, value]) => `${label}: ${value!.trim()}`), ''] : []),
+    ...(termEntries.length ? [termsLabel, ...termEntries.map(([label, value]) => `${label}: ${value!.trim()}`), ''] : []),
     ...(instruction ? [`Instruction from PPC: ${instruction}`, ''] : []),
     ...instructions,
     '',
@@ -287,9 +292,9 @@ export function orderEmail({ part, vendorName, links, sender, order, previewCid,
 }
 
 /** One vendor's complete parts list, grouped by assembly; a single part is named in the subject, as in a row's own send. */
-export function combinedEmail(kind: Kind, machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string, date?: Date, instruction?: string, stdPoTerms?: PoTextTerms): EmailContent {
+export function combinedEmail(kind: Kind, machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string, date?: Date, instruction?: string, stdPoTerms?: PoTextTerms, stdRfqTerms?: RfqTextTerms): EmailContent {
   const title = kind === 'RFQ' ? 'Request for quotation' : `Purchase order ${poNumber}`
-  const body = renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date, instruction, stdPoTerms })
+  const body = renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date, instruction, stdPoTerms, stdRfqTerms })
   const only = lines.length === 1 ? lines[0].part : undefined
   return { subject: only ? `${title} · ${only.partNo} · ${only.partName}` : `${title} · Model ${vendorOrderLabel(machineCode)} · ${plural(lines.length, 'part')}`, ...body }
 }

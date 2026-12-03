@@ -5,7 +5,7 @@ import { PageHeading } from '../../shared/components/ui'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { tw } from '../../shared/styles/classes'
 import { mailNotice, useMailStatus } from '../../lib/api'
-import { getStdOrder, sendStdMail, stdAction, stdReviewMailbox, type StdLine, type StdPoTermsByVendor, type StdView } from './std-api'
+import { getStdOrder, sendStdMail, stdAction, stdReviewMailbox, type StdLine, type StdPoTermsByVendor, type StdRfqTermsByVendor, type StdView } from './std-api'
 import { useStdOrder } from './StdOrderScope'
 import { StdQuotation } from './StdQuotation'
 import { StdOrders } from './StdOrders'
@@ -42,7 +42,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
     catch (cause) { await refresh().catch(() => undefined); setError(cause instanceof Error ? cause.message : 'Action failed.'); throw cause }
     finally { setBusy(false) }
   }
-  const send = async (kind: 'RFQ' | 'ORDER', lines: StdLine[], terms?: StdPoTermsByVendor) => {
+  const send = async (kind: 'RFQ' | 'ORDER', lines: StdLine[], terms?: StdPoTermsByVendor | StdRfqTermsByVendor) => {
     if (!lines.length) return
     await act(async () => {
       const result = await sendStdMail(code, kind, lines.map((line) => ({ id: line.id, revision: line.revision })), terms)

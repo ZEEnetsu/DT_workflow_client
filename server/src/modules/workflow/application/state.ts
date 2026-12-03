@@ -6,7 +6,7 @@ import { priorityIssue, priorityOf } from '../../../shared/domain/design-rules.j
 import { cleanLine, dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, reasonIssue, textIssue } from '../../../shared/domain/input-rules.js'
 import { partNumberPattern } from '../../../shared/domain/orders.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
-import type { PoTextTerms } from '../../procurement/domain/email-templates.js'
+import type { PoTextTerms, RfqTextTerms } from '../../procurement/domain/email-templates.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
@@ -116,6 +116,8 @@ export interface StdDispatch {
   senderMailbox?: string
   /** Written PO terms frozen with this send attempt for review and retry. */
   poTerms?: PoTextTerms
+  /** Requested RFQ terms frozen with this send attempt for review and retry. */
+  rfqTerms?: RfqTextTerms
 }
 /** One machine order's independently approved stock and purchasing record. */
 export interface StdOrderLine {

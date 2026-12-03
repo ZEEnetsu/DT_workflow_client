@@ -132,6 +132,49 @@ it('reviews only unsent RFQ recipients before sending', async () => {
   expect(dialog.textContent).toContain('Qty 2')
 })
 
+it('reviews and validates separate RFQ wording for each vendor', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  const bodies: Record<string, unknown>[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith('/mail/batch')) bodies.push(JSON.parse(String(options?.body)))
+    const value = url === '/api/std/orders' ? { orders: [view.order] } : url === '/api/std/mail/status' ? { mode: 'preview' } : url.endsWith('/mail/batch') ? { results: [{ vendorCode: 'VEN-001', status: 'sent' }, { vendorCode: 'VEN-002', status: 'sent' }] } : currentView
+    return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+  }))
+  await render('quotations')
+  const send = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD Get quotation sheet"] button')].find((button) => button.textContent?.includes('Send all pending RFQs'))!
+  await act(async () => send.click())
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
+  const apex = dialog.querySelector('section[aria-label="Email to Apex"]')!
+  const beacon = dialog.querySelector('section[aria-label="Email to Beacon"]')!
+  expect(apex.querySelectorAll('textarea')).toHaveLength(7)
+  expect(apex.querySelector('label[for="std-rfq-VEN-001-price"]')?.textContent).toContain('Price')
+  const price = apex.querySelector<HTMLTextAreaElement>('#std-rfq-VEN-001-price')!
+  const insurance = beacon.querySelector<HTMLTextAreaElement>('#std-rfq-VEN-002-insurance')!
+  const type = async (field: HTMLTextAreaElement, value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })) })
+  await type(price, 'Quote per piece in INR')
+  await type(insurance, 'word '.repeat(51))
+  const confirm = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Send RFQs'))!
+  expect(insurance.getAttribute('aria-invalid')).toBe('true')
+  expect(confirm.disabled).toBe(true)
+  expect(bodies).toHaveLength(0)
+  await type(insurance, 'Buyer arranged')
+  expect(apex.textContent).toContain('PriceQuote per piece in INR')
+  expect(beacon.textContent).toContain('InsuranceBuyer arranged')
+  expect(confirm.disabled).toBe(false)
+  await act(async () => confirm.click())
+  expect(bodies[0]).toMatchObject({ rfqTermsByVendor: { 'VEN-001': { price: 'Quote per piece in INR' }, 'VEN-002': { insurance: 'Buyer arranged' } } })
+})
+
+it('prefills saved RFQ terms on a failed email retry', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'] }], dispatches: [{ id: 'dispatch-rfq', lineId: 'line-1', lineIds: ['line-1'], kind: 'RFQ', vendorCode: 'VEN-001', status: 'failed', rfqTerms: { validity: '30 days' } }] }
+  await render('quotations')
+  const retry = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD vendor email review"] button')].find((button) => button.textContent?.includes('Retry email'))!
+  await act(async () => retry.click())
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
+  expect(dialog.querySelector<HTMLTextAreaElement>('#std-rfq-VEN-001-validity')?.value).toBe('30 days')
+  expect(dialog.textContent).toContain('Validity30 days')
+})
+
 it('directs a saved winner without a date back to quotations', async () => {
   currentOverview = { order: view.order, lines: [{ ...line, receipts: [], canAct: true, chosenVendorCode: 'VEN-001', vendorName: 'Apex', readyForPo: false }] }
   await render('main')

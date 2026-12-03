@@ -31,7 +31,7 @@ export function BrandLockup({ variant = 'sidebar' }: { variant?: 'sidebar' | 'he
     <>
       <span className={tw(hero ? 'brand-plate' : 'brand-chevron')}><ChevronMark /></span>
       <span className={tw(hero ? 'brand-text-hero' : 'brand-text')}>
-        <strong className={tw(hero ? 'brand-name-hero' : 'brand-name')}>GreenRoom</strong>
+        <strong className={tw(hero ? 'brand-name-hero' : 'brand-name')}>DENSO TECH</strong>
         <span className={tw(hero ? 'brand-rule-hero' : 'brand-rule')} aria-hidden="true" />
         <small className={tw(hero ? 'brand-tagline-hero' : 'brand-tagline')}>WORKFLOW</small>
       </span>

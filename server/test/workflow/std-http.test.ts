@@ -382,6 +382,46 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(database.getState().audit.find((item) => item.reason === 'Saved STD direct order')?.changes[0].before).toMatchObject({ quotes: [{ vendorCode: 'VEN-002', price: '12.50' }] })
   })
 
+  it('sends separate optional RFQ terms per vendor and rejects invalid batch terms', async () => {
+    const { action, database, buyer1, purchase, mailer } = await setup()
+    database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line) => line.id === 'line-1' ? { ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, purchaseRoute: 'major', sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'] } : line) })
+    const rows = [{ id: 'line-1', revision: 1 }]
+    const payload = (rfqTermsByVendor: Record<string, Record<string, string>>) => ({ kind: 'RFQ', rows, requestId: randomUUID(), rfqTermsByVendor })
+    const tooLong = Array.from({ length: 51 }, () => 'word').join(' ')
+    expect((await action('POST', 'orders/5069/mail/batch', purchase, payload({ 'VEN-001': { price: tooLong } }))).statusCode).toBe(400)
+    expect((await action('POST', 'orders/5069/mail/batch', purchase, payload({ 'VEN-999': { price: 'Quote in INR' } }))).statusCode).toBe(400)
+    expect((await action('POST', 'orders/5069/mail/batch', purchase, { kind: 'ORDER', rows, requestId: randomUUID(), rfqTermsByVendor: { 'VEN-001': { price: 'Quote in INR' } } })).statusCode).toBe(400)
+    expect(mailer.sent).toHaveLength(0)
+    const terms = { 'VEN-001': { price: '  Quote per piece in INR  ', freight: '  ' }, 'VEN-002': { insurance: 'Buyer & supplier <agree>' } }
+    const sent = await action('POST', 'orders/5069/mail/batch', purchase, payload(terms))
+    expect(sent.statusCode, sent.body).toBe(200)
+    expect(mailer.sent).toHaveLength(2)
+    expect(mailer.sent[0].text).toContain('RFQ terms\nPrice: Quote per piece in INR')
+    expect(mailer.sent[0].text).not.toContain('Freight:')
+    expect(mailer.sent[0].text).not.toContain('Insurance:')
+    expect(mailer.sent[1].text).toContain('Insurance: Buyer & supplier <agree>')
+    expect(mailer.sent[1].html).toContain('Buyer &amp; supplier &lt;agree&gt;')
+    expect(database.getState().stdDispatches!.map((dispatch) => dispatch.rfqTerms)).toEqual([{ price: 'Quote per piece in INR' }, { insurance: 'Buyer & supplier <agree>' }])
+  })
+
+  it('accepts RFQ terms on the single-line endpoint and retains them for a failed retry', async () => {
+    const { action, database, buyer1, purchase, mailer } = await setup()
+    database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line) => line.id === 'line-1' ? { ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, purchaseRoute: 'major', sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'] } : line) })
+    expect((await action('POST', 'lines/line-1/rfq/VEN-001/send', purchase, { revision: 1, rfqTerms: { validity: 'word '.repeat(51) } })).statusCode).toBe(400)
+    mailer.failFor.add('quotes@apexprecision.example')
+    const first = await action('POST', 'lines/line-1/rfq/VEN-001/send', purchase, { revision: 1, rfqTerms: { validity: ' 30 days ' } })
+    expect(first.json().status).toBe('uncertain')
+    const dispatch = database.getState().stdDispatches![0]
+    expect(dispatch.rfqTerms).toEqual({ validity: '30 days' })
+    expect((await action('POST', 'lines/line-1/rfq/VEN-001/send', purchase, { revision: 1, rfqTerms: { validity: '30 days' } })).statusCode).toBe(409)
+    expect((await action('POST', `dispatches/${dispatch.id}/reconcile`, purchase, { mailboxChecked: true, delivery: 'not-sent' })).json().status).toBe('failed')
+    mailer.failFor.clear()
+    const retried = await action('POST', 'lines/line-1/rfq/VEN-001/send', purchase, { revision: 1, rfqTerms: { validity: '30 days' } })
+    expect(retried.json().status).toBe('sent')
+    expect(database.getState().stdDispatches![0].id).toBe(dispatch.id)
+    expect(mailer.sent[0].text).toContain('Validity: 30 days')
+  })
+
   it('reconciles and retries one uncertain combined PO without changing its number', async () => {
     const start = initial()
     start.stdLines![1] = { ...start.stdLines![1], inStock: 0, orderQty: 2 }
