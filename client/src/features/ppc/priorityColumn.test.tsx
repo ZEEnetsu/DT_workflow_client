@@ -7,7 +7,7 @@ import type { Part } from '../../domain/types'
 import { ppcColumns } from './columns'
 
 const state = createSeedState()
-const column = ppcColumns([]).find((item) => item.key === 'batchPriority')!
+const column = ppcColumns().find((item) => item.key === 'batchPriority')!
 const part: Part = { ...state.parts.find((item) => item.kind === 'MFG')!, priority: 'Normal' }
 
 describe('PPC priority for one batch', () => {

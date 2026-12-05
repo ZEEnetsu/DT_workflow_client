@@ -214,12 +214,11 @@ describe('role routes and visible controls', () => {
     expect(ppc).toContain('data-cell="mfg-01::route"')
     expect(ppc).not.toContain('data-cell="mfg-01::material.supplier"')
     expect(ppc).toContain('Sheet history')
-    // Material and machinist cells live on In-house machining, on the same PPC sheet.
+    // Raw material cells live on inhouse - receiving, on the same PPC sheet.
     const machining = renderRoute('/ppc/machining')
     expect(machining).toContain('data-cell="mfg-01::material.supplier"')
     expect(machining).toContain('Sheet history')
-    // Mechanist stays locked until raw material is Received (mfg-01 material is Ordered).
-    expect(machining).toContain('Available after raw material is marked Received.')
+    expect(machining).not.toContain('data-cell="mfg-01::material.assignedMachinist"')
   })
 
   it('groups PPC pages by stage: flat for a PPC-only account, inside a PPC menu for an account with other workspaces', () => {
@@ -232,9 +231,9 @@ describe('role routes and visible controls', () => {
     expect(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1]))).toBe(true)
     // Breadcrumb: Workspace › PPC › Source › Get quotation.
     expect(flat).toMatch(/<span[^>]*>PPC<\/span>.*<span[^>]*>Source<\/span>.*<strong aria-current="page">Get quotation<\/strong>/)
-    // In-house machining counts what PPC must do: 5069-001 material is late, 5069-006 still needs ordering.
+    // Inhouse receiving counts what PPC must do: 5069-001 material is late, 5069-006 still needs ordering.
     const machiningLink = flat.slice(flat.indexOf('href="/ppc/machining"'), flat.indexOf('</a>', flat.indexOf('href="/ppc/machining"')))
-    expect(machiningLink).toMatch(/In-house machining<\/span><span class="[^"]*">2<\/span>$/)
+    expect(machiningLink).toMatch(/inhouse - receiving<\/span><span class="[^"]*">2<\/span>$/)
     // An account with other workspaces keeps one PPC menu with the same stages inside.
     const grouped = renderRoute('/ppc/quotations')
     expect(grouped).toContain('aria-controls="ppc-nav"')
@@ -264,9 +263,9 @@ describe('role routes and visible controls', () => {
     expect(page).toMatch(/>Delayed<\/span>/)
     // The linked part is highlighted.
     expect(page).toMatch(/data-selected="true" data-part-row="mfg-05"/)
-    // One part is past its due day: the Receiving count is red.
+    // One part is past its due day: the Vendor - Receiving count is red.
     const link = page.slice(page.indexOf('href="/ppc/receiving"'), page.indexOf('</a>', page.indexOf('href="/ppc/receiving"')))
-    expect(link).toMatch(/Receiving<\/span><span class="[^"]*bg-\[#d9445a\][^"]*">1<\/span>$/)
+    expect(link).toMatch(/Vendor - Receiving<\/span><span class="[^"]*bg-\[#d9445a\][^"]*">1<\/span>$/)
     expect(renderRoute('/ppc/receiving')).toContain('No purchase orders sent on this machine yet.')
   })
 

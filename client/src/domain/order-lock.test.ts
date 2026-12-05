@@ -19,7 +19,7 @@ describe('read-only orders on the PPC sheets', () => {
   })
 
   it('keeps only the receiving columns open on an order on hold', () => {
-    const all = ppcColumns([])
+    const all = ppcColumns()
     const columns = lockedColumns(all, orderReadOnly(machines, '5070'), RECEIVING_ON_HOLD)
     // Open columns come back as they were; every other one is locked with the hold's reason.
     const open = columns.filter((column, index) => column === all[index]).map((column) => column.key)

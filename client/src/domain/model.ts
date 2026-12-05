@@ -96,9 +96,10 @@ const systemDefaults: Record<string, string> = {
 
 /**
  * A reason is needed only when a value someone already set is overwritten.
- * First-time entries, system defaults and normal forward status steps are free.
+ * First-time entries, operation-plan edits, system defaults and normal forward status steps are free.
  */
 export function requiresReason({ field, before, after, beforeEmpty, planned }: Change): boolean {
+  if (/^Operation [1-5] (machine|hr\/part)$/.test(field)) return false
   if (planned) return false
   if (['PDF drawing', 'STEP file', 'DXF file', 'Part preview'].includes(field)) return !(beforeEmpty ?? before === '—')
   if (beforeEmpty ?? before === '—') return false
@@ -345,6 +346,11 @@ export function commitParts(state: AppState, candidates: Part[], user: DemoUser,
     const before = parts[index]
     guardEdit(before, candidate, user)
     const after = tidyVendor(normalizeRoute(before, candidate))
+    if (user.role === 'PPC') {
+      const previousMachinist = before.ppc.route === 'In-house' ? before.ppc.material?.assignedMachinist ?? '' : ''
+      const proposedMachinist = after.ppc.route === 'In-house' ? after.ppc.material?.assignedMachinist ?? '' : ''
+      if (proposedMachinist && proposedMachinist !== previousMachinist) throw new Error('PPC machinist assignment is currently unavailable.')
+    }
     const issue = validatePart({ ...state, parts }, after)[0]
     if (issue) throw new Error(candidates.length > 1 ? `${before.partNo}: ${issue.message}` : issue.message)
     const changes = changesBetween(before, after)
@@ -473,7 +479,7 @@ export function partStatus(part: Part, today = istToday()): string {
   if (part.ppc.route === 'In-house') {
     const material = part.ppc.material
     if (material?.assignedMachinist) return 'Mechanist assigned'
-    return material?.status === 'Received' ? 'Ready to assign' : `Material ${material?.status?.toLowerCase() ?? 'needed'}`
+    return material?.status === 'Received' ? 'Material received' : `Material ${material?.status?.toLowerCase() ?? 'needed'}`
   }
   const flow = part.ppc.vendor
   if (flow?.orderSentAt) return deliveryStage(flow, today)

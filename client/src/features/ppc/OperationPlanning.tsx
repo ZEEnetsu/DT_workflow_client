@@ -116,7 +116,7 @@ export function OperationPlanningPage() {
   }, [focusId, paging.page])
 
   return <>
-    <PageHeading eyebrow={`PPC / PLAN / ${orderLabel(machineCode)}`} title="Operation planning" description="Build the in-house route step by step. Enter tentative hours per part; batch hours follow the order quantity automatically." aside={<Link to="/ppc/machining" className={tw('button button-secondary')}><ArrowUpRight size={15} /> In-house machining</Link>} />
+    <PageHeading eyebrow={`PPC / PLAN / ${orderLabel(machineCode)}`} title="Operation planning" description="Build the in-house route step by step. Enter tentative hours per part; batch hours follow the order quantity automatically." aside={<Link to="/ppc/machining" className={tw('button button-secondary')}><ArrowUpRight size={15} /> inhouse - receiving</Link>} />
     <section className="relative mb-5 overflow-hidden rounded-[22px] border border-line bg-surface px-5 py-5 shadow-[var(--shadow-panel)] max-[640px]:px-4" aria-label="Planning guide">
       <div className="pointer-events-none absolute -right-14 -top-24 size-64 rounded-full bg-accent-soft opacity-70 blur-3xl" aria-hidden="true" />
       <div className="relative flex flex-wrap items-center justify-between gap-5">

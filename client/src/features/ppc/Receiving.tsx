@@ -99,7 +99,7 @@ export function ReceivingPage() {
   // A completed order's receipts are read-only; on hold, deliveries are still recorded.
   const lock = orderLock(state.machines, machineCode);
   const closed = lock?.reason ?? null;
-  const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed, lock?.held ? RECEIVING_ON_HOLD : []), [state.machinists, closed, lock?.held]);
+  const columns = useMemo(() => lockedColumns(ppcColumns(), closed, lock?.held ? RECEIVING_ON_HOLD : []), [closed, lock?.held]);
   const receivingColumns = useMemo(() => RECEIVING_COLUMNS.map((key) => columns.find((column) => column.key === key)!), [columns]);
   const sheet = useSheet({ sheet: "PPC", user: demoUsers.ppc, rows: groups.flatMap((group) => group.shown), columns: receivingColumns, allColumns: columns });
   useEffect(() => {
@@ -122,7 +122,7 @@ export function ReceivingPage() {
   }, [focusId, activePaging.page]);
 
   return <>
-    <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="Receiving" aside={<Link className={tw("button button-secondary")} to="/ppc/orders"><PackageCheck size={16} /> Purchase orders <ArrowUpRight size={15} /></Link>} />
+    <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="Vendor - Receiving" aside={<Link className={tw("button button-secondary")} to="/ppc/orders"><PackageCheck size={16} /> Purchase orders <ArrowUpRight size={15} /></Link>} />
     <div className={tw("stat-grid")}>
       <StatCard icon={<Truck size={19} />} label="Open orders" value={totals.open} detail="Parts with pieces pending" />
       <StatCard icon={<TriangleAlert size={19} />} label="Delayed" value={totals.late} detail="Past the due date" tone="red" />
@@ -134,7 +134,7 @@ export function ReceivingPage() {
       <ListHeader
         title="Receipt tracking"
         count={rows.length}
-        download={{ name: `${queue ? "Receiving" : "Cancelled orders"} ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
+        download={{ name: `${queue ? "Vendor - Receiving" : "Cancelled orders"} ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
         tabs={<QueueTabs label="Receiving queues" tabs={RECEIVING_TABS} labels={RECEIVING_TAB_LABEL} counts={counts} tones={tones} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, PO or vendor" />}
         filters={queue ? filters : undefined}

@@ -34,7 +34,8 @@ export const demoUsers: Record<'designer' | 'ppc', DemoUser> = {
 }
 
 // Demo roster; in the workspace PPC maintains machinists on the Machinists page.
-const demoMachinists: Machinist[] = ['Sanjay Kumar', 'Arvind Patel', 'Neha Joshi', 'Imran Shaikh'].map((name, index) => ({ id: `mch-${index + 1}`, employeeId: `DT-${101 + index}`, name, addedAt: '2026-09-20T09:00:00.000Z', addedBy: 'Rahul Mehta' }))
+const demoSkills: Machinist['skills'][] = [['VMC', 'CNC'], ['Lathe', 'Milling M/C'], ['Welding', 'Drilling M/C', 'Tapping'], ['Surface Grinder']]
+const demoMachinists: Machinist[] = ['Sanjay Kumar', 'Arvind Patel', 'Neha Joshi', 'Imran Shaikh'].map((name, index) => ({ id: `mch-${index + 1}`, code: `MCH-00${index + 1}`, name, skills: demoSkills[index], phone: `+91 98111 2000${index + 1}`, addedAt: '2026-09-20T09:00:00.000Z', addedBy: 'Rahul Mehta' }))
 
 export const vendors: Vendor[] = [
   { code: 'VEN-001', name: 'Apex Precision Works', email: 'quotes@apexprecision.example', phone: '+91 98765 10001', gstNumber: '27AAACA1001A1Z5', city: 'Pune', address: '18 Industrial Estate, Bhosari, Pune', categories: ['Job work'], contactPerson: 'Balwinder', preferenceRank: 1, machines: { VMC: 1, Milling: 1, Lathe: 3 }, qualityRating: 7, deliveryRating: 8 },

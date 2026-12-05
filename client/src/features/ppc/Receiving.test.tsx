@@ -168,7 +168,7 @@ describe('Receiving', () => {
     Element.prototype.scrollTo ??= () => undefined
     function Where() { const { pathname, search, hash } = useLocation(); return <output aria-label="Location">{`${pathname}${search}${hash}`}</output> }
     await render(<><App /><Where /></>, '/ppc/deliveries?part=mfg-05#history')
-    expect(host.querySelector('h1')?.textContent).toBe('Receiving')
+    expect(host.querySelector('h1')?.textContent).toBe('Vendor - Receiving')
     expect(row('mfg-05')?.getAttribute('data-selected')).toBe('true')
     expect(host.querySelector('output[aria-label="Location"]')?.textContent).toBe('/ppc/receiving?part=mfg-05#history')
   })
@@ -288,11 +288,13 @@ describe('cancellations on Receiving and the part panel', () => {
   })
 })
 
-describe('In-house machining', () => {
+describe('inhouse - receiving', () => {
   it('sorts in-house parts into material queues and marks late material', async () => {
     await render(<MachiningPage />, '/ppc/machining?part=mfg-01')
     const count = (label: string) => tab(label).querySelector('span')?.textContent
-    expect([count('To order'), count('Awaiting material'), count('Late material'), count('Ready to assign'), count('Assigned'), count('All')]).toEqual(['1', '1', '1', '0', '1', '3'])
+    expect([count('To order'), count('Awaiting material'), count('Late material'), count('Received'), count('All')]).toEqual(['1', '1', '1', '1', '3'])
+    expect(host.textContent).toContain('inhouse - receiving')
+    expect(host.querySelector('[data-cell="mfg-01::material.assignedMachinist"]')).toBeNull()
     expect(host.querySelector('[data-part-row="mfg-01"]')?.getAttribute('data-selected')).toBe('true')
     expect(host.querySelector('[data-part-row="mfg-01"]')?.textContent).toContain('Material late')
     expect(host.querySelector('[data-part-row="mfg-01"]')?.textContent).toMatch(/\dd late/)

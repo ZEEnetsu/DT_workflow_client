@@ -28,8 +28,8 @@ export const PPC_STAGES: readonly PpcStage[] = [
     { to: "/ppc/orders", label: "Purchase orders", icon: PackageCheck, count: "orders" },
   ] },
   { key: "receive", label: "Receive", items: [
-    { to: "/ppc/receiving", label: "Receiving", icon: Truck, count: "receiving", alert: true },
-    { to: "/ppc/machining", label: "In-house machining", icon: Cog, count: "machining" },
+    { to: "/ppc/receiving", label: "Vendor - Receiving", icon: Truck, count: "receiving", alert: true },
+    { to: "/ppc/machining", label: "inhouse - receiving", icon: Cog, count: "machining" },
   ] },
   { key: "quality", label: "Quality", items: [{ to: "/ppc/quality-returns", label: "Quality returns", icon: RotateCcw, permission: "quality.returns:write", count: "returns" }] },
   { key: "directory", label: "Directory", items: [

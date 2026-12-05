@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowUpRight, ClipboardList, Hourglass, History, TriangleAlert, UserCheck, Users } from "lucide-react";
+import { CheckCircle2, ClipboardList, Hourglass, History, TriangleAlert } from "lucide-react";
 import { demoUsers } from "../../data/demo";
 import { istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
@@ -25,18 +25,17 @@ import { QualityCell } from "./QualityCell";
 import { PartOpenButton } from './PartOpenButton'
 import { DueChip, QueueTabs } from "./stage-ui";
 
-const TAB_TONES: Partial<Record<MachiningTab, string>> = { order: "q-tone-rework", awaiting: "q-tone-awaiting", late: "q-tone-reject", assign: "q-tone-rework", assigned: "q-tone-ok" };
+const TAB_TONES: Partial<Record<MachiningTab, string>> = { order: "q-tone-rework", awaiting: "q-tone-awaiting", late: "q-tone-reject", received: "q-tone-ok" };
 
 const fields: FilterField<Part>[] = [
   { key: "assembly", label: "Assembly", values: (part) => part.assemblyName },
   { key: "status", label: "Material status", values: (part) => part.ppc.material?.status, order: ["Needed", "Ordered", "Received"] },
-  { key: "mechanist", label: "Mechanist", values: (part) => part.ppc.material?.assignedMachinist },
   { key: "priority", label: "Priority", values: (part) => partPriority(part), order: ["Urgent", "High", "Normal"] },
 ];
 
 /**
- * Receive stage, in-house side: the selected machine's in-house parts with their raw material and
- * machinist, on the shared PPC sheet. Late material follows the server's reminder rule.
+ * Receive stage, in-house side: the selected machine's in-house parts with their raw material
+ * on the shared PPC sheet. Late material follows the server's reminder rule.
  */
 export function MachiningPage() {
   const { state } = useDemo();
@@ -52,7 +51,7 @@ export function MachiningPage() {
   const [history, setHistory] = useState(false);
   const [jump, setJump] = useState<{ id: string; field: string } | null>(null);
   const query = search.trim().toLowerCase();
-  const searched = rows.filter((part) => !query || `${part.partNo} ${part.partName} ${part.assemblyName} ${part.material} ${part.ppc.material?.supplier ?? ""} ${part.ppc.material?.assignedMachinist ?? ""}`.toLowerCase().includes(query));
+  const searched = rows.filter((part) => !query || `${part.partNo} ${part.partName} ${part.assemblyName} ${part.material} ${part.ppc.material?.supplier ?? ""}`.toLowerCase().includes(query));
   const filters = useListFilters(fields, searched);
   const base = filters.apply(searched);
   const counts = Object.fromEntries(MACHINING_TABS.map((key) => [key, base.filter((part) => inMachiningTab(stateOf(part), key)).length])) as Record<MachiningTab, number>;
@@ -70,7 +69,7 @@ export function MachiningPage() {
   // A completed order's machining is read-only.
   const lock = orderLock(state.machines, machineCode);
   const closed = lock?.reason ?? null;
-  const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed), [state.machinists, closed]);
+  const columns = useMemo(() => lockedColumns(ppcColumns(), closed), [closed]);
   const materialColumns = useMemo(() => columns.filter((column) => column.key.startsWith("material.")), [columns]);
   const sheet = useSheet({ sheet: "PPC", user: demoUsers.ppc, rows: groups.flatMap((group) => group.parts), columns: materialColumns, allColumns: columns });
   useEffect(() => {
@@ -83,7 +82,7 @@ export function MachiningPage() {
     setJump(null);
   }, [jump, shown, paging.page, paging.size]);
   const all = rows.map(stateOf);
-  const totals = { order: all.filter((item) => item.toOrder).length, awaiting: all.filter((item) => item.awaiting).length, late: all.filter((item) => item.late).length, assigned: all.filter((item) => item.assigned).length };
+  const totals = { order: all.filter((item) => item.toOrder).length, awaiting: all.filter((item) => item.awaiting).length, late: all.filter((item) => item.late).length, received: all.filter((item) => item.received).length };
 
   useEffect(() => {
     if (!focusId) return;
@@ -92,21 +91,21 @@ export function MachiningPage() {
   }, [focusId, paging.page]);
 
   return <>
-    <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="In-house machining" aside={state.machinists && <Link className={tw("button button-secondary")} to="/ppc/machinists"><Users size={16} /> Machinists <ArrowUpRight size={15} /></Link>} />
+    <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="inhouse - receiving" />
     <div className={tw("stat-grid")}>
       <StatCard icon={<ClipboardList size={19} />} label="Material to order" value={totals.order} detail="Status Needed" tone="amber" />
       <StatCard icon={<Hourglass size={19} />} label="Awaiting material" value={totals.awaiting} detail="Ordered, not received" />
       <StatCard icon={<TriangleAlert size={19} />} label="Late material" value={totals.late} detail="Past the expected day" tone="red" />
-      <StatCard icon={<UserCheck size={19} />} label="Assigned" value={totals.assigned} detail="With a machinist" tone="green" />
+      <StatCard icon={<CheckCircle2 size={19} />} label="Material received" value={totals.received} detail="Ready for in-house work" tone="green" />
     </div>
 
     <section className={tw("surface table-surface")}>
       <ListHeader
-        title="Material and machinists"
+        title="Raw material receiving"
         count={rows.length}
-        download={{ name: `In-house machining ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
+        download={{ name: `inhouse - receiving ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
         tabs={<QueueTabs label="In-house queues" tabs={MACHINING_TABS} labels={MACHINING_TAB_LABEL} counts={counts} tones={TAB_TONES} value={tab} onChange={setTab} />}
-        search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, supplier or machinist" />}
+        search={<SearchBox value={search} onChange={setSearch} placeholder="Search part or supplier" />}
         filters={filters}
         actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
         meta={<><SelectionHint sheet={sheet}><span><b>{shown.length}</b> of {rows.length} parts</span></SelectionHint>{closed && <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge>}</>}
@@ -119,7 +118,7 @@ export function MachiningPage() {
             <th>Status</th><th>Quality</th><th className={tw("action-col")} data-export="skip">Open</th>
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
-            <tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={16}>
+            <tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={15}>
               <span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? "part" : "parts"}</span></span>
             </td></tr>,
             ...group.parts.map((part) => {
@@ -135,7 +134,7 @@ export function MachiningPage() {
                 {/* Expected material day: while it is ordered, a chip says how it stands. */}
                 {materialColumns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column}
                   suffix={column.key === "material.expectedDate" && material.awaiting && material.days !== undefined ? <span className="ml-1.5 inline-flex"><DueChip days={material.days} /></span> : undefined} />)}
-                <td><StatusBadge tone={material.late ? "red" : material.assigned ? "green" : material.readyToAssign || material.toOrder ? "amber" : "blue"}>{material.late ? "Material late" : partStatus(part)}</StatusBadge></td>
+                <td><StatusBadge tone={material.late ? "red" : material.received ? "green" : material.toOrder ? "amber" : "blue"}>{material.late ? "Material late" : partStatus(part)}</StatusBadge></td>
                 <td><QualityCell part={part} /></td>
                 <td className={tw("action-col")}><PartOpenButton part={part} /></td>
               </tr>;

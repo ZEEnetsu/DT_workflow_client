@@ -8,7 +8,6 @@ import { partPriority, routeLockReason } from "../../domain/model";
 import { agreedDue, deliveryStage, effectiveDue } from "../../domain/receiving";
 import type {
   DeliveryStatus,
-  Machinist,
   MaterialFlow,
   MaterialStatus,
   Part,
@@ -68,15 +67,6 @@ export function dueDisplay(flow: VendorFlow, { chip = true }: { chip?: boolean }
     </span>
   );
 }
-// Removed machinists keep their assignments, marked so PPC can see they are no longer on the roster.
-const mechanistName = (roster: Machinist[]) => (name: string) => {
-  if (!name) return <span className={tw("muted-cell")}>Not assigned</span>;
-  const person = roster.find((item) => item.name === name && !item.removedAt);
-  return person
-    ? <span>{name} <span className={tw("muted-cell")}>· {person.employeeId}</span></span>
-    : <span>{name} <span className={tw("muted-cell")}>· removed</span></span>;
-};
-
 const withMaterial = (part: Part, patch: Partial<MaterialFlow>): Part =>
   part.ppc.material
     ? {
@@ -138,11 +128,8 @@ export const lockedColumns = (columns: SheetColumn[], reason: string | null, ope
 
 /**
  * PPC sheet columns, in apply order: the route comes first so its details can follow in the same save.
- * The Mechanist options come from the active machinist roster.
  */
-export function ppcColumns(roster: Machinist[]): SheetColumn[] {
-  const active = roster.filter((person) => !person.removedAt);
-  const mechanist = mechanistName(roster);
+export function ppcColumns(): SheetColumn[] {
   return [
   {
     key: "route",
@@ -213,27 +200,6 @@ export function ppcColumns(roster: Machinist[]): SheetColumn[] {
     renderOption: materialBadge,
   },
   {
-    key: "material.assignedMachinist",
-    field: "Assigned Mechanist",
-    label: "Mechanist",
-    kind: "select",
-    applies: inHouse,
-    lockReason: (part) =>
-      part.ppc.material?.status === "Received"
-        ? null
-        : "Available after raw material is marked Received.",
-    options: () => ["", ...active.map((person) => person.name)],
-    optionLabel: (value) => {
-      const person = active.find((item) => item.name === value);
-      return !value ? "Not assigned" : person ? `${person.name} · ${person.employeeId}` : value;
-    },
-    get: (part) => part.ppc.material?.assignedMachinist ?? "",
-    set: (part, value) =>
-      withMaterial(part, { assignedMachinist: String(value) }),
-    display: (part) => mechanist(part.ppc.material?.assignedMachinist ?? ""),
-    renderOption: mechanist,
-  },
-  {
     // The cell shows the day the order is due; a day other than the agreed one is recorded as the revised date.
     key: "vendor.revisedDate",
     field: "Revised date",
@@ -255,7 +221,7 @@ export function ppcColumns(roster: Machinist[]): SheetColumn[] {
     label: "Status",
     kind: "select",
     applies: vendorRoute,
-    lockReason: (part) => orderLock(part) ?? 'Use Add arrival on Receiving to record delivered pieces.',
+    lockReason: (part) => orderLock(part) ?? 'Use Add arrival on Vendor - Receiving to record delivered pieces.',
     options: () => deliveryStatuses,
     get: (part) => part.ppc.vendor?.deliveryStatus ?? "",
     set: (part, value) =>

@@ -16,6 +16,7 @@ import { applyDelivery, arrivalLots, hasLiveLots, vendorHistoryOf, type Archived
 import type { PhasePlan } from './phase-plan.js'
 import { partCorrections } from './reason-policy.js'
 import { validateOperations, type OperationStep } from './operation-plan.js'
+import type { OperationQueue } from './operation-queue.js'
 import { assertWorkable } from './order-status.js'
 
 export interface PartRecord {
@@ -98,8 +99,15 @@ export interface MachineRecord {
   /** Holds and deletes, oldest first (order-status.ts). */
   pauses?: OrderPause[]
 }
-/** A person PPC can assign in-house work to. Removed machinists stay on record for history. */
-export interface MachinistRecord { id: string; employeeId: string; name: string; addedAt: string; addedBy: string; removedAt?: string; removedBy?: string }
+/**
+ * A person in PPC's machinist directory. `code` (MCH-001…) is assigned by the server and never reused;
+ * `employeeId` is only on records typed before codes existed. Deleted machinists stay on record for history.
+ */
+export interface MachinistRecord {
+  id: string; code: string; name: string; skills: string[]; phone?: string; email?: string; employeeId?: string
+  addedAt: string; addedBy: string; revision?: number; updatedAt?: string; updatedBy?: string
+  removedAt?: string; removedBy?: string; restoredAt?: string; restoredBy?: string
+}
 /** A stable STD item identity on a model. Stock and procurement never live here. */
 export interface StdCatalogPart {
   id: string; modelCode: string; partNo: string; assemblyName: string; category: string
@@ -162,6 +170,8 @@ export interface WorkflowState {
   legacyStdDesignParts?: DesignPart[]
   /** The phase plan a new batch starts with; batches without their own plan follow it too. */
   phasePlanDefault?: PhasePlan
+  /** PPC's machinist plan per batch code: the operations in working order, pins and machinists (operation-queue.ts). */
+  operationQueues?: Record<string, OperationQueue>
 }
 /** Deleted vendors stay in the directory so names and history still resolve. */
 export const vendorActive = (vendor: Record<string, unknown> | undefined) => !!vendor && !vendor.deletedAt
@@ -510,7 +520,7 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     }
     // Older clients may omit this newer field while saving material; that must not erase a plan.
     const submittedOperations = submittedPpc.operations === undefined ? before.ppc.operations : submittedPpc.operations
-    const operations = submittedOperations === undefined ? [] : validateOperations(before.partNo, submittedOperations)
+    const operations = submittedOperations === undefined ? [] : validateOperations(before.partNo, submittedOperations, before.ppc.operations ?? [])
     return { ...proposed, ppc: { route, material: cleaned, ...(operations.length ? { operations } : {}) } }
   }
   return { ...proposed, ppc: { route: 'Unassigned' } }
@@ -607,6 +617,9 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
         for (const field of ['rfqBody', 'rfqSubject'] as const) if (stored && submitted && same(submitted[field], withoutPdfDownloads(stored[field], auth))) submitted[field] = stored[field]
       }
       const candidate = validatePlanning(before, planning, state.vendors, state.machinists ?? [])
+      const previousMachinist = before.ppc.route === 'In-house' ? (before.ppc.material as MaterialFlow | undefined)?.assignedMachinist ?? '' : ''
+      const proposedMachinist = candidate.ppc.route === 'In-house' ? (candidate.ppc.material as MaterialFlow | undefined)?.assignedMachinist ?? '' : ''
+      if (proposedMachinist && proposedMachinist !== previousMachinist) throw new DomainError('forbidden', 'PPC machinist assignment is currently unavailable.')
       validatePart(candidate, parts, proposed.id)
       const changes = fieldChanges(before, candidate)
       if (!changes.length) continue

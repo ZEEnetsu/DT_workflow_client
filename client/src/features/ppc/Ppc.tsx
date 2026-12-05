@@ -73,14 +73,13 @@ function ReturnStep({ part }: { part: Part }) {
     : <span className={tw("next-step-link next-step-text")} title={progress.status}>{text}</span>;
 }
 
-/** What In-house machining asks next for this part. */
+/** What in-house raw material receiving asks next for this part. */
 function machiningStep(part: Part): string {
   const state = machiningState(part, istToday());
   if (state.late) return "Chase late material";
   if (state.toOrder) return "Order material";
   if (state.awaiting) return "Awaiting material";
-  if (state.readyToAssign) return "Assign a machinist";
-  return `With ${part.ppc.material?.assignedMachinist}`;
+  return "Material received";
 }
 
 /** Production planning filters: OR within a field, AND across fields. */
@@ -89,7 +88,7 @@ const ppcFilterFields: FilterField<Part>[] = [
   { key: "priority", label: "Priority", values: (part) => partPriority(part), order: ["Urgent", "High", "Normal"] },
   { key: "route", label: "Route", values: (part) => part.ppc.route, order: ["Unassigned", "In-house", "Vendor"] },
   // Quality included: an open return, pieces with Quality, all OK, then the route and order status.
-  { key: "status", label: "Status", values: (part) => ppcStatus(part).label, order: ["Needs route", "Material needed", "Material ordered", "Ready to assign", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Direct order", "Ready to order", "Ordered", "Delayed", "Received", "With Quality · to inspect", "Return to confirm", "Rework · At vendor", "Rework · Delayed", "Rework back · to inspect", "All OK"] },
+  { key: "status", label: "Status", values: (part) => ppcStatus(part).label, order: ["Needs route", "Material needed", "Material ordered", "Material received", "Mechanist assigned", "Choose vendors", "Awaiting quote decision", "Winner selected", "Direct order", "Ready to order", "Ordered", "Delayed", "Received", "With Quality · to inspect", "Return to confirm", "Rework · At vendor", "Rework · Delayed", "Rework back · to inspect", "All OK"] },
   { key: "quality", label: "Quality", values: qualityStates, order: QUALITY_STATES },
 ];
 
@@ -125,8 +124,8 @@ export function PpcPage() {
   // A completed order's planning is read-only.
   const lock = orderLock(state.machines, machineCode);
   const closed = lock?.reason ?? null;
-  const columns = useMemo(() => lockedColumns(ppcColumns(state.machinists ?? []), closed), [state.machinists, closed]);
-  // Planning edits the batch priority and the route; Receiving and In-house machining edit the rest of the same PPC sheet.
+  const columns = useMemo(() => lockedColumns(ppcColumns(), closed), [closed]);
+  // Planning edits the batch priority and the route; both receiving pages edit the rest of the same PPC sheet.
   const routeColumn = columns[0];
   const priorityColumn = columns.find((column) => column.key === "batchPriority")!;
   const sheet = useSheet({
@@ -343,7 +342,7 @@ export function PpcPage() {
                             <Link
                               className={tw("next-step-link")}
                               to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}
-                              title={`${machiningStep(part)} · open in In-house machining`}
+                              title={`${machiningStep(part)} · open in inhouse - receiving`}
                             >
                               <Cog size={14} /><span>{machiningStep(part)}</span>
                             </Link>
@@ -355,7 +354,7 @@ export function PpcPage() {
                           <Link
                             className={tw("next-step-link")}
                             to={`/ppc/receiving?part=${encodeURIComponent(part.id)}`}
-                            title="Open in Receiving"
+                            title="Open in Vendor - Receiving"
                           >
                             <Truck size={14} /><span>{part.ppc.vendor.deliveryStatus === "Received" ? "Received" : "Track receipt"}</span>
                           </Link>

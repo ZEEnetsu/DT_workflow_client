@@ -174,7 +174,7 @@ export function ReorderCard({ item, ctx, onStart }: { item: ReorderItem; ctx: Ca
     <footer className={tw('qr-foot')}>
       <PageLink to="/ppc/quotations" part={part} ctx={ctx} icon={ReceiptText} next={progress?.next === 'quotation'}>Get quotation</PageLink>
       <PageLink to="/ppc/orders" part={part} ctx={ctx} icon={PackageCheck} next={progress?.next === 'order'}>Purchase orders</PageLink>
-      {progress?.next === 'receiving' && <PageLink to={`/ppc/receiving?part=${encodeURIComponent(part.id)}`} part={part} ctx={ctx} icon={Truck} next>Receiving</PageLink>}
+      {progress?.next === 'receiving' && <PageLink to={`/ppc/receiving?part=${encodeURIComponent(part.id)}`} part={part} ctx={ctx} icon={Truck} next>Vendor - Receiving</PageLink>}
       {startable > 0 && <button type="button" className={`${tw('qr-action')} ml-auto`} disabled={!!ctx.busyKey} onClick={onStart}><BusyIcon busy={ctx.busyKey === item.key} icon={RotateCcw} />Start re-order ({startable})</button>}
     </footer>
   </article>

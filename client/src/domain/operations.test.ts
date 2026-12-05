@@ -38,10 +38,11 @@ describe('in-house operation plan', () => {
     expect(operationIssues(setOperationHours(setOperationType(part, 0, 'VMC'), 0, '-1'))).toHaveLength(1)
   })
 
-  it('shows per-slot history and requires one correction reason for populated values', () => {
+  it('shows per-slot history without requiring a reason for populated values', () => {
     const first = setOperationHours(setOperationType(part, 0, 'VMC'), 0, '1.25')
     expect(changesBetween(part, first).filter(requiresReason)).toEqual([])
     const changed = setOperationType(first, 0, 'CNC')
-    expect(changesBetween(first, changed).filter(requiresReason).map((item) => item.field)).toEqual(['Operation 1 machine', 'Operation 1 hr/part'])
+    expect(changesBetween(first, changed).map((item) => item.field)).toEqual(['Operation 1 machine', 'Operation 1 hr/part'])
+    expect(changesBetween(first, changed).filter(requiresReason)).toEqual([])
   })
 })

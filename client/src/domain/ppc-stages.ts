@@ -5,7 +5,7 @@ import { effectiveDue, pendingPieces } from './receiving'
 import type { AppState, ArchivedOrder, Cancellation, Part } from './types'
 
 // PPC by lifecycle stage: Plan → Source → Receive → Quality. This file holds the Receive stage's rules
-// (receiving vendor orders and in-house machining) and the sidebar's counts for every stage.
+// (receiving vendor orders and in-house raw material) and the sidebar's counts for every stage.
 
 /** Drawing-ready MFG parts of one machine: what every PPC sheet works on. */
 export const ppcParts = (parts: readonly Part[], machineCode: string) =>
@@ -107,7 +107,7 @@ export function cancelledOrders(parts: readonly Part[], machineCode: string): Ca
     .sort((a, b) => b.order.archivedAt.localeCompare(a.order.archivedAt) || a.part.partNo.localeCompare(b.part.partNo))
 }
 
-// ---- In-house machining ----
+// ---- In-house receiving ----
 
 export interface MachiningState {
   expected?: string
@@ -116,37 +116,34 @@ export interface MachiningState {
   toOrder: boolean
   awaiting: boolean
   late: boolean
-  readyToAssign: boolean
-  assigned: boolean
+  received: boolean
 }
 
-/** Where an in-house part's material and machinist stand. Late is the server's rule: ordered and past the expected day. */
+/** Where an in-house part's material stands. Late is the server's rule: ordered and past the expected day. */
 export function machiningState(part: Part, today: string): MachiningState {
   const material = part.ppc.material
   const status = material?.status ?? 'Needed'
   const expected = validDay(material?.expectedDate)
   const days = expected ? daysBetween(today, expected) : undefined
-  const assigned = status === 'Received' && !!material?.assignedMachinist
   return {
     expected, days,
     toOrder: status === 'Needed',
     awaiting: status === 'Ordered',
     late: status === 'Ordered' && days !== undefined && days < 0,
-    readyToAssign: status === 'Received' && !assigned,
-    assigned,
+    received: status === 'Received',
   }
 }
 
 export const isMachiningRow = (part: Part) => part.ppc.route === 'In-house'
-/** Something PPC has to do: order material, chase late material, or assign a machinist. */
-export const needsMachiningAction = (state: MachiningState) => state.toOrder || state.late || state.readyToAssign
+/** Something PPC has to do: order material or chase late material. */
+export const needsMachiningAction = (state: MachiningState) => state.toOrder || state.late
 
-export type MachiningTab = 'order' | 'awaiting' | 'late' | 'assign' | 'assigned' | 'all'
-export const MACHINING_TABS: readonly MachiningTab[] = ['order', 'awaiting', 'late', 'assign', 'assigned', 'all']
-export const MACHINING_TAB_LABEL: Record<MachiningTab, string> = { order: 'To order', awaiting: 'Awaiting material', late: 'Late material', assign: 'Ready to assign', assigned: 'Assigned', all: 'All' }
+export type MachiningTab = 'order' | 'awaiting' | 'late' | 'received' | 'all'
+export const MACHINING_TABS: readonly MachiningTab[] = ['order', 'awaiting', 'late', 'received', 'all']
+export const MACHINING_TAB_LABEL: Record<MachiningTab, string> = { order: 'To order', awaiting: 'Awaiting material', late: 'Late material', received: 'Received', all: 'All' }
 export function inMachiningTab(state: MachiningState, tab: MachiningTab) {
   if (tab === 'all') return true
-  return { order: state.toOrder, awaiting: state.awaiting, late: state.late, assign: state.readyToAssign, assigned: state.assigned }[tab]
+  return { order: state.toOrder, awaiting: state.awaiting, late: state.late, received: state.received }[tab]
 }
 
 // ---- Status through the whole lifecycle ----

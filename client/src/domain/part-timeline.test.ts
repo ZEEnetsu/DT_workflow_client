@@ -45,9 +45,11 @@ describe("a part's timeline in the PPC drawer", () => {
     expect(brief(vendorPart({ selectedVendorCodes: ['VEN-001'] }))[0]).toBe('RFQ sent:current')
   })
 
-  it('follows material and the machinist for an in-house part, and has no steps before a route', () => {
+  it('follows material, shows only historical machinist assignments, and has no steps before a route', () => {
     const inHouse: Part = { ...base, ppc: { route: 'In-house', material: { ...defaultMaterialFlow(), status: 'Ordered', supplier: 'Steel Co', orderDate: '2026-10-15', expectedDate: '2026-10-20' } } }
-    expect(brief(inHouse)).toEqual(['Material ordered:done@2026-10-15 (Steel Co)', 'Material due:late@2026-10-20 (4d late)', 'Material received:todo', 'Machinist:todo'])
+    expect(brief(inHouse)).toEqual(['Material ordered:done@2026-10-15 (Steel Co)', 'Material due:late@2026-10-20 (4d late)', 'Material received:todo'])
+    const assigned: Part = { ...inHouse, ppc: { route: 'In-house', material: { ...inHouse.ppc.material!, status: 'Received', assignedMachinist: 'Sanjay Kumar' } } }
+    expect(brief(assigned).at(-1)).toBe('Machinist:done (Sanjay Kumar)')
     expect(partTimeline({ ...base, ppc: { route: 'Unassigned' } }, vendorName, today)).toEqual([])
   })
 })

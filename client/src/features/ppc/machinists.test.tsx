@@ -1,21 +1,21 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MachinistsPage } from './Machinists'
-import { ppcColumns } from './columns'
 import { DemoProvider } from '../../state/store'
 import { AuthProvider } from '../../state/auth'
 import { createSeedState } from '../../data/demo'
 import type { Machinist } from '../../domain/types'
+import { machinistChanges, machinistIssues } from '../../domain/machinist-fields'
 
 const roster: Machinist[] = [
-  { id: 'm1', employeeId: 'DT-101', name: 'Sanjay Kumar', addedAt: '2026-10-01T09:00:00.000Z', addedBy: 'ppc user' },
-  { id: 'm2', employeeId: 'DT-102', name: 'Imran Shaikh', addedAt: '2026-10-01T09:00:00.000Z', addedBy: 'ppc user', removedAt: '2026-10-05T09:00:00.000Z', removedBy: 'ppc user' },
+  { id: 'm1', code: 'MCH-001', name: 'Sanjay Kumar', skills: ['VMC', 'CNC'], phone: '+91 98111 20001', addedAt: '2026-10-01T09:00:00.000Z', addedBy: 'ppc user', revision: 2 },
+  { id: 'm2', code: 'MCH-002', name: 'Imran Shaikh', skills: ['Welding'], addedAt: '2026-10-01T09:00:00.000Z', addedBy: 'ppc user', removedAt: '2026-10-05T09:00:00.000Z', removedBy: 'ppc user' },
+  { id: 'm3', code: 'MCH-003', name: 'Arvind Patel', skills: ['Lathe'], email: 'arvind@example.com', addedAt: '2026-10-02T09:00:00.000Z', addedBy: 'ppc user' },
 ]
-const history = [{ id: 'e1', machinistId: 'm2', actor: 'ppc user', role: 'PPC', at: '2026-10-05T09:00:00.000Z', reason: 'Machinist removed', changes: [{ field: 'status', before: 'Active', after: 'Removed' }] }]
+const history = [{ id: 'e1', machinistId: 'm2', actor: 'ppc user', role: 'PPC', at: '2026-10-05T09:00:00.000Z', reason: 'Machinist deleted', changes: [{ field: 'status', before: 'Active', after: 'Deleted' }] }]
 const profile = { user: { id: 'u', loginId: 'ppc', displayName: 'ppc user', roles: ['ppc' as const] }, permissions: ['parts:read', 'parts.planning:write', 'machinists:read', 'machinists:write'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }], comingSoon: [] }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
@@ -26,39 +26,119 @@ beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
 })
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
-const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.includes(label) || item.getAttribute('aria-label') === label)!
+const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim() === label || item.getAttribute('aria-label') === label || item.textContent?.startsWith(`${label} `))!
+const click = async (element: Element | undefined) => { await act(async () => (element as HTMLElement).click()) }
+const type = async (input: HTMLInputElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) }) }
+const submit = async (dialog: Element) => { await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
+const field = (dialog: Element, label: string) => [...dialog.querySelectorAll('label')].find((item) => item.textContent?.startsWith(label))!.querySelector('input')!
+const table = () => host.querySelector('table')!.textContent!
 
-describe('PPC machinist roster', () => {
-  it('lists active machinists, shows removed ones separately with history, and adds new ones', async () => {
-    // A fresh Response per call: background workspace requests must not consume the roster body.
-    const fetcher = vi.fn(async (url: string, init?: RequestInit) => init?.method === 'POST' ? response({ ...roster[0], id: 'm3', name: 'Neha Joshi', employeeId: 'DT-103' }) : String(url).startsWith('/api/machinists') ? response({ machinists: roster, history }) : response(createSeedState()))
-    vi.stubGlobal('fetch', fetcher)
-    await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={createSeedState()} initialReady><MachinistsPage /></DemoProvider></AuthProvider></MemoryRouter>))
-    await flush()
-    const table = () => host.querySelector('table')!.textContent!
-    expect(table()).toContain('DT-101')
+async function renderPage(reply: (url: string, init?: RequestInit) => Response | undefined) {
+  // A fresh Response per call: background workspace requests must not consume the directory body.
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => reply(String(url), init) ?? (String(url).startsWith('/api/machinists') ? response({ machinists: roster, history }) : response(createSeedState())))
+  vi.stubGlobal('fetch', fetcher)
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={createSeedState()} initialReady><MachinistsPage /></DemoProvider></AuthProvider></MemoryRouter>))
+  await flush()
+  return fetcher
+}
+const sent = (fetcher: ReturnType<typeof vi.fn>, method: string) => { const call = fetcher.mock.calls.find((item) => (item[1] as RequestInit | undefined)?.method === method)!; return { url: call[0] as string, body: JSON.parse(String((call[1] as RequestInit).body ?? 'null')) } }
+
+describe('PPC machinist directory', () => {
+  it('lists active machinists with ID, skills and contact, and keeps deleted ones on their own tab with history', async () => {
+    await renderPage(() => undefined)
+    expect(table()).toContain('MCH-001')
+    expect(table()).toContain('VMC')
+    expect(host.querySelector('a[href="tel:+919811120001"]')?.textContent).toBe('+91 98111 20001')
+    expect(host.querySelector('a[href="mailto:arvind@example.com"]')).not.toBeNull()
     expect(table()).not.toContain('Imran Shaikh')
-    expect(host.textContent).toContain('Machinist removed · Imran Shaikh')
-    await act(async () => button('Removed').click())
+    expect(host.textContent).toContain('Machinist deleted · Imran Shaikh (MCH-002)')
+    await click(button('Deleted'))
     expect(table()).toContain('Imran Shaikh')
-    await act(async () => button('Add machinist').click())
-    const dialog = host.querySelector('dialog[aria-labelledby="add-machinist-title"]')!
-    const [name, employeeId] = dialog.querySelectorAll('input')
-    const type = async (input: HTMLInputElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) }) }
-    await type(name, ' Neha Joshi '); await type(employeeId, 'DT-103')
-    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-    await flush()
-    const post = fetcher.mock.calls.find((call) => call[1]?.method === 'POST')!
-    expect(post[0]).toBe('/api/machinists')
-    expect(JSON.parse(String(post[1]!.body))).toEqual({ name: 'Neha Joshi', employeeId: 'DT-103' })
-    expect(host.textContent).toContain('Neha Joshi added')
+    expect(button('Restore Imran Shaikh')).toBeTruthy()
+    expect(button('Edit Imran Shaikh')).toBeUndefined()
   })
 
-  it('offers only active machinists on the PPC sheet and marks a removed one on existing parts', () => {
-    const column = ppcColumns(roster).find((item) => item.key === 'material.assignedMachinist')!
-    const part = createSeedState().parts[0]
-    expect(column.options!(part)).toEqual(['', 'Sanjay Kumar'])
-    expect(column.optionLabel!('Sanjay Kumar')).toBe('Sanjay Kumar · DT-101')
-    expect(renderToStaticMarkup(<>{column.renderOption!('Imran Shaikh', part)}</>)).toContain('· removed')
+  it('searches by ID, phone or name and filters by skill', async () => {
+    await renderPage(() => undefined)
+    const search = host.querySelector<HTMLInputElement>('input[type="search"], input[placeholder^="Search"]')!
+    await type(search, 'mch-003')
+    expect(table()).toContain('Arvind Patel')
+    expect(table()).not.toContain('Sanjay Kumar')
+    await type(search, '')
+    await click(button('Filters'))
+    await click([...document.querySelectorAll('[role="dialog"][aria-label="Filters"] button')].find((item) => item.textContent?.startsWith('CNC')))
+    expect(table()).toContain('Sanjay Kumar')
+    expect(table()).not.toContain('Arvind Patel')
+  })
+
+  it('adds a machinist only once name and a skill are given, showing errors beside the fields', async () => {
+    const fetcher = await renderPage((_url, init) => init?.method === 'POST' ? response({ ...roster[0], id: 'm4', code: 'MCH-004', name: 'Neha Joshi', skills: ['Tapping', 'Welding'] }) : undefined)
+    await click(button('Add machinist'))
+    const dialog = host.querySelector('dialog[open]')!
+    expect(dialog.textContent).toContain('A machinist ID (MCH-…) is assigned when you save.')
+    await type(field(dialog, 'Phone'), '12')
+    await submit(dialog)
+    expect(fetcher.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'POST')).toBe(false)
+    expect(field(dialog, 'Full name').getAttribute('aria-invalid')).toBe('true')
+    expect(dialog.textContent).toContain('Name is required.')
+    expect(dialog.textContent).toContain('Choose at least one skill.')
+    expect(dialog.textContent).toMatch(/valid phone number/)
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('Correct the highlighted fields.')
+    await type(field(dialog, 'Full name'), ' Neha Joshi ')
+    await click(field(dialog, 'Welding'))
+    await click(field(dialog, 'Tapping'))
+    expect(dialog.textContent).toContain('2 of 8 selected')
+    await type(field(dialog, 'Phone'), '')
+    await submit(dialog)
+    const post = sent(fetcher, 'POST')
+    expect(post.url).toBe('/api/machinists')
+    expect(post.body).toEqual({ name: 'Neha Joshi', skills: ['Welding', 'Tapping'], phone: '', email: '' })
+    expect(host.textContent).toContain('Neha Joshi added as MCH-004.')
+  })
+
+  it('edits a machinist with a live review of the changes and the record revision', async () => {
+    const fetcher = await renderPage((_url, init) => init?.method === 'PUT' ? response({ ...roster[0], skills: ['VMC', 'CNC', 'Lathe'], email: 'sanjay@example.com', revision: 3 }) : undefined)
+    await click(button('Edit Sanjay Kumar'))
+    const dialog = host.querySelector('dialog[open]')!
+    expect(dialog.textContent).toContain('MCH-001')
+    expect(field(dialog, 'Full name').value).toBe('Sanjay Kumar')
+    expect(field(dialog, 'VMC').checked).toBe(true)
+    expect(dialog.textContent).toContain('No changes yet.')
+    expect(button('Save changes', dialog).disabled).toBe(true)
+    await click(field(dialog, 'Lathe'))
+    await type(field(dialog, 'Email'), 'sanjay@example.com')
+    expect(dialog.textContent).toContain('2 changes to save')
+    expect(dialog.textContent).toContain('VMC, CNC, Lathe')
+    await submit(dialog)
+    const put = sent(fetcher, 'PUT')
+    expect(put.url).toBe('/api/machinists/m1')
+    expect(put.body).toEqual({ name: 'Sanjay Kumar', skills: ['VMC', 'CNC', 'Lathe'], phone: '+91 98111 20001', email: 'sanjay@example.com', revision: 2 })
+    expect(host.textContent).toContain('Sanjay Kumar (MCH-001) saved.')
+  })
+
+  it('deletes after a confirmation and restores from the Deleted tab', async () => {
+    const fetcher = await renderPage((_url, init) => init?.method === 'DELETE' ? response({ ...roster[0], removedAt: '2026-11-01' }) : init?.method === 'POST' ? response({ ...roster[1], removedAt: undefined }) : undefined)
+    await click(button('Delete Sanjay Kumar'))
+    let dialog = host.querySelector('dialog[open]')!
+    expect(dialog.textContent).toContain('can be restored later')
+    await click(button('Delete machinist', dialog)); await flush()
+    expect(sent(fetcher, 'DELETE').url).toBe('/api/machinists/m1')
+    expect(host.textContent).toContain('Sanjay Kumar deleted.')
+    await click(button('Deleted'))
+    await click(button('Restore Imran Shaikh'))
+    dialog = host.querySelector('dialog[open]')!
+    await click(button('Restore machinist', dialog)); await flush()
+    expect(sent(fetcher, 'POST').url).toBe('/api/machinists/m2/restore')
+    expect(host.textContent).toContain('Imran Shaikh restored.')
+  })
+})
+
+describe('machinist form rules', () => {
+  it('requires a name and a skill, checks optional contact details and lists only real changes', () => {
+    expect(machinistIssues({ name: 'A', skills: ['VMC'], phone: '', email: '' })).toEqual({})
+    expect(Object.keys(machinistIssues({ name: ' ', skills: [], phone: 'abc', email: 'x@' }))).toEqual(['name', 'skills', 'phone', 'email'])
+    const before = { name: 'Sanjay', skills: ['CNC', 'VMC'] as const, phone: '', email: '' }
+    expect(machinistChanges({ ...before, skills: [...before.skills] }, { name: ' Sanjay ', skills: ['VMC', 'CNC'], phone: '', email: '' })).toEqual([])
+    expect(machinistChanges({ ...before, skills: [...before.skills] }, { ...before, skills: ['VMC'], phone: '98765 43210' }).map((change) => change.label)).toEqual(['Skills', 'Phone'])
   })
 })

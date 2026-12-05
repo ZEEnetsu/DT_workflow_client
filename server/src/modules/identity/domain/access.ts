@@ -44,7 +44,7 @@ export const PERMISSIONS = {
   // planning (PPC)
   'parts.planning:write': 'Set routes, raw material, Mechanist assignment and delivery status',
   'machinists:read': 'View the machinist roster',
-  'machinists:write': 'Add and remove machinists',
+  'machinists:write': 'Add, edit, delete and restore machinists',
   // procurement (PPC)
   'vendors:read': 'View the vendor directory',
   'vendors:create': 'Create vendor records',

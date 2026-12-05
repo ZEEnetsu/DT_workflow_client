@@ -296,15 +296,27 @@ export interface Vendor {
   deletedBy?: string
 }
 
-/** A person PPC can assign in-house work to. Removed machinists keep their existing assignments. */
+/**
+ * A person in PPC's machinist directory. `code` (MCH-001…) is assigned by the server; `employeeId` exists only on
+ * records typed before codes existed. Deleted machinists (removedAt) keep their existing assignments and can be restored.
+ */
 export interface Machinist {
   id: string
-  employeeId: string
+  code: string
   name: string
+  skills: OperationStep['type'][]
+  phone?: string
+  email?: string
+  employeeId?: string
   addedAt: string
   addedBy: string
+  revision?: number
+  updatedAt?: string
+  updatedBy?: string
   removedAt?: string
   removedBy?: string
+  restoredAt?: string
+  restoredBy?: string
 }
 
 export interface Change {

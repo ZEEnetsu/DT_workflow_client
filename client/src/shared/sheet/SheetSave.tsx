@@ -13,7 +13,7 @@ export function sheetReasonProblem(sheet: Pick<SheetController, 'reason' | 'summ
 
 /**
  * Unsaved edits in the sheet's header: how many, Undo, Discard and Save. Save (or Ctrl+S) always opens the same
- * review dialog; it asks for a reason only when the save overwrites a value someone set.
+ * review dialog; it asks for a reason when a changed value requires one.
  */
 export function SheetSaveActions({ sheet }: { sheet: SheetController }) {
   const [reviewing, setReviewing] = useState(false)
@@ -43,7 +43,7 @@ export function SheetSaveActions({ sheet }: { sheet: SheetController }) {
   </div>
 }
 
-/** Every save's one review: what changes, what it clears or locks, and the reason when an overwrite needs one. */
+/** Every save's one review: what changes, what it clears or locks, and a reason when needed. */
 export function SaveSheetDialog({ sheet, onClose }: { sheet: SheetController; onClose: () => void }) {
   const { cells, rows, reasonItems, changes, resets, choices } = sheet.summary
   const needsReason = reasonItems.length > 0
@@ -92,7 +92,7 @@ export function SaveSheetDialog({ sheet, onClose }: { sheet: SheetController; on
           <textarea ref={field} className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} aria-label="Reason for changes" aria-invalid={checked && !!problem} aria-describedby={checked && problem ? 'save-sheet-reason-error' : undefined} value={sheet.reason} onChange={(event) => sheet.setReason(event.target.value)} />
           {checked && problem && <span id="save-sheet-reason-error" role="alert" className="text-[11px] leading-tight text-danger-ink">{problem}</span>}
         </label>
-        : <p className={tw('save-note')}><Check size={15} aria-hidden="true" />No reason needed: first entries and normal workflow steps.</p>}
+        : <p className={tw('save-note')}><Check size={15} aria-hidden="true" />{sheet.sheet === 'Operations' ? 'No reason needed for operation planning edits.' : 'No reason needed: first entries and normal workflow steps.'}</p>}
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost')} disabled={sheet.saving} onClick={onClose}>Keep editing</button>
         <button ref={confirm} type="submit" className={tw('button button-primary')} disabled={sheet.saving}><BusyIcon busy={sheet.saving} icon={Check} /> {sheet.saving ? 'Saving…' : 'Save changes'}</button>

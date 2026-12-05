@@ -58,13 +58,15 @@ describe('Designer to PPC handoff', () => {
 })
 
 describe('route-specific work', () => {
-  it('allows assignment only after raw material is Received', () => {
+  it('allows material receipt without a machinist and blocks PPC assignment', () => {
     const state = createSeedState()
     const current = part(state, 'mfg-06')
     const attempted = { ...current, ppc: { route: 'In-house' as const, material: { ...defaultMaterialFlow(), assignedMachinist: 'Sanjay Kumar' } } }
-    expect(() => commitPart(state, attempted, demoUsers.ppc, 'Assign work')).toThrow(/Received/)
+    expect(() => commitPart(state, attempted, demoUsers.ppc, 'Assign work')).toThrow(/assignment is currently unavailable/)
     const received = { ...attempted, ppc: { ...attempted.ppc, material: { ...attempted.ppc.material, status: 'Received' as const } } }
-    expect(part(commitPart(state, received, demoUsers.ppc, 'Material received'), current.id).ppc.material?.assignedMachinist).toBe('Sanjay Kumar')
+    expect(() => commitPart(state, received, demoUsers.ppc, 'Assign work')).toThrow(/assignment is currently unavailable/)
+    const materialReceived = { ...received, ppc: { ...received.ppc, material: { ...received.ppc.material, assignedMachinist: '' } } }
+    expect(part(commitPart(state, materialReceived, demoUsers.ppc, 'Material received'), current.id).ppc.material?.status).toBe('Received')
   })
 
   it('resets dependent route data while preserving the previous email and audit history', () => {

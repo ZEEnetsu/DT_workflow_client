@@ -113,7 +113,7 @@ function OrderCard({ part, flow, vendorName }: { part: Part; flow: VendorFlow; v
   const quote = winningQuote(flow);
   const cancelRequest = useCancelRequest(part, vendorName(winner ?? ""));
   const received = flow.deliveryStatus === "Received";
-  const next = flow.orderSentAt ? { to: `/ppc/receiving?part=${encodeURIComponent(part.id)}`, label: "Receiving" }
+  const next = flow.orderSentAt ? { to: `/ppc/receiving?part=${encodeURIComponent(part.id)}`, label: "Vendor - Receiving" }
     : winner || direct ? { to: "/ppc/orders", label: "Purchase orders" }
     : { to: "/ppc/quotations", label: "Get quotation" };
   const sentOn = flow.orderSentAt ? dayLabel(validDay(flow.orderDate) ?? istToday(new Date(flow.orderSentAt))) : undefined;
@@ -153,9 +153,12 @@ function OrderCard({ part, flow, vendorName }: { part: Part; flow: VendorFlow; v
   </section>;
 }
 
-/** An in-house part: its material and machinist, worked on the In-house machining page. */
+/** An in-house part: its raw material receipt and any historical machinist assignment. */
 function InHouseCard({ part }: { part: Part }) {
+  const { state } = useDemo();
   const material = part.ppc.material;
+  const assigned = material?.assignedMachinist;
+  const removed = assigned && state.machinists && !state.machinists.some((person) => person.name === assigned && !person.removedAt);
   const status = material?.status ?? "Needed";
   const plan = operationTotals(part);
   return <section className={tw("pd-card")} aria-label="In-house">
@@ -169,11 +172,11 @@ function InHouseCard({ part }: { part: Part }) {
       <div className="col-span-full"><dt>Supplier</dt><dd>{material?.supplier || <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div><dt>Ordered</dt><dd>{material?.orderDate ? dayLabel(material.orderDate) : <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div><dt>Material due</dt><dd>{material?.expectedDate ? dayLabel(material.expectedDate) : <span className={tw("muted-cell")}>—</span>}</dd></div>
-      <div className="col-span-full"><dt>Machinist</dt><dd>{material?.assignedMachinist || <span className={tw("muted-cell")}>Not assigned</span>}</dd></div>
+      {assigned && <div className="col-span-full"><dt>Machinist</dt><dd>{assigned}{removed && <span className={tw("muted-cell")}> · removed</span>}</dd></div>}
     </dl>
     <div className={tw("pd-actions")}>
       <Link className={tw("button button-secondary")} to={`/ppc/operations?part=${encodeURIComponent(part.id)}`}>Plan operations <ArrowUpRight size={15} /></Link>
-      <Link className={tw("button button-primary")} to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}>In-house machining <ArrowUpRight size={15} /></Link>
+      <Link className={tw("button button-primary")} to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}>inhouse - receiving <ArrowUpRight size={15} /></Link>
     </div>
   </section>;
 }

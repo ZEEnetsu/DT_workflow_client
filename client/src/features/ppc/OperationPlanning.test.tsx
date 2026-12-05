@@ -48,10 +48,10 @@ it('edits in the sheet, calculates batch hours live, and reviews changes before 
   const review = host.querySelector('dialog[aria-labelledby="save-sheet-title"]')!
   expect(review.textContent).toContain('Operation 1 machine')
   expect(review.textContent).toContain('Operation 1 hr/part')
-  expect(review.textContent).toContain('No reason needed')
+  expect(review.textContent).toContain('No reason needed for operation planning edits.')
 })
 
-it('shifts later steps and their hours when an early operation is removed, then asks for a correction reason', async () => {
+it('shifts later steps and their hours when an early operation is removed without a reason', async () => {
   const planned = { ...seed, parts: seed.parts.map((part) => part.id === 'mfg-01' ? { ...part, ppc: { ...part.ppc, operations: [
     { type: 'VMC' as const, hoursPerPiece: '1.25' }, { type: 'VMC' as const, hoursPerPiece: '0.5' }, { type: 'Welding' as const, hoursPerPiece: '0.75' },
   ] } } : part) }
@@ -67,5 +67,6 @@ it('shifts later steps and their hours when an early operation is removed, then 
   await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find((node) => /^Save \(/.test(node.textContent?.trim() ?? ''))!.click())
   const review = host.querySelector('dialog[aria-labelledby="save-sheet-title"]')!
   expect(review.textContent).toContain('Operation 2 machine')
-  expect(review.textContent).toContain('Reason for the overwritten values')
+  expect(review.textContent).toContain('No reason needed for operation planning edits.')
+  expect(review.querySelector('textarea[aria-label="Reason for changes"]')).toBeNull()
 })

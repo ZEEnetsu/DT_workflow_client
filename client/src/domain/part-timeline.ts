@@ -31,7 +31,7 @@ function withCurrent(steps: TimelineStep[]): TimelineStep[] {
 
 /**
  * The part's steps for its route: quotation (or direct order), vendor, PO, due day, receipt and Quality for a
- * vendor part; material and machinist for an in-house part; none before a route is chosen.
+ * vendor part; material receipt and any historical machinist assignment for an in-house part; none before a route is chosen.
  */
 export function partTimeline(part: Part, vendorName: (code: string) => string, today = istToday()): TimelineStep[] {
   if (part.ppc.route === 'In-house') {
@@ -43,7 +43,7 @@ export function partTimeline(part: Part, vendorName: (code: string) => string, t
       { key: 'ordered', label: 'Material ordered', state: status === 'Needed' ? 'todo' : 'done', day: validDay(material?.orderDate), note: material?.supplier || undefined },
       { key: 'due', label: 'Material due', state: status === 'Received' ? 'done' : late ? 'late' : 'todo', day: expected, note: late ? `${daysBetween(expected!, today)}d late` : undefined },
       { key: 'received', label: 'Material received', state: status === 'Received' ? 'done' : 'todo' },
-      { key: 'machinist', label: 'Machinist', state: material?.assignedMachinist ? 'done' : 'todo', note: material?.assignedMachinist || undefined },
+      ...(material?.assignedMachinist ? [{ key: 'machinist', label: 'Machinist', state: 'done' as const, note: material.assignedMachinist }] : []),
     ])
   }
   const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor : undefined

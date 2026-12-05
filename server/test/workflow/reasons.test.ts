@@ -57,7 +57,7 @@ describe('conditional reason policy', () => {
     } finally { await app.close() }
   })
 
-  it('allows route initialization, forward jumps and assignment but requires reasons for reassignment/reset', async () => {
+  it('allows route initialization and material receipt, blocks assignment, and requires reasons for resets', async () => {
     const roster = ['Sanjay Kumar', 'Neha Joshi'].map((name, index) => ({ id: `m-${index}`, employeeId: `E-${index}`, name, addedAt: '', addedBy: 'PPC' }))
     const database = workflowPool({ ...emptyState(), machinists: roster, machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts: [{ ...part(), drawing }] })
     const { app } = await testApp({ pool: database.pool })
@@ -66,9 +66,9 @@ describe('conditional reason policy', () => {
       const save = (ppc: PartRecord['ppc'], reason = '') => app.inject({ method: 'POST', url: '/api/parts/batch', headers, payload: { sheet: 'PPC', parts: [{ ...database.getState().parts[0], ppc }], reason } })
       expect((await save({ route: 'In-house', material: { ...material, supplier: 'Steel Works' } })).statusCode).toBe(200)
       expect(database.getState().parts[0].ppc.material).toMatchObject({ supplier: 'Steel Works' })
-      const flow = { ...material, supplier: 'Steel Works', status: 'Received', assignedMachinist: 'Sanjay Kumar' }
+      const flow = { ...material, supplier: 'Steel Works', status: 'Received' }
       expect((await save({ route: 'In-house', material: flow })).statusCode).toBe(200)
-      expect((await save({ route: 'In-house', material: { ...flow, assignedMachinist: 'Neha Joshi' } })).statusCode).toBe(400)
+      expect((await save({ route: 'In-house', material: { ...flow, assignedMachinist: 'Sanjay Kumar' } }, 'Assign work')).statusCode).toBe(403)
       expect((await save({ route: 'In-house', material: { ...flow, status: 'Ordered', assignedMachinist: '' } })).statusCode).toBe(400)
       expect((await save({ route: 'Vendor' })).statusCode).toBe(400)
       expect((await save({ route: 'Vendor' }, 'Restart procurement')).statusCode).toBe(200)

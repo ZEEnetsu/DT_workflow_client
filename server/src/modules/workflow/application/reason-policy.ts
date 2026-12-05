@@ -32,7 +32,7 @@ export function correction(field: string, before: unknown, after: unknown): bool
   return true
 }
 
-/** Inspect effective, server-normalized fields, including each quote independently. */
+/** Inspect effective, server-normalized fields, including each quote independently. Operation plans are reason-free. */
 export function partCorrections(before: PartRecord, after: PartRecord): string[] {
   const fields = ['partNo', 'partName', 'assemblyName', 'priority', 'quantity', 'material', 'hardening', 'surfaceTreatment', 'drawnBy', 'drawing', 'step', 'dxf', 'preview'] as const
   // The priority compared is the one the order works to: PPC's for this order, else the Designer's.
@@ -56,13 +56,6 @@ export function partCorrections(before: PartRecord, after: PartRecord): string[]
           if (correction(field, quote[field], next.find((item) => item.vendorCode === quote.vendorCode)?.[field])) found.push(`quote.${quote.vendorCode}.${field}`)
         }
       } else if (correction(`${group}.${key}`, a[key], b[key])) found.push(`${group}.${key}`)
-    }
-  }
-  const oldOperations = Array.isArray(before.ppc.operations) ? before.ppc.operations as { type?: string; hoursPerPiece?: string }[] : []
-  const newOperations = Array.isArray(after.ppc.operations) ? after.ppc.operations as { type?: string; hoursPerPiece?: string }[] : []
-  for (let index = 0; index < 5; index++) {
-    for (const key of ['type', 'hoursPerPiece'] as const) {
-      if (correction(`operations.${index}.${key}`, oldOperations[index]?.[key], newOperations[index]?.[key])) found.push(`operation ${index + 1} ${key === 'type' ? 'machine' : 'hr/part'}`)
     }
   }
   return found

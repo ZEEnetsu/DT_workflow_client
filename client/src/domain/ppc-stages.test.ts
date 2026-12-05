@@ -77,12 +77,12 @@ describe('receiving stage of a vendor order', () => {
   })
 })
 
-describe('Receive stage: in-house machining', () => {
+describe('Receive stage: in-house material', () => {
   it('says what PPC still has to do for an in-house part', () => {
     const parts = [inHouse('a', 'Needed'), inHouse('b', 'Ordered', '2026-10-16'), inHouse('c', 'Ordered', '2026-10-20'), inHouse('d', 'Received'), inHouse('e', 'Received', '', 'Sanjay Kumar')]
     expect(machiningState(parts[1], today)).toMatchObject({ awaiting: true, late: true, days: -1 })
     const tabs = Object.fromEntries(MACHINING_TABS.map((tab) => [tab, parts.filter((part) => inMachiningTab(machiningState(part, today), tab)).map((part) => part.id)]))
-    expect(tabs).toEqual({ order: ['a'], awaiting: ['b', 'c'], late: ['b'], assign: ['d'], assigned: ['e'], all: ['a', 'b', 'c', 'd', 'e'] })
+    expect(tabs).toEqual({ order: ['a'], awaiting: ['b', 'c'], late: ['b'], received: ['d', 'e'], all: ['a', 'b', 'c', 'd', 'e'] })
   })
 })
 
