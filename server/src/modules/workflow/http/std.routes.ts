@@ -25,6 +25,18 @@ const quote = z.object({ vendorCode: z.string().min(1), price: z.string().trim()
 const sourcingAction = z.object({ revision, sourcing: z.enum(['RFQ', 'Direct']), rfqVendorCodes: z.array(z.string().min(1)).max(5).default([]), quotes: z.array(quote).max(5).default([]), chosenVendorCode: z.string().optional() }).strict()
 const sourcingBatchAction = z.object({ rows: z.array(z.object({ id: z.string().min(1), ...sourcingAction.shape }).strict()).min(1).max(500) }).strict()
 const directBatchAction = z.object({ vendorCode: z.string().min(1), deliveryDate: z.string(), requestId: z.uuid().optional(), rows: z.array(z.object({ id: z.string().min(1), revision, price: z.string().trim().max(30).default('') }).strict()).min(1).max(500) }).strict()
+const externalVendorFields = { name: z.string().trim().min(1).max(250), email: z.email().or(z.literal('')).default(''), phone: z.string().trim().max(80).default(''), note: z.string().trim().max(1000).default('') }
+const externalVendorAction = z.object(externalVendorFields).strict()
+const externalVendorEdit = z.object({ revision, ...externalVendorFields }).strict()
+const manualVendorFields = { vendorCode: z.string().min(1).optional(), vendor: externalVendorAction.optional() }
+const manualRows = z.array(z.object({ id: z.string().min(1), revision }).strict()).min(1).max(500)
+const manualRfqAction = z.object({ ...manualVendorFields, requestedDate: z.string(), rows: manualRows }).strict()
+const manualPoAction = z.object({ ...manualVendorFields, placedDate: z.string(), deliveryDate: z.string(), reference: z.string().trim().max(100).default(''), rows: z.array(z.object({ id: z.string().min(1), revision, price: z.string().trim().max(30).default('') }).strict()).min(1).max(500) }).strict()
+const manualRfqEdit = z.object({ revision, ...manualVendorFields, requestedDate: z.string() }).strict()
+const manualPoEdit = z.object({ revision, ...manualVendorFields, placedDate: z.string(), deliveryDate: z.string(), reference: z.string().trim().max(100), price: z.string().trim().max(30) }).strict()
+const offlineRfqSlot = z.object({ vendorCode: z.string().optional(), name: z.string().trim().min(1).max(250), requestedDate: z.string(), price: z.string().trim().max(30).default(''), expectedAt: z.string().default('') }).strict()
+const offlineRfqBatch = z.object({ rows: z.array(z.object({ id: z.string().min(1), revision, slots: z.array(offlineRfqSlot).min(1).max(5), winnerSlot: z.number().int().min(0).max(4).optional(), winnerCode: z.string().optional() }).strict()).min(1).max(500), reason: z.string().trim().max(1000).default('') }).strict()
+const offlinePoBatch = z.object({ rows: z.array(z.object({ id: z.string().min(1), revision, vendorCode: z.string().optional(), vendorName: z.string().trim().min(1).max(250), placedDate: z.string(), deliveryDate: z.string(), price: z.string().trim().max(30).default(''), reference: z.string().trim().max(100).default('') }).strict()).min(1).max(500), reason: z.string().trim().max(1000).default('') }).strict()
 const directPriceAction = z.object({ revision, price: z.string().trim().min(1).max(30) }).strict()
 const expectedAction = z.object({ revision, revisedExpectedAt: z.string(), reason: z.string().trim().min(1).max(1000) }).strict()
 const receiptAction = z.object({ revision, quantity: z.number().int().positive(), receivedAt: z.string(), reason: z.string().trim().max(1000).default('') }).strict()
@@ -54,7 +66,7 @@ const partKey = (part: { assemblyName: string; category: string; description: st
   [part.assemblyName, part.category, part.description, part.modelNo, part.make].map((value) => cleanLine(value).toLocaleUpperCase('en')).join('\u0000')
 const resetApproval = (line: StdOrderLine): StdOrderLine => ({
   ...line, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, approvalSource: undefined,
-  rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined,
+  rfqSentTo: undefined, rfqSource: undefined, chosenVendorCode: undefined, quotes: undefined,
 })
 const rowOf = (state: WorkflowState, id: string) => {
   const line = (state.stdLines ?? []).find((item) => item.id === id)
@@ -89,6 +101,16 @@ const isoAt = (value: string) => {
   if (local !== value) throw new DomainError('invalid', 'Enter a real India date and time.')
   return date.toISOString()
 }
+const actualDay = (value: string) => {
+  const day = isoAt(value)
+  if (day !== value) throw new DomainError('invalid', 'Enter an actual calendar date.')
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  if (day > today) throw new DomainError('invalid', 'An off-system event cannot be dated in the future.')
+  return day
+}
+const distinctRows = (rows: { id: string }[]) => {
+  if (new Set(rows.map((row) => row.id)).size !== rows.length) throw new DomainError('invalid', 'Choose each STD part once.')
+}
 const event = async (client: pg.PoolClient, state: WorkflowState, auth: AuthContext, partId: string | null, reason: string, field: string, before: unknown, after: unknown) => {
   const role = auth.permissions.includes('std:import') ? 'Electrical Head' : auth.permissions.includes('std:cancel') ? 'Director' : partId && state.stdLines?.find((line) => line.id === partId)?.purchaseRoute === 'minor' ? 'Purchase Minor' : 'Purchase Major'
   const record = { id: randomUUID(), partId, actor: auth.displayName, actorId: auth.userId, role, at: new Date().toISOString(), reason, changes: [{ field, before, after }], std: true }
@@ -96,9 +118,28 @@ const event = async (client: pg.PoolClient, state: WorkflowState, auth: AuthCont
   return { ...state, audit: [record, ...state.audit] }
 }
 const activeVendor = (state: WorkflowState, code: string) => {
-  const vendor = state.vendors.find((item) => item.code === code)
-  if (!vendor || vendor.deletedAt || !String(vendor.email ?? '').includes('@')) throw new DomainError('invalid', `Choose an active vendor with an email for ${code}.`)
+  const vendor = state.vendors.find((item) => item.code === code) ?? state.stdExternalVendors?.find((item) => item.code === code)
+  if (!vendor || 'deletedAt' in vendor && vendor.deletedAt) throw new DomainError('invalid', `Choose an active vendor for ${code}.`)
   return vendor
+}
+const manualVendor = (state: WorkflowState, orderCode: string, input: { vendorCode?: string; vendor?: z.infer<typeof externalVendorAction> }) => {
+  if (!!input.vendorCode === !!input.vendor) throw new DomainError('invalid', 'Choose a listed vendor or enter a new vendor name.')
+  if (input.vendorCode) {
+    const vendor = activeVendor(state, input.vendorCode)
+    if ('orderCode' in vendor && vendor.orderCode !== orderCode) throw new DomainError('invalid', 'External vendor belongs to another order.')
+    return { vendor, vendorCode: input.vendorCode, newVendor: undefined }
+  }
+  const newVendor = { ...input.vendor!, code: `external:${randomUUID()}`, orderCode, revision: 1 }
+  return { vendor: newVendor, vendorCode: newVendor.code, newVendor }
+}
+const offlineVendor = (state: WorkflowState, orderCode: string, name: string, currentCode: string | undefined, created: NonNullable<WorkflowState['stdExternalVendors']>) => {
+  const current = currentCode ? state.vendors.find((item) => item.code === currentCode) ?? state.stdExternalVendors?.find((item) => item.code === currentCode) : undefined
+  if (current && current.name === name && (!('orderCode' in current) || current.orderCode === orderCode)) return currentCode!
+  const existing = [...state.stdExternalVendors ?? [], ...created].find((item) => item.orderCode === orderCode && item.name.toLocaleLowerCase('en') === name.toLocaleLowerCase('en'))
+  if (existing) return existing.code
+  const vendor = { code: `external:${randomUUID()}`, orderCode, name, email: '', phone: '', note: '', revision: 1 }
+  created.push(vendor)
+  return vendor.code
 }
 const validPrice = (price: string) => !price || !moneyIssue(price, { label: 'Unit price' })
 const sourcedLine = (state: WorkflowState, line: StdOrderLine, input: z.infer<typeof sourcingAction>): StdOrderLine => {
@@ -106,7 +147,10 @@ const sourcedLine = (state: WorkflowState, line: StdOrderLine, input: z.infer<ty
   if (input.sourcing === 'RFQ' && (!input.rfqVendorCodes.length || new Set(input.rfqVendorCodes).size !== input.rfqVendorCodes.length)) throw new DomainError('invalid', 'Choose one to five distinct RFQ vendors.')
   if (input.sourcing === 'Direct' && (!input.chosenVendorCode || input.rfqVendorCodes.length)) throw new DomainError('invalid', 'Direct order uses one chosen vendor.')
   const codes = input.sourcing === 'RFQ' ? input.rfqVendorCodes : [input.chosenVendorCode!]
-  codes.forEach((code) => activeVendor(state, code))
+  codes.forEach((code) => {
+    const vendor = activeVendor(state, code)
+    if ('orderCode' in vendor && vendor.orderCode !== line.orderCode) throw new DomainError('invalid', 'External vendor belongs to another order.')
+  })
   if (new Set(input.quotes.map((item) => item.vendorCode)).size !== input.quotes.length) throw new DomainError('invalid', 'Each vendor may have one quotation per STD part.')
   if (input.quotes.some((item) => !codes.includes(item.vendorCode) || !validPrice(item.price))) throw new DomainError('invalid', 'Check vendor prices and expected delivery dates.')
   const quotes = input.quotes.map((item) => ({ ...item, expectedAt: item.expectedAt ? isoAt(item.expectedAt) : '' }))
@@ -127,11 +171,198 @@ const view = (state: WorkflowState, auth: AuthContext, code: string) => {
     .sort((a, b) => a.part!.partNo.localeCompare(b.part!.partNo))
   const ids = new Set(lines.map((line) => line.id))
   if (!auth.permissions.includes('std:import') && !auth.permissions.includes('std:purchase') && !ids.size) throw new DomainError('not_found', 'No assigned STD parts on this order.')
-  return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, imported: !!state.stdImportedOrders?.includes(code) }, lines, vendors: auth.permissions.includes('std:purchase') ? state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email })) : [], dispatches: (state.stdDispatches ?? []).filter((item) => [...ids].some((id) => dispatchHasLine(item, id))), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
+  return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, imported: !!state.stdImportedOrders?.includes(code) }, lines, vendors: auth.permissions.includes('std:purchase') ? [...state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email })), ...(state.stdExternalVendors ?? []).filter((item) => item.orderCode === code).map((item) => ({ ...item, external: true }))] : [], dispatches: (state.stdDispatches ?? []).filter((item) => [...ids].some((id) => dispatchHasLine(item, id))), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
 }
 
 export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentityService; deps: PurchaseMailDeps }> = async (app, { pool, identity, deps }) => {
   await app.register(stdMailRoutes, { pool, deps })
+  app.post('/std/orders/:code/external-vendors', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code, input = externalVendorAction.parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      if (!(state.stdLines ?? []).some((line) => line.orderCode === code && canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute))) throw new DomainError('forbidden', 'No STD parts on this order are assigned to this Purchase account.')
+      const vendor = { ...input, code: `external:${randomUUID()}`, orderCode: code, revision: 1 }
+      const changed = { ...state, stdExternalVendors: [...state.stdExternalVendors ?? [], vendor] }
+      return { state: await event(client, changed, auth, null, 'Added external vendor', 'External vendor', null, vendor.name), result: { vendor } }
+    })
+  })
+  app.patch('/std/orders/:code/external-vendors/:vendorCode', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), { code, vendorCode } = request.params as { code: string; vendorCode: string }, input = externalVendorEdit.parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      if (!(state.stdLines ?? []).some((line) => line.orderCode === code && canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute))) throw new DomainError('forbidden', 'No STD parts on this order are assigned to this Purchase account.')
+      const vendor = state.stdExternalVendors?.find((item) => item.code === vendorCode && item.orderCode === code)
+      if (!vendor) throw new DomainError('not_found', 'External vendor not found.')
+      if (vendor.revision !== input.revision) throw new DomainError('conflict', 'Vendor details changed. Refresh before saving.')
+      const lines = (state.stdLines ?? []).filter((line) => line.orderCode === code && (line.rfqVendorCodes?.includes(vendorCode) || line.chosenVendorCode === vendorCode))
+      if (lines.some((line) => !canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute))) throw new DomainError('forbidden', 'This vendor is used by a part assigned to another Purchase account.')
+      lines.forEach((line) => mailPending(state, line.id))
+      const next = { ...vendor, ...input, revision: vendor.revision + 1 }
+      let changed: WorkflowState = { ...state, stdExternalVendors: state.stdExternalVendors!.map((item) => item.code === vendorCode ? next : item) }
+      for (const line of lines) changed = await event(client, changed, auth, line.id, 'Corrected external vendor', 'External vendor', vendor, next)
+      if (!lines.length) changed = await event(client, changed, auth, null, 'Corrected external vendor', 'External vendor', vendor, next)
+      return { state: changed, result: { vendor: next } }
+    })
+  })
+  app.post('/std/orders/:code/rfqs/record', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code, input = manualRfqAction.parse(request.body)
+    distinctRows(input.rows); const day = actualDay(input.requestedDate)
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      const { vendor, vendorCode, newVendor } = manualVendor(state, code, input)
+      const updates = new Map<string, StdOrderLine>()
+      for (const row of input.rows) {
+        const line = rowOf(state, row.id); purchaseLine(line, auth); current(line, row.revision); mailPending(state, line.id)
+        if (line.orderCode !== code || !line.approvedAt || !line.orderQty || line.poSentAt || line.cancelledAt) throw new DomainError('conflict', 'This STD part cannot record an RFQ.')
+        if (line.rfqSentTo?.[vendorCode]) throw new DomainError('conflict', 'This RFQ is already recorded.')
+        const codes = [...new Set([...(line.rfqVendorCodes ?? []), vendorCode])]
+        if (codes.length > 5) throw new DomainError('invalid', 'Choose no more than five RFQ vendors.')
+        const quotes = (line.quotes ?? []).filter((quote) => codes.includes(quote.vendorCode))
+        updates.set(line.id, { ...line, revision: line.revision + 1, sourcing: 'RFQ', rfqVendorCodes: codes, chosenVendorCode: line.sourcing === 'Direct' ? undefined : line.chosenVendorCode, rfqSentTo: { ...line.rfqSentTo, [vendorCode]: day }, rfqSource: { ...line.rfqSource, [vendorCode]: 'manual' }, quotes: quotes.some((quote) => quote.vendorCode === vendorCode) ? quotes : [...quotes, { vendorCode, price: '', expectedAt: '' }] })
+      }
+      let changed: WorkflowState = { ...state, stdLines: state.stdLines!.map((line) => updates.get(line.id) ?? line), ...(newVendor ? { stdExternalVendors: [...state.stdExternalVendors ?? [], newVendor] } : {}) }
+      if (newVendor) changed = await event(client, changed, auth, null, 'Added vendor for off-system RFQ', 'External vendor', null, newVendor.name)
+      for (const row of input.rows) changed = await event(client, changed, auth, row.id, 'Recorded off-system RFQ', 'RFQ', null, { vendor: vendor.name, requestedDate: day })
+      return { state: changed, result: { updated: updates.size } }
+    })
+  })
+  app.post('/std/orders/:code/orders/record', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code, input = manualPoAction.parse(request.body)
+    distinctRows(input.rows); const placed = actualDay(input.placedDate), due = isoAt(input.deliveryDate)
+    if (due < placed) throw new DomainError('invalid', 'Delivery date cannot precede the order date.')
+    if (input.rows.some((row) => !validPrice(row.price))) throw new DomainError('invalid', 'Check the unit prices.')
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      const { vendor, vendorCode, newVendor } = manualVendor(state, code, input)
+      const groupId = randomUUID(), updates = new Map<string, StdOrderLine>()
+      for (const row of input.rows) {
+        const line = rowOf(state, row.id); purchaseLine(line, auth); current(line, row.revision); mailPending(state, line.id)
+        if (line.orderCode !== code || !line.approvedAt || !line.orderQty || line.poSentAt || line.cancelledAt) throw new DomainError('conflict', 'This STD part cannot record a PO.')
+        const quoted = !!line.rfqSentTo?.[vendorCode]
+        const quotes = (quoted ? line.quotes ?? [] : []).filter((quote) => quote.vendorCode !== vendorCode).concat({ vendorCode, price: row.price, expectedAt: due })
+        updates.set(line.id, { ...line, revision: line.revision + 1, sourcing: quoted ? 'RFQ' : 'Direct', rfqVendorCodes: quoted ? line.rfqVendorCodes : [], quotes, chosenVendorCode: vendorCode, poNumber: input.reference || undefined, poSentAt: placed, poSource: 'manual', manualPoId: groupId, expectedAt: due, cancelledAt: undefined, cancelledBy: undefined })
+      }
+      let changed: WorkflowState = { ...state, stdLines: state.stdLines!.map((line) => updates.get(line.id) ?? line), ...(newVendor ? { stdExternalVendors: [...state.stdExternalVendors ?? [], newVendor] } : {}) }
+      if (newVendor) changed = await event(client, changed, auth, null, 'Added vendor for off-system PO', 'External vendor', null, newVendor.name)
+      for (const row of input.rows) changed = await event(client, changed, auth, row.id, 'Recorded off-system PO', 'PO', null, { vendor: vendor.name, placedDate: placed, deliveryDate: due, reference: input.reference, price: row.price })
+      return { state: changed, result: { updated: updates.size } }
+    })
+  })
+  app.patch('/std/lines/:id/manual-rfq/:vendorCode', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), { id, vendorCode } = request.params as { id: string; vendorCode: string }, input = manualRfqEdit.parse(request.body), day = actualDay(input.requestedDate)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, id); purchaseLine(line, auth); current(line, input.revision); assertOrderActive(state, line.orderCode); mailPending(state, id)
+      if (line.poSentAt || line.rfqSource?.[vendorCode] !== 'manual') throw new DomainError('conflict', 'Only an open off-system RFQ can be corrected.')
+      const { vendorCode: nextVendorCode, newVendor } = manualVendor(state, line.orderCode, input)
+      if (nextVendorCode !== vendorCode && line.rfqVendorCodes?.includes(nextVendorCode)) throw new DomainError('invalid', 'This vendor already has an RFQ for the part.')
+      const rfqSentTo = { ...line.rfqSentTo }, rfqSource = { ...line.rfqSource }
+      delete rfqSentTo[vendorCode]; delete rfqSource[vendorCode]
+      rfqSentTo[nextVendorCode] = day; rfqSource[nextVendorCode] = 'manual'
+      const next = { ...line, revision: line.revision + 1, rfqVendorCodes: line.rfqVendorCodes!.map((code) => code === vendorCode ? nextVendorCode : code), rfqSentTo, rfqSource, quotes: (line.quotes ?? []).map((quote) => quote.vendorCode === vendorCode ? { ...quote, vendorCode: nextVendorCode } : quote), chosenVendorCode: line.chosenVendorCode === vendorCode ? nextVendorCode : line.chosenVendorCode }
+      let changed: WorkflowState = { ...state, stdLines: state.stdLines!.map((item) => item.id === id ? next : item), ...(newVendor ? { stdExternalVendors: [...state.stdExternalVendors ?? [], newVendor] } : {}) }
+      if (newVendor) changed = await event(client, changed, auth, null, 'Added vendor for off-system RFQ correction', 'External vendor', null, newVendor.name)
+      return { state: await event(client, changed, auth, id, 'Corrected off-system RFQ', 'RFQ', { vendorCode, requestedDate: line.rfqSentTo?.[vendorCode] }, { vendorCode: nextVendorCode, requestedDate: day }), result: { line: next } }
+    })
+  })
+  app.patch('/std/lines/:id/manual-order', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), id = (request.params as { id: string }).id, input = manualPoEdit.parse(request.body), placed = actualDay(input.placedDate), due = isoAt(input.deliveryDate)
+    if (due < placed || !validPrice(input.price)) throw new DomainError('invalid', 'Check the delivery date and unit price.')
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, id); purchaseLine(line, auth); current(line, input.revision); assertOrderActive(state, line.orderCode); mailPending(state, id)
+      if (line.poSource !== 'manual' || !line.poSentAt || (line.receipts ?? []).length) throw new DomainError('conflict', 'Only an unreceived off-system PO can be corrected.')
+      const { vendorCode, newVendor } = manualVendor(state, line.orderCode, input)
+      const quoted = !!line.rfqSentTo?.[vendorCode]
+      const quotes = (line.quotes ?? []).filter((quote) => quote.vendorCode !== vendorCode).concat({ vendorCode, price: input.price, expectedAt: due })
+      const next: StdOrderLine = { ...line, revision: line.revision + 1, sourcing: quoted ? 'RFQ' : 'Direct', chosenVendorCode: vendorCode, quotes, poSentAt: placed, poNumber: input.reference || undefined, expectedAt: due, revisedExpectedAt: undefined }
+      let changed: WorkflowState = { ...state, stdLines: state.stdLines!.map((item) => item.id === id ? next : item), ...(newVendor ? { stdExternalVendors: [...state.stdExternalVendors ?? [], newVendor] } : {}) }
+      if (newVendor) changed = await event(client, changed, auth, null, 'Added vendor for off-system PO correction', 'External vendor', null, newVendor.name)
+      return { state: await event(client, changed, auth, id, 'Corrected off-system PO', 'PO', { vendorCode: line.chosenVendorCode, placedDate: line.poSentAt, deliveryDate: line.expectedAt, reference: line.poNumber }, { vendorCode, placedDate: placed, deliveryDate: due, reference: input.reference, price: input.price }), result: { line: next } }
+    })
+  })
+  app.post('/std/orders/:code/off-system/rfqs/save', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code, input = offlineRfqBatch.parse(request.body)
+    distinctRows(input.rows)
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      const created: NonNullable<WorkflowState['stdExternalVendors']> = [], updates = new Map<string, StdOrderLine>()
+      for (const row of input.rows) {
+        const line = rowOf(state, row.id); purchaseLine(line, auth); current(line, row.revision); mailPending(state, line.id)
+        if (line.orderCode !== code || !line.approvedAt || !line.orderQty || line.cancelledAt || line.poSentAt && line.poSource !== 'manual') throw new DomainError('conflict', 'This STD part cannot save an off-system RFQ.')
+        const systemCodes = (line.rfqVendorCodes ?? []).filter((vendorCode) => !line.rfqSource?.[vendorCode])
+        const manualCodes = (line.rfqVendorCodes ?? []).filter((vendorCode) => line.rfqSource?.[vendorCode] === 'manual')
+        if (row.slots.length + systemCodes.length > 5) throw new DomainError('invalid', 'Choose no more than five RFQ vendors.')
+        if (line.poSentAt && row.slots.length !== manualCodes.length) throw new DomainError('conflict', 'A placed PO allows corrections to existing RFQs only.')
+        if (manualCodes.some((vendorCode) => !row.slots.some((slot) => slot.vendorCode === vendorCode))) throw new DomainError('conflict', 'Recorded RFQs cannot be removed from the sheet.')
+        const rfqSentTo = { ...line.rfqSentTo }, rfqSource = { ...line.rfqSource }
+        const codes: string[] = [], remapped = new Map<string, string>(), quotes = (line.quotes ?? []).filter((quote) => systemCodes.includes(quote.vendorCode))
+        for (const slot of row.slots) {
+          if (slot.vendorCode && !manualCodes.includes(slot.vendorCode)) throw new DomainError('conflict', 'Only off-system RFQ vendors can be corrected here.')
+          const requestedDate = actualDay(slot.requestedDate)
+          if (!validPrice(slot.price)) throw new DomainError('invalid', 'Check the unit prices.')
+          const expectedAt = slot.expectedAt ? isoAt(slot.expectedAt) : ''
+          if (expectedAt && expectedAt < requestedDate) throw new DomainError('invalid', 'Expected delivery cannot precede the RFQ date.')
+          const vendorCode = offlineVendor(state, code, slot.name, slot.vendorCode, created)
+          if (codes.includes(vendorCode) || systemCodes.includes(vendorCode)) throw new DomainError('invalid', 'Choose distinct RFQ vendors for this part.')
+          codes.push(vendorCode)
+          if (slot.vendorCode) remapped.set(slot.vendorCode, vendorCode)
+          if (slot.vendorCode && slot.vendorCode !== vendorCode) { delete rfqSentTo[slot.vendorCode]; delete rfqSource[slot.vendorCode] }
+          rfqSentTo[vendorCode] = requestedDate; rfqSource[vendorCode] = 'manual'
+          quotes.push({ vendorCode, price: slot.price, expectedAt })
+        }
+        if (row.winnerSlot !== undefined && row.winnerCode) throw new DomainError('invalid', 'Choose one winning vendor.')
+        if (row.winnerCode && !systemCodes.includes(row.winnerCode)) throw new DomainError('invalid', 'The system winner must be an existing RFQ vendor.')
+        const winner = row.winnerSlot !== undefined ? codes[row.winnerSlot] : row.winnerCode ?? line.chosenVendorCode
+        if (row.winnerSlot !== undefined && (!winner || !row.slots[row.winnerSlot].price)) throw new DomainError('invalid', 'A winning RFQ vendor needs a unit price.')
+        if (row.winnerCode && !quotes.find((quote) => quote.vendorCode === row.winnerCode)?.price) throw new DomainError('invalid', 'A winning RFQ vendor needs a unit price.')
+        if (row.winnerCode && !line.rfqSentTo?.[row.winnerCode]) throw new DomainError('invalid', 'Send the RFQ before choosing its quotation.')
+        if (line.poSentAt && (row.winnerSlot !== undefined || row.winnerCode) && winner !== remapped.get(line.chosenVendorCode ?? '') && winner !== line.chosenVendorCode) throw new DomainError('conflict', 'A placed PO keeps its existing winner.')
+        const chosenVendorCode = row.winnerSlot !== undefined || row.winnerCode ? winner : remapped.get(line.chosenVendorCode ?? '') ?? line.chosenVendorCode
+        const newDue = line.poSource === 'manual' ? quotes.find((quote) => quote.vendorCode === chosenVendorCode)?.expectedAt : undefined
+        if (line.poSource === 'manual' && chosenVendorCode && codes.includes(chosenVendorCode) && !newDue) throw new DomainError('invalid', 'A placed PO needs its winning delivery date.')
+        const oldDue = line.revisedExpectedAt ?? line.expectedAt
+        if (newDue && newDue !== oldDue?.slice(0, 10) && !input.reason) throw new DomainError('invalid', 'Enter one reason for the delivery-date correction.')
+        updates.set(line.id, { ...line, revision: line.revision + 1, sourcing: chosenVendorCode && [...systemCodes, ...codes].includes(chosenVendorCode) ? 'RFQ' : line.sourcing ?? 'RFQ', rfqVendorCodes: [...systemCodes, ...codes], rfqSentTo, rfqSource, quotes, chosenVendorCode, ...(newDue && newDue !== oldDue?.slice(0, 10) ? { revisedExpectedAt: newDue } : {}) })
+      }
+      let changed: WorkflowState = { ...state, stdLines: state.stdLines!.map((line) => updates.get(line.id) ?? line), stdExternalVendors: [...state.stdExternalVendors ?? [], ...created] }
+      for (const vendor of created) changed = await event(client, changed, auth, null, 'Added off-system RFQ vendor', 'External vendor', null, vendor.name)
+      for (const row of input.rows) changed = await event(client, changed, auth, row.id, input.reason || 'Saved off-system RFQ sheet', 'Off-system RFQ', state.stdLines!.find((line) => line.id === row.id), updates.get(row.id))
+      return { state: changed, result: { updated: updates.size } }
+    })
+  })
+  app.post('/std/orders/:code/off-system/pos/save', { preHandler: requirePermission('std:purchase') }, async (request) => {
+    const auth = requireAuth(request), code = (request.params as { code: string }).code, input = offlinePoBatch.parse(request.body)
+    distinctRows(input.rows)
+    return withLockedState(pool, async (state, _, client) => {
+      assertOrderActive(state, code)
+      const created: NonNullable<WorkflowState['stdExternalVendors']> = [], updates = new Map<string, StdOrderLine>()
+      for (const row of input.rows) {
+        const line = rowOf(state, row.id); purchaseLine(line, auth); current(line, row.revision); mailPending(state, line.id)
+        if (line.orderCode !== code || !line.approvedAt || !line.orderQty || line.cancelledAt || line.poSentAt && line.poSource !== 'manual') throw new DomainError('conflict', 'This STD part cannot save an off-system PO.')
+        const placedDate = actualDay(row.placedDate), deliveryDate = isoAt(row.deliveryDate)
+        if (deliveryDate < placedDate || !validPrice(row.price)) throw new DomainError('invalid', 'Check the delivery date and unit price.')
+        if (line.poSource === 'manual' && (line.revisedExpectedAt ?? line.expectedAt)?.slice(0, 10) !== deliveryDate && !input.reason) throw new DomainError('invalid', 'Enter one reason for the delivery-date correction.')
+        const vendorCode = offlineVendor(state, code, row.vendorName, row.vendorCode ?? line.chosenVendorCode, created)
+        const quote = (line.quotes ?? []).find((item) => item.vendorCode === vendorCode)
+        const quotes = (line.quotes ?? []).filter((item) => item.vendorCode !== vendorCode).concat({ vendorCode, price: row.price, expectedAt: line.poSource === 'manual' ? quote?.expectedAt ?? line.expectedAt ?? deliveryDate : deliveryDate })
+        const manual = line.poSource === 'manual'
+        updates.set(line.id, { ...line, revision: line.revision + 1, sourcing: line.rfqSentTo?.[vendorCode] ? 'RFQ' : 'Direct', chosenVendorCode: vendorCode, quotes, rfqVendorCodes: line.rfqSentTo?.[vendorCode] ? line.rfqVendorCodes : [], poSentAt: placedDate, poSource: 'manual', manualPoId: line.manualPoId ?? randomUUID(), poNumber: row.reference || undefined, expectedAt: manual ? line.expectedAt : deliveryDate, revisedExpectedAt: manual && deliveryDate !== line.expectedAt ? deliveryDate : undefined, cancelledAt: undefined, cancelledBy: undefined })
+      }
+      let changed: WorkflowState = { ...state, stdLines: state.stdLines!.map((line) => updates.get(line.id) ?? line), stdExternalVendors: [...state.stdExternalVendors ?? [], ...created] }
+      for (const vendor of created) changed = await event(client, changed, auth, null, 'Added off-system PO vendor', 'External vendor', null, vendor.name)
+      for (const row of input.rows) changed = await event(client, changed, auth, row.id, input.reason || 'Saved off-system PO sheet', 'Off-system PO', state.stdLines!.find((line) => line.id === row.id), updates.get(row.id))
+      return { state: changed, result: { updated: updates.size } }
+    })
+  })
+  app.post('/std/lines/:id/manual-cancel', { preHandler: requirePermission('std:cancel') }, async (request) => {
+    const auth = requireAuth(request), id = (request.params as { id: string }).id, input = z.object({ revision, reason: z.string().trim().min(1).max(1000) }).strict().parse(request.body)
+    return withLockedState(pool, async (state, _, client) => {
+      const line = rowOf(state, id); current(line, input.revision); mailPending(state, id)
+      if (line.poSource !== 'manual' || !line.poSentAt || (line.receipts ?? []).length) throw new DomainError('conflict', 'Only an unreceived off-system PO can be cancelled.')
+      const next: StdOrderLine = { ...line, revision: line.revision + 1, poNumber: undefined, poSentAt: undefined, poSource: undefined, manualPoId: undefined, expectedAt: undefined, revisedExpectedAt: undefined, approvedAt: undefined, approvedBy: undefined, approvedById: undefined, approvalSource: undefined, cancelledAt: new Date().toISOString(), cancelledBy: auth.displayName }
+      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === id ? next : item) }
+      return { state: await event(client, changed, auth, id, input.reason, 'Off-system PO cancelled', { vendorCode: line.chosenVendorCode, reference: line.poNumber }, null), result: { line: next } }
+    })
+  })
   app.get('/std/orders', { preHandler: requirePermission('std:read') }, async (request) => {
     const auth = requireAuth(request), { state } = await readState(pool)
     return { orders: state.machines.filter((order) => order.status !== 'Draft' && order.status !== 'Deleted' && (auth.permissions.includes('std:import') || (state.stdLines ?? []).some((line) => !line.archivedAt && line.orderCode === order.code && (auth.permissions.includes('std:purchase') || canReceiveMinorStdLine(auth, line.assigneeId, line.purchaseRoute))))).map((order) => ({ code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, serials: order.serials ?? [] })) }
@@ -142,7 +373,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const order = orderFor(state, (request.params as { code: string }).code)
     if (order.status === 'Draft' || order.status === 'Deleted') throw new DomainError('not_found', 'Order not found.')
     const catalog = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))
-    const vendors = new Map(state.vendors.map((vendor) => [String(vendor.code), String(vendor.name)]))
+    const vendors = new Map([...state.vendors.map((vendor) => [String(vendor.code), String(vendor.name)]), ...(state.stdExternalVendors ?? []).filter((vendor) => vendor.orderCode === order.code).map((vendor) => [vendor.code, vendor.name])] as [string, string][])
     const lines = (state.stdLines ?? []).filter((line) => !line.archivedAt && line.orderCode === order.code).flatMap((line) => {
       const part = catalog.get(line.catalogId)
       if (!part) return []
@@ -152,7 +383,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
         purchaseRoute: line.purchaseRoute, chosenVendorCode: line.chosenVendorCode,
         readyForPo: !!line.chosenVendorCode && !!line.quotes?.find((quote) => quote.vendorCode === line.chosenVendorCode && quote.expectedAt && (line.sourcing === 'Direct' || quote.price && line.rfqSentTo?.[quote.vendorCode])),
         vendorName: line.chosenVendorCode ? vendors.get(line.chosenVendorCode) ?? line.chosenVendorCode : undefined,
-        poSentAt: line.poSentAt, expectedAt: line.expectedAt, revisedExpectedAt: line.revisedExpectedAt,
+        poSentAt: line.poSentAt, poSource: line.poSource, expectedAt: line.expectedAt, revisedExpectedAt: line.revisedExpectedAt,
         receipts: (line.receipts ?? []).map((receipt) => ({ quantity: receipt.quantity, receivedAt: receipt.receivedAt })),
         receivedQty: (line.receipts ?? []).reduce((sum, receipt) => sum + receipt.quantity, 0),
         canAct: canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute),
@@ -163,7 +394,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
   app.get('/std/cancellable', { preHandler: requirePermission('std:cancel') }, async () => {
     const { state } = await readState(pool)
     const catalog = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))
-    return { lines: (state.stdLines ?? []).filter((line) => !line.archivedAt && line.poSentAt && !(line.receipts ?? []).length).map((line) => ({ id: line.id, revision: line.revision, orderCode: line.orderCode, poNumber: line.poNumber, poSentAt: line.poSentAt, orderQty: line.orderQty, part: catalog.get(line.catalogId), dispatches: (state.stdDispatches ?? []).filter((item) => item.lineId === line.id && item.kind === 'CANCEL') })).filter((line) => line.part) }
+    return { lines: (state.stdLines ?? []).filter((line) => !line.archivedAt && line.poSentAt && !(line.receipts ?? []).length).map((line) => ({ id: line.id, revision: line.revision, orderCode: line.orderCode, poNumber: line.poNumber, poSentAt: line.poSentAt, poSource: line.poSource, orderQty: line.orderQty, part: catalog.get(line.catalogId), dispatches: (state.stdDispatches ?? []).filter((item) => item.lineId === line.id && item.kind === 'CANCEL') })).filter((line) => line.part) }
   })
   app.get('/std/purchase-accounts', { preHandler: requirePermission('std:assign') }, async () => ({ accounts: (await identity.listUsers()).filter((user) => user.status === 'active').flatMap((user) => (['purchase', 'purchase_minor'] as const).filter((role) => user.roles.includes(role)).map((role) => ({ id: user.id, name: user.displayName, loginId: user.loginId, purchaseRoute: role === 'purchase' ? 'major' as const : 'minor' as const }))).sort((a, b) => a.purchaseRoute.localeCompare(b.purchaseRoute) || a.name.localeCompare(b.name) || a.loginId.localeCompare(b.loginId)) }))
   app.get('/std/minor/lines', { preHandler: requirePermission('std:minor:receive') }, async (request) => {

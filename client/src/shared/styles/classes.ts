@@ -730,7 +730,8 @@ const recipes = {
   'qr-step-now': 'inline-flex min-h-9 items-center whitespace-nowrap rounded-full bg-ink px-3 text-[11.5px] font-extrabold text-surface data-[late=true]:bg-danger',
   // Confirm and reason dialogs.
   'qr-dialog-head': 'mb-0 flex items-start justify-between gap-4 border-b border-line-soft pb-5 [&_small]:text-[10.5px] [&_small]:font-extrabold [&_small]:tracking-[.14em] [&_small]:text-accent [&_h2]:mt-1.5 [&_h2]:mb-0 [&_h2]:text-xl [&_h2]:font-extrabold [&_h2]:tracking-tight [&_h2]:text-ink [&_p]:mt-1 [&_p]:mb-0 [&_p]:text-[13px] [&_p]:font-semibold [&_p]:text-muted',
-  'qr-dialog-body': 'grid gap-4 pt-5',
+  // One column that may shrink below its longest line, so truncated text never widens the dialog on a phone.
+  'qr-dialog-body': 'grid grid-cols-[minmax(0,1fr)] gap-4 pt-5',
   'qr-outcomes': 'm-0 grid list-none gap-2 p-0',
   'qr-outcome': 'flex items-start gap-3 rounded-xl bg-surface-soft p-3 text-[13.5px] leading-snug font-semibold text-ink ring-1 ring-line [&>span]:grid [&>span]:size-8 [&>span]:shrink-0 [&>span]:place-items-center [&>span]:rounded-lg [&>p]:m-0 [&>p]:self-center',
   'qr-warn': 'm-0 rounded-lg bg-warning-soft px-3 py-2.5 text-[12.5px] font-semibold text-warning-ink',

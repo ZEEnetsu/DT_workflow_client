@@ -15,7 +15,7 @@ import { deliveryStage, pendingPieces, vendorFlowOf, type ChangeRow } from '../a
 import { readState, withLockedState, withWorkflowLock, type VendorFlow } from '../application/state.js'
 import { issuesText } from '../application/projects.js'
 import { LIMITS } from '../../../shared/domain/input-rules.js'
-import { reason, text } from '../../../shared/domain/input-schemas.js'
+import { optionalReason, text } from '../../../shared/domain/input-schemas.js'
 
 const INSERT_EVENT = 'insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)'
 const codeParams = z.object({ code: z.string().min(1).max(20) })
@@ -25,7 +25,8 @@ const previewPayload = z.object({ kind: z.enum(CANCEL_KINDS), vendorCode: z.stri
 const cancelPayload = z.object({
   kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60),
   lines: z.array(z.object({ partId: z.string().min(1).max(120), revision: z.number().int().nonnegative() }).strict()).min(1).max(500),
-  reason: reason(), note,
+  // The Director may leave the internal reason out; one given is still checked.
+  reason: optionalReason().optional(), note,
 }).strict()
 /** A body checked against `schema`; field messages name their field. */
 function bodyOf<T>(schema: z.ZodType<T, unknown>, raw: unknown): T {
@@ -91,9 +92,9 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
             { field: 'Cancelled parts', before: '', after: `${before.partNo} · ${before.partName} · ${body.kind === 'PO' ? pendingPieces(before) : archived.flow.orderQty ?? part.quantity * (part.units ?? 1)} pcs` },
             { field: 'Email', before: '', after: notice ? `${body.kind === 'PO' ? 'Cancellation' : 'Withdrawal'} email to ${vendorName}` : 'None: the order had not gone out' },
           ]
-          const event = { id: randomUUID(), batchId: cancellationId, partId: before.id, machineCode: code, actor: auth.displayName, actorId: auth.userId, role: 'Director', at, reason: body.reason, changes, cancellation: { id: cancellationId, kind: body.kind } }
+          const event = { id: randomUUID(), batchId: cancellationId, partId: before.id, machineCode: code, actor: auth.displayName, actorId: auth.userId, role: 'Director', at, reason: body.reason ?? '', changes, cancellation: { id: cancellationId, kind: body.kind } }
           events.push(event)
-          await transaction.query(INSERT_EVENT, [event.id, before.id, auth.userId, auth.displayName, 'Director', body.reason, JSON.stringify(changes), at])
+          await transaction.query(INSERT_EVENT, [event.id, before.id, auth.userId, auth.displayName, 'Director', body.reason ?? '', JSON.stringify(changes), at])
           await resolveNotices(transaction, `cancel-requested:${before.id}`)
         }
         // A number held for an unsent single order is released; a later order takes a new one.
@@ -109,7 +110,7 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
           }
         }
         if (notice && dispatchId) await insertNotice(transaction, dispatchId, code, notice, cancellationId, auth, at)
-        await notify(transaction, handoffs.orderCancelled(order, { kind: body.kind, vendorName, poNumber, partNos: body.lines.map((line) => parts.find((item) => item.id === line.partId)!.partNo), reason: body.reason, actor: auth.displayName }))
+        await notify(transaction, handoffs.orderCancelled(order, { kind: body.kind, vendorName, poNumber, partNos: body.lines.map((line) => parts.find((item) => item.id === line.partId)!.partNo), reason: body.reason ?? '', actor: auth.displayName }))
         return { state: { ...state, parts, ...(state.poReservations ? { poReservations } : {}), audit: [...events, ...state.audit] }, result: dispatchId }
       }, client)
     })

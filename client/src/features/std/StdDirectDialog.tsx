@@ -16,7 +16,7 @@ const fieldError = 'aria-invalid:outline-danger'
 
 function vendorIssue(vendor?: Vendor) {
   if (!vendor) return 'Choose a vendor.'
-  if (!vendor.email?.trim() || emailIssue(vendor.email)) return `${vendor.name} needs a valid email address before a PO can be sent. Ask the Director to update the vendor directory.`
+  if (!vendor.email?.trim() || emailIssue(vendor.email)) return vendor.external ? `${vendor.name} needs a valid email address before a PO can be sent. Edit the external vendor details on this order.` : `${vendor.name} needs a valid email address before a PO can be sent. Ask the Director to update the vendor directory.`
   return undefined
 }
 

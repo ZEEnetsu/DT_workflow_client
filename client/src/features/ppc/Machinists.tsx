@@ -12,6 +12,7 @@ import { useDemo } from '../../state/store'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { LIMITS } from '../../domain/input-rules'
 import { emptyMachinist, fieldsOf, machinistChanges, machinistIssues, MACHINIST_SKILLS, skillsLabel, type MachinistFields, type MachinistIssues, type MachinistSkill } from '../../domain/machinist-fields'
+import { plannedFor } from '../../domain/operation-queue'
 import { addMachinist, listMachinists, removeMachinist, restoreMachinist, updateMachinist, type MachinistRoster } from './machinists-api'
 
 const labels = { name: 'Name', code: 'Machinist ID', skills: 'Skills', phone: 'Phone', email: 'Email', status: 'Status', assignments: 'Assigned parts', employeeId: 'Employee ID' }
@@ -124,7 +125,7 @@ function PersonSummary({ machinist }: { machinist: Machinist }) {
   </div>
 }
 
-function ConfirmDialog({ machinist, mode, assigned, onClose, onDone }: { machinist: Machinist; mode: 'delete' | 'restore'; assigned: number; onClose: () => void; onDone: (machinist: Machinist) => void }) {
+function ConfirmDialog({ machinist, mode, assigned, planned, onClose, onDone }: { machinist: Machinist; mode: 'delete' | 'restore'; assigned: number; planned: number; onClose: () => void; onDone: (machinist: Machinist) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const modal = useModal(onClose, busy)
@@ -134,7 +135,7 @@ function ConfirmDialog({ machinist, mode, assigned, onClose, onDone }: { machini
     <h2 id={`${id}-title`} className="text-xl font-bold">{deleting ? `Delete ${machinist.name}?` : `Restore ${machinist.name}?`}</h2>
     <PersonSummary machinist={machinist} />
     <p className="mt-4 text-sm leading-relaxed text-muted">{deleting
-      ? <>They move to <b className="text-ink-soft">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''} The history is kept.</>
+      ? <>They move to <b className="text-ink-soft">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''}{planned ? ` ${planned} planned ${planned === 1 ? 'operation stays' : 'operations stay'} theirs and ${planned === 1 ? 'shows' : 'show'} Check machinist in the machinist plan until reassigned.` : ''} The history is kept.</>
       : <>They return to the active directory with the same machinist ID and details.</>}</p>
     <PersistentMessage scope={`machinists-${mode}-${machinist.id}-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
     <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={deleting ? `${tw('button status-red')} border-transparent` : tw('button button-primary')} disabled={busy} onClick={async () => { setBusy(true); setError(''); try { onDone(await (deleting ? removeMachinist : restoreMachinist)(machinist)) } catch (failure) { setError(failure instanceof Error ? failure.message : `Could not ${mode} the machinist.`) } finally { setBusy(false) } }}><BusyIcon busy={busy} icon={deleting ? Trash2 : RotateCcw} />{busy ? (deleting ? 'Deleting…' : 'Restoring…') : deleting ? 'Delete machinist' : 'Restore machinist'}</button></div>
@@ -196,6 +197,6 @@ export function MachinistsPage() {
       <section className={`${tw('surface')} mt-5 p-5 md:p-6`}><h2 className="mb-4 font-bold">Directory history</h2><RecordHistory events={history} labels={labels} empty="Added, edited, deleted and restored machinists will appear here." /></section>
     </>}
     {editing && <MachinistDialog machinist={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(person) => changed(editing === 'new' ? `${person.name} added as ${person.code}.` : `${person.name} (${person.code}) saved.`)} />}
-    {confirming && <ConfirmDialog machinist={confirming.machinist} mode={confirming.mode} assigned={assignedTo(confirming.machinist.name)} onClose={() => setConfirming(null)} onDone={(person) => changed(confirming.mode === 'delete' ? `${person.name} deleted. Restore them from the Deleted tab if needed.` : `${person.name} restored.`)} />}
+    {confirming && <ConfirmDialog machinist={confirming.machinist} mode={confirming.mode} assigned={assignedTo(confirming.machinist.name)} planned={plannedFor(state, confirming.machinist.id)} onClose={() => setConfirming(null)} onDone={(person) => changed(confirming.mode === 'delete' ? `${person.name} deleted. Restore them from the Deleted tab if needed.` : `${person.name} restored.`)} />}
   </>
 }

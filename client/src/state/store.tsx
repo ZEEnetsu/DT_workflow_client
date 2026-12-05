@@ -8,7 +8,7 @@ import { deliveryNote, reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail,
 import { useAuth } from './auth'
 import { messageKey } from '../shared/components/message-storage'
 import { saveServerParts, workflowState } from '../lib/workflow-api'
-import type { AppState, BatchMailResponse, DemoUser, Part, Vendor } from '../domain/types'
+import type { AppState, BatchMailResponse, DemoUser, OperationQueue, Part, Vendor } from '../domain/types'
 import type { VendorMailTerms } from '../domain/vendor-terms'
 type TermsByVendor = Record<string, VendorMailTerms>
 
@@ -82,6 +82,8 @@ interface DemoContextValue {
   setPatches: (sheet: SheetId, patches: PatchMap, saved?: readonly SavedCell[]) => void
   undoPatches: (sheet: SheetId) => void
   clearPatches: (sheet: SheetId) => void
+  /** Shows a batch's machinist plan as the server just saved it, before the next sync brings the rest. */
+  setOperationQueue: (code: string, queue: OperationQueue) => void
 }
 
 const DemoContext = createContext<DemoContextValue | null>(null)
@@ -428,6 +430,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, directOrder, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending,
     scope, selectMachine: scope === 'model' ? selectModel : selectOrder, selectModel, selectOrder,
     drafts, setPatches, undoPatches, clearPatches,
+    setOperationQueue: (code, queue) => setState((current) => (current.operationQueues?.[code]?.revision ?? -1) > queue.revision ? current : { ...current, operationQueues: { ...current.operationQueues, [code]: queue } }),
   }}>
     {children}
   </DemoContext.Provider>

@@ -4,7 +4,7 @@ import { DomainError } from '../../../shared/domain/errors.js'
 export const OPERATION_TYPES = ['VMC', 'Milling M/C', 'CNC', 'Lathe', 'Surface Grinder', 'Drilling M/C', 'Welding', 'Tapping'] as const
 /**
  * One operation of a part's in-house route. `id` (op-1, op-2…) is the server's and stays with the operation while
- * its machine or hours change, so the machinist plan keeps its place and machinist; a removed operation takes it along.
+ * its type or hours change, so the machinist plan keeps its place and machinist; a removed operation takes it along.
  */
 export interface OperationStep { id: string; type: (typeof OPERATION_TYPES)[number]; hoursPerPiece: string }
 
@@ -39,8 +39,10 @@ export function validateOperations(partNo: string, value: unknown, stored: reado
     if (!OPERATION_TYPES.includes(step.type as OperationStep['type'])) throw new DomainError('invalid', `${partNo}: choose a listed operation for slot ${index + 1}, without gaps.`)
     if (step.hoursPerPiece !== undefined && typeof step.hoursPerPiece !== 'string') throw new DomainError('invalid', `${partNo}: operation ${index + 1} hours must be text.`)
     const hours = (step.hoursPerPiece ?? '') as string
-    if (hours && (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(hours) || !Number.isFinite(Number(hours)) || Number(hours) <= 0))
-      throw new DomainError('invalid', `${partNo}: operation ${index + 1} needs positive hours with up to 2 decimal places.`)
+    const clock = /^(0|[1-9]\d*):([0-5]\d)$/.exec(hours)
+    const decimal = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(hours) ? Number(hours) : undefined
+    if (hours && (!clock && decimal === undefined || clock && (!Number.isFinite(Number(clock[1])) || Number(clock[1]) === 0 && Number(clock[2]) === 0) || decimal !== undefined && (!Number.isFinite(decimal) || decimal <= 0)))
+      throw new DomainError('invalid', `${partNo}: operation ${index + 1} needs positive hours:minutes, for example 1:30.`)
     if (step.id !== undefined && (typeof step.id !== 'string' || !known.has(step.id) || used.has(step.id))) throw new DomainError('invalid', `${partNo}: operation ${index + 1} is not one of this part's saved operations. Refresh the list.`)
     if (typeof step.id === 'string') used.add(step.id)
     return { id: step.id as string | undefined, type: step.type as OperationStep['type'], hoursPerPiece: hours }

@@ -28,14 +28,14 @@ export function StdCancellation() {
     {mailNotice(sender) && <p role="status" className={`${tw('mail-banner')} mb-4 text-sm`}>{mailNotice(sender)?.text}</p>}
     <PersistentMessage scope="std-cancellation-error" text={error} onDismiss={() => setError('')} className="mb-4 text-danger-ink" />
     <PersistentMessage scope="std-cancellation-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4" />
-    <p className="mb-4 text-sm text-muted">Only sent orders without receipts can be cancelled. Electrical Head can then correct stock and approve the new shortage.</p>
+    <p className="mb-4 text-sm text-muted">Only orders without receipts can be cancelled. Off-system orders are recorded as cancelled without sending email. Electrical Head can then correct stock and approve the new shortage.</p>
     <section className={`${tw('surface')} p-5`}>
       {!lines.length && <p className="text-sm text-muted">No cancellable STD purchase orders.</p>}
       <div className="grid gap-4">{lines.map((line) => {
         const pending = line.dispatches.find((dispatch) => dispatch.status === 'sending' || dispatch.status === 'uncertain')
         return <div key={line.id} className="rounded-lg border border-line p-4">
           <h2 className="font-bold">{line.part.partNo} · {line.part.description}</h2>
-          <p className="text-sm text-muted">{line.orderCode} · {line.poNumber} · {line.orderQty} parts · sent {showDateTime(line.poSentAt)}</p>
+          <p className="text-sm text-muted">{line.orderCode} · {line.poNumber || 'No external reference'} · {line.orderQty} parts · {line.poSource === 'manual' ? 'placed off-system' : 'sent'} {showDateTime(line.poSentAt)}</p>
           {pending ? (
             <div className="mt-3">
               <p className="break-words text-sm text-danger-ink">Cancellation email delivery is uncertain. Check {stdReviewMailbox(pending)} before choosing its outcome.</p>
@@ -47,7 +47,7 @@ export function StdCancellation() {
           ) : (
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <label className="grid min-w-64 flex-1 gap-1 text-xs text-muted">Reason<input className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" value={reasons[line.id] ?? ''} onChange={(event) => setReasons({ ...reasons, [line.id]: event.target.value })} /></label>
-              <button className={tw('button button-primary')} disabled={busy || !(reasons[line.id] ?? '').trim()} onClick={() => void run(() => stdAction(`lines/${line.id}/cancel`, 'POST', { revision: line.revision, reason: reasons[line.id], requestId: crypto.randomUUID() }), 'Cancellation sent to vendor.')}>Cancel PO</button>
+              <button className={tw('button button-primary')} disabled={busy || !(reasons[line.id] ?? '').trim()} onClick={() => void run(() => line.poSource === 'manual' ? stdAction(`lines/${line.id}/manual-cancel`, 'POST', { revision: line.revision, reason: reasons[line.id] }) : stdAction(`lines/${line.id}/cancel`, 'POST', { revision: line.revision, reason: reasons[line.id], requestId: crypto.randomUUID() }), line.poSource === 'manual' ? 'Off-system PO cancelled.' : 'Cancellation sent to vendor.')}>Cancel PO</button>
             </div>
           )}
         </div>

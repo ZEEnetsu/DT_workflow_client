@@ -71,8 +71,18 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('Operation route sheet')
     expect(page).toContain('Operation 5')
     expect(page).toContain('data-cell="mfg-01::operations.0.type"')
-    expect(page).toContain('Known batch hours')
+    expect(page).toContain('Known batch time')
     expect(renderRoute('/ppc/operations', { ...profile, permissions: ['parts:read'] })).toContain('Access denied')
+  })
+
+  it('lists the machinist plan under Plan for PPC with the machinist directory, and nowhere else', () => {
+    const ppc: Profile = { ...profile, permissions: [...profile.permissions, 'machinists:read', 'machinists:write'] }
+    const page = renderRoute('/ppc/machinist-plan', ppc)
+    expect(page).toContain('href="/ppc/machinist-plan"')
+    expect(page).toContain('Machinist operation plan')
+    expect(page).toContain('Operation sequence')
+    expect(renderRoute('/ppc', profile)).not.toContain('href="/ppc/machinist-plan"')
+    expect(renderRoute('/ppc/machinist-plan', profile)).toContain('Access denied')
   })
 
   it('links the login to public Privacy Policy and Terms of Service pages', () => {

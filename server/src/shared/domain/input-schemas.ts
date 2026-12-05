@@ -11,6 +11,8 @@ export const line = (label: string, options: { min?: number; max?: number } = {}
 /** A multi-line text field. */
 export const text = (label: string, options: { min?: number; max?: number } = {}) => checked((value) => textIssue(label, value, options), cleanText)
 export const reason = (label = 'Reason') => checked((value) => reasonIssue(value, label), cleanLine)
+/** A reason that may be left blank ('' stays ''); one that is written is checked like `reason`. */
+export const optionalReason = (label = 'Reason') => checked((value) => cleanLine(value) ? reasonIssue(value, label) : undefined, cleanLine)
 /** An optional email: '' stays ''. */
 export const email = (label = 'Email') => checked((value) => emailIssue(value, label), cleanEmail)
 export const phone = (label = 'Phone number') => checked((value) => phoneIssue(value, label), cleanLine)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router";
-import { Building2, ChevronDown, ClipboardList, Cog, HardHat, ListChecks, PackageCheck, ReceiptText, RotateCcw, Route as RouteIcon, Truck, type LucideIcon } from "lucide-react";
+import { Building2, ChevronDown, ClipboardList, Cog, HardHat, ListChecks, PackageCheck, ReceiptText, RotateCcw, Route as RouteIcon, Truck, UserCog, type LucideIcon } from "lucide-react";
 import type { PpcCounts } from "../domain/ppc-stages";
 import { tw } from "../shared/styles/classes";
 
@@ -22,6 +22,7 @@ export const PPC_STAGES: readonly PpcStage[] = [
   { key: "plan", label: "Plan", items: [
     { to: "/ppc", end: true, label: "Production planning", icon: ListChecks, count: "plan" },
     { to: "/ppc/operations", label: "Operation planning", icon: RouteIcon, count: "operations" },
+    { to: "/ppc/machinist-plan", label: "Machinist plan", icon: UserCog, count: "assign", permission: "machinists:read" },
   ] },
   { key: "source", label: "Source", items: [
     { to: "/ppc/quotations", label: "Get quotation", icon: ReceiptText, count: "quotations" },

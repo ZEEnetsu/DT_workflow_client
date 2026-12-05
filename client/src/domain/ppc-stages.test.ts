@@ -138,7 +138,7 @@ describe('PPC sidebar counts', () => {
   it('counts what waits at each stage for the selected machine, and returns on every active machine', () => {
     const seed = createSeedState()
     // Seed 5069: one part unrouted, one with vendors to email, one winner to order, material late on 5069-001 and still to order on 5069-006.
-    expect(ppcNavCounts(seed, today)).toEqual({ plan: 1, operations: 3, quotations: 1, orders: 1, receiving: 0, machining: 2, returns: 0 })
+    expect(ppcNavCounts(seed, today)).toEqual({ plan: 1, operations: 3, assign: 0, quotations: 1, orders: 1, receiving: 0, machining: 2, returns: 0 })
     const late = { ...seed, parts: seed.parts.map((part) => part.id === 'mfg-05' ? { ...sent('mfg-05', '2026-10-10'), machineCode: part.machineCode } : part) }
     expect(ppcNavCounts(late, today)).toMatchObject({ orders: 0, receiving: 1 })
   })

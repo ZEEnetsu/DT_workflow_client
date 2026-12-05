@@ -107,7 +107,11 @@ export interface PpcFlow {
   vendorHistory?: ArchivedOrder[]
 }
 
-export interface OperationStep { type: '' | 'VMC' | 'Milling M/C' | 'CNC' | 'Lathe' | 'Surface Grinder' | 'Drilling M/C' | 'Welding' | 'Tapping'; hoursPerPiece: string }
+/** One operation of an in-house route. `id` (op-1, op-2…) is given by the server and stays with the operation while its machine or hours change. */
+export interface OperationStep { id?: string; type: '' | 'VMC' | 'Milling M/C' | 'CNC' | 'Lathe' | 'Surface Grinder' | 'Drilling M/C' | 'Welding' | 'Tapping'; hoursPerPiece: string }
+/** One operation in PPC's machinist plan for a batch: its place comes from the list order. */
+export interface QueueItem { partId: string; stepId: string; pin?: 'top' | 'bottom'; machinistId?: string }
+export interface OperationQueue { revision: number; items: QueueItem[] }
 
 export interface ArchivedOrder {
   flow: VendorFlow
@@ -397,6 +401,8 @@ export interface AppState {
   emails: EmailLog[]
   /** The machinist roster; sent to PPC only. */
   machinists?: Machinist[]
+  /** PPC's machinist plan per batch code: operations in working order, pins and machinists. */
+  operationQueues?: Record<string, OperationQueue>
   /** PPC accounts receive only drawing-ready parts; this counts the MFG parts per machine still waiting for a drawing. */
   awaitingDrawings?: Record<string, number>
   /** Current PDF replacement count and this PPC account's review state, by order part. */

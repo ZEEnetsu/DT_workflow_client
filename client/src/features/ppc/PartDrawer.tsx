@@ -7,7 +7,8 @@ import { isDirect, partPriority, requiredPieces, winningQuote } from "../../doma
 import { orderLabel } from "../../domain/orders";
 import { partTimeline, type TimelineStep } from "../../domain/part-timeline";
 import { ppcStatus } from "../../domain/ppc-stages";
-import { formatHours, operationTotals } from "../../domain/operations";
+import { formatDuration, operationTotals } from "../../domain/operations";
+import { planRows } from "../../domain/operation-queue";
 import { pcs, RETURN_TABS, returnBoard, sumSegments } from "../../domain/quality";
 import { deliveryDelay, effectiveDue } from "../../domain/receiving";
 import type { ArchivedOrder, Part, PieceLedger, VendorFlow } from "../../domain/types";
@@ -161,6 +162,8 @@ function InHouseCard({ part }: { part: Part }) {
   const removed = assigned && state.machinists && !state.machinists.some((person) => person.name === assigned && !person.removedAt);
   const status = material?.status ?? "Needed";
   const plan = operationTotals(part);
+  // Who does each operation, from the batch's machinist plan.
+  const planned = new Map(planRows(state, part.machineCode).filter((row) => row.partId === part.id).map((row) => [row.stepId, row]));
   return <section className={tw("pd-card")} aria-label="In-house">
     <div className={tw("pd-card-head")}>
       <span className={tw("flow-icon green")}><Factory size={18} /></span>
@@ -168,7 +171,7 @@ function InHouseCard({ part }: { part: Part }) {
       <StatusBadge tone={status === "Received" ? "green" : "amber"}>Material {status.toLowerCase()}</StatusBadge>
     </div>
     <dl className={tw("pd-dl")}>
-      <div className="col-span-full"><dt>Operation plan</dt><dd>{plan.status === 'Unplanned' ? 'Not planned' : <>{part.ppc.operations?.map((step) => step.type).join(' → ')}<small>{formatHours(plan.knownHours)} known batch hr{plan.missing ? ` · ${plan.missing} estimate${plan.missing === 1 ? '' : 's'} pending` : ''}</small></>}</dd></div>
+      <div className="col-span-full"><dt>Operation plan</dt><dd>{plan.status === 'Unplanned' ? 'Not planned' : <><ol className="grid gap-1">{part.ppc.operations?.map((step, index) => { const row = step.id ? planned.get(step.id) : undefined; return <li key={step.id ?? index} className="flex flex-wrap items-baseline gap-x-1.5"><b className="tabular-nums text-ink">Op {index + 1}</b><span>{step.type}</span><span className={tw("muted-cell")}>· {row?.machinist ? `${row.machinist.name}${row.check ? ` (${row.check.toLowerCase()})` : ''}` : 'Unassigned'}{row ? ` · #${row.position}` : ''}</span></li> })}</ol><small>{formatDuration(plan.knownHours)} known batch time{plan.missing ? ` · ${plan.missing} estimate${plan.missing === 1 ? '' : 's'} pending` : ''}</small></>}</dd></div>
       <div className="col-span-full"><dt>Supplier</dt><dd>{material?.supplier || <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div><dt>Ordered</dt><dd>{material?.orderDate ? dayLabel(material.orderDate) : <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div><dt>Material due</dt><dd>{material?.expectedDate ? dayLabel(material.expectedDate) : <span className={tw("muted-cell")}>—</span>}</dd></div>
@@ -176,6 +179,7 @@ function InHouseCard({ part }: { part: Part }) {
     </dl>
     <div className={tw("pd-actions")}>
       <Link className={tw("button button-secondary")} to={`/ppc/operations?part=${encodeURIComponent(part.id)}`}>Plan operations <ArrowUpRight size={15} /></Link>
+      {plan.status !== 'Unplanned' && <Link className={tw("button button-secondary")} to={`/ppc/machinist-plan?part=${encodeURIComponent(part.id)}`}>Machinist plan <ArrowUpRight size={15} /></Link>}
       <Link className={tw("button button-primary")} to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}>inhouse - receiving <ArrowUpRight size={15} /></Link>
     </div>
   </section>;
@@ -247,7 +251,7 @@ function EarlierOrders({ part, vendorName }: { part: Part; vendorName: (code: st
         <small>by {order.archivedBy}</small>
       </div>
       <StatusBadge tone={order.reason === "Shortfall" ? "amber" : "red"}>{order.reason}</StatusBadge>
-      {order.cancellation && <p className="col-span-full m-0 text-[11.5px] text-muted">Reason: <span className="text-ink-soft">{order.cancellation.reason}</span></p>}
+      {order.cancellation && <p className="col-span-full m-0 text-[11.5px] text-muted">Reason: <span className="text-ink-soft">{order.cancellation.reason || "No reason given"}</span></p>}
     </li>)}
   </ol>;
 }

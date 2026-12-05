@@ -35,7 +35,7 @@ export const vendorOrders = (code: string) => request<VendorOrders>(orderPath(co
 /** The exact email the vendor would get for cancelling these lines (PO and RFQ only). */
 export const previewCancellation = (code: string, body: { kind: CancelKind; vendorCode: string; partIds: string[]; note?: string }) => request<EmailPreview>(`${orderPath(code)}/preview`, body)
 /** Cancels at once; `email` is how the vendor's notice went (absent for a chosen vendor, who is not emailed). */
-export const cancelVendorOrder = (code: string, body: { kind: CancelKind; vendorCode: string; lines: { partId: string; revision: number }[]; reason: string; note?: string }) =>
+export const cancelVendorOrder = (code: string, body: { kind: CancelKind; vendorCode: string; lines: { partId: string; revision: number }[]; reason?: string; note?: string }) =>
   request<VendorOrders & { email?: NoticeResult }>(`${orderPath(code)}/cancel`, body)
 export const dismissCancelRequest = (code: string, partId: string) => request<VendorOrders>(`${orderPath(code)}/requests/${encodeURIComponent(partId)}/dismiss`, {})
 export const retryCancellationEmail = (dispatchId: string) => request<NoticeResult>(`/cancellations/dispatches/${encodeURIComponent(dispatchId)}/retry`, {})

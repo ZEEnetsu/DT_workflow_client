@@ -130,7 +130,7 @@ export const handoffs = {
     const next = cancel.kind === 'RFQ' ? 'Other quotations continue.' : 'Start a fresh RFQ, direct order or in-house route.'
     const later = cancel.kind === 'RFQ' ? 'one quotation request was withdrawn; sourcing continues' : 'their vendor order was cancelled and PPC sources them again, so expect them later'
     return [
-      { role: 'ppc', kind: 'update', type: 'order-cancelled', severity: 'warning', link: '/ppc/quotations', machineCode: machine.code, title: `${what} on ${label(machine)}`, body: `${cancel.actor} cancelled ${parts}. Reason: ${cancel.reason}. ${next}` },
+      { role: 'ppc', kind: 'update', type: 'order-cancelled', severity: 'warning', link: '/ppc/quotations', machineCode: machine.code, title: `${what} on ${label(machine)}`, body: `${cancel.actor} cancelled ${parts}.${cancel.reason ? ` Reason: ${cancel.reason}.` : ''} ${next}` },
       { role: 'quality', kind: 'update', type: 'order-cancelled', severity: 'info', link: '/quality', machineCode: machine.code, title: `Vendor order changed on ${label(machine)}`, body: `${parts} from ${cancel.vendorName}: ${later}.` },
       { role: 'assembly', kind: 'update', type: 'order-cancelled', severity: 'info', link: '/assembly', machineCode: machine.code, title: `Vendor order changed on ${label(machine)}`, body: `${parts}: ${later}.` },
     ]

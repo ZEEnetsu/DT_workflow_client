@@ -12,7 +12,7 @@ import { onBoard } from './order-status.js'
 
 export const CANCEL_KINDS = ['PO', 'Winner', 'RFQ'] as const
 export type CancelKind = Cancellation['kind']
-export interface CancelInput { kind: CancelKind; vendorCode: string; reason: string; note?: string; id: string; dispatchId?: string }
+export interface CancelInput { kind: CancelKind; vendorCode: string; reason?: string; note?: string; id: string; dispatchId?: string }
 /** Where one vendor's work on a part stands, as the Director sees it. */
 export type VendorOrderStage = 'RFQ sent' | 'Winner chosen' | 'Ordered' | 'Partially received' | 'Delayed' | 'Received'
 
@@ -76,8 +76,8 @@ export function cancellableFlow(part: PartRecord, kind: CancelKind, vendorCode: 
  */
 export function applyCancellation(part: PartRecord, input: CancelInput, actor: Actor, at: string): { part: PartRecord; archived: ArchivedOrder } {
   const flow = cancellableFlow(part, input.kind, input.vendorCode)
-  const reason = input.reason.trim()
-  if (!reason) throw new DomainError('invalid', 'Enter the reason for the cancellation.')
+  // The internal reason is optional: none is kept as ''.
+  const reason = input.reason?.trim() ?? ''
   const note = input.kind === 'Winner' ? undefined : input.note?.trim()
   const cancellation: Cancellation = {
     id: input.id, kind: input.kind, vendorCode: input.vendorCode, reason, ...(note ? { note } : {}), by: actor.name, byId: actor.id,

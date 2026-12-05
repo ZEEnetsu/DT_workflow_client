@@ -3,6 +3,7 @@ import { compareOrderKeys, modelCodeOf, orderLabel, parseOrderKey } from '../../
 import { dayOf } from '../../notifications/domain/time.js'
 import { lifecycleOf } from './order-status.js'
 import { normalizeMachinists } from './machinists.js'
+import { normalizeOperationQueues } from './operation-queue.js'
 import type { ArchivedOrder, ReworkBatch } from './quality.js'
 import type { AttachmentRecord, DesignPart, MachineRecord, ModelRecord, PartRecord, VendorFlow, WorkflowState } from './state.js'
 
@@ -125,10 +126,11 @@ export function migrateReceiving(part: PartRecord): PartRecord {
  * - an order's name mirrors its model's;
  * - every copy follows a model part; copies saved before models existed become the model's parts list;
  * - vendor orders and rework at a vendor use the receiving statuses (migrateReceiving);
- * - every machinist has a machinist ID and a skill list (normalizeMachinists).
+ * - every machinist has a machinist ID and a skill list (normalizeMachinists);
+ * - every operation has an id and each batch's machinist plan follows its parts (normalizeOperationQueues).
  */
 export function normalizeState(state: WorkflowState): WorkflowState {
-  return normalizeMachinists(normalizeOrders(state))
+  return normalizeOperationQueues(normalizeMachinists(normalizeOrders(state)))
 }
 
 function normalizeOrders(state: WorkflowState): WorkflowState {

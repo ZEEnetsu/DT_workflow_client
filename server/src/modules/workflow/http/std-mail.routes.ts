@@ -33,8 +33,8 @@ const catalogOf = (state: WorkflowState, line: StdOrderLine) => {
   return part
 }
 const supplier = (state: WorkflowState, code: string) => {
-  const vendor = state.vendors.find((item) => item.code === code)
-  if (!vendor || vendor.deletedAt || typeof vendor.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email)) throw new DomainError('invalid', 'The selected vendor needs an active account and valid email.')
+  const vendor = state.vendors.find((item) => item.code === code) ?? state.stdExternalVendors?.find((item) => item.code === code)
+  if (!vendor || 'deletedAt' in vendor && vendor.deletedAt || typeof vendor.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendor.email)) throw new DomainError('invalid', 'The selected vendor needs an active account and valid email.')
   return { code, name: String(vendor.name), email: vendor.email }
 }
 const displayAt = (iso: string) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(iso))
@@ -59,6 +59,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
     type Prepared = { kind: 'prior'; prior?: StdDispatch } | { kind: 'ready'; dispatch: StdDispatch; line: StdOrderLine; part: StdCatalogPart; vendor: { code: string; name: string; email: string }; sender: string; remaining: number }
     const prepared = await withLockedState<Prepared>(pool, async (state) => {
       const line = lineOf(state, id), part = catalogOf(state, line)
+      if (kind === 'ORDER' && line.poSource === 'manual' || kind === 'RFQ' && vendorCode && line.rfqSource?.[vendorCode] === 'manual') throw new DomainError('conflict', 'This event was already recorded off-system. Do not send a duplicate.')
       const alreadySent = kind === 'ORDER' ? !!line.poSentAt : kind === 'CANCEL' ? !!line.cancelledAt && !line.poSentAt : !!vendorCode && !!line.rfqSentTo?.[vendorCode]
       if (line.revision !== revision && !alreadySent) throw new DomainError('conflict', 'STD part changed. Refresh before sending vendor mail.')
       if (kind === 'CANCEL') {
@@ -91,7 +92,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
       if (kind === 'ORDER' && !poNumber) { const numbered = nextPoNumber(state); nextState = numbered.state; poNumber = numbered.poNumber }
       const retry = prior?.status === 'failed' && prior.signature === signature
       if (prior && !retry) dispatches[dispatches.indexOf(prior)] = { ...prior, status: 'superseded' }
-      const dispatch: StdDispatch = { id: retry ? prior.id : randomUUID(), lineId: id, kind, vendorCode: code, status: 'sending', signature, to: deps.redirectTo ?? vendor.email, senderMailbox: deps.fromAddress ?? 'purchase@preview.local', ...(poNumber ? { poNumber } : {}), ...(terms ? { poTerms: terms } : {}), ...(requestedTerms ? { rfqTerms: requestedTerms } : {}) }
+      const dispatch: StdDispatch = { id: retry ? prior.id : randomUUID(), lineId: id, kind, vendorCode: code, vendorName: vendor.name, status: 'sending', signature, to: deps.redirectTo ?? vendor.email, senderMailbox: deps.fromAddress ?? 'purchase@preview.local', ...(poNumber ? { poNumber } : {}), ...(terms ? { poTerms: terms } : {}), ...(requestedTerms ? { rfqTerms: requestedTerms } : {}) }
       if (retry) dispatches[dispatches.indexOf(prior)] = dispatch; else dispatches.push(dispatch)
       const remaining = kind === 'CANCEL' ? (state.stdLines ?? []).filter((item) => item.id !== line.id && !item.archivedAt && item.poNumber === line.poNumber && !!item.poSentAt).length : 0
       return { state: { ...nextState, stdDispatches: dispatches }, result: { kind: 'ready', dispatch, line, part, vendor, sender: auth.displayName, remaining } }
@@ -141,6 +142,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
         const line = lineOf(state, row.id), part = catalog.get(line.catalogId)
         if (!part) throw new DomainError('conflict', 'STD catalogue item is missing.')
         if (line.orderCode !== orderCode || !canPurchaseStdLine(auth, line.assigneeId, line.purchaseRoute) || !line.approvedAt || !line.orderQty || line.cancelledAt) throw new DomainError('forbidden', 'The selected STD part is not ready for this Purchase account.')
+        if (input.kind === 'ORDER' && line.poSource === 'manual') throw new DomainError('conflict', 'This PO was already recorded off-system.')
         const alreadyDone = input.kind === 'ORDER' ? !!line.poSentAt : !!line.rfqVendorCodes?.length && line.rfqVendorCodes.every((code) => !!line.rfqSentTo?.[code])
         if (line.revision !== row.revision && !alreadyDone) throw new DomainError('conflict', 'STD part changed. Refresh before sending vendor mail.')
         const codes = input.kind === 'RFQ' ? (line.rfqVendorCodes ?? []).filter((code) => !line.rfqSentTo?.[code]) : line.poSentAt ? [] : line.chosenVendorCode ? [line.chosenVendorCode] : []
@@ -166,13 +168,13 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
         const rfqTerms = input.kind === 'RFQ' ? cleanRfqTerms(input.rfqTermsByVendor?.[code]) : undefined
         const ids = entries.map(({ line }) => line.id).sort()
         if ((state.stdDispatches ?? []).some((item) => (item.status === 'sending' || item.status === 'uncertain') && ids.some((id) => dispatchHasLine(item, id)))) throw new DomainError('conflict', 'A vendor email is pending. Check the sending mailbox before another message.')
-        const signature = hash({ kind: input.kind, orderCode, code, poTerms, rfqTerms, entries: entries.map(({ line, part }) => ({ line: { ...line, revision: undefined }, part })).sort((a, b) => a.part.partNo.localeCompare(b.part.partNo)) })
+        const signature = hash({ kind: input.kind, orderCode, code, vendor, poTerms, rfqTerms, entries: entries.map(({ line, part }) => ({ line: { ...line, revision: undefined }, part })).sort((a, b) => a.part.partNo.localeCompare(b.part.partNo)) })
         const prior = [...dispatches].reverse().find((item) => item.kind === input.kind && item.vendorCode === code && item.status === 'failed' && dispatchLineIds(item).length === ids.length && ids.every((id) => dispatchHasLine(item, id)))
         const retry = prior?.signature === signature
         if (prior && !retry) dispatches[dispatches.indexOf(prior)] = { ...prior, status: 'superseded' }
         let poNumber = retry ? prior.poNumber : undefined
         if (input.kind === 'ORDER' && !poNumber) { const numbered = nextPoNumber(working); working = numbered.state; poNumber = numbered.poNumber }
-        const dispatch: StdDispatch = { id: retry ? prior.id : randomUUID(), lineId: ids[0], lineIds: ids, kind: input.kind, vendorCode: code, status: 'sending', signature, to: deps.redirectTo ?? vendor.email, senderMailbox: deps.fromAddress ?? 'purchase@preview.local', requestId: input.requestId, ...(poNumber ? { poNumber } : {}), ...(poTerms ? { poTerms } : {}), ...(rfqTerms ? { rfqTerms } : {}) }
+        const dispatch: StdDispatch = { id: retry ? prior.id : randomUUID(), lineId: ids[0], lineIds: ids, kind: input.kind, vendorCode: code, vendorName: vendor.name, status: 'sending', signature, to: deps.redirectTo ?? vendor.email, senderMailbox: deps.fromAddress ?? 'purchase@preview.local', requestId: input.requestId, ...(poNumber ? { poNumber } : {}), ...(poTerms ? { poTerms } : {}), ...(rfqTerms ? { rfqTerms } : {}) }
         if (retry) dispatches[dispatches.indexOf(prior)] = dispatch; else dispatches.push(dispatch)
         ready.push({ dispatch, entries, vendor })
       }

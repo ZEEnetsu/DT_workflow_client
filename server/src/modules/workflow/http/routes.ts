@@ -81,7 +81,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const machines = batchesOf(full, isPublished)
     const published = new Set(machines.map((machine) => machine.code))
     // Everyone starts on the newest batch; the browser remembers each user's own pick after that.
-    const state = { ...stored, machinists: stored.machinists ?? [], machines, selectedMachineCode: machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)) }
+    const state = { ...stored, machinists: stored.machinists ?? [], machines, selectedMachineCode: machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)), operationQueues: Object.fromEntries(Object.entries(stored.operationQueues ?? {}).filter(([code]) => published.has(code))) }
     const auth = requireAuth(request)
     if (auth.permissions.includes('parts.design:write')) {
       // The Designer works on each model's one parts list; the models listed have a published order.
@@ -93,7 +93,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       })
       const design = { models, designParts: designerParts(full, new Set(models.map((model) => model.code))) }
       if (auth.permissions.includes('parts.planning:write')) return { ...state, ...design, parts: state.parts.map(withLedger) }
-      return { ...state, ...design, parts: [], vendors: [], machinists: [], emails: [], audit: state.audit.filter((event) => !event.std && (event.role === 'Designer' || (event.role === 'Director' && !!event.partId))) }
+      return { ...state, ...design, parts: [], vendors: [], machinists: [], operationQueues: {}, emails: [], audit: state.audit.filter((event) => !event.std && (event.role === 'Designer' || (event.role === 'Director' && !!event.partId))) }
     }
     const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing).map(withLedger)
     const ids = new Set(parts.map((part) => part.id))

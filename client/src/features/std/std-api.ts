@@ -1,5 +1,6 @@
 export interface StdPart { id: string; modelCode: string; partNo: string; assemblyName: string; category: string; description: string; modelNo: string; make: string; shortForm?: string; remarks?: string }
 export interface StdQuote { vendorCode: string; price: string; expectedAt: string }
+export interface StdExternalVendor { code: string; orderCode: string; name: string; email?: string; phone?: string; note?: string; revision: number; external: true }
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actor: string }
 export interface StdPoTerms { paymentTerms?: string; freight?: string; delivery?: string; warranty?: string; packingAndForwarding?: string }
 export type StdPoTermsByVendor = Record<string, StdPoTerms>
@@ -8,8 +9,8 @@ export type StdRfqTermsByVendor = Record<string, StdRfqTerms>
 export interface StdLine {
   id: string; catalogId: string; orderCode: string; reqQtyPerMachine: number; inStock: number; orderQty: number; revision: number
   approvedBy?: string; approvedAt?: string; approvalSource?: 'workbook' | 'electrical'; assigneeId?: string; assigneeName?: string; purchaseRoute?: 'major' | 'minor'; routedAt?: string
-  sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>; quotes?: StdQuote[]; chosenVendorCode?: string
-  poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string; receipts?: StdReceipt[]; receivedQty: number; cancelledAt?: string
+  sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>; rfqSource?: Record<string, 'manual'>; quotes?: StdQuote[]; chosenVendorCode?: string
+  poNumber?: string; poSentAt?: string; poSource?: 'manual'; manualPoId?: string; expectedAt?: string; revisedExpectedAt?: string; receipts?: StdReceipt[]; receivedQty: number; cancelledAt?: string
   sentUnitPrice?: string
   part: StdPart
 }
@@ -19,8 +20,8 @@ export interface MinorLine {
   approvedAt?: string; poSentAt?: string; routedAt?: string
   part: Pick<StdPart, 'partNo' | 'description' | 'modelNo' | 'make'>
 }
-export interface StdView { order: StdOrder; lines: StdLine[]; vendors: { code: string; name: string; email: string }[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; status: string; error?: string; poNumber?: string; senderMailbox?: string; poTerms?: StdPoTerms; rfqTerms?: StdRfqTerms }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
-export type StdOverviewLine = Pick<StdLine, 'id' | 'part' | 'reqQtyPerMachine' | 'inStock' | 'orderQty' | 'approvedBy' | 'approvedAt' | 'assigneeId' | 'assigneeName' | 'purchaseRoute' | 'chosenVendorCode' | 'poSentAt' | 'expectedAt' | 'revisedExpectedAt' | 'receivedQty'> & { receipts: Pick<StdReceipt, 'quantity' | 'receivedAt'>[]; vendorName?: string; readyForPo?: boolean; canAct: boolean }
+export interface StdView { order: StdOrder; lines: StdLine[]; vendors: ({ code: string; name: string; email: string; external?: false } | StdExternalVendor)[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; vendorName?: string; status: string; error?: string; poNumber?: string; senderMailbox?: string; poTerms?: StdPoTerms; rfqTerms?: StdRfqTerms }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
+export type StdOverviewLine = Pick<StdLine, 'id' | 'part' | 'reqQtyPerMachine' | 'inStock' | 'orderQty' | 'approvedBy' | 'approvedAt' | 'assigneeId' | 'assigneeName' | 'purchaseRoute' | 'chosenVendorCode' | 'poSentAt' | 'poSource' | 'expectedAt' | 'revisedExpectedAt' | 'receivedQty'> & { receipts: Pick<StdReceipt, 'quantity' | 'receivedAt'>[]; vendorName?: string; readyForPo?: boolean; canAct: boolean }
 export interface StdMajorOverview { order: StdOrder; lines: StdOverviewLine[] }
 
 /** Old STD dispatches predate the Purchase mailbox; their uncertain sends belong to PPC. */
@@ -37,7 +38,7 @@ export const getStdOrder = async (code: string): Promise<StdView> => checked(awa
 export const getStdMajorOverview = async (code: string): Promise<StdMajorOverview> => checked(await fetch(`/api/std/orders/${encodeURIComponent(code)}/major-overview`, { credentials: 'same-origin' }))
 export const purchaseAccounts = async (): Promise<{ accounts: { id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }[] }> => checked(await fetch('/api/std/purchase-accounts', { credentials: 'same-origin' }))
 export const minorLines = async (): Promise<{ lines: MinorLine[] }> => checked(await fetch('/api/std/minor/lines', { credentials: 'same-origin' }))
-export const cancellableStd = async (): Promise<{ lines: { id: string; revision: number; orderCode: string; poNumber?: string; poSentAt?: string; orderQty: number; part: StdPart; dispatches: StdView['dispatches'] }[] }> => checked(await fetch('/api/std/cancellable', { credentials: 'same-origin' }))
+export const cancellableStd = async (): Promise<{ lines: { id: string; revision: number; orderCode: string; poNumber?: string; poSentAt?: string; poSource?: 'manual'; orderQty: number; part: StdPart; dispatches: StdView['dispatches'] }[] }> => checked(await fetch('/api/std/cancellable', { credentials: 'same-origin' }))
 export async function previewStdImport(code: string, file: File): Promise<StdImportPreview> {
   const form = new FormData(); form.append('file', file)
   return checked(await fetch(`/api/std/orders/${encodeURIComponent(code)}/imports/preview`, { method: 'POST', credentials: 'same-origin', body: form }))

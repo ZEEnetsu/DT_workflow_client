@@ -114,6 +114,7 @@ export interface StdCatalogPart {
   description: string; modelNo: string; make: string; shortForm?: string; remarks?: string
 }
 export interface StdQuote { vendorCode: string; price: string; expectedAt: string }
+export interface StdExternalVendor { code: string; orderCode: string; name: string; email?: string; phone?: string; note?: string; revision: number }
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actorId: string; actor: string }
 export interface StdDispatch {
   id: string; lineId: string; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string
@@ -121,6 +122,7 @@ export interface StdDispatch {
   lineIds?: string[]; requestId?: string
   status: 'sending' | 'sent' | 'failed' | 'uncertain' | 'superseded'; signature: string
   to: string; poNumber?: string; sentAt?: string; error?: string
+  vendorName?: string
   /** Sending account for mailbox review. Absent on dispatches made before the Purchase cutover. */
   senderMailbox?: string
   /** Written PO terms frozen with this send attempt for review and retry. */
@@ -139,8 +141,10 @@ export interface StdOrderLine {
   /** Absent on older assignments, which are Purchase Major. */
   purchaseRoute?: 'major' | 'minor'; routedAt?: string
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>
+  rfqSource?: Record<string, 'manual'>
   quotes?: StdQuote[]; chosenVendorCode?: string
   poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string
+  poSource?: 'manual'; manualPoId?: string
   /** The price actually present on the sent PO; later price entries do not change it. */
   sentUnitPrice?: string
   receipts?: StdReceipt[]; cancelledAt?: string; cancelledBy?: string
@@ -161,6 +165,7 @@ export interface WorkflowState {
   models?: ModelRecord[]
   designParts?: DesignPart[]
   stdCatalog?: StdCatalogPart[]
+  stdExternalVendors?: StdExternalVendor[]
   stdLines?: StdOrderLine[]
   /** Orders with a committed BOP import; an order can also contain manually added parts. */
   stdImportedOrders?: string[]
@@ -520,7 +525,7 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     }
     // Older clients may omit this newer field while saving material; that must not erase a plan.
     const submittedOperations = submittedPpc.operations === undefined ? before.ppc.operations : submittedPpc.operations
-    const operations = submittedOperations === undefined ? [] : validateOperations(before.partNo, submittedOperations, before.ppc.operations ?? [])
+    const operations = submittedOperations === undefined ? [] : validateOperations(before.partNo, submittedOperations, Array.isArray(before.ppc.operations) ? before.ppc.operations : [])
     return { ...proposed, ppc: { route, material: cleaned, ...(operations.length ? { operations } : {}) } }
   }
   return { ...proposed, ppc: { route: 'Unassigned' } }

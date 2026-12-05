@@ -14,7 +14,7 @@ import { useListFilters, type FilterField } from "../../shared/components/Filter
 import { ListHeader } from "../../shared/components/ListHeader";
 import { Pagination, usePagination } from "../../shared/components/Pagination";
 import { ScrollableTable } from "../../shared/components/ScrollableTable";
-import { BusyIcon, PageHeading, PartPreview, PriorityBadge, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
+import { AttachmentButton, BusyIcon, PageHeading, PartPreview, PriorityBadge, SearchBox, StatCard, StatusBadge } from "../../shared/components/ui";
 import { SelectionHint, SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
 import { SheetSaveActions } from "../../shared/sheet/SheetSave";
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
@@ -146,12 +146,12 @@ export function ReceivingPage() {
       {queue ? <ScrollableTable>
         <table className={tw("data-table delivery-table")} {...sheet.tableProps}>
           <thead><tr>
-            <th className={tw("mfg-pin-no sticky-head")}>Part no.</th><th className={tw("mfg-pin-preview sticky-head")}>Preview</th><th className={tw("mfg-pin-name sticky-head")}>Part name</th><th>Assembly</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Order date</th>
+            <th className={tw("mfg-pin-no sticky-head")}>Part no.</th><th className={tw("mfg-pin-preview sticky-head")}>Preview</th><th className={tw("mfg-pin-name sticky-head")}>Part name</th><th>Drawing</th><th>Assembly</th><th>Priority</th><th className={tw("number-col")}>Qty</th><th className={tw("number-col")}>Batch qty</th><th>Order date</th>
             <SheetHeader sheet={sheet} column={dueColumn} /><SheetHeader sheet={sheet} column={statusColumn} /><th>Received / PO</th><SheetHeader sheet={sheet} column={materialReturnColumn} />
             <th>Receiving date</th><th>Quality</th><th className={tw("action-col")} data-export="skip">Open</th>
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
-            <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={15}><span className={tw("group-row-label")}>
+            <tr className={tw("po-group-row")} data-late={group.late} key={`po-${group.key}`}><td colSpan={16}><span className={tw("group-row-label")}>
               <span className={tw("assembly-group-code")}>{group.poNumber ?? "No PO number"}</span>
               <strong>{vendorName(group.vendorCode)}</strong>
               <span className={tw("po-group-meta")}>Due <PoDue group={group} /></span>
@@ -163,6 +163,7 @@ export function ReceivingPage() {
                 <td className={tw("mfg-pin-no sticky-body")}><span className={tw("part-code")}>{part.partNo}</span></td>
                 <td className={tw("mfg-pin-preview sticky-body")}><PartPreview part={part} /></td>
                 <td className={tw("mfg-pin-name sticky-body")} title={part.partName}><span className="flex min-w-0 items-center gap-1.5"><strong className={tw("part-name")}>{part.partName}</strong><ReorderBadge part={part} /><CancelRequestBadge part={part} /></span></td>
+                <td><AttachmentButton attachment={part.drawing} label="View PDF" /></td>
                 <td>{part.assemblyName}</td><td><PriorityBadge priority={partPriority(part)} /></td>
                 <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
                 <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
@@ -230,7 +231,7 @@ function CancelledOrders({ lines, total, vendorName }: { lines: CancelledOrder[]
           <td className={tw("number-col quantity-cell")}>{cancellation.pendingQty ?? order.flow.orderQty ?? requiredPieces(part)}</td>
           <td>{day(order.archivedAt)}</td>
           <td>{cancellation.by}</td>
-          <td className="min-w-50 whitespace-normal">{cancellation.reason}</td>
+          <td className="min-w-50 whitespace-normal">{cancellation.reason || <span className="text-muted">No reason given</span>}</td>
           <td>{email
             ? <span className="inline-flex flex-wrap items-center gap-2">
               <StatusBadge tone={EMAIL_STATUS[email.status].tone}>{EMAIL_STATUS[email.status].label}</StatusBadge>

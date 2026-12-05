@@ -132,7 +132,6 @@ describe('Director cancellation over HTTP', () => {
   it('refuses stale revisions, received lines, a completed order, and parts whose RFQ or PO email is uncertain', async () => {
     const test = await setup()
     expect((await test.cancel({ kind: 'PO', vendorCode: 'V1', lines: [{ partId: 'p1', revision: 1 }], reason: 'Vendor is late' })).statusCode).toBe(409)
-    expect((await test.cancel({ kind: 'PO', vendorCode: 'V1', lines: test.lines('p1'), reason: ' ' })).statusCode).toBe(400)
     const state = world()
     state.parts[1] = part(2, { ...ordered, deliveryStatus: 'Received', receivedDate: '2026-10-12' })
     test.database.setState(state)
@@ -149,14 +148,13 @@ describe('Director cancellation over HTTP', () => {
     expect(test.mailer.sent).toHaveLength(0)
   })
 
-  it('asks for a reason in words and a note of at most 1,000 characters, stored cleaned', async () => {
+  it('takes an optional reason, checked when given, and a note of at most 1,000 characters, stored cleaned', async () => {
     const test = await setup()
     const refused = async (payload: Record<string, unknown>, message: string) => {
       const response = await test.cancel({ kind: 'PO', vendorCode: 'V1', lines: test.lines('p1'), reason: 'Client changed the design', ...payload })
       expect(response.statusCode, JSON.stringify(payload)).toBe(400)
       expect(response.json().error).toBe(message)
     }
-    await refused({ reason: '' }, 'Reason is required.')
     await refused({ reason: 'x' }, 'Write a short reason in words (at least 4 characters).')
     await refused({ reason: '1234' }, 'Write a short reason in words (at least 4 characters).')
     await refused({ reason: 'r'.repeat(501) }, 'Reason can be at most 500 characters.')
@@ -170,6 +168,19 @@ describe('Director cancellation over HTTP', () => {
     const saved = await test.cancel({ kind: 'PO', vendorCode: 'V1', lines: test.lines('p1'), reason: '  Client   changed the design ', note: ' Please hold \r\nthe material \n\n' })
     expect(saved.statusCode, saved.body).toBe(200)
     expect(archive(test.database.getState(), 'p1')[0].cancellation).toMatchObject({ reason: 'Client changed the design', note: 'Please hold\nthe material' })
+  })
+
+  it('cancels without a reason: kept as blank, and the PPC notice names none', async () => {
+    const test = await setup()
+    const left = await test.cancel({ kind: 'PO', vendorCode: 'V1', lines: test.lines('p1') })
+    expect(left.statusCode, left.body).toBe(200)
+    expect(archive(test.database.getState(), 'p1')[0].cancellation).toMatchObject({ reason: '' })
+    const blank = await test.cancel({ kind: 'PO', vendorCode: 'V1', lines: test.lines('p2'), reason: '' })
+    expect(blank.statusCode, blank.body).toBe(200)
+    expect(archive(test.database.getState(), 'p2')[0].cancellation).toMatchObject({ reason: '' })
+    const notices = test.database.getNotifications().filter((notice) => notice.type === 'order-cancelled' && notice.role === 'ppc')
+    expect(notices).toHaveLength(2)
+    for (const notice of notices) expect(notice.body).not.toContain('Reason')
   })
 
   it('supersedes unsent combined emails containing the cancelled parts and resolves their reminders', async () => {

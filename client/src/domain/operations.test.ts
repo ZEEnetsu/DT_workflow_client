@@ -15,7 +15,7 @@ describe('in-house operation plan', () => {
     planned = setOperationType(planned, 2, 'Welding')
     expect(planned.ppc.operations?.map((step) => step.type)).toEqual(['VMC', 'VMC', 'Welding'])
     const shifted = setOperationType(planned, 0, '')
-    expect(shifted.ppc.operations).toEqual([{ type: 'VMC', hoursPerPiece: '0.5' }, { type: 'Welding', hoursPerPiece: '' }])
+    expect(shifted.ppc.operations).toEqual([{ type: 'VMC', hoursPerPiece: '0:30' }, { type: 'Welding', hoursPerPiece: '' }])
     expect(operationIssues(shifted)).toEqual([])
     expect(setOperationType(shifted, 0, 'Lathe').ppc.operations?.[0]).toEqual({ type: 'Lathe', hoursPerPiece: '' })
     const cleared = setOperationType(setOperationType(shifted, 1, ''), 0, '')
@@ -31,10 +31,10 @@ describe('in-house operation plan', () => {
   })
 
   it('validates gaps, machine choices and hours beside their cells', () => {
-    expect(operationIssues(setOperationType(part, 2, 'CNC'))[0].field).toBe('Operation 1 machine')
+    expect(operationIssues(setOperationType(part, 2, 'CNC'))[0].field).toBe('Operation 1 operation')
     const bad = setOperationHours(setOperationType(part, 0, 'VMC'), 0, '1.234')
-    expect(operationIssues(bad)).toEqual([{ field: 'Operation 1 hr/part', message: expect.stringContaining('positive hours') }])
-    expect(validatePart(seed, bad)).toEqual(expect.arrayContaining([{ field: 'Operation 1 hr/part', message: expect.stringContaining('positive hours') }]))
+    expect(operationIssues(bad)).toEqual([{ field: 'Operation 1 hr/part', message: expect.stringContaining('positive hours:minutes') }])
+    expect(validatePart(seed, bad)).toEqual(expect.arrayContaining([{ field: 'Operation 1 hr/part', message: expect.stringContaining('positive hours:minutes') }]))
     expect(operationIssues(setOperationHours(setOperationType(part, 0, 'VMC'), 0, '-1'))).toHaveLength(1)
   })
 
@@ -42,7 +42,7 @@ describe('in-house operation plan', () => {
     const first = setOperationHours(setOperationType(part, 0, 'VMC'), 0, '1.25')
     expect(changesBetween(part, first).filter(requiresReason)).toEqual([])
     const changed = setOperationType(first, 0, 'CNC')
-    expect(changesBetween(first, changed).map((item) => item.field)).toEqual(['Operation 1 machine', 'Operation 1 hr/part'])
+    expect(changesBetween(first, changed).map((item) => item.field)).toEqual(['Operation 1 operation', 'Operation 1 hr/part'])
     expect(changesBetween(first, changed).filter(requiresReason)).toEqual([])
   })
 })

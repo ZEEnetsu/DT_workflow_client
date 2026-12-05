@@ -10,6 +10,7 @@ import { getStdMajorOverview, type StdMajorOverview, type StdOverviewLine } from
 import { StdDelayBadge } from './StdDelayBadge'
 import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
 import { StdIdentityCells, StdIdentityHead } from './StdPurchase'
+import { CategorySort, sortByCategory, type CategoryOrder } from './StdCategory'
 
 const routeOf = (line: StdOverviewLine) => !line.assigneeId ? 'Unrouted' : line.purchaseRoute === 'minor' ? 'Purchase Minor' : 'Purchase Major'
 const statusOf = (line: StdOverviewLine) => line.purchaseRoute === 'minor' && line.assigneeId && !stdComplete(line) ? 'Awaiting Minor receipt' : line.chosenVendorCode && !line.readyForPo && !line.poSentAt ? 'Delivery date needed' : stdStatus(line)
@@ -34,6 +35,7 @@ export function StdMajorMain({ code }: { code: string }) {
   const [data, setData] = useState<StdMajorOverview | null>(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [categoryOrder, setCategoryOrder] = useState<CategoryOrder>('original')
   useEffect(() => {
     let current = true
     setData(null); setError(''); setSearch('')
@@ -45,19 +47,21 @@ export function StdMajorMain({ code }: { code: string }) {
     { key: 'route', label: 'Route', values: routeOf, order: ['Unrouted', 'Purchase Major', 'Purchase Minor'] },
     { key: 'status', label: 'Current status', values: statusOf },
     { key: 'assembly', label: 'Assembly', values: (line) => line.part.assemblyName },
+    { key: 'category', label: 'Category', values: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] },
     { key: 'vendor', label: 'Vendor', values: (line) => line.vendorName },
     { key: 'person', label: 'Purchase Person', values: (line) => line.assigneeName },
   ], [])
   const query = search.trim().toLowerCase()
   const searched = lines.filter((line) => `${line.part.partNo} ${line.part.shortForm ?? ''} ${line.part.description} ${line.part.modelNo} ${line.part.make} ${line.part.assemblyName} ${line.assigneeName ?? ''} ${line.vendorName ?? ''}`.toLowerCase().includes(query))
   const filters = useListFilters(fields, searched)
-  const visible = filters.apply(searched)
-  const paging = usePagination(visible, `${code}|${search}|${JSON.stringify(filters.selected)}`)
+  const visible = sortByCategory(filters.apply(searched), categoryOrder)
+  const paging = usePagination(visible, `${code}|${search}|${categoryOrder}|${JSON.stringify(filters.selected)}`)
 
   if (error) return <p role="alert" className={`${tw('mail-banner')} p-4 text-sm text-danger-ink`}>{error}</p>
   if (!data) return <p role="status" className="text-sm text-muted">Loading STD main sheet…</p>
   return <section className={tw('surface table-surface')} aria-label="Purchase Major main sheet">
     <ListHeader title="STD main sheet" count={lines.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, vendor or Purchase Person" />} filters={filters}
+      actions={<CategorySort value={categoryOrder} onChange={setCategoryOrder} />}
       download={{ name: `STD Purchase main ${code}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
       meta={<span><b>{visible.length}</b> of {lines.length} parts · {data.order.status} · Minor rows are view only</span>} />
     <ScrollableTable><table className={`${tw('data-table')} min-w-[2780px] [&_td]:!px-2.5 [&_th]:!px-2.5`}>

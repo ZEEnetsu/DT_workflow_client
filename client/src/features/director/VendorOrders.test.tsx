@@ -84,7 +84,7 @@ describe('Director vendor orders', () => {
     expect(host.querySelector('[data-request="true"]')).toBeNull()
   })
 
-  it('cancels picked lines of a PO with a required reason, an optional note and a sandboxed email preview', async () => {
+  it('cancels picked lines of a PO with an optional reason, an optional note and a sandboxed email preview', async () => {
     const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith('/vendor-orders/preview')) return response({ subject: 'Order cancelled · PO-26-00007 · stop all work', html: '<p>Stop all work</p>', text: 'Stop all work' })
       if (url.endsWith('/vendor-orders/cancel')) return response({ ...view, orders: [], email: { dispatchId: 'd-2', status: 'sent', to: 'apex@supplier.test' } })
@@ -99,7 +99,9 @@ describe('Director vendor orders', () => {
     expect(boxes.map((box) => [box.checked, box.disabled])).toEqual([[true, false], [true, false], [false, true]])
     await click(boxes[1])
     const confirm = button('Cancel order & email vendor', dialog)!
-    expect(confirm.disabled).toBe(true)
+    // The reason is optional, so a ticked line is enough.
+    expect(confirm.disabled).toBe(false)
+    expect(dialog.textContent).toContain('Reason (optional, kept internal)')
     const [reason, note] = [...dialog.querySelectorAll('textarea')]
     await type(reason, 'Client changed the design')
     await type(note, 'Please hold the material')
@@ -147,6 +149,30 @@ describe('Director vendor orders', () => {
     await click(button('Cancel order & email vendor', dialog))
     const [, cancelInit] = fetcher.mock.calls.find(([url]) => String(url).endsWith('/cancel'))!
     expect(JSON.parse(String(cancelInit!.body))).toMatchObject({ reason: 'Client changed the design', note: 'Please hold the material' })
+  })
+
+  it('approves PPC’s request from the line: Dismiss first, Approve cancellation last, and no reason is needed', async () => {
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/vendor-orders/preview')) return response({ subject: 'Order cancelled', html: '<p>Stop</p>', text: 'Stop' })
+      if (url.endsWith('/vendor-orders/cancel')) return response({ ...view, orders: [], email: { dispatchId: 'd-4', status: 'sent' } })
+      if (!init?.method || init.method === 'GET') return response(view)
+      return response({ error: 'unexpected' }, 404)
+    })
+    await render(fetcher, '/director/projects/5069?line=p1')
+    const request = button('Dismiss', host.querySelector('#vo-target')!)!.parentElement!
+    expect([...request.querySelectorAll('button')].map((item) => item.textContent?.trim())).toEqual(['Dismiss', 'Approve cancellation'])
+    await click(button('Approve cancellation', request))
+    const dialog = document.querySelector('dialog[open]')!
+    expect([...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((box) => box.checked)).toEqual([true, false, false])
+    await click(button('Cancel order & email vendor', dialog))
+    const [, cancelInit] = fetcher.mock.calls.find(([url]) => String(url).endsWith('/cancel'))!
+    expect(JSON.parse(String(cancelInit!.body))).toEqual({ kind: 'PO', vendorCode: 'V1', lines: [{ partId: 'p1', revision: 3 }] })
+  })
+
+  it('shows "No reason given" for a cancellation made without one', async () => {
+    const fetcher = vi.fn(async () => response({ ...view, cancelled: [{ ...view.cancelled[0], reason: '' }] }))
+    await render(fetcher)
+    expect(host.querySelector('details')!.textContent).toContain('No reason given')
   })
 
   it('cancels a chosen vendor without a note, a preview or an email', async () => {

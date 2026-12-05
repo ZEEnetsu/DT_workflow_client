@@ -4,12 +4,36 @@ import type { Part, OperationStep } from './types'
 export const OPERATION_TYPES = ['VMC', 'Milling M/C', 'CNC', 'Lathe', 'Surface Grinder', 'Drilling M/C', 'Welding', 'Tapping'] as const
 export const MAX_OPERATIONS = 5
 
-export const operationField = (index: number, kind: 'type' | 'hours') => `Operation ${index + 1} ${kind === 'type' ? 'machine' : 'hr/part'}`
+export const operationField = (index: number, kind: 'type' | 'hours') => `Operation ${index + 1} ${kind === 'type' ? 'operation' : 'hr/part'}`
+
+/** New estimates use H:MM; saved decimal-hour estimates retain their original meaning. */
+export function durationHours(value: string): number | undefined {
+  const clock = /^(0|[1-9]\d*):([0-5]\d)$/.exec(value)
+  if (clock) return Number(clock[1]) + Number(clock[2]) / 60
+  if (/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value)) return Number(value)
+  return undefined
+}
+
+export function formatDuration(value: number): string {
+  const minutes = Math.round(value * 60)
+  const hours = Math.floor(minutes / 60)
+  const remainder = minutes % 60
+  return `${hours} hr${remainder ? ` ${remainder} min` : ''}`
+}
+
+export function normalizeDuration(value: string): string {
+  const raw = value.trim()
+  const hours = durationHours(raw)
+  if (hours === undefined || hours <= 0) return raw
+  const minutes = Math.round(hours * 60)
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
+}
 
 export function hoursIssue(value: string): string | undefined {
   if (!value) return undefined
-  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value) || !Number.isFinite(Number(value)) || Number(value) <= 0)
-    return 'Enter positive hours with up to 2 decimal places.'
+  const hours = durationHours(value)
+  if (hours === undefined || !Number.isFinite(hours) || hours <= 0)
+    return 'Enter positive hours:minutes, for example 1:30.'
   return undefined
 }
 
@@ -35,7 +59,8 @@ export function setOperationType(part: Part, index: number, type: string): Part 
     if (index < steps.length) steps.splice(index, 1)
   } else {
     while (steps.length < index) steps.push({ type: '', hoursPerPiece: '' })
-    if (steps[index]?.type !== type) steps[index] = { type: type as OperationStep['type'], hoursPerPiece: '' }
+    // Editing an operation keeps its id, so its place and machinist in the plan stay.
+    if (steps[index]?.type !== type) steps[index] = { ...(steps[index]?.id ? { id: steps[index].id } : {}), type: type as OperationStep['type'], hoursPerPiece: '' }
   }
   const { operations: previous, ...ppc } = part.ppc
   return { ...part, ppc: { ...ppc, ...(steps.length || previous !== undefined ? { operations: steps } : {}) } }
@@ -44,16 +69,14 @@ export function setOperationType(part: Part, index: number, type: string): Part 
 export function setOperationHours(part: Part, index: number, hoursPerPiece: string): Part {
   const steps = [...(part.ppc.operations ?? [])]
   if (!steps[index]?.type) return part
-  steps[index] = { ...steps[index], hoursPerPiece }
+  steps[index] = { ...steps[index], hoursPerPiece: normalizeDuration(hoursPerPiece) }
   return { ...part, ppc: { ...part.ppc, operations: steps } }
 }
 
 export function operationTotals(part: Pick<Part, 'quantity' | 'units' | 'ppc'>) {
   const pieces = part.quantity * (part.units ?? 1)
   const steps = part.ppc.operations ?? []
-  const knownHours = steps.reduce((sum, step) => sum + (step.hoursPerPiece && !hoursIssue(step.hoursPerPiece) ? Number(step.hoursPerPiece) * pieces : 0), 0)
+  const knownHours = steps.reduce((sum, step) => sum + (step.hoursPerPiece && !hoursIssue(step.hoursPerPiece) ? durationHours(step.hoursPerPiece)! * pieces : 0), 0)
   const missing = steps.filter((step) => step.type && (!step.hoursPerPiece || hoursIssue(step.hoursPerPiece))).length
   return { pieces, knownHours, missing, status: !steps.length ? 'Unplanned' as const : missing ? 'Needs estimate' as const : 'Estimated' as const }
 }
-
-export const formatHours = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 2 })

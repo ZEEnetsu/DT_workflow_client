@@ -50,7 +50,8 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
   const [error, setError] = useState('')
   const modal = useModal(onClose, busy)
   const partIds = useMemo(() => group.lines.filter((line) => picked.has(line.partId)).map((line) => line.partId), [group.lines, picked])
-  const reasonProblem = reasonIssue(reason)
+  // The reason is optional; one that is written must still read as a reason.
+  const reasonProblem = reason.trim() ? reasonIssue(reason) : undefined
   const noteProblem = emails ? noteIssue(note) : undefined
   useEffect(() => {
     // The preview shows the note as the vendor will read it, so it waits for a note the server accepts.
@@ -67,13 +68,13 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
   const toggle = (partId: string) => setPicked((current) => { const next = new Set(current); if (next.has(partId)) next.delete(partId); else next.add(partId); return next })
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (busy || !partIds.length || !reason.trim()) return
+    if (busy || !partIds.length) return
     setChecked({ reason: true, note: true })
     if (reasonProblem || noteProblem) return
     setBusy(true); setError('')
     try {
       const lines = group.lines.filter((line) => picked.has(line.partId)).map((line) => ({ partId: line.partId, revision: line.revision }))
-      onDone(await cancelVendorOrder(code, { kind: group.kind, vendorCode: group.vendorCode, lines, reason: reason.trim(), ...(emails && cleanText(note) ? { note: note.trim() } : {}) }))
+      onDone(await cancelVendorOrder(code, { kind: group.kind, vendorCode: group.vendorCode, lines, ...(reason.trim() ? { reason: reason.trim() } : {}), ...(emails && cleanText(note) ? { note: note.trim() } : {}) }))
     } catch (reason) { setError(failure(reason, 'Could not cancel.')); setBusy(false) }
   }
 
@@ -83,15 +84,15 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
       <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
     </div>
     <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      <fieldset className="m-0 grid gap-1.5 border-0 p-0" aria-label="Parts to cancel">
+      <fieldset className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 border-0 p-0" aria-label="Parts to cancel">
         {group.lines.map((line) => <label key={line.partId} className={tw('vo-check')}>
           <input type="checkbox" checked={picked.has(line.partId)} disabled={!line.action || busy} onChange={() => toggle(line.partId)} />
           <span><strong className="block truncate text-ink">{line.partNo} · {line.partName}</strong><small className="text-muted">{pcs(line.quantity)}</small></span>
           <StatusBadge tone={STAGE_TONE[line.stage]}>{line.stage}</StatusBadge>
         </label>)}
       </fieldset>
-      <label className={tw('q-field')}><span>Reason (kept internal)</span>
-        <textarea className={tw('q-textarea')} required maxLength={LIMITS.reason} value={reason} disabled={busy} aria-invalid={checked.reason && !!reasonProblem} aria-describedby={checked.reason && reasonProblem ? 'vo-reason-error' : undefined}
+      <label className={tw('q-field')}><span>Reason (optional, kept internal)</span>
+        <textarea className={tw('q-textarea')} maxLength={LIMITS.reason} value={reason} disabled={busy} aria-invalid={checked.reason && !!reasonProblem} aria-describedby={checked.reason && reasonProblem ? 'vo-reason-error' : undefined}
           onChange={(event) => setReason(event.target.value)} onBlur={() => { if (reason.trim()) setChecked((old) => ({ ...old, reason: true })) }} />
         {checked.reason && reasonProblem && <small id="vo-reason-error" className="text-[11.5px] font-semibold text-danger-ink">{reasonProblem}</small>}
       </label>
@@ -107,7 +108,7 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
       <PersistentMessage scope={`director-vendor-cancel-${code}-${group.vendorCode}-error`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
         <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Keep it</button>
-        <button type="submit" className={tw('button button-primary q-touch')} disabled={busy || !partIds.length || !reason.trim()}><BusyIcon busy={busy} icon={Ban} />{busy ? 'Cancelling…' : look.confirm}</button>
+        <button type="submit" className={tw('button button-primary q-touch')} disabled={busy || !partIds.length}><BusyIcon busy={busy} icon={Ban} />{busy ? 'Cancelling…' : look.confirm}</button>
       </div>
     </form>
   </dialog>
@@ -149,8 +150,9 @@ function LineRow({ line, target, onCancel, onDismiss, busy }: { line: VendorOrde
     {line.cancelRequest && <div className={tw('vo-request')}>
       <Hand size={15} aria-hidden="true" />
       <p>PPC asks to cancel: <b>“{line.cancelRequest.reason}”</b> · {line.cancelRequest.by}, {shortDate(line.cancelRequest.at)}</p>
-      {line.action && <button type="button" className={tw('button button-primary')} disabled={busy} onClick={onCancel}>Cancel</button>}
-      <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={onDismiss}>Dismiss</button>
+      {/* ml-auto keeps both buttons, Approve last, at the right edge when they wrap below the request on a phone. */}
+      <button type="button" className={`${tw('button button-ghost')} ml-auto`} disabled={busy} onClick={onDismiss}>Dismiss</button>
+      {line.action && <button type="button" className={tw('button button-primary')} disabled={busy} onClick={onCancel}>Approve cancellation</button>}
     </div>}
   </li>
 }
@@ -219,7 +221,7 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
             <summary><History size={15} aria-hidden="true" />Cancelled<span className={tw('count-chip')}>{data.cancelled.length}</span><ChevronDown size={15} aria-hidden="true" /></summary>
             {data.cancelled.map((entry) => <div key={entry.id} className={tw('vo-cancel-entry')}>
               <div className={tw('vo-cancel-top')}><StatusBadge tone="red">{KIND_LOOK[entry.kind].done}</StatusBadge><strong>{entry.poNumber ?? entry.vendorName}</strong><small>{entry.poNumber ? `${entry.vendorName} · ` : ''}{entry.by} · {shortDateTime(entry.at)}</small></div>
-              <p className="flex items-start gap-1.5"><CircleAlert size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />{entry.reason}</p>
+              <p className="flex items-start gap-1.5"><CircleAlert size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />{entry.reason || <span className="text-muted">No reason given</span>}</p>
               {entry.note && <p className={tw('vo-quote')}>“{entry.note}”</p>}
               <p className="text-muted">{entry.lines.map((line) => `${line.partNo} (${pcs(line.quantity)})`).join(', ')}</p>
               <EmailStatus entry={entry} onSettled={settled} />

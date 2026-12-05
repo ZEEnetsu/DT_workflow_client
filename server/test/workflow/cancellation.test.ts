@@ -70,12 +70,12 @@ describe('cancelling vendor work', () => {
     expect('rfqSentTo' in flowOf(after)).toBe(false)
   })
 
-  it('refuses received orders, the wrong kind or vendor, and a blank reason', () => {
+  it('refuses received orders and the wrong kind or vendor; a blank reason is kept as none', () => {
     expect(() => applyCancellation(part('p1', ordered({ deliveryStatus: 'Received', receivedDate: '2026-10-15' })), input('PO'), actor, at)).toThrow(/was received/)
     expect(() => applyCancellation(part('p1', ordered()), input('Winner'), actor, at)).toThrow(/no longer open/)
     expect(() => applyCancellation(part('p1', ordered()), input('RFQ', 'V2'), actor, at)).toThrow(/no longer open/)
     expect(() => applyCancellation(part('p1', rfq(['V1'], { winningVendorCode: 'V1' })), input('RFQ', 'V1'), actor, at)).toThrow(/no longer open/)
-    expect(() => applyCancellation(part('p1', rfq(['V1'])), input('RFQ', 'V1', { reason: '  ' }), actor, at)).toThrow(/reason/)
+    expect(applyCancellation(part('p1', rfq(['V1'])), input('RFQ', 'V1', { reason: '  ' }), actor, at).archived.cancellation?.reason).toBe('')
     expect(() => applyCancellation(part('p1', ordered(), { ppc: { route: 'In-house' } }), input('PO'), actor, at)).toThrow(/no vendor order/)
     expect([cancelKindOf(ordered(), 'V1'), cancelKindOf(ordered(), 'V2'), cancelKindOf(rfq(['V1']), 'V1'), cancelKindOf(rfq(['V1']), 'V9')]).toEqual(['PO', undefined, 'RFQ', undefined])
   })

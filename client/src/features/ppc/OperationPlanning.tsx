@@ -5,7 +5,7 @@ import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { orderLock, partPriority } from '../../domain/model'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
-import { formatHours, hoursIssue, MAX_OPERATIONS, OPERATION_TYPES, operationField, operationTotals, setOperationHours, setOperationType } from '../../domain/operations'
+import { durationHours, formatDuration, hoursIssue, MAX_OPERATIONS, OPERATION_TYPES, operationField, operationTotals, setOperationHours, setOperationType } from '../../domain/operations'
 import type { Part } from '../../domain/types'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -28,31 +28,31 @@ const filters: FilterField<Part>[] = [
   { key: 'priority', label: 'Priority', values: (part) => partPriority(part), order: ['Urgent', 'High', 'Normal'] },
   { key: 'operation', label: 'Operation', values: (part) => (part.ppc.operations ?? []).map((step) => step.type), order: OPERATION_TYPES },
 ]
-const isOperationField = (field: string) => /^Operation [1-5] (machine|hr\/part)$/.test(field)
+const isOperationField = (field: string) => /^Operation [1-5] (machine|operation|hr\/part)$/.test(field)
 
 /** Ten editable columns: the machine and the per-part estimate for each ordered operation. */
 export function operationColumns(): SheetColumn[] {
   return Array.from({ length: MAX_OPERATIONS }, (_, index): SheetColumn[] => [
     {
-      key: `operations.${index}.type`, field: operationField(index, 'type'), label: `Operation ${index + 1} machine`, kind: 'select',
+      key: `operations.${index}.type`, field: operationField(index, 'type'), label: `Operation ${index + 1} operation`, kind: 'select',
       lockReason: (part) => index && !part.ppc.operations?.[index - 1]?.type ? 'Choose the preceding operation first.' : null,
       options: () => ['', ...OPERATION_TYPES], optionLabel: (value) => value || 'Remove operation',
       get: (part) => part.ppc.operations?.[index]?.type ?? '',
       set: (part, value) => setOperationType(part, index, String(value)),
       display: (part) => part.ppc.operations?.[index]?.type
         ? <span className="inline-flex max-w-full items-center gap-2 rounded-lg bg-accent-soft px-2.5 py-1.5 font-bold text-accent"><span className="size-1.5 shrink-0 rounded-full bg-accent" />{part.ppc.operations[index].type}</span>
-        : <span className={tw('muted-cell')}>Choose machine</span>,
+        : <span className={tw('muted-cell')}>Choose operation</span>,
       className: 'operation-machine',
     },
     {
-      key: `operations.${index}.hours`, field: operationField(index, 'hours'), label: `Operation ${index + 1} hr/part`, kind: 'number',
+      key: `operations.${index}.hours`, field: operationField(index, 'hours'), label: `Operation ${index + 1} hr/part`, kind: 'text', editorPlaceholder: '1:30', editorInputMode: 'text',
       lockReason: (part) => part.ppc.operations?.[index]?.type ? null : 'Choose this operation first.',
       get: (part) => part.ppc.operations?.[index]?.hoursPerPiece ?? '',
       set: (part, value) => setOperationHours(part, index, String(value)),
       display: (part) => {
         const hours = part.ppc.operations?.[index]?.hoursPerPiece
-        return hours ? <span className="flex flex-col items-end gap-0.5 tabular-nums"><strong className="text-ink">{hours} hr</strong><small className="text-[10px] text-muted">{hoursIssue(hours) ? 'Check hours' : `Batch ${formatHours(Number(hours) * operationTotals(part).pieces)} hr`}</small></span>
-          : <span className={tw('muted-cell')}>Add hours</span>
+        return hours ? <span className="flex flex-col items-end gap-0.5 tabular-nums"><strong className="text-ink">{hoursIssue(hours) ? hours : formatDuration(durationHours(hours)!)}</strong><small className="text-[10px] text-muted">{hoursIssue(hours) ? 'Check time' : `Batch ${formatDuration(durationHours(hours)! * operationTotals(part).pieces)}`}</small></span>
+          : <span className={tw('muted-cell')}>Add time</span>
       },
       className: 'operation-hours',
     },
@@ -116,11 +116,11 @@ export function OperationPlanningPage() {
   }, [focusId, paging.page])
 
   return <>
-    <PageHeading eyebrow={`PPC / PLAN / ${orderLabel(machineCode)}`} title="Operation planning" description="Build the in-house route step by step. Enter tentative hours per part; batch hours follow the order quantity automatically." aside={<Link to="/ppc/machining" className={tw('button button-secondary')}><ArrowUpRight size={15} /> inhouse - receiving</Link>} />
+    <PageHeading eyebrow={`PPC / PLAN / ${orderLabel(machineCode)}`} title="Operation planning" description="Build the in-house route step by step. Enter time per part as hours:minutes (for example 1:30); batch time follows the order quantity automatically." aside={<Link to="/ppc/machining" className={tw('button button-secondary')}><ArrowUpRight size={15} /> inhouse - receiving</Link>} />
     <section className="relative mb-5 overflow-hidden rounded-[22px] border border-line bg-surface px-5 py-5 shadow-[var(--shadow-panel)] max-[640px]:px-4" aria-label="Planning guide">
       <div className="pointer-events-none absolute -right-14 -top-24 size-64 rounded-full bg-accent-soft opacity-70 blur-3xl" aria-hidden="true" />
       <div className="relative flex flex-wrap items-center justify-between gap-5">
-        <div className="max-w-[590px]"><span className="text-[10px] font-extrabold uppercase tracking-[.18em] text-accent">In-house route · 01—05</span><h2 className="mt-1.5 text-[19px] font-bold tracking-tight text-ink">One clear sequence for every part</h2><p className="mt-1.5 text-xs leading-5 text-muted">Choose operations in working order. Repeat a machine where needed. Blank hours stay visible as estimates to complete.</p></div>
+        <div className="max-w-[590px]"><span className="text-[10px] font-extrabold uppercase tracking-[.18em] text-accent">In-house route · 01—05</span><h2 className="mt-1.5 text-[19px] font-bold tracking-tight text-ink">One clear sequence for every part</h2><p className="mt-1.5 text-xs leading-5 text-muted">Choose operations in working order. Repeat an operation where needed. Enter time in one cell as hours:minutes.</p></div>
         <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <span key={index} className="grid size-8 place-items-center rounded-full border border-accent/20 bg-accent-soft text-[11px] font-extrabold text-accent">{String(index + 1).padStart(2, '0')}</span>)}</div>
       </div>
     </section>
@@ -128,7 +128,7 @@ export function OperationPlanningPage() {
       <StatCard icon={<Layers3 size={19} />} label="Unplanned" value={totals.unplanned} detail="No operation selected" tone="amber" />
       <StatCard icon={<Clock3 size={19} />} label="Needs estimate" value={totals.needs} detail="Sequence set, hours pending" tone="purple" />
       <StatCard icon={<CircleCheck size={19} />} label="Estimated" value={totals.estimated} detail="All selected steps timed" tone="green" />
-      <StatCard icon={<ChartNoAxesCombined size={19} />} label="Known batch hours" value={formatHours(totals.known)} detail="Subtotal of entered estimates" tone="blue" />
+      <StatCard icon={<ChartNoAxesCombined size={19} />} label="Known batch time" value={formatDuration(totals.known)} detail="Subtotal of entered estimates" tone="blue" />
     </div>
     <section className={tw('surface table-surface')} data-sheet-scope>
       <ListHeader title="Operation route sheet" count={all.length}
@@ -146,7 +146,7 @@ export function OperationPlanningPage() {
             <th rowSpan={2}>Priority</th><th rowSpan={2} className={tw('number-col')}>Batch qty</th>
             {Array.from({ length: 5 }, (_, index) => <th key={index} colSpan={2} className="!border-b-0 !bg-accent-soft/50 text-center"><span className="mr-2 inline-grid size-5 place-items-center rounded-full bg-accent text-[10px] text-white">{index + 1}</span>Operation {index + 1}</th>)}
             <th rowSpan={2} className={tw('number-col')}>Part total</th><th rowSpan={2}>Plan status</th><th rowSpan={2} className={tw('action-col')}>Open</th>
-          </tr><tr>{columns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.kind === 'select' ? 'Machine' : 'Hr / part'} className={column.kind === 'number' ? 'number-col' : ''} />)}</tr></thead>
+          </tr><tr>{columns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} label={column.kind === 'select' ? 'Operation' : 'Hr / part'} className={column.key.endsWith('.hours') ? 'number-col' : ''} />)}</tr></thead>
           <tbody>{groups.flatMap((group) => [
             <tr className={tw('assembly-group-row')} key={`assembly-${group.key}`}><td colSpan={17}><span className={tw('group-row-label')}><span className={tw('assembly-group-code')}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>,
             ...group.parts.map((shown) => {
@@ -158,7 +158,7 @@ export function OperationPlanningPage() {
                 <td className={tw('mfg-pin-name-compact operation-mobile-name sticky-body')} title={part.partName}><strong className={tw('part-name')}>{part.partName}</strong><small className="block truncate text-[10px] text-muted">{part.material}</small></td>
                 <td><PriorityBadge priority={partPriority(part)} /></td><td className={tw('number-col quantity-cell')}>{total.pieces}</td>
                 {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column} />)}
-                <td className={tw('number-col')}><strong className="tabular-nums text-ink">{formatHours(total.knownHours)} hr</strong>{total.missing > 0 && <small className="block text-[10px] font-semibold text-amber-ink">Known hours · {total.missing} pending</small>}</td>
+                <td className={tw('number-col')}><strong className="tabular-nums text-ink">{formatDuration(total.knownHours)}</strong>{total.missing > 0 && <small className="block text-[10px] font-semibold text-amber-ink">Known time · {total.missing} pending</small>}</td>
                 <td><StatusBadge tone={total.status === 'Estimated' ? 'green' : total.status === 'Needs estimate' ? 'amber' : 'neutral'}>{total.status}</StatusBadge></td>
                 <td className={tw('action-col')}><PartOpenButton part={part} /></td>
               </tr>
@@ -169,6 +169,6 @@ export function OperationPlanningPage() {
       </ScrollableTable>
       <Pagination {...paging} />
     </section>
-    {history && <SheetHistoryPanel sheet="PPC" fields={isOperationField} onJump={(id, field) => { setSearch(''); selectedFilters.clear(); setTab('all'); setJump({ id, field }) }} onClose={() => setHistory(false)} />}
+    {history && <SheetHistoryPanel sheet="PPC" fields={isOperationField} onJump={(id, field) => { setSearch(''); selectedFilters.clear(); setTab('all'); setJump({ id, field: field.replace(/ machine$/, ' operation') }) }} onClose={() => setHistory(false)} />}
   </>
 }

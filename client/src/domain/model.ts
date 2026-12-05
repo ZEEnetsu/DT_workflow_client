@@ -99,7 +99,7 @@ const systemDefaults: Record<string, string> = {
  * First-time entries, operation-plan edits, system defaults and normal forward status steps are free.
  */
 export function requiresReason({ field, before, after, beforeEmpty, planned }: Change): boolean {
-  if (/^Operation [1-5] (machine|hr\/part)$/.test(field)) return false
+  if (/^Operation [1-5] (machine|operation|hr\/part)$/.test(field)) return false
   if (planned) return false
   if (['PDF drawing', 'STEP file', 'DXF file', 'Part preview'].includes(field)) return !(beforeEmpty ?? before === '—')
   if (beforeEmpty ?? before === '—') return false

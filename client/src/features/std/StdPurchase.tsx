@@ -13,6 +13,7 @@ import { StdReceiving } from './StdReceiving'
 import { StdMajorMain } from './StdMajorMain'
 import { StdTruncatedText } from './StdTruncatedText'
 import { StdMailReview } from './StdMailReview'
+import { StdExternalVendorDialog } from './StdExternalVendorDialog'
 
 export type PurchasePage = 'main' | 'quotations' | 'orders' | 'receiving'
 export type PurchaseAction = <T>(action: () => Promise<T>, success: string) => Promise<T>
@@ -30,6 +31,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [review, setReview] = useState<{ kind: 'RFQ' | 'ORDER'; ids: string[] } | null>(null)
+  const [externalVendorOpen, setExternalVendorOpen] = useState(false)
   const refresh = async (current = code) => { if (current) setData(await getStdOrder(current)) }
   useEffect(() => {
     setData(null); setError(''); setNotice(''); setReview(null)
@@ -54,7 +56,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
 
   return <>
     <PageHeading eyebrow="PURCHASE / STD" title={titles[page]} />
-    <nav className="mb-4 flex flex-wrap gap-2" aria-label="STD Purchase sheets">{pages.map(({ key, icon: Icon }) => <Link key={key} to={`/purchase/${key}`} aria-current={page === key ? 'page' : undefined} className={tw(`button ${page === key ? 'button-primary' : 'button-secondary'}`)}><Icon size={16} />{titles[key]}</Link>)}<Link to="/purchase/vendors" className={tw('button button-secondary')}><Building2 size={16} />Vendor directory</Link></nav>
+    <nav className="mb-4 flex flex-wrap gap-2" aria-label="STD Purchase sheets">{pages.map(({ key, icon: Icon }) => <Link key={key} to={`/purchase/${key}`} aria-current={page === key ? 'page' : undefined} className={tw(`button ${page === key ? 'button-primary' : 'button-secondary'}`)}><Icon size={16} />{titles[key]}</Link>)}<Link to="/purchase/vendors" className={tw('button button-secondary')}><Building2 size={16} />Vendor directory</Link>{data && <button type="button" className={tw('button button-secondary')} onClick={() => setExternalVendorOpen(true)}><Building2 size={16} />External vendor</button>}</nav>
     {sender.state === 'ready' && <p className="mb-3 break-words text-sm text-muted">Purchase sender: <strong className="text-ink">{sender.account ?? sender.fromAddress ?? 'Purchase preview mailbox'}</strong> · {sender.mode}</p>}
     {mailNotice(sender) && <p role="status" className={`${tw('mail-banner')} mb-4 text-sm`}>{mailNotice(sender)?.text}</p>}
     <PersistentMessage scope={`std-purchase-${code}-error`} text={error} onDismiss={() => setError('')} className={`${tw('mail-banner')} mb-4 text-danger-ink`} />
@@ -65,6 +67,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
       <StdDispatchReview data={data} busy={busy} act={act} mail={mail} />
       {page === 'quotations' ? <StdQuotation data={data} busy={busy} act={act} mail={mail} /> : page === 'orders' ? <StdOrders data={data} busy={busy} act={act} mail={mail} /> : <StdReceiving data={data} busy={busy} act={act} mail={mail} />}
       {review && <StdMailReview kind={review.kind} lines={review.ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line)} data={data} mailStatus={sender} onClose={() => setReview(null)} onConfirm={(terms) => send(review.kind, review.ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line), terms)} />}
+      {externalVendorOpen && <StdExternalVendorDialog data={data} act={act} onClose={() => setExternalVendorOpen(false)} />}
     </>}
   </>
 }
@@ -79,9 +82,9 @@ function StdDispatchReview({ data, busy, act, mail }: PurchaseProps) {
   })}</div><p className="mt-2 text-xs text-muted">Check the mailbox named on each uncertain email before choosing Sent or Not sent.</p></section>
 }
 
-export function StdIdentityHead({ first }: { first?: ReactNode }) {
-  return <><th className={tw('std-pin-part')}>{first ?? 'Part no.'}</th><th className={tw('std-pin-model sticky-head')}>Model no.</th><th className={tw('std-pin-description sticky-head')}>Description</th></>
+export function StdIdentityHead({ first, scrollDescription = false }: { first?: ReactNode; scrollDescription?: boolean }) {
+  return <><th className={tw('std-pin-part')}>{first ?? 'Part no.'}</th><th className={tw('std-pin-model sticky-head')}>Model no.</th><th className={scrollDescription ? '' : tw('std-pin-description sticky-head')}>Description</th></>
 }
-export function StdIdentityCells({ line, first }: { line: Pick<StdLine, 'part'>; first?: ReactNode }) {
-  return <><td className={tw('std-pin-part')}><span className="inline-flex items-center gap-2">{first}<b className={tw('part-code')}>{line.part.partNo}</b></span></td><td className={tw('std-pin-model sticky-body')}><StdTruncatedText text={line.part.modelNo} kind="model" /><span data-export="skip" className="hidden max-[900px]:block"><StdTruncatedText text={line.part.description} kind="description" /></span></td><td className={tw('std-pin-description sticky-body')}><StdTruncatedText text={line.part.description} kind="description" /></td></>
+export function StdIdentityCells({ line, first, scrollDescription = false }: { line: Pick<StdLine, 'part'>; first?: ReactNode; scrollDescription?: boolean }) {
+  return <><td className={tw('std-pin-part')}><span className="inline-flex items-center gap-2">{first}<b className={tw('part-code')}>{line.part.partNo}</b></span></td><td className={tw('std-pin-model sticky-body')}><StdTruncatedText text={line.part.modelNo} kind="model" />{!scrollDescription && <span data-export="skip" className="hidden max-[900px]:block"><StdTruncatedText text={line.part.description} kind="description" /></span>}</td><td className={scrollDescription ? '' : tw('std-pin-description sticky-body')}><StdTruncatedText text={line.part.description} kind="description" /></td></>
 }

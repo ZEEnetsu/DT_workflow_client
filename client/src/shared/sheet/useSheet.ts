@@ -14,6 +14,8 @@ export interface SheetColumn {
   field: string | ((part: Part) => string)
   label: string
   kind: CellKind
+  editorPlaceholder?: string
+  editorInputMode?: 'text' | 'decimal' | 'numeric'
   get: (part: Part) => string
   set: (part: Part, value: CellValue) => Part
   options?: (part: Part) => string[]
