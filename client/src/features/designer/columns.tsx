@@ -17,9 +17,13 @@ const text = (key: TextKey, field: string, label: string, extra: Partial<SheetCo
   ...extra,
 })
 
-/** Model files cannot change while any open order still has a vendor commitment. */
+/** A vendor commitment locks model files except for a scripted grant to fill missing CAD slots. */
 const SENT_FILE = 'A vendor has an active RFQ or PO. Ask the Director to cancel it before changing files.'
-const sentLock = (_type: Attachment['type']) => (part: Part) => part.sentToVendor ? SENT_FILE : null
+const sentLock = (type: Attachment['type']) => (_part: Part, saved: Part) => {
+  if (!saved.sentToVendor) return null
+  if ((type === 'STEP' || type === 'DXF') && !saved[type === 'STEP' ? 'step' : 'dxf'] && saved.lateCadUpload?.includes(type)) return null
+  return SENT_FILE
+}
 
 /** A pending File uploads on Save all; a pending '' deletes the saved file. */
 const file = (key: 'drawing' | 'step' | 'dxf' | 'preview', field: string, label: string, type: Attachment['type'], applies = mfgOnly): SheetColumn => ({
@@ -32,7 +36,7 @@ const file = (key: 'drawing' | 'step' | 'dxf' | 'preview', field: string, label:
     return rest
   },
   attach: (part, attachment) => ({ ...part, [key]: attachment }),
-  ...(type === 'IMAGE' ? {} : { removeBlocked: sentLock(type), lockReason: sentLock(type) }),
+  ...(type === 'IMAGE' ? {} : { removeBlocked: (part: Part) => part.sentToVendor ? SENT_FILE : null, lockReason: sentLock(type) }),
 })
 
 const partNo = text('partNo', 'Part number', 'Part no.', { display: (part) => <span className={tw('part-code')}>{part.partNo}</span> })

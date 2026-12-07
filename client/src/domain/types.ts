@@ -253,8 +253,10 @@ export interface Part {
   designId?: string
   /** Server-owned: how many machines the part's order builds; `quantity` is per machine. */
   units?: number
-  /** Designer view, server-owned: an RFQ or purchase order already went out, so its files can be replaced but not deleted. */
+  /** Designer view, server-owned: an RFQ or purchase order went out, so drawing and CAD changes are locked. */
   sentToVendor?: 'RFQ' | 'PO'
+  /** Designer view: missing CAD files temporarily unlocked by the production script. */
+  lateCadUpload?: ('STEP' | 'DXF')[]
 }
 
 /** A model the Designer works on: its one parts list reaches every open order (GET /api/workspace). */

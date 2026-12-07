@@ -10,6 +10,7 @@ import { handoffs } from '../../notifications/domain/handoffs.js'
 import type { Notice } from '../../notifications/domain/notice.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { DESIGN_FILE_FIELDS, DESIGN_TEXT_FIELDS, designPartsOf, mergeDesign, openOrdersOf, sameDesign } from './models.js'
+import { activeCadTypes } from './late-cad-upload.js'
 import { onBoard } from './order-status.js'
 import { assemblyCodeOf, checkAssemblyMove, settleQuantityChange, startedSerials } from './quality.js'
 import { partCorrections } from './reason-policy.js'
@@ -85,7 +86,7 @@ const ordered = (part: PartRecord) => {
 
 /**
  * How far a model part's copies on open orders went with vendors: 'PO' once a purchase order went out, 'RFQ' once
- * only quotation requests did. All drawing files stay locked until the Director cancels every active commitment.
+ * only quotation requests did. Drawing files stay locked except for a short grant to fill missing CAD slots.
  */
 export function sentToVendor(state: WorkflowState, design: Pick<DesignPart, 'id' | 'modelCode'>): 'RFQ' | 'PO' | undefined {
   const open = new Set(openOrdersOf(state, design.modelCode).map((order) => order.code))
@@ -194,7 +195,9 @@ export const copyModelParts = (state: WorkflowState, from: string, to: string): 
 /** A model part as the Designer's sheet shows it, marked once it went out to a vendor. */
 export function designerView(state: WorkflowState, design: DesignPart): PartRecord & { sentToVendor?: 'RFQ' | 'PO' } {
   const sent = sentToVendor(state, design)
-  return sent ? { ...asPart(design), sentToVendor: sent } : asPart(design)
+  if (!sent) return asPart(design)
+  const lateCadUpload = activeCadTypes(state, design)
+  return { ...asPart(design), sentToVendor: sent, ...(lateCadUpload.length ? { lateCadUpload } : {}) }
 }
 
 /** Model parts of models with a published order, as the Designer's sheet shows them. */

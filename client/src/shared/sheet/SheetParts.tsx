@@ -6,7 +6,7 @@ import { acceptsFile } from '../../lib/storage'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
 import { DropdownMenu } from '../components/Dropdown'
-import { cellKey, type SheetColumn, type SheetController } from './useSheet'
+import { canEdit, cellKey, type SheetColumn, type SheetController } from './useSheet'
 
 /**
  * One sheet cell. Click, Shift/Ctrl+click and drag select; double-click, Enter or typing edits,
@@ -28,8 +28,8 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   const key = cellKey(part.id, column.key)
   const candidate = sheet.candidateOf(part)
   const applies = column.applies?.(candidate) ?? true
-  const lock = applies ? column.lockReason?.(candidate, part) ?? null : null
   const fileColumns = column.fileColumns ?? [column]
+  const lock = applies ? fileColumns.every((item) => !canEdit(item, candidate, part)) ? column.lockReason?.(candidate, part) ?? null : null : null
   const pendingColumns = fileColumns.filter((item) => sheet.isPending(part.id, item.key))
   const pending = pendingColumns.length > 0
   const issue = sheet.issueAt(key)
@@ -92,6 +92,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
       if (!file) return
       const target = column.fileColumns ? fileColumns.find((item) => item.fileType && acceptsFile(item.fileType, file)) : column
       if (!target?.fileType) { notify('error', `${part.partNo} · ${column.label}: Choose a .step, .stp or .dxf file.`); return }
+      if (!canEdit(target, sheet.candidateOf(part), part)) { notify('error', `${part.partNo} · ${target.label}: This file is locked.`); return }
       // A dropped file passes the same name, size and content checks as an uploaded one.
       const issue = await uploadFileIssue(target.fileType, file)
       if (issue) notify('error', `${part.partNo} · ${target.label}: ${issue}`)

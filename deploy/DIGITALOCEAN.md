@@ -232,6 +232,25 @@ Send one explicitly authorized test message before clearing the redirect and rep
 
 For updates: back up first, upload current source without private configuration, build sequentially, migrate, recreate the changed services, and repeat smoke checks. `start-workflow.sh` also supports this sequence once HTTPS is configured. Keep a prior verified image for rollback; database migrations may require forward repair.
 
+### Temporarily unlock missing CAD files
+
+After deploying both the API and web changes, preview an exact MFG model part, then grant one hour to upload only its missing STEP and DXF files:
+
+```bash
+cd /opt/denso-workflow
+bash deploy/scripts/unlock-cad-upload.sh 5069 5069-001-001
+bash deploy/scripts/unlock-cad-upload.sh 5069 5069-001-001 --apply
+```
+
+Check the displayed database target, part name, vendor lock, and missing file types before running `--apply`. Refresh the Designer page, select the files, review **Save all**, and save within one hour. Each successful file upload consumes its own grant. Existing files, PDF drawings, vendor commitments, completed orders, and sent emails are not changed by the grant.
+
+From Windows CMD, use your configured SSH account and server address to run the same commands remotely:
+
+```cmd
+ssh USER@SERVER "cd /opt/denso-workflow && bash deploy/scripts/unlock-cad-upload.sh 5069 5069-001-001"
+ssh USER@SERVER "cd /opt/denso-workflow && bash deploy/scripts/unlock-cad-upload.sh 5069 5069-001-001 --apply"
+```
+
 ```bash
 docker compose --profile standalone ps
 docker stats --no-stream

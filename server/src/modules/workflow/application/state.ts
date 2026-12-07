@@ -164,6 +164,8 @@ export interface WorkflowState {
   /** Filled by normalizeState for workspaces saved before models existed. */
   models?: ModelRecord[]
   designParts?: DesignPart[]
+  /** Short-lived, one-use grants for missing model STEP and DXF files, keyed by design part id. */
+  cadUploadGrants?: Record<string, import('./late-cad-upload.js').CadUploadGrant>
   stdCatalog?: StdCatalogPart[]
   stdExternalVendors?: StdExternalVendor[]
   stdLines?: StdOrderLine[]

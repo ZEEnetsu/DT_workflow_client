@@ -26,6 +26,7 @@ import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
 import { addPart, assembliesOf } from '../application/add-part.js'
 import { applyDesignChanges, asPart, changeReason, designChangeNotices, designerParts, designRevision, saveDesignParts, sentToVendor, type DesignWrite } from '../application/design.js'
+import { activeCadTypes, consumeCadUpload } from '../application/late-cad-upload.js'
 import { DESIGN_TEXT_FIELDS, designFrom, designPartsOf, modelOf, openOrdersOf, ordersOf } from '../application/models.js'
 import { ppcPartView } from '../application/quality-views.js'
 import { batchesOf } from '../application/batches.js'
@@ -74,8 +75,8 @@ const withLedger = ppcPartView
 
 export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPages }> = async (app, { pool, pdfPages }) => {
   app.get('/workspace', { preHandler: requirePermission('parts:read') }, async (request) => {
-    const { state: { models: storedModels, designParts: _designParts, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches, legacyStdParts: _legacyStdParts, legacyStdDesignParts: _legacyStdDesignParts, ...stored } } = await readState(pool)
-    const full = { ...stored, models: storedModels, designParts: _designParts, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches }
+    const { state: { models: storedModels, designParts: _designParts, cadUploadGrants: _cadUploadGrants, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches, legacyStdParts: _legacyStdParts, legacyStdDesignParts: _legacyStdDesignParts, ...stored } } = await readState(pool)
+    const full = { ...stored, models: storedModels, designParts: _designParts, cadUploadGrants: _cadUploadGrants, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches }
     // Published orders as batches, newest first. Other teams tell them apart by serials and the client's company
     // (or Internal); no other client details leave the Director.
     const machines = batchesOf(full, isPublished)
@@ -93,7 +94,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       })
       const design = { models, designParts: designerParts(full, new Set(models.map((model) => model.code))) }
       if (auth.permissions.includes('parts.planning:write')) return { ...state, ...design, parts: state.parts.map(withLedger) }
-      return { ...state, ...design, parts: [], vendors: [], machinists: [], operationQueues: {}, emails: [], audit: state.audit.filter((event) => !event.std && (event.role === 'Designer' || (event.role === 'Director' && !!event.partId))) }
+      return { ...state, ...design, parts: [], vendors: [], machinists: [], operationQueues: {}, emails: [], audit: state.audit.filter((event) => !event.std && (event.role === 'Designer' || ((event.role === 'Director' || event.role === 'Admin') && !!event.partId))) }
     }
     const parts = state.parts.filter((part) => part.kind === 'MFG' && part.drawing).map(withLedger)
     const ids = new Set(parts.map((part) => part.id))
@@ -250,7 +251,14 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       if (!publishedModel(state, before.modelCode)) throw new DomainError('not_found', 'Publish the project before attaching files.')
       if (type !== 'IMAGE' && before.kind !== 'MFG') throw new DomainError('invalid', 'Only MFG parts accept drawings.')
       if (before.revision !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
-      if (type !== 'IMAGE' && sentToVendor(state, before)) throw new DomainError('conflict', `${before.partNo} has an active vendor RFQ or PO. Ask the Director to cancel every open vendor commitment before changing files.`)
+      const vendorLocked = type !== 'IMAGE' && !!sentToVendor(state, before)
+      const lateCadAllowed = (type === 'STEP' || type === 'DXF') && activeCadTypes(state, before).includes(type)
+      if (vendorLocked && !lateCadAllowed) {
+        const expired = (type === 'STEP' || type === 'DXF') && state.cadUploadGrants?.[before.id]?.types.includes(type) && Date.parse(state.cadUploadGrants[before.id].expiresAt) <= Date.now()
+        throw new DomainError('conflict', expired
+          ? `The temporary ${type} upload for ${before.partNo} expired. Run the part-specific server script again, then refresh the Designer page.`
+          : `${before.partNo} has an active vendor RFQ or PO. Ask the Director to cancel every open vendor commitment before changing files.`)
+      }
       if (before[rule.field] && !reason) throw new DomainError('invalid', 'Enter a reason before replacing this file.')
       const key = await putPrivate(prepared.data, 'attachments', storageExtension(filename))
       const at = new Date().toISOString()
@@ -261,7 +269,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       const changes = [{ field, before: before[field]?.name ?? '', after: filename }]
       const event = { id: randomUUID(), partId: id, modelCode: before.modelCode, actor: auth.displayName, role: 'Designer', at, reason, changes }
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
-      const next = { ...applied.state, audit: [event, ...state.audit] }
+      const next = { ...((type === 'STEP' || type === 'DXF') ? consumeCadUpload(applied.state, before.id, type) : applied.state), audit: [event, ...state.audit] }
       if (type === 'PDF') {
         const today = istDay(new Date())
         for (const order of openOrdersOf(next, before.modelCode).filter((item) => item.status === 'Active')) {

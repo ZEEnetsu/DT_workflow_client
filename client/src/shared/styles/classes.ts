@@ -179,6 +179,8 @@ const recipes = {
   'mfg-pin-no': `${stickyCol} !w-[136px] !min-w-[136px] !max-w-[136px] max-[640px]:!w-[112px] max-[640px]:!min-w-[112px] max-[640px]:!max-w-[112px]`,
   'mfg-pin-preview': `${stickyCol} !left-[136px] !w-[88px] !min-w-[88px] !max-w-[88px] max-[640px]:!left-[112px] max-[640px]:!w-[64px] max-[640px]:!min-w-[64px] max-[640px]:!max-w-[64px] max-[640px]:[&_button]:!w-12`,
   'mfg-pin-name': `${stickyCol} !left-[224px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[176px] max-[640px]:!w-[124px] max-[640px]:!min-w-[124px] max-[640px]:!max-w-[124px]`,
+  // The Designer's far-right CAD controls need room to remain clickable on phone widths.
+  'designer-mobile-unpin': 'max-[640px]:!static max-[640px]:after:!hidden',
   'mfg-pin-name-compact': `${stickyCol} !left-[136px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[112px] max-[640px]:!w-[144px] max-[640px]:!min-w-[144px] max-[640px]:!max-w-[144px]`,
   'std-pin-part': 'w-[180px] min-w-[180px] max-w-[180px]',
   'std-pin-model': 'sticky left-0 z-[5] w-[180px] min-w-[180px] max-w-[180px] !bg-surface shadow-[1px_0_var(--table-grid)] max-[900px]:w-[230px] max-[900px]:min-w-[230px] max-[900px]:max-w-[230px]',

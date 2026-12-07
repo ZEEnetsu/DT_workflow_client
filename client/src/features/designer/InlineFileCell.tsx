@@ -24,10 +24,12 @@ interface InlineFileCellProps {
   onRemove?: () => void
   /** Why this file can't be deleted, shown on the disabled delete icon. */
   removeBlocked?: string | null
+  /** A locked file can still be viewed, but its upload control stays hidden. */
+  uploadBlocked?: string | null
 }
 
 /** File column content. A chosen file, or a deletion, stays pending in the sheet until Save all. */
-export function InlineFileCell({ part, type, pending, removed = false, onPick, onRemove, removeBlocked }: InlineFileCellProps) {
+export function InlineFileCell({ part, type, pending, removed = false, onPick, onRemove, removeBlocked, uploadBlocked }: InlineFileCellProps) {
   const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const kind = fileKinds[type]
@@ -44,13 +46,14 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
         : pending
           ? <span className={tw("pending-file")} title={pending.name}>{pending.name}</span>
           : attachment && <span className={tw("file-name")}><AttachmentButton attachment={attachment} label={attachment.name} /></span>}
-      <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" data-export="skip" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 1 MB' : ''}`}>
+      {!uploadBlocked && <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" data-export="skip" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 1 MB' : ''}`}>
         {hasFile ? <RefreshCw size={14} /> : <><Upload size={15} />{`Upload ${kind.short}`}</>}
-      </button>
+      </button>}
+      {uploadBlocked && !hasFile && <span className={tw('muted-cell')} title={uploadBlocked}>Locked</span>}
       {hasFile && onRemove && type !== 'IMAGE' && <button className={tw('file-upload-button replace file-delete')} type="button" data-export="skip" disabled={!!blocked} onClick={onRemove} aria-label={`Delete ${kind.short} for ${part.partNo}`} title={blocked ?? `Delete ${kind.short} (on Save all)`}>
         <Trash2 size={14} />
       </button>}
-      <input ref={input} className={tw("sr-only")} type="file" tabIndex={-1} accept={kind.accept} aria-label={`Choose ${kind.short} for ${part.partNo}`} onChange={async (event) => {
+      {!uploadBlocked && <input ref={input} className={tw("sr-only")} type="file" tabIndex={-1} accept={kind.accept} aria-label={`Choose ${kind.short} for ${part.partNo}`} onChange={async (event) => {
         const file = event.target.files?.[0]
         event.target.value = ''
         if (!file) return
@@ -58,7 +61,7 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
         const issue = await uploadFileIssue(type, file)
         setError(issue ?? '')
         if (!issue) onPick(file)
-      }} />
+      }} />}
     </div>
     {type !== 'IMAGE' && !hasFile && <span data-export="skip" className="mt-1 block max-w-[240px] whitespace-normal text-[10px] leading-tight text-muted">{type === 'DXF' ? 'Optional · ' : ''}1 MB max</span>}
     {error && <span role="alert" data-export="skip" className={tw("file-cell-error")}>{error}</span>}
