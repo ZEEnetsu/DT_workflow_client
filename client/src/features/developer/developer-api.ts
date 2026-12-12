@@ -116,7 +116,7 @@ export function loadLog(filter: LogFilter = {}) {
 /** Business roles the panel can give; Developer accounts are made on the server. */
 export const BUSINESS_ROLES: { role: Role; label: string }[] = [
   { role: 'director', label: 'Director' }, { role: 'designer', label: 'Designer' }, { role: 'ppc', label: 'PPC' }, { role: 'quality', label: 'Quality' },
-  { role: 'assembly', label: 'Assembly' }, { role: 'mechanist', label: 'Mechanist' }, { role: 'electrical', label: 'Electrical Head' }, { role: 'purchase', label: 'Purchase Major' }, { role: 'purchase_minor', label: 'Purchase Minor' },
+  { role: 'assembly', label: 'Assembly' }, { role: 'mechanist', label: 'Mechanist' }, { role: 'electrical', label: 'Electrical Head' }, { role: 'purchase', label: 'Purchase Major' }, { role: 'purchase_minor', label: 'Purchase Minor' }, { role: 'shopfloor', label: 'Job floor' },
 ]
 export const ROLE_LABEL: Record<Role, string> = { developer: 'Developer', ...Object.fromEntries(BUSINESS_ROLES.map(({ role, label }) => [role, label])) } as Record<Role, string>
 

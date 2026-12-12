@@ -71,6 +71,13 @@
       "when": 1795910400000,
       "tag": "0009_purchase_minor_role",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795996800000,
+      "tag": "0010_shopfloor_role",
+      "breakpoints": true
     }
   ]
 }

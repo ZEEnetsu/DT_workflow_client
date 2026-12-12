@@ -56,10 +56,10 @@ describe('auth routes', () => {
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { ...ppc, 'x-background': 'yes' } })).cookies.find((item) => item.name === 'dt_session')?.expires).toBeInstanceOf(Date)
   })
 
-  it('gives unfinished roles a protected blank route', async () => {
+  it('gives Mechanist a protected work route', async () => {
     const { app } = await testApp()
     const mechanist = await signIn(app, 'mechanist')
-    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: mechanist })).json()).toMatchObject({ permissions: [], workspaces: [{ path: '/mechanist' }], comingSoon: [{ role: 'mechanist', label: 'Mechanist' }] })
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: mechanist })).json()).toMatchObject({ permissions: ['machine.work:read', 'machine.work:write'], workspaces: [{ path: '/mechanist' }], comingSoon: [] })
   })
 
   it('returns 423 once the account is locked', async () => {
@@ -84,6 +84,16 @@ describe('auth routes', () => {
     const foreign = await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { ...ppc, origin: 'https://evil.example' } })
     expect([foreign.statusCode, foreign.json().error]).toEqual([403, 'Request origin is not allowed.'])
     expect((await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { ...ppc, origin: APP_ORIGIN } })).statusCode).toBe(204)
+  })
+
+  it('takes changes from the dev app on another localhost port, but not from look-alike hosts', async () => {
+    // Vite moves to 5174 when another project already holds 5173.
+    const { app } = await testApp()
+    const ppc = await signIn(app, 'ppc')
+    for (const origin of ['http://localhost.evil.example:5174', 'http://evil.example']) {
+      expect((await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { ...ppc, origin } })).statusCode).toBe(403)
+    }
+    expect((await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { ...ppc, origin: 'http://localhost:5174' } })).statusCode).toBe(204)
   })
 })
 

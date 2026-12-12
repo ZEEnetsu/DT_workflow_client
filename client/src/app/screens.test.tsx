@@ -69,20 +69,20 @@ describe('role routes and visible controls', () => {
     const page = renderRoute('/ppc/operations')
     expect(page).toContain('Operation planning')
     expect(page).toContain('Operation route sheet')
-    expect(page).toContain('Operation 5')
-    expect(page).toContain('data-cell="mfg-01::operations.0.type"')
-    expect(page).toContain('Known batch time')
+    expect(page).toContain('Part no. / part name')
+    expect(page).toContain('>OP1</th>')
+    expect(page).toContain('>OP5</th>')
+    expect(page).toContain('Add operation')
     expect(renderRoute('/ppc/operations', { ...profile, permissions: ['parts:read'] })).toContain('Access denied')
   })
 
-  it('lists the machinist plan under Plan for PPC with the machinist directory, and nowhere else', () => {
+  it('lists machine planning under Plan for PPC with the machinist directory, and nowhere else', () => {
     const ppc: Profile = { ...profile, permissions: [...profile.permissions, 'machinists:read', 'machinists:write'] }
-    const page = renderRoute('/ppc/machinist-plan', ppc)
-    expect(page).toContain('href="/ppc/machinist-plan"')
-    expect(page).toContain('Machinist operation plan')
-    expect(page).toContain('Operation sequence')
+    const page = renderRoute('/ppc/machines', ppc)
+    expect(page).toContain('href="/ppc/machines"')
+    expect(page).toContain('Machine planning')
     expect(renderRoute('/ppc', profile)).not.toContain('href="/ppc/machinist-plan"')
-    expect(renderRoute('/ppc/machinist-plan', profile)).toContain('Access denied')
+    expect(renderRoute('/ppc/machines', { ...profile, permissions: ['parts:read'] })).toContain('Access denied')
   })
 
   it('links the login to public Privacy Policy and Terms of Service pages', () => {
@@ -104,11 +104,12 @@ describe('role routes and visible controls', () => {
     expect(ppc).not.toContain('Sample workbooks')
   })
 
-  it('renders one empty component for unfinished role routes', () => {
-    const mechanist: Profile = { ...profile, user: { ...profile.user, roles: ['mechanist'] }, permissions: [], workspaces: [{ key: 'mechanist', label: 'Mechanist', path: '/mechanist' }] }
+  it('opens the machinist work page only with machine-work permission', () => {
+    const mechanist: Profile = { ...profile, user: { ...profile.user, roles: ['mechanist'] }, permissions: ['machine.work:read', 'machine.work:write'], workspaces: [{ key: 'mechanist', label: 'Mechanist', path: '/mechanist' }] }
     const page = renderRoute('/mechanist', mechanist)
-    expect(page).toContain('aria-label="Empty workspace"')
+    expect(page).toContain('My machine work')
     expect(page).not.toContain('Design control')
+    expect(renderRoute('/mechanist', { ...mechanist, permissions: [] })).toContain('Access denied')
   })
   it('opens the Developer panel for a Developer and keeps everyone else out of it', () => {
     const developer: Profile = { user: { ...profile.user, roles: ['developer'] }, permissions: ['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'], workspaces: [{ key: 'developer', label: 'Developer', path: '/developer' }], comingSoon: [] }

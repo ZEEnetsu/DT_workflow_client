@@ -27,7 +27,9 @@ export function ConfirmReturnDialog({ item, outcome, onClose, onConfirm }: {
   const [error, setError] = useState('')
   const [expectedDate, setExpectedDate] = useState('')
   const { part, lot } = item
-  const rework = (lot.verdict?.counts.rework ?? 0) > 0
+  const inHouse = part.ppc.route === 'In-house'
+  // In-house rejects are machined again, so they need a day too.
+  const rework = (lot.verdict?.counts.rework ?? 0) > 0 || inHouse && (lot.verdict?.counts.reject ?? 0) > 0
   // The return day is required for rework, so the dialog opens with the cursor in it.
   const dateField = useRef<HTMLInputElement>(null)
   const modal = useModal(onClose, busy, rework ? dateField : undefined)
@@ -60,11 +62,11 @@ export function ConfirmReturnDialog({ item, outcome, onClose, onConfirm }: {
         </li>)}
       </ul>
       {rework && <label className={tw('q-field')}>
-        <span>Rework expected back on</span>
+        <span>{inHouse ? 'Machined again by' : 'Rework expected back on'}</span>
         <input ref={dateField} className={tw('q-input')} type="date" required disabled={busy} {...dueBounds()} aria-invalid={!!dateProblem} aria-describedby={dateProblem ? 'confirm-return-date-error' : undefined} value={expectedDate} onChange={(event) => { setExpectedDate(event.target.value); setError('') }} />
         <Problem id="confirm-return-date-error" text={dateProblem} />
       </label>}
-      <p className={tw('qr-mail-note')}><MailX size={16} aria-hidden="true" />No email is sent to the vendor.</p>
+      {!inHouse && <p className={tw('qr-mail-note')}><MailX size={16} aria-hidden="true" />No email is sent to the vendor.</p>}
       <p className={tw('qr-lock-note')}><Lock size={14} aria-hidden="true" />Once confirmed, Quality can no longer change this verdict.</p>
       <PersistentMessage scope={`ppc-return-confirm-${lot.id}`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>

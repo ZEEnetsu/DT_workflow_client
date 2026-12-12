@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./machine-planning.css";
+@import "./shop-floor.css";
 
 @theme inline {
   --font-sans: Manrope, ui-sans-serif, system-ui, sans-serif;
@@ -276,3 +278,18 @@
   from { transform: translate3d(-75%, 0, 0); }
   to { transform: translate3d(75%, 0, 0); }
 }
+/* Route cards use a narrow activity rail so work state remains readable at a glance. */
+.route-card--active::after {
+  content: '';
+  position: absolute;
+  inset: 13px auto 13px 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--positive-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .route-card--active::after { animation: route-activity 2.5s ease-in-out infinite; }
+  .route-card--lifted { animation: route-lift .18s cubic-bezier(.2,.8,.2,1) both; }
+}
+@keyframes route-activity { 50% { opacity: .35; } }
+@keyframes route-lift { from { transform: scale(.97) rotate(-1deg); } to { transform: scale(1.025) rotate(1deg); } }

@@ -2,6 +2,7 @@ import path from 'node:path'
 import { isIP } from 'node:net'
 import { z } from 'zod'
 import { loadStorageConfig, type StorageConfig } from './shared/storage/config.js'
+import { isLoopbackOrigin } from './shared/http/origins.js'
 
 const blankToUndefined = (value: unknown) => typeof value === 'string' && value.trim() === '' ? undefined : value
 const optionalText = z.preprocess(blankToUndefined, z.string().trim().optional())
@@ -80,6 +81,8 @@ export interface Config {
     cookieSecure: boolean
     /** Browser origins allowed to make state-changing requests with the session cookie. */
     allowedOrigins: string[]
+    /** Outside production, with a local origin configured: any localhost port is allowed too. */
+    allowLoopbackOrigins: boolean
   }
 }
 
@@ -126,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, rootDir = proce
   if (values.MAIL_MODE === 'google' && values.MAIL_FROM_ADDRESS?.toLowerCase() === values.PURCHASE_MAIL_FROM_ADDRESS?.toLowerCase()) {
     throw new Error('MAIL_FROM_ADDRESS and PURCHASE_MAIL_FROM_ADDRESS must be different accounts.')
   }
+  const allowedOrigins = [...new Set(values.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim().replace(/\/$/, '')).filter(Boolean))]
   return {
     storage,
     appEnv: values.APP_ENV,
@@ -157,10 +161,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, rootDir = proce
       defaultPassword: values.DEFAULT_USER_PASSWORD,
       sessionTtlHours: values.SESSION_TTL_HOURS,
       cookieSecure: values.COOKIE_SECURE,
-      allowedOrigins: [...new Set([
-        ...values.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim().replace(/\/$/, '')).filter(Boolean),
-        ...(values.APP_ENV !== 'production' && values.ALLOWED_ORIGINS.includes('http://localhost:5173') ? ['http://127.0.0.1:5173'] : []),
-      ])],
+      allowedOrigins,
+      allowLoopbackOrigins: values.APP_ENV !== 'production' && allowedOrigins.some(isLoopbackOrigin),
     },
   }
 }

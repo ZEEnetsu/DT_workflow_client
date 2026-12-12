@@ -4,7 +4,7 @@ import type { WorkflowState } from '../../src/modules/workflow/application/state
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))) : item)) as T
 
 /** Strict query double with transaction rollback and advisory locks keyed like PostgreSQL's (one queue per key). */
-export function workflowPool(initial: WorkflowState) {
+export function workflowPool(initial: WorkflowState, options: { mechanistLogins?: string[] } = {}) {
   let state = copy(initial)
   let version = 0
   let batches = new Map<string, Record<string, unknown>>()
@@ -40,6 +40,7 @@ export function workflowPool(initial: WorkflowState) {
         return rows([])
       }
       if (sql.startsWith('select data, version from workflow_state')) return rows([{ data: state, version }])
+      if (sql.startsWith('select 1 from users u join user_roles r')) return rows(options.mechanistLogins?.some((login) => login.toLowerCase() === String(values[0]).toLowerCase()) ? [{ '?column?': 1 }] : [])
       if (sql.startsWith('insert into workflow_state')) return rows([])
       if (sql.startsWith('update workflow_state')) { state = copy(values[0] as WorkflowState); version = Number(values[1]); return rows([]) }
       if (sql.startsWith('insert into workflow_events')) { events.push(copy(values)); return rows([]) }

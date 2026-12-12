@@ -411,7 +411,7 @@ describe('PPC confirmation', () => {
     expect(atVendor.part.revision).toBe(reworkOnly.revision)
   })
 
-  it('confirms only returned pieces of vendor parts', () => {
+  it('confirms only returned pieces', () => {
     const delivered = deliver(part())
     const lotId = delivered.created!.id
     const clean = inspect(delivered.part, lotId, { ok: 4, rework: 0, reject: 0 }).part
@@ -419,8 +419,26 @@ describe('PPC confirmation', () => {
     const returned = inspect(delivered.part, lotId, { ok: 3, rework: 0, reject: 1 }).part
     expect(() => confirmReturn(returned, lotId, { qualityRevision: returned.quality!.revision - 1, expectedDate: DUE }, PPC, at(9))).toThrow(/changed after you opened it/)
     expect(() => confirmReturn(returned, 'other', { qualityRevision: returned.quality!.revision, expectedDate: DUE }, PPC, at(9))).toThrow(/lot not found/)
+    const unrouted = { ...returned, ppc: { route: 'Unassigned' } }
+    expect(() => confirmReturn(unrouted, lotId, { qualityRevision: returned.quality!.revision, expectedDate: DUE }, PPC, at(9))).toThrow(/nowhere to go/)
+  })
+
+  it('sends in-house rework and rejects back to machining, and their return to Quality', () => {
+    const delivered = deliver(part())
+    const lotId = delivered.created!.id
+    const returned = inspect(delivered.part, lotId, { ok: 1, rework: 2, reject: 1 }).part
     const inHouse = { ...returned, ppc: { route: 'In-house' } }
-    expect(() => confirmReturn(inHouse, lotId, { qualityRevision: returned.quality!.revision, expectedDate: DUE }, PPC, at(9))).toThrow(/not a vendor part/)
+    // The day the shop floor will have the pieces machined again is required, even for rejects alone.
+    const rejectOnly = { ...inspect(delivered.part, lotId, { ok: 3, rework: 0, reject: 1 }).part, ppc: { route: 'In-house' } }
+    expect(() => confirmReturn(rejectOnly, lotId, { qualityRevision: rejectOnly.quality!.revision }, PPC, at(9))).toThrow(/machined again/)
+    const confirmed = confirmReturn(inHouse, lotId, { qualityRevision: inHouse.quality!.revision, expectedDate: DUE }, PPC, at(9))
+    expect(confirmed.part.quality!.reworks).toMatchObject([{ qty: 2, inHouse: true, status: 'At vendor', expectedDate: DUE }, { qty: 1, inHouse: true, remake: true }])
+    expect(confirmed.part.ppc).toBe(inHouse.ppc)
+    expect(confirmed.changes[0].after).toBe('2 back to machining for rework · 1 to machine again · due 20 Oct')
+    expect(pieceLedger(confirmed.part)).toMatchObject({ ok: 1, atVendor: 3, reordered: 0, shortfall: 0 })
+    const remake = confirmed.part.quality!.reworks[1]
+    const back = setReworkStatus(confirmed.part, remake.id, { qualityRevision: confirmed.part.quality!.revision, status: 'Received' }, PPC, at(10))
+    expect(back.created).toMatchObject({ source: 'Rework return', qty: 1 })
   })
 
   it('closes the machine\'s returns notices only when nothing is left to confirm', () => {

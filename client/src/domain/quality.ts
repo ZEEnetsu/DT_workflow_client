@@ -213,21 +213,21 @@ export function qualityStates(part: Pick<Part, 'quality'>): string[] {
 
 export type ReturnTab = 'confirm' | 'rework' | 'reorder' | 'closed'
 export const RETURN_TABS: readonly ReturnTab[] = ['confirm', 'rework', 'reorder', 'closed']
-export const RETURN_TAB_LABEL: Record<ReturnTab, string> = { confirm: 'To confirm', rework: 'Rework at vendor', reorder: 'Re-orders', closed: 'Closed' }
+export const RETURN_TAB_LABEL: Record<ReturnTab, string> = { confirm: 'To confirm', rework: 'Rework', reorder: 'Re-orders', closed: 'Closed' }
 
 /** The rework stepper: At vendor, then Received. Delayed is not a step: it is At vendor past the day due back. */
 export const RETURN_STEPS: readonly ReturnStatus[] = ['At vendor', 'Received']
 /** Moving back from Received needs a reason (the server checks the same). */
 export const isBackward = (from: ReturnStatus, to: ReturnStatus) => RETURN_STEPS.indexOf(to) < RETURN_STEPS.indexOf(from)
 
-const liveLots = (part: Pick<Part, 'quality'>) => (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt)
+const liveLots = (part: Pick<Part, 'quality'>) => (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt && !lot.supersededAt)
 const vendorFlow = (part: Part) => part.ppc.route === 'Vendor' ? part.ppc.vendor : undefined
 const returnedPieces = (lot: InspectionLot) => lot.verdict ? lot.verdict.counts.rework + lot.verdict.counts.reject : 0
 /** No RFQ and no purchase order went out on this order yet. */
 export const nothingSent = (flow: VendorFlow) => !flow.orderSentAt && !flow.rfqSentAt && !Object.keys(flow.rfqSentTo ?? {}).length
 
 /** Quality sent pieces back on this lot and PPC has not confirmed it yet. */
-export const awaitsConfirm = (lot: InspectionLot) => !lot.voidedAt && !!lot.verdict && !lot.finalizedAt && returnedPieces(lot) > 0
+export const awaitsConfirm = (lot: InspectionLot) => !lot.voidedAt && !lot.supersededAt && !!lot.verdict && !lot.finalizedAt && returnedPieces(lot) > 0
 
 /** Rework stays open until Quality has inspected what came back. */
 const reworkOpen = (part: Part, batch: ReworkBatch) => {
@@ -376,6 +376,12 @@ export function returnProgress(part: Part, today = istToday()): ReturnProgress |
 export function confirmOutcome(part: Part, lot: InspectionLot, vendorName: (code?: string) => string): { kind: 'rework' | 'reject'; text: string }[] {
   const { rework, reject } = lot.verdict?.counts ?? { rework: 0, reject: 0 }
   const lines: { kind: 'rework' | 'reject'; text: string }[] = []
+  if (part.ppc.route === 'In-house') {
+    // In-house pieces go back to the shop floor; PPC marks them Received when machined and they return to Quality.
+    if (rework > 0) lines.push({ kind: 'rework', text: `${pieces(rework)} ${verb(rework, 'goes', 'go')} back to machining for rework.` })
+    if (reject > 0) lines.push({ kind: 'reject', text: `${pieces(reject)} ${verb(reject, 'is', 'are')} machined again from new material.` })
+    return lines
+  }
   if (rework > 0) lines.push({ kind: 'rework', text: `${pieces(rework)} ${verb(rework, 'goes', 'go')} back to ${vendorName(lot.vendorCode)} for rework on ${lot.poNumber ?? 'the same order'}.` })
   if (reject > 0) {
     const flow = vendorFlow(part)

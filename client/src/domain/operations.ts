@@ -2,6 +2,12 @@ import type { Part, OperationStep } from './types'
 
 /** Keep these labels in step with the server's operation-plan validator. */
 export const OPERATION_TYPES = ['VMC', 'Milling M/C', 'CNC', 'Lathe', 'Surface Grinder', 'Drilling M/C', 'Welding', 'Tapping'] as const
+/**
+ * Quick machines: short jobs with no fixed person. Anyone free does them, they are not assigned to a machinist, and
+ * the shop floor marks them done in one tap. The other machines are planned: one machinist each, timed start to finish.
+ */
+export const QUICK_TYPES: readonly string[] = ['Surface Grinder', 'Drilling M/C', 'Welding', 'Tapping']
+export const isQuickType = (type: string) => QUICK_TYPES.includes(type)
 export const MAX_OPERATIONS = 5
 
 export const operationField = (index: number, kind: 'type' | 'hours') => `Operation ${index + 1} ${kind === 'type' ? 'operation' : 'hr/part'}`
@@ -18,7 +24,7 @@ export function formatDuration(value: number): string {
   const minutes = Math.round(value * 60)
   const hours = Math.floor(minutes / 60)
   const remainder = minutes % 60
-  return `${hours} hr${remainder ? ` ${remainder} min` : ''}`
+  return `${hours}:${String(remainder).padStart(2, '0')} hr`
 }
 
 export function normalizeDuration(value: string): string {

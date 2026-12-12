@@ -8,6 +8,7 @@ import { email, issuesText, line, phone } from '../../../shared/domain/input-sch
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { MACHINIST_SKILLS, nextMachinistCode, orderedSkills } from '../application/machinists.js'
+import { machinePlan } from '../application/machine-plan.js'
 import { readState, withLockedState, type MachinistRecord, type MaterialFlow, type WorkflowState } from '../application/state.js'
 
 const skills = z.array(z.string()).max(MACHINIST_SKILLS.length * 2).superRefine((list, context) => {
@@ -16,10 +17,10 @@ const skills = z.array(z.string()).max(MACHINIST_SKILLS.length * 2).superRefine(
   if (unknown !== undefined) context.addIssue({ code: 'custom', message: `"${unknown}" is not a listed skill.` })
 }).transform(orderedSkills)
 // Name and at least one skill are required; phone and email are optional and checked once filled in.
-const details = { name: line('Name', { min: 1, max: LIMITS.name }), skills, phone: phone().default(''), email: email().default('') }
+const details = { name: line('Name', { min: 1, max: LIMITS.name }), skills, phone: phone().default(''), email: email().default(''), accountLoginId: z.string().trim().max(80).regex(/^[A-Za-z0-9._@-]*$/).default('') }
 const createPayload = z.object(details).strict()
 const editPayload = z.object({ ...details, revision: z.number().int().nonnegative() }).strict()
-const FIELDS = ['name', 'skills', 'phone', 'email'] as const
+const FIELDS = ['name', 'skills', 'phone', 'email', 'accountLoginId'] as const
 
 type Change = { field: string; before: unknown; after: unknown }
 const parse = <T extends z.ZodType>(schema: T, body: unknown): z.output<T> => {
@@ -41,6 +42,12 @@ function assertNameFree(state: WorkflowState, name: string, own?: string) {
   const other = (state.machinists ?? []).find((person) => person.id !== own && !person.removedAt && person.name.toLowerCase() === name.toLowerCase())
   if (other) throw new DomainError('conflict', `${other.name} (${other.code}) is already in the directory. Add a detail to tell them apart, such as a shift.`)
 }
+async function assertAccount(client: pg.PoolClient, state: WorkflowState, loginId: string, own?: string) {
+  if (!loginId) return
+  if ((state.machinists ?? []).some((person) => person.id !== own && !person.removedAt && person.accountLoginId?.toLowerCase() === loginId.toLowerCase())) throw new DomainError('conflict', 'This account is already linked to a machinist.')
+  const found = await client.query('select 1 from users u join user_roles r on r.user_id=u.id where lower(u.login_id)=lower($1) and u.status=$2 and r.role=$3', [loginId, 'active', 'mechanist'])
+  if (!found.rowCount) throw new DomainError('invalid', 'Enter an active account login ID with the Mechanist role.')
+}
 
 function find(state: WorkflowState, id: string) {
   const machinists = [...state.machinists ?? []]
@@ -61,9 +68,10 @@ export const machinistRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app
     const fields = parse(createPayload, request.body)
     return withLockedState(pool, async (state, _, client) => {
       assertNameFree(state, fields.name)
+      await assertAccount(client, state, fields.accountLoginId)
       const machinist: MachinistRecord = {
         id: randomUUID(), code: nextMachinistCode(state.machinists ?? []), name: fields.name, skills: fields.skills,
-        ...(fields.phone ? { phone: fields.phone } : {}), ...(fields.email ? { email: fields.email } : {}),
+        ...(fields.phone ? { phone: fields.phone } : {}), ...(fields.email ? { email: fields.email } : {}), ...(fields.accountLoginId ? { accountLoginId: fields.accountLoginId } : {}),
         addedAt: new Date().toISOString(), addedBy: auth.displayName, revision: 0,
       }
       const changes: Change[] = [{ field: 'code', before: null, after: machinist.code }, ...FIELDS.filter((field) => valueOf(machinist, field)).map((field) => ({ field, before: null, after: valueOf(machinist, field) }))]
@@ -81,8 +89,9 @@ export const machinistRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app
       const { machinists, index, machinist: before } = find(state, id)
       if (before.removedAt) throw new DomainError('conflict', 'This machinist was deleted. Restore them before editing.')
       if ((before.revision ?? 0) !== revision) throw new DomainError('conflict', 'Machinist changed after you opened it. Refresh the directory.')
+      await assertAccount(client, state, fields.accountLoginId, id)
       const after: MachinistRecord = { ...before, name: fields.name, skills: fields.skills, revision: revision + 1, updatedAt: new Date().toISOString(), updatedBy: auth.displayName }
-      for (const key of ['phone', 'email'] as const) { if (fields[key]) after[key] = fields[key]; else delete after[key] }
+      for (const key of ['phone', 'email', 'accountLoginId'] as const) { if (fields[key]) after[key] = fields[key]; else delete after[key] }
       const changes: Change[] = FIELDS.filter((field) => valueOf(before, field) !== valueOf(after, field)).map((field) => ({ field, before: valueOf(before, field) || null, after: valueOf(after, field) || null }))
       if (!changes.length) throw new DomainError('invalid', 'Nothing changed.')
       let parts = state.parts
@@ -108,6 +117,9 @@ export const machinistRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app
     return withLockedState(pool, async (state, _, client) => {
       const { machinists, index, machinist: before } = find(state, id)
       if (before.removedAt) throw new DomainError('conflict', 'This machinist was already deleted.')
+      // Only work still in the plan counts: a job stranded on a closed order holds nobody.
+      if (machinePlan(state).jobs.some((job) => job.machinistId === id && (job.status === 'Running' || job.status === 'Paused')))
+        throw new DomainError('conflict', 'Stop this machinist’s active machine work before deleting the directory entry.')
       const machinist: MachinistRecord = { ...before, removedAt: new Date().toISOString(), removedBy: auth.displayName, revision: (before.revision ?? 0) + 1 }
       machinists[index] = machinist
       const audit = await record(client, state, auth, machinist, 'Machinist deleted', [{ field: 'status', before: 'Active', after: 'Deleted' }])

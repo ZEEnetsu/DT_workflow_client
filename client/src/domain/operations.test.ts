@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { createSeedState } from '../data/demo'
 import { changesBetween, requiresReason, validatePart } from './model'
-import { operationIssues, operationTotals, setOperationHours, setOperationType } from './operations'
+import { formatDuration, operationIssues, operationTotals, setOperationHours, setOperationType } from './operations'
 
 const seed = createSeedState()
 const part = seed.parts.find((item) => item.id === 'mfg-01')!
 
 describe('in-house operation plan', () => {
+  it('shows all operation durations with a final hr suffix', () => {
+    expect(formatDuration(1.5)).toBe('1:30 hr')
+  })
   it('keeps five ordered slots, allows repeated machines, and shifts later steps when one is removed', () => {
     let planned = setOperationType(part, 0, 'VMC')
     planned = setOperationHours(planned, 0, '1.25')

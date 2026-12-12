@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ArrowUpRight, BadgeCheck, Check, Factory, Route as RouteIcon, Stamp, TriangleAlert, Truck, X, Zap } from "lucide-react";
 import { dayLabel, istToday, validDay } from "../../domain/days";
@@ -7,8 +7,7 @@ import { isDirect, partPriority, requiredPieces, winningQuote } from "../../doma
 import { orderLabel } from "../../domain/orders";
 import { partTimeline, type TimelineStep } from "../../domain/part-timeline";
 import { ppcStatus } from "../../domain/ppc-stages";
-import { formatDuration, operationTotals } from "../../domain/operations";
-import { planRows } from "../../domain/operation-queue";
+import { operationTotals } from "../../domain/operations";
 import { pcs, RETURN_TABS, returnBoard, sumSegments } from "../../domain/quality";
 import { deliveryDelay, effectiveDue } from "../../domain/receiving";
 import type { ArchivedOrder, Part, PieceLedger, VendorFlow } from "../../domain/types";
@@ -23,6 +22,9 @@ import { useCancelRequest } from "./CancelRequest";
 import { dueDisplay } from "./columns";
 import { ReorderBadge } from "./ReorderBadge";
 import { DelayBadge } from "./stage-ui";
+import { getMachinePlan, type MachinePlanView } from "./machine-plan-api";
+import { WorkCountdown } from "./WorkCountdown";
+import { formatWorkMinutes } from "./work-time";
 
 type RecordTab = "earlier" | "emails" | "history";
 const TAB_LABEL: Record<RecordTab, string> = { earlier: "Earlier orders", emails: "Emails", history: "History" };
@@ -157,13 +159,22 @@ function OrderCard({ part, flow, vendorName }: { part: Part; flow: VendorFlow; v
 /** An in-house part: its raw material receipt and any historical machinist assignment. */
 function InHouseCard({ part }: { part: Part }) {
   const { state } = useDemo();
+  const [livePlan, setLivePlan] = useState<MachinePlanView | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    const load = () => { void getMachinePlan().then((view) => { if (mounted) setLivePlan(view); }).catch(() => {}); };
+    load();
+    const interval = window.setInterval(load, 20000);
+    return () => { mounted = false; window.clearInterval(interval); };
+  }, [part.id]);
   const material = part.ppc.material;
   const assigned = material?.assignedMachinist;
   const removed = assigned && state.machinists && !state.machinists.some((person) => person.name === assigned && !person.removedAt);
   const status = material?.status ?? "Needed";
   const plan = operationTotals(part);
   // Who does each operation, from the batch's machinist plan.
-  const planned = new Map(planRows(state, part.machineCode).filter((row) => row.partId === part.id).map((row) => [row.stepId, row]));
+  const work = (stepId?: string) => stepId ? state.machineJobs?.[`${part.id}/${stepId}`] : undefined;
+  const firstMachineId = part.ppc.operations?.map((step) => work(step.id)?.machineId).find(Boolean);
   return <section className={tw("pd-card")} aria-label="In-house">
     <div className={tw("pd-card-head")}>
       <span className={tw("flow-icon green")}><Factory size={18} /></span>
@@ -171,7 +182,7 @@ function InHouseCard({ part }: { part: Part }) {
       <StatusBadge tone={status === "Received" ? "green" : "amber"}>Material {status.toLowerCase()}</StatusBadge>
     </div>
     <dl className={tw("pd-dl")}>
-      <div className="col-span-full"><dt>Operation plan</dt><dd>{plan.status === 'Unplanned' ? 'Not planned' : <><ol className="grid gap-1">{part.ppc.operations?.map((step, index) => { const row = step.id ? planned.get(step.id) : undefined; return <li key={step.id ?? index} className="flex flex-wrap items-baseline gap-x-1.5"><b className="tabular-nums text-ink">Op {index + 1}</b><span>{step.type}</span><span className={tw("muted-cell")}>· {row?.machinist ? `${row.machinist.name}${row.check ? ` (${row.check.toLowerCase()})` : ''}` : 'Unassigned'}{row ? ` · #${row.position}` : ''}</span></li> })}</ol><small>{formatDuration(plan.knownHours)} known batch time{plan.missing ? ` · ${plan.missing} estimate${plan.missing === 1 ? '' : 's'} pending` : ''}</small></>}</dd></div>
+      <div className="col-span-full"><dt>Operation plan</dt><dd>{plan.status === 'Unplanned' ? 'Not planned' : <><ol className="grid gap-1">{part.ppc.operations?.map((step, index) => { const job = work(step.id); const current = livePlan?.jobs.find((item) => item.partId === part.id && item.stepId === step.id); const machine = state.shopMachines?.find((item) => item.id === (current?.machineId ?? job?.machineId)); const person = state.machinists?.find((item) => item.id === (current?.machinistId ?? job?.machinistId)); return <li key={step.id ?? index} className="flex flex-wrap items-baseline gap-x-1.5"><b className="tabular-nums text-ink">Op {index + 1}</b><span>{step.type}</span><span className={tw("muted-cell")}>· {machine?.code ?? 'Machine unassigned'} · {person?.name ?? 'Machinist unassigned'}{current || job ? ` · ${current?.status ?? job?.status}` : ''}</span>{current && <WorkCountdown job={current} asOf={livePlan?.asOf} className="font-semibold text-positive-ink" />}</li> })}</ol><small>{formatWorkMinutes(plan.knownHours * 60)} known batch time{plan.missing ? ` · ${plan.missing} estimate${plan.missing === 1 ? '' : 's'} pending` : ''}</small></>}</dd></div>
       <div className="col-span-full"><dt>Supplier</dt><dd>{material?.supplier || <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div><dt>Ordered</dt><dd>{material?.orderDate ? dayLabel(material.orderDate) : <span className={tw("muted-cell")}>—</span>}</dd></div>
       <div><dt>Material due</dt><dd>{material?.expectedDate ? dayLabel(material.expectedDate) : <span className={tw("muted-cell")}>—</span>}</dd></div>
@@ -179,7 +190,7 @@ function InHouseCard({ part }: { part: Part }) {
     </dl>
     <div className={tw("pd-actions")}>
       <Link className={tw("button button-secondary")} to={`/ppc/operations?part=${encodeURIComponent(part.id)}`}>Plan operations <ArrowUpRight size={15} /></Link>
-      {plan.status !== 'Unplanned' && <Link className={tw("button button-secondary")} to={`/ppc/machinist-plan?part=${encodeURIComponent(part.id)}`}>Machinist plan <ArrowUpRight size={15} /></Link>}
+      {plan.status !== 'Unplanned' && <Link className={tw("button button-secondary")} to={firstMachineId ? `/ppc/machines/${firstMachineId}` : '/ppc/machines'}>Machine planning <ArrowUpRight size={15} /></Link>}
       <Link className={tw("button button-primary")} to={`/ppc/machining?part=${encodeURIComponent(part.id)}`}>inhouse - receiving <ArrowUpRight size={15} /></Link>
     </div>
   </section>;
@@ -199,7 +210,7 @@ function QualityCard({ part, ledger }: { part: Part; ledger?: PieceLedger }) {
     <p className={tw("pd-empty")}><strong>Not with Quality yet</strong>{part.ppc.route === "Vendor" && <span>Pieces reach Quality once they are received.</span>}</p>
   </section>;
 
-  const latest = (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt && lot.verdict).sort((a, b) => b.round - a.round)[0];
+  const latest = (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt && !lot.supersededAt && lot.verdict).sort((a, b) => b.round - a.round)[0];
   const ok = Math.max(0, Math.min(ledger.ok, ledger.required));
   // Every open item, PPC's own step first.
   const open = [

@@ -12,10 +12,11 @@ import { useDemo } from '../../state/store'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { LIMITS } from '../../domain/input-rules'
 import { emptyMachinist, fieldsOf, machinistChanges, machinistIssues, MACHINIST_SKILLS, skillsLabel, type MachinistFields, type MachinistIssues, type MachinistSkill } from '../../domain/machinist-fields'
-import { plannedFor } from '../../domain/operation-queue'
+/** Open machine operations (not finished) assigned to the machinist. */
+const plannedFor = (state: { machineJobs?: Record<string, { machinistId?: string; status: string }> }, id: string) => Object.values(state.machineJobs ?? {}).filter((job) => job.machinistId === id && job.status !== 'Finished').length
 import { addMachinist, listMachinists, removeMachinist, restoreMachinist, updateMachinist, type MachinistRoster } from './machinists-api'
 
-const labels = { name: 'Name', code: 'Machinist ID', skills: 'Skills', phone: 'Phone', email: 'Email', status: 'Status', assignments: 'Assigned parts', employeeId: 'Employee ID' }
+const labels = { name: 'Name', code: 'Machinist ID', skills: 'Skills', phone: 'Phone', email: 'Email', accountLoginId: 'Account login ID', status: 'Status', assignments: 'Assigned parts', employeeId: 'Employee ID' }
 const filterFields: FilterField<Machinist>[] = [{ key: 'skills', label: 'Skills', values: (person) => person.skills, order: MACHINIST_SKILLS }]
 const invalidField = 'aria-[invalid=true]:!border-danger-ink aria-[invalid=true]:shadow-[0_0_0_2px_var(--danger-soft)]'
 const errorText = 'mt-1.5 block text-[11px] font-semibold leading-snug text-danger-ink'
@@ -96,6 +97,11 @@ function MachinistDialog({ machinist, onClose, onSaved }: { machinist?: Machinis
                 <div className="min-w-0"><Field label="Email address"><input className={`${fieldClass} ${invalidField}`} type="email" inputMode="email" autoComplete="email" placeholder="name@example.com" maxLength={LIMITS.email} {...invalid('email')} value={fields.email} onChange={(event) => setFields({ ...fields, email: event.target.value })} /></Field>{message('email')}</div>
               </div>
             </section>
+            <section aria-labelledby={`${id}-account`}>
+              <h3 id={`${id}-account`} className={kicker}>WORK ACCOUNT · OPTIONAL</h3>
+              <Field label="Mechanist login ID"><input className={`${fieldClass} ${invalidField}`} autoComplete="off" maxLength={80} placeholder="Existing Mechanist account" {...invalid('accountLoginId')} value={fields.accountLoginId} onChange={(event) => setFields({ ...fields, accountLoginId: event.target.value })} /></Field>
+              {message('accountLoginId') || <p className={`${tw('field-hint')} mt-1.5`}>Link an active Mechanist account to let this person start, pause, stop and finish assigned work.</p>}
+            </section>
           </fieldset>
         </div>
         <footer className="shrink-0 border-t border-line pt-4">
@@ -135,7 +141,7 @@ function ConfirmDialog({ machinist, mode, assigned, planned, onClose, onDone }: 
     <h2 id={`${id}-title`} className="text-xl font-bold">{deleting ? `Delete ${machinist.name}?` : `Restore ${machinist.name}?`}</h2>
     <PersonSummary machinist={machinist} />
     <p className="mt-4 text-sm leading-relaxed text-muted">{deleting
-      ? <>They move to <b className="text-ink-soft">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''}{planned ? ` ${planned} planned ${planned === 1 ? 'operation stays' : 'operations stay'} theirs and ${planned === 1 ? 'shows' : 'show'} Check machinist in the machinist plan until reassigned.` : ''} The history is kept.</>
+      ? <>They move to <b className="text-ink-soft">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''}{planned ? ` ${planned} open machine ${planned === 1 ? 'operation stays' : 'operations stay'} theirs and ${planned === 1 ? 'shows' : 'show'} Machinist is unavailable in Machine planning until reassigned on the operation sheet.` : ''} The history is kept.</>
       : <>They return to the active directory with the same machinist ID and details.</>}</p>
     <PersistentMessage scope={`machinists-${mode}-${machinist.id}-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
     <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={deleting ? `${tw('button status-red')} border-transparent` : tw('button button-primary')} disabled={busy} onClick={async () => { setBusy(true); setError(''); try { onDone(await (deleting ? removeMachinist : restoreMachinist)(machinist)) } catch (failure) { setError(failure instanceof Error ? failure.message : `Could not ${mode} the machinist.`) } finally { setBusy(false) } }}><BusyIcon busy={busy} icon={deleting ? Trash2 : RotateCcw} />{busy ? (deleting ? 'Deleting…' : 'Restoring…') : deleting ? 'Delete machinist' : 'Restore machinist'}</button></div>
@@ -181,10 +187,11 @@ export function MachinistsPage() {
           search={<SearchBox value={search} onChange={setSearch} placeholder="Search name, ID, phone or email" />}
           filters={filters}
         />
-        <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Machinist ID</th><th>Name</th><th>Skills</th><th>Phone</th><th>Email</th><th>{view === 'deleted' ? 'Deleted' : 'Added'}</th><th className={tw('action-col')} data-export="skip">Actions</th></tr></thead><tbody>{visible.map((person) => <tr key={person.id}>
+        <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Machinist ID</th><th>Name</th><th>Skills</th><th>Work account</th><th>Phone</th><th>Email</th><th>{view === 'deleted' ? 'Deleted' : 'Added'}</th><th className={tw('action-col')} data-export="skip">Actions</th></tr></thead><tbody>{visible.map((person) => <tr key={person.id}>
           <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{person.code}</span></td>
           <td><strong className="text-ink">{person.name}</strong></td>
           <td className="whitespace-normal py-2" data-export-value={skillsLabel(person.skills)}><SkillChips skills={person.skills} /></td>
+          <td>{person.accountLoginId || '—'}</td>
           <td>{contact(person.phone, `tel:${(person.phone ?? '').replace(/[^\d+]/g, '')}`)}</td>
           <td>{contact(person.email, `mailto:${person.email ?? ''}`)}</td>
           <td>{person.removedAt ? `${shortDate(person.removedAt)} · ${person.removedBy ?? ''}` : `${shortDate(person.addedAt)} · ${person.addedBy}`}</td>

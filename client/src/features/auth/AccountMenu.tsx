@@ -20,6 +20,7 @@ const businessRoles: { role: Role; label: string; path: string }[] = [
   { role: 'quality', label: 'Quality', path: '/quality' },
   { role: 'assembly', label: 'Assembly', path: '/assembly' },
   { role: 'mechanist', label: 'Mechanist', path: '/mechanist' },
+  { role: 'shopfloor', label: 'Job floor', path: '/floor' },
 ]
 
 /** Notification sound on/off for this person on this device. Switching it on plays the chime once as a preview. */

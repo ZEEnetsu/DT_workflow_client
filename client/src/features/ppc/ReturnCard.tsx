@@ -12,7 +12,7 @@ import { FindingView } from '../quality/InspectionDrawer'
 import { DueChip } from './stage-ui'
 
 export type Photo = { name: string; url: string }
-const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'Rework return': 'amber', 'Assembly issue': 'red' }
+const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'In-house machining': 'blue', 'Rework return': 'amber', 'Assembly issue': 'red' }
 
 /** What every card needs from the page: names, the request in flight, the photo viewer and machine-aware links. */
 export interface CardContext {
@@ -85,6 +85,8 @@ export function ConfirmCard({ item, ctx, onConfirm }: { item: ConfirmItem; ctx: 
 }
 
 const REWORK_ICONS: Record<ReturnStatus, LucideIcon> = { 'At vendor': Factory, Received: PackageCheck }
+/** In-house batches are in machining, not at a vendor. */
+const stepLabel = (status: ReturnStatus, batch: ReworkBatch) => batch.inHouse && status === 'At vendor' ? 'In machining' : status
 
 /** The day the pieces are expected back (struck once revised), the revised day, how it stands today, and the day they came. */
 function ReturnDates({ batch, today }: { batch: ReworkBatch; today: string }) {
@@ -114,9 +116,9 @@ export function ReworkCard({ item, ctx, onMove, onDates }: { item: ReworkItem; c
   const late = stage === 'Delayed'
   const busy = ctx.busyKey === item.key
   return <article className={tw('qr-card')} data-kind="rework" aria-label={`${part.partNo} rework ${stage}`}>
-    <PartHead part={part} ctx={ctx} tag={<StatusBadge tone="amber">Rework{lot ? ` · from round ${lot.round}` : ''}</StatusBadge>} aside={<Pieces count={batch.qty} />} />
+    <PartHead part={part} ctx={ctx} tag={<StatusBadge tone="amber">{batch.remake ? 'Remake' : 'Rework'}{lot ? ` · from round ${lot.round}` : ''}</StatusBadge>} aside={<Pieces count={batch.qty} />} />
     <div className={tw('qr-body')}>
-      <VendorLine code={batch.vendorCode} poNumber={batch.poNumber} ctx={ctx} />
+      {batch.inHouse ? <p className={tw('qr-vendor')}><Factory size={15} aria-hidden="true" /><span>{batch.remake ? 'In-house · machine again from new material' : 'In-house · rework on the shop floor'}</span></p> : <VendorLine code={batch.vendorCode} poNumber={batch.poNumber} ctx={ctx} />}
       <ol className={tw('qr-steps')} aria-label="Rework status">{RETURN_STEPS.map((status, index) => {
         const Icon = REWORK_ICONS[status]
         const current = status === batch.status
@@ -124,9 +126,9 @@ export function ReworkCard({ item, ctx, onMove, onDates }: { item: ReworkItem; c
         return <li key={status} data-state={index < step ? 'done' : current ? 'current' : 'todo'} data-late={current && late}>
           <span className={tw('qr-step-node')} aria-hidden="true">{busy && current ? <BusyIcon busy icon={Icon} /> : <Icon size={16} />}</span>
           <span className={tw('qr-step-btns')}>{current
-            ? <span className={tw('qr-step-now')} aria-current="step" data-late={late}>{late ? 'Delayed' : status}</span>
+            ? <span className={tw('qr-step-now')} aria-current="step" data-late={late}>{late ? 'Delayed' : stepLabel(status, batch)}</span>
             : <button type="button" className={tw('qr-step-btn')} data-back={back} disabled={!!ctx.busyKey} aria-label={`${back ? 'Move back to' : 'Mark'} ${status}`} title={back ? `Move back to ${status} · needs a reason` : `Mark ${pcs(batch.qty)} ${status}`} onClick={() => onMove(status)}>
-              {back && <Undo2 size={13} aria-hidden="true" />}{status}
+              {back && <Undo2 size={13} aria-hidden="true" />}{stepLabel(status, batch)}
             </button>}</span>
         </li>
       })}</ol>
@@ -198,7 +200,7 @@ export function ClosedCard({ item, ctx }: { item: ClosedItem; ctx: CardContext }
       <ul className={tw('qr-outcome-list')} aria-label="Follow-up">
         {reworks.map((batch) => {
           const back = lots.find((item) => item.id === batch.returnLotId)
-          return <li key={batch.id}><Wrench size={15} aria-hidden="true" className={tw('q-count-rework')} /><span><b>{pcs(batch.qty)}</b> reworked by {ctx.vendorName(batch.vendorCode)} · back {shortDate(batch.statusAt)}{back ? ` as round ${back.round}` : ''}{back?.verdict ? ` · ${back.verdict.counts.ok} OK` : ''}</span></li>
+          return <li key={batch.id}><Wrench size={15} aria-hidden="true" className={tw('q-count-rework')} /><span><b>{pcs(batch.qty)}</b> {batch.inHouse ? (batch.remake ? 'machined again in-house' : 'reworked in-house') : `reworked by ${ctx.vendorName(batch.vendorCode)}`} · back {shortDate(batch.statusAt)}{back ? ` as round ${back.round}` : ''}{back?.verdict ? ` · ${back.verdict.counts.ok} OK` : ''}</span></li>
         })}
         {verdict.counts.reject > 0 && <li><RotateCcw size={15} aria-hidden="true" className={tw('q-count-reject')} /><span><b>{pcs(verdict.counts.reject)}</b> re-ordered{po ? ` on ${po}` : ''}</span></li>}
       </ul>

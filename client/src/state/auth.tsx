@@ -5,7 +5,7 @@ import { useDevice } from '../features/device/DeviceContext'
 import { SESSION_ENDED } from '../features/device/device-session'
 import { clearMessagesForUser } from '../shared/components/message-storage'
 
-export type Role = 'developer' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical' | 'purchase' | 'purchase_minor'
+export type Role = 'developer' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical' | 'purchase' | 'purchase_minor' | 'shopfloor'
 export interface Profile {
   /** `email` receives the daily reminder digest; null when not set. */
   user: { id: string; loginId: string; displayName: string; email?: string | null; roles: Role[] }

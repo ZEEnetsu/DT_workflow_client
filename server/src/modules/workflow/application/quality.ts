@@ -16,7 +16,7 @@ import { defaultVendor, type AttachmentRecord, type DeliveryStatus, type PartRec
 
 export const DEFECTS = ['Dimension', 'Surface finish', 'Hardening', 'Material', 'Damage', 'Missing feature', 'Other'] as const
 export type DefectCategory = (typeof DEFECTS)[number]
-export const LOT_SOURCES = ['Delivery', 'Replacement', 'Rework return', 'Assembly issue'] as const
+export const LOT_SOURCES = ['Delivery', 'Replacement', 'In-house machining', 'Rework return', 'Assembly issue'] as const
 export type LotSource = (typeof LOT_SOURCES)[number]
 /** PPC marks reworked pieces Received; Delayed is worked out from the day they are due back (reworkStage). */
 export const RETURN_STATUSES = ['At vendor', 'Received'] as const
@@ -52,6 +52,8 @@ export interface InspectionLot {
   finalizedAt?: string; finalizedBy?: string
   /** PPC withdrew the delivery before inspection. Voided lots count nowhere. */
   voidedAt?: string; voidedBy?: string; voidReason?: string
+  /** A later in-house operation replaced this handoff; retained only in inspection history. */
+  supersededAt?: string; supersededBy?: string; supersededByStepId?: string
 }
 export interface ReworkBatch {
   id: string; lotId: string; qty: number; vendorCode?: string; poNumber?: string
@@ -62,6 +64,11 @@ export interface ReworkBatch {
   revisedDate?: string
   /** The India day PPC marked the pieces Received; cleared when they move back. */
   receivedDate?: string
+  /**
+   * Reworked in-house, not at a vendor; `remake` marks rejected pieces machined again from new material.
+   * 'At vendor' then reads as in machining.
+   */
+  inHouse?: true; remake?: true
 }
 export interface AssemblyIssue {
   id: string; pieces: number; remark: string; raisedAt: string; raisedBy: string; lotId: string; resolvedAt?: string
@@ -118,7 +125,7 @@ export const emptyQuality = (): PartQuality => ({ revision: 0, lots: [], reworks
 const qualityOf = (part: PartRecord): PartQuality => part.quality ?? emptyQuality()
 export const vendorFlowOf = (part: PartRecord) => part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
 export const vendorHistoryOf = (part: PartRecord) => Array.isArray(part.ppc.vendorHistory) ? part.ppc.vendorHistory as ArchivedOrder[] : []
-export const liveLots = (part: PartRecord) => qualityOf(part).lots.filter((lot) => !lot.voidedAt)
+export const liveLots = (part: PartRecord) => qualityOf(part).lots.filter((lot) => !lot.voidedAt && !lot.supersededAt)
 export const hasLiveLots = (part: PartRecord) => liveLots(part).length > 0
 export const orderRefOf = (flow: VendorFlow) => flow.poNumber ?? flow.orderSentAt
 export const arrivalLots = (part: PartRecord, flow = vendorFlowOf(part)) => flow ? liveLots(part).filter((lot) =>
@@ -179,7 +186,7 @@ const findingText = (finding?: Finding) => finding ? `${finding.defects.join(', 
 function lotOf(quality: PartQuality, lotId: string) {
   const lot = quality.lots.find((item) => item.id === lotId)
   if (!lot) throw new DomainError('not_found', 'Inspection lot not found.')
-  if (lot.voidedAt) throw new DomainError('conflict', 'PPC withdrew this receipt. Refresh the board.')
+  if (lot.voidedAt || lot.supersededAt) throw new DomainError('conflict', 'This Quality lot is no longer current. Refresh the board.')
   return lot
 }
 function checkRevision(part: PartRecord, revision: number) {
@@ -197,7 +204,7 @@ const replaceLot = (quality: PartQuality, lot: InspectionLot) => quality.lots.ma
  */
 export function pieceLedger(part: PartRecord): PieceLedger {
   const quality = qualityOf(part)
-  const live = quality.lots.filter((lot) => !lot.voidedAt)
+  const live = liveLots(part)
   const required = requiredPieces(part)
   const ok = sum(live.map((lot) => lot.verdict?.counts.ok ?? 0)) - sum(quality.issues.map((issue) => issue.pieces))
   const awaiting = sum(live.filter((lot) => !lot.verdict).map((lot) => lot.qty))
@@ -484,6 +491,8 @@ export const toConfirm = (part: PartRecord) => { const ledger = pieceLedger(part
 /**
  * PPC confirms Quality's returns on a lot (it cannot overturn them): rework goes back to the same
  * vendor and PO, expected back on `expectedDate`; rejects are re-ordered. No email goes to the vendor.
+ * An in-house part's rework and rejects go back to the shop floor instead, each as an in-house batch due on
+ * `expectedDate`; PPC marks it Received when the pieces are machined, and they return to Quality as a new lot.
  * `mailPending` as in applyReorder. With `dueFrom` (the request's time) the return day may not be in the past.
  */
 export function confirmReturn(part: PartRecord, lotId: string, input: { qualityRevision: number; expectedDate?: string }, actor: Actor, at: string, options: { mailPending?: boolean; started?: number; dueFrom?: Date } = {}): { part: PartRecord; changes: ChangeRow[]; rework?: ReworkBatch; reorder?: ReorderOutcome; archived?: ArchivedOrder } {
@@ -494,12 +503,23 @@ export function confirmReturn(part: PartRecord, lotId: string, input: { qualityR
   const { rework, reject } = lot.verdict.counts
   if (rework + reject === 0) throw new DomainError('conflict', 'Quality approved every piece of this lot, so there is nothing to confirm.')
   if (lot.finalizedAt) throw new DomainError('conflict', 'This inspection was already confirmed.')
-  if (!vendorFlowOf(part)) throw new DomainError('conflict', `${part.partNo} is not a vendor part, so its returns cannot go back to a vendor.`)
+  const inHouse = part.ppc.route === 'In-house'
+  if (!vendorFlowOf(part) && !inHouse) throw new DomainError('conflict', `${part.partNo} has no vendor or in-house route, so its returns have nowhere to go.`)
   const expectedDate = input.expectedDate?.trim() ?? ''
-  if (rework > 0 && !expectedDate) throw new DomainError('invalid', 'Enter the day the reworked pieces are expected back.')
-  if (rework > 0 && !isDay(expectedDate)) throw new DomainError('invalid', 'Expected return date is invalid.')
-  if (rework > 0 && options.dueFrom) dueCheck(expectedDate, 'Expected return date', options.dueFrom)
+  const dated = rework > 0 || inHouse && reject > 0
+  if (dated && !expectedDate) throw new DomainError('invalid', inHouse ? 'Enter the day the shop floor will have the pieces machined again.' : 'Enter the day the reworked pieces are expected back.')
+  if (dated && !isDay(expectedDate)) throw new DomainError('invalid', 'Expected return date is invalid.')
+  if (dated && options.dueFrom) dueCheck(expectedDate, 'Expected return date', options.dueFrom)
   const finalized: InspectionLot = { ...lot, finalizedAt: at, finalizedBy: actor.name }
+  if (inHouse) {
+    const batch = (qty: number, remake: boolean): ReworkBatch => ({ id: randomUUID(), lotId: lot.id, qty, inHouse: true, ...(remake ? { remake: true as const } : {}),
+      status: 'At vendor', statusAt: at, expectedDate, confirmedAt: at, confirmedBy: actor.name })
+    const batches = [...rework > 0 ? [batch(rework, false)] : [], ...reject > 0 ? [batch(reject, true)] : []]
+    const next = withQuality(part, { ...quality, revision: quality.revision + 1, lots: replaceLot(quality, finalized), reworks: [...quality.reworks, ...batches] })
+    const returned = [rework && `Rework ${rework}`, reject && `Reject ${reject}`].filter(Boolean).join(' · ')
+    const outcome = [rework && `${rework} back to machining for rework`, reject && `${reject} to machine again`].filter(Boolean).join(' · ')
+    return { part: settleIssues(next, at, options.started), changes: [{ field: 'Quality return', before: `${returned} (Round ${lot.round})`, after: `${outcome} · due ${dayLabel(expectedDate)}` }], ...(batches[0] ? { rework: batches[0] } : {}) }
+  }
   const batch: ReworkBatch | undefined = rework > 0 ? {
     id: randomUUID(), lotId: lot.id, qty: rework, ...(lot.vendorCode ? { vendorCode: lot.vendorCode } : {}), ...(lot.poNumber ? { poNumber: lot.poNumber } : {}),
     status: 'At vendor', statusAt: at, expectedDate, confirmedAt: at, confirmedBy: actor.name,
@@ -682,7 +702,7 @@ export function raiseIssue(part: PartRecord, input: { qualityRevision: number; p
   if (!Number.isInteger(input.pieces) || input.pieces < 1 || input.pieces > max) throw new DomainError('invalid', `Choose between 1 and ${max} approved pieces.`)
   const remark = input.remark.trim()
   if (!remark || remark.length > 1000) throw new DomainError('invalid', 'Enter a remark of 1 to 1000 characters.')
-  const source = quality.lots.filter((lot) => !lot.voidedAt && (lot.verdict?.counts.ok ?? 0) > 0).sort((a, b) => a.round - b.round).pop()
+  const source = liveLots(part).filter((lot) => (lot.verdict?.counts.ok ?? 0) > 0).sort((a, b) => a.round - b.round).pop()
   const lotId = randomUUID()
   const issue: AssemblyIssue = { id: randomUUID(), pieces: input.pieces, remark, raisedAt: at, raisedBy: actor.name, lotId, ...(serial !== undefined ? { serial } : {}) }
   const lot: InspectionLot = {

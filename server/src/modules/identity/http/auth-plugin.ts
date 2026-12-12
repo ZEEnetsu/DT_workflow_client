@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { isLoopbackOrigin } from '../../../shared/http/origins.js'
 import type { AuthContext, IdentityService, RequestInfo } from '../application/identity-service.js'
 import type { Permission } from '../domain/access.js'
 
@@ -26,6 +27,8 @@ export interface AuthPluginOptions {
   identity: IdentityService | null
   cookieSecure: boolean
   allowedOrigins: string[]
+  /** Development: a Vite app that moved to another localhost port can still send changes. */
+  allowLoopbackOrigins?: boolean
 }
 
 export const sessionCookieOptions = (cookieSecure: boolean) => ({ path: '/', httpOnly: true, sameSite: 'lax' as const, secure: cookieSecure })
@@ -44,7 +47,7 @@ export const authPlugin = fp<AuthPluginOptions>(async (app, options) => {
     request.deviceProofRequired = false
     const token = request.cookies[SESSION_COOKIE]
     const origin = request.headers.origin?.replace(/\/$/, '')
-    if (!SAFE_METHODS.has(request.method) && ((origin && !options.allowedOrigins.includes(origin)) || (token && !origin))) {
+    if (!SAFE_METHODS.has(request.method) && ((origin && !options.allowedOrigins.includes(origin) && !(options.allowLoopbackOrigins && isLoopbackOrigin(origin))) || (token && !origin))) {
       throw new DomainError('forbidden', 'Request origin is not allowed.')
     }
     if (!token) return

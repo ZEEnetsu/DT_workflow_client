@@ -11,6 +11,7 @@ import { MAX_MACHINES, serialNames } from './machine-count.js'
 import { designPartsOf, modelOf, ordersOf, SERIAL_PREFIX, serialLabel, suggestPrefix } from './models.js'
 import { withLockedState, type MachineRecord, type ModelRecord, type OrderPause, type WorkflowState } from './state.js'
 import { lifecycleOf, openHold } from './order-status.js'
+import { activeWorkOn } from './machine-plan.js'
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 
@@ -101,6 +102,12 @@ export function modelsView(state: WorkflowState) {
 /** Project history shows the fields people set, never the record's own bookkeeping. */
 const HIDDEN = ['revision', 'updatedAt', 'projectId', 'modelCode', 'orderNo', 'serials', 'createdAt', 'publishedAt', 'completedAt', 'codeLocked', 'phasePlan', 'pauses']
 const range = (from: number, count: number) => Array.from({ length: count }, (_, index) => from + index)
+
+/** A deleted or completed order leaves the machine plan, so work still on a machine would be stranded there. */
+function assertNoMachineWork(state: WorkflowState, code: string) {
+  const busy = activeWorkOn(state, code)
+  if (busy.length) throw new DomainError('conflict', `Machine work is running or paused on ${busy.slice(0, 3).join(', ')}${busy.length > 3 ? ` and ${busy.length - 3} more` : ''}. Ask the shop floor to stop or finish it first.`)
+}
 
 /** The Director's pause actions: hold and resume an Active order, delete any order and restore it. */
 export const PAUSE_ACTIONS = ['hold', 'resume', 'delete', 'restore'] as const
@@ -232,6 +239,7 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
       const parsed = pausePayload.safeParse(raw)
       if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
       if (parsed.data.revision !== (before!.revision ?? 0)) throw new DomainError('conflict', 'Project changed. Reload before saving.')
+      if (action === 'delete') assertNoMachineWork(state, code)
       next = { ...pauseOrder(before!, action, parsed.data.reason, auth.displayName, now), revision: (before!.revision ?? 0) + 1, updatedAt: now }
       auditReason = AUDIT_REASON[action](parsed.data.reason)
     } else {
@@ -243,6 +251,7 @@ export async function changeProject(pool: pg.Pool, auth: AuthContext, action: 'c
         const missing = publishIssues(before!)
         if (missing.length) throw new DomainError('invalid', `Required before publishing: ${missing.join(', ')}.`)
       } else if (before!.status !== 'Active') throw new DomainError('conflict', 'Only active projects can be completed.')
+      else assertNoMachineWork(state, code)
       next = { ...before!, status: action === 'publish' ? 'Active' : 'Completed', revision: (before!.revision ?? 0) + 1, updatedAt: now, ...(action === 'publish' ? { publishedAt: now } : { completedAt: now }) }
     }
 

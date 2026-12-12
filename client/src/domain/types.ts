@@ -109,6 +109,8 @@ export interface PpcFlow {
 
 /** One operation of an in-house route. `id` (op-1, op-2…) is given by the server and stays with the operation while its machine or hours change. */
 export interface OperationStep { id?: string; type: '' | 'VMC' | 'Milling M/C' | 'CNC' | 'Lathe' | 'Surface Grinder' | 'Drilling M/C' | 'Welding' | 'Tapping'; hoursPerPiece: string }
+export interface ShopMachine { id: string; code: string; type: Exclude<OperationStep['type'], ''>; status: 'Active' | 'Out of service'; revision: number; setupMinutes?: number; workedSeconds?: number }
+export interface MachineJob { machineId?: string; machinistId?: string; status: 'Queued' | 'Running' | 'Paused' | 'Stopped' | 'Finished'; completedPieces: number; actualSeconds: number; progressAtSeconds?: number; startedAt?: string }
 /** One operation in PPC's machinist plan for a batch: its place comes from the list order. */
 export interface QueueItem { partId: string; stepId: string; pin?: 'top' | 'bottom'; machinistId?: string }
 export interface OperationQueue { revision: number; items: QueueItem[] }
@@ -128,7 +130,7 @@ export interface ArchivedOrder {
 export interface Cancellation { id: string; kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string; reason: string; note?: string; by: string; byId: string; pendingQty?: number; email?: { dispatchId: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' } }
 
 export type DefectCategory = 'Dimension' | 'Surface finish' | 'Hardening' | 'Material' | 'Damage' | 'Missing feature' | 'Other'
-export type LotSource = 'Delivery' | 'Replacement' | 'Rework return' | 'Assembly issue'
+export type LotSource = 'Delivery' | 'Replacement' | 'In-house machining' | 'Rework return' | 'Assembly issue'
 /** PPC marks reworked pieces Received; Delayed is worked out from the day they are due back (receiving.ts reworkStage). */
 export type ReturnStatus = 'At vendor' | 'Received'
 
@@ -169,6 +171,9 @@ export interface InspectionLot {
   finalizedAt?: string
   finalizedBy?: string
   voidedAt?: string
+  supersededAt?: string
+  supersededBy?: string
+  supersededByStepId?: string
   voidedBy?: string
   voidReason?: string
 }
@@ -190,6 +195,9 @@ export interface ReworkBatch {
   revisedDate?: string
   /** Server-set: the India day PPC marked the pieces Received. */
   receivedDate?: string
+  /** Reworked on the shop floor, not at a vendor ('At vendor' then means in machining); `remake` machines rejected pieces again. */
+  inHouse?: true
+  remake?: true
 }
 
 export interface AssemblyIssue {
@@ -314,6 +322,7 @@ export interface Machinist {
   phone?: string
   email?: string
   employeeId?: string
+  accountLoginId?: string
   addedAt: string
   addedBy: string
   revision?: number
@@ -403,6 +412,8 @@ export interface AppState {
   emails: EmailLog[]
   /** The machinist roster; sent to PPC only. */
   machinists?: Machinist[]
+  shopMachines?: ShopMachine[]
+  machineJobs?: Record<string, MachineJob>
   /** PPC's machinist plan per batch code: operations in working order, pins and machinists. */
   operationQueues?: Record<string, OperationQueue>
   /** PPC accounts receive only drawing-ready parts; this counts the MFG parts per machine still waiting for a drawing. */
@@ -497,7 +508,7 @@ export interface QualityVerdictView {
   by: string
 }
 
-/** A live lot; voided lots are left out. */
+/** A current lot, or a superseded inspection shown in read-only history. */
 export interface QualityBoardLot {
   id: string
   round: number
@@ -509,6 +520,8 @@ export interface QualityBoardLot {
   finalizedAt?: string
   issueRemark?: string
   drawingRevised?: boolean
+  supersededAt?: string
+  supersededBy?: string
 }
 
 export interface QualityBoardPart {
@@ -535,6 +548,7 @@ export interface QualityBoardPart {
   incoming?: QualityIncoming
   ledger: PieceLedger
   lots: QualityBoardLot[]
+  supersededLots?: QualityBoardLot[]
 }
 
 export interface QualityBoard {

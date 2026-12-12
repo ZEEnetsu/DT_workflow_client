@@ -19,13 +19,14 @@ export interface QualityVerdictView { counts: { ok: number; rework: number; reje
 export interface QualityBoardLot {
   id: string; round: number; source: LotSource; qty: number; deliveredAt: string; vendorName?: string
   verdict?: QualityVerdictView; finalizedAt?: string; issueRemark?: string; drawingRevised?: boolean
+  supersededAt?: string; supersededBy?: string
 }
 export interface QualityBoardPart {
   /** `quantity` is what Quality inspects towards: every machine of the order; `units` is how many machines that is. */
   id: string; machineCode: string; partNo: string; assemblyCode: string; assemblyName: string; partName: string; quantity: number; units: number
   priority: 'Urgent' | 'High' | 'Normal'; material: string; hardening: string; surfaceTreatment: string
   preview?: AttachmentRef; drawing?: AttachmentRef; vendorName?: string
-  qualityRevision: number; status: QualityPartStatus; lock?: QualityLock; incoming?: QualityIncoming; ledger: PieceLedger; lots: QualityBoardLot[]
+  qualityRevision: number; status: QualityPartStatus; lock?: QualityLock; incoming?: QualityIncoming; ledger: PieceLedger; lots: QualityBoardLot[]; supersededLots?: QualityBoardLot[]
 }
 export interface QualityBoard { machines: BatchSummary[]; parts: QualityBoardPart[]; defects: DefectCategory[] }
 
@@ -59,6 +60,7 @@ function lotView(state: WorkflowState, part: PartRecord, lot: InspectionLot): Qu
     ...(vendorName ? { vendorName } : {}),
     ...(lot.verdict ? { verdict: verdictView(lot.verdict) } : {}),
     ...(lot.finalizedAt ? { finalizedAt: lot.finalizedAt } : {}),
+    ...(lot.supersededAt ? { supersededAt: lot.supersededAt, supersededBy: lot.supersededBy } : {}),
     ...(issueRemark ? { issueRemark } : {}),
     ...(drawingRevised ? { drawingRevised } : {}),
   }
@@ -77,6 +79,7 @@ export function qualityBoardPart(state: WorkflowState, part: PartRecord): Qualit
   const status = qualityStatus(part, ledger)
   const vendorName = currentVendorName(state, part)
   const incoming = qualityIncoming(part)
+  const superseded = (part.quality?.lots ?? []).filter((lot) => !!lot.supersededAt)
   return {
     id: part.id, machineCode: part.machineCode, partNo: part.partNo, assemblyCode: assemblyCodeOf(part.partNo), assemblyName: part.assemblyName,
     partName: part.partName, quantity: requiredPieces(part), units: part.units ?? 1, priority: partPriority(part), material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment,
@@ -89,6 +92,7 @@ export function qualityBoardPart(state: WorkflowState, part: PartRecord): Qualit
     ...(incoming ? { incoming: incoming.due ? { stage: incoming.stage, due: incoming.due } : { stage: incoming.stage } } : {}),
     ledger: ledgerView(ledger),
     lots: liveLots(part).sort((a, b) => a.round - b.round).map((lot) => lotView(state, part, lot)),
+    ...(superseded.length ? { supersededLots: superseded.sort((a, b) => a.round - b.round).map((lot) => lotView(state, part, lot)) } : {}),
   }
 }
 

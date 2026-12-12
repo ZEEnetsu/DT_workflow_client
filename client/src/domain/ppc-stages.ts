@@ -1,4 +1,3 @@
-import { planRows } from './operation-queue'
 import { daysBetween, validDay } from './days'
 import { partStatus } from './model'
 import { returnProgress, returnsBadge, type QualityTone, type ReturnTab } from './quality'
@@ -173,13 +172,13 @@ export function ppcStatus(part: Part): PpcStatus {
 
 // ---- Sidebar counts ----
 
-export interface PpcCounts { plan: number; operations: number; assign: number; quotations: number; orders: number; receiving: number; machining: number; returns: number }
+export interface PpcCounts { plan: number; operations: number; quotations: number; orders: number; receiving: number; machining: number; returns: number }
 
 /**
  * What waits at each stage. Plan, Source and Receive count the selected machine; Quality returns
  * counts every active machine.
  */
-export function ppcNavCounts(state: Pick<AppState, 'parts' | 'machines' | 'selectedMachineCode'> & Partial<Pick<AppState, 'machinists' | 'operationQueues'>>, today: string): PpcCounts {
+export function ppcNavCounts(state: Pick<AppState, 'parts' | 'machines' | 'selectedMachineCode'>, today: string): PpcCounts {
   const parts = ppcParts(state.parts, state.selectedMachineCode)
   const vendorParts = parts.filter((part) => part.ppc.route === 'Vendor' && part.ppc.vendor)
   const active = new Set(state.machines.filter((machine) => machine.status === 'Active').map((machine) => machine.code))
@@ -187,7 +186,6 @@ export function ppcNavCounts(state: Pick<AppState, 'parts' | 'machines' | 'selec
     plan: parts.filter((part) => part.ppc.route === 'Unassigned').length,
     operations: parts.filter((part) => part.ppc.route === 'In-house' && (!part.ppc.operations?.length || part.ppc.operations.some((step) => !step.hoursPerPiece))).length,
     // Operations in the machinist plan with nobody (or nobody who fits) to do them.
-    assign: planRows({ parts: state.parts, machinists: state.machinists, operationQueues: state.operationQueues }, state.selectedMachineCode).filter((row) => row.status === 'Unassigned' || row.status === 'Check machinist').length,
     // Vendor parts still needing an RFQ: no vendors chosen yet, or a chosen vendor not yet emailed.
     quotations: vendorParts.filter(({ ppc: { vendor: flow } }) => !flow!.winningVendorCode && flow!.sourcing !== 'Direct'
       && (!flow!.selectedVendorCodes.length || flow!.selectedVendorCodes.some((code) => !flow!.rfqSentTo?.[code]))).length,

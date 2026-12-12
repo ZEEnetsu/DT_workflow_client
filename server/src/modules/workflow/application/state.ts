@@ -12,10 +12,12 @@ import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from './pdf-access.js'
 import { assertDesignInSync, normalizeState } from './models.js'
-import { applyDelivery, arrivalLots, hasLiveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
+import { applyDelivery, arrivalLots, assemblyCodeOf, buildsOf, hasLiveLots, liveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
 import type { PhasePlan } from './phase-plan.js'
 import { partCorrections } from './reason-policy.js'
 import { validateOperations, type OperationStep } from './operation-plan.js'
+import { applyPartAssignments, type JobAssignment } from './machine-assignments.js'
+import { machinePlan, type WorkCalendar } from './machine-plan.js'
 import type { OperationQueue } from './operation-queue.js'
 import { assertWorkable } from './order-status.js'
 
@@ -105,9 +107,46 @@ export interface MachineRecord {
  */
 export interface MachinistRecord {
   id: string; code: string; name: string; skills: string[]; phone?: string; email?: string; employeeId?: string
+  /** Mechanist account login ID, linked by PPC after the account exists. */
+  accountLoginId?: string
   addedAt: string; addedBy: string; revision?: number; updatedAt?: string; updatedBy?: string
   removedAt?: string; removedBy?: string; restoredAt?: string; restoredBy?: string
 }
+export interface ShopMachineRecord {
+  id: string; code: string; type: OperationStep['type']; status: 'Active' | 'Out of service'; revision: number
+  /** Fixed changeover before each job on this machine, in minutes. */
+  setupMinutes?: number
+  /** Seconds of recorded work on this machine; absent on machines from before the total was kept (machine-plan.ts recordedSeconds). */
+  workedSeconds?: number
+  createdAt: string; createdBy: string; updatedAt?: string; updatedBy?: string
+}
+export interface MachineJobRecord {
+  machineId?: string; machinistId?: string
+  /** First assignment to this physical machine; unchanged by work progress or machinist edits. */
+  queuedAt?: string
+  status: 'Queued' | 'Running' | 'Paused' | 'Stopped' | 'Finished'
+  completedPieces: number; actualSeconds: number; progressAtSeconds?: number; startedAt?: string
+  updatedAt?: string; updatedBy?: string
+  /** Why work on the machine is on hold (shop-floor reasons, or "Shift end"). */
+  holdReason?: string
+  /** Quick jobs: the machinist who said they are on it, and when. */
+  claimedBy?: string; claimedAt?: string
+  /** Quick jobs: who did the work (required when it is marked done). */
+  doneBy?: string
+}
+export interface MachineWorkEvent {
+  id: string; key: string; action: 'Start' | 'Pause' | 'Resume' | 'Record' | 'Stop' | 'Finish' | 'Take' | 'Leave' | 'Done' | 'Undo'; at: string
+  actorId: string; actor: string; machineId: string; completedPieces: number; elapsedSeconds?: number
+  /** PPC's reason when it stepped in for the machinist (an emergency override), or the hold reason. */
+  reason?: string
+  /** The machinist the shop-floor screen acted for. */
+  machinistId?: string
+  /** The job's record before this action, so the shop floor can undo it straight away; absent when it cannot be undone. */
+  before?: MachineJobRecord | null
+  /** Set once the action was undone. */
+  undoneAt?: string
+}
+export interface MachinePriority { edges: { before: string; after: string }[]; updatedAt: string; updatedBy: string }
 /** A stable STD item identity on a model. Stock and procurement never live here. */
 export interface StdCatalogPart {
   id: string; modelCode: string; partNo: string; assemblyName: string; category: string
@@ -155,6 +194,15 @@ export interface WorkflowState {
   audit: Record<string, unknown>[]; emails: Record<string, unknown>[]
   /** Absent on workspaces saved before the roster existed. */
   machinists?: MachinistRecord[]
+  /** Physical shop-floor resources, separate from customer machine orders in `machines`. */
+  shopMachines?: ShopMachineRecord[]
+  /** One operation job per part/step ID. Historical jobs remain after route changes. */
+  machineJobs?: Record<string, MachineJobRecord>
+  machinePriorities?: Record<string, MachinePriority>
+  /** The most recent shop-floor events only; the full history is in workflow_events. */
+  machineWorkEvents?: MachineWorkEvent[]
+  /** The shop's working hours, which turn planned working minutes into dates; absent means DEFAULT_CALENDAR. */
+  shopCalendar?: WorkCalendar
   /** Last purchase-order number issued; the count restarts each calendar year. */
   poCounter?: { year: number; last: number }
   /** Numbers held for single orders not yet sent, so a retry reuses the same number. */
@@ -367,8 +415,8 @@ export function routeLockReason(part: PartRecord): string | null {
  * `machinists` is the roster; when given, a newly assigned Mechanist must be an active member.
  * Archived orders (`ppc.vendorHistory`) always come from `before`, never from the client.
  */
-export function validatePlanning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[]): PartRecord {
-  const result = planning(before, proposed, vendors, machinists)
+export function validatePlanning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[], usedStepIds: readonly string[] = []): PartRecord {
+  const result = planning(before, proposed, vendors, machinists, usedStepIds)
   const history = vendorHistoryOf(before)
   return history.length ? { ...result, ppc: { ...result.ppc, vendorHistory: history } } : result
 }
@@ -389,7 +437,7 @@ const check = (partNo: string, message: string | undefined) => { if (message) th
 const optionalText = (value: unknown) => value === undefined || value === null ? '' : value
 const isText = (value: unknown): value is string => typeof value === 'string'
 
-function planning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[]): PartRecord {
+function planning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[], usedStepIds: readonly string[] = []): PartRecord {
   const submittedPpc = record(proposed.ppc)
   if (!submittedPpc) throw new DomainError('invalid', `${before.partNo}: the PPC details are missing.`)
   onlyKnownKeys(before.partNo, submittedPpc, PPC_KEYS, before.ppc)
@@ -527,7 +575,7 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     }
     // Older clients may omit this newer field while saving material; that must not erase a plan.
     const submittedOperations = submittedPpc.operations === undefined ? before.ppc.operations : submittedPpc.operations
-    const operations = submittedOperations === undefined ? [] : validateOperations(before.partNo, submittedOperations, Array.isArray(before.ppc.operations) ? before.ppc.operations : [])
+    const operations = submittedOperations === undefined ? [] : validateOperations(before.partNo, submittedOperations, Array.isArray(before.ppc.operations) ? before.ppc.operations : [], usedStepIds)
     return { ...proposed, ppc: { route, material: cleaned, ...(operations.length ? { operations } : {}) } }
   }
   return { ...proposed, ppc: { route: 'Unassigned' } }
@@ -582,19 +630,34 @@ async function partsBeingSent(client: pg.PoolClient) {
   return ids
 }
 
+/** Operation ids this part used before, in machine jobs, PPC's queue priorities or the legacy machinist plan: never handed out again. */
+export function usedStepIds(state: WorkflowState, part: PartRecord): string[] {
+  const prefix = `${part.id}/`
+  const ids = new Set(Object.keys(state.machineJobs ?? {}).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)))
+  for (const entry of Object.values(state.machinePriorities ?? {})) for (const edge of entry.edges) for (const key of [edge.before, edge.after]) if (key.startsWith(prefix)) ids.add(key.slice(prefix.length))
+  for (const item of state.operationQueues?.[part.machineCode]?.items ?? []) if (item.partId === part.id && item.stepId) ids.add(item.stepId)
+  return [...ids]
+}
+
 /**
  * PPC and quotation sheet saves on an order's parts; the Designer saves model parts (design.ts saveDesignParts).
  * Only an Active order's parts change, apart from receiving on an order on hold. Vendors, quotations and the winner need quotations:write; the route,
  * raw material and receiving need parts.planning:write.
  */
-export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet: 'PPC' | 'Quotation'; parts: PartRecord[]; reason: string }) {
+/**
+ * `operationAssignments` sets each operation's machine and machinist with the route (operation sheet); a change bumps
+ * the part's revision, so the part revision guards assignments too. `reinspect` lists the parts whose save may
+ * withdraw an In-house machining lot from Quality (an operation added after machining finished), with the Quality
+ * revision PPC reviewed; without it such a save is refused.
+ */
+export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet: 'PPC' | 'Quotation'; parts: PartRecord[]; reason: string; operationAssignments?: { partId: string; assignments: (Omit<JobAssignment, 'stepId'> & { index: number })[] }[]; reinspect?: { partId: string; qualityRevision: number }[] }) {
   const permission = input.sheet === 'Quotation' ? 'quotations:write' : 'parts.planning:write'
   if (!auth.permissions.includes(permission)) throw new DomainError('forbidden', `Missing permission: ${permission}.`)
   // A reason is checked whenever one is given, and stored cleaned.
   if (input.reason.trim()) { const problem = reasonIssue(input.reason); if (problem) throw new DomainError('invalid', problem) }
   const reason = cleanLine(input.reason)
   if (!input.parts.length || input.parts.length > 500) throw new DomainError('invalid', 'Save between 1 and 500 parts.')
-  return withLockedState(pool, async (state, _, client) => {
+  return withLockedState(pool, async (state, _version, client) => {
     const parts = [...state.parts]
     const events: Record<string, unknown>[] = []
     // One Save all is one entry in the sheet history, however many parts it touched.
@@ -623,7 +686,13 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
         // Saving an unrelated cell must not replace hidden links in custom RFQ wording.
         for (const field of ['rfqBody', 'rfqSubject'] as const) if (stored && submitted && same(submitted[field], withoutPdfDownloads(stored[field], auth))) submitted[field] = stored[field]
       }
-      const candidate = validatePlanning(before, planning, state.vendors, state.machinists ?? [])
+      const candidate = validatePlanning(before, planning, state.vendors, state.machinists ?? [], usedStepIds(state, before))
+      const started = Object.entries(state.machineJobs ?? {}).some(([key, work]) => key.startsWith(`${before.id}/`) && work.status !== 'Queued')
+      const oldSteps = (before.ppc.operations ?? []) as OperationStep[], nextSteps = (candidate.ppc.operations ?? []) as OperationStep[]
+      const appended = started && before.ppc.route === 'In-house' && candidate.ppc.route === 'In-house' && nextSteps.length > oldSteps.length
+        && oldSteps.every((step, index) => same(step, nextSteps[index]))
+      if (started && !appended && (before.ppc.route !== candidate.ppc.route || !same(oldSteps, nextSteps)))
+        throw new DomainError('conflict', `${before.partNo} has machine work history. Its route and operation times cannot change.`)
       const previousMachinist = before.ppc.route === 'In-house' ? (before.ppc.material as MaterialFlow | undefined)?.assignedMachinist ?? '' : ''
       const proposedMachinist = candidate.ppc.route === 'In-house' ? (candidate.ppc.material as MaterialFlow | undefined)?.assignedMachinist ?? '' : ''
       if (proposedMachinist && proposedMachinist !== previousMachinist) throw new DomainError('forbidden', 'PPC machinist assignment is currently unavailable.')
@@ -644,13 +713,67 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       // Received hands the pieces to Quality as a lot; undoing it withdraws an uninspected lot.
       const delivery = applyDelivery(before, candidate, { id: auth.userId, name: auth.displayName }, at, reason)
       if (delivery.created || delivery.voided) deliveries.add(before.machineCode)
-      const after = { ...delivery.part, revision: (before.revision ?? 0) + 1 }
+      let delivered = delivery.part
+      if (appended) {
+        const current = liveLots(before).filter((lot) => lot.source === 'In-house machining')
+        if (current.length) {
+          const code = assemblyCodeOf(before.partNo)
+          if (buildsOf(state, before.machineCode, code).length)
+            throw new DomainError('conflict', `${before.partNo} is already in Assembly. Correct its Assembly build before adding an operation.`)
+          const quality = before.quality!
+          const reviewed = input.reinspect?.find((item) => item.partId === before.id)
+          if (!reviewed) throw new DomainError('conflict', `${before.partNo} has pieces with Quality. Review the reinspection in the save summary before adding an operation.`)
+          if (reviewed.qualityRevision !== quality.revision) throw new DomainError('conflict', `Quality updated ${before.partNo} after you reviewed it. Refresh and review the reinspection again.`)
+          if (quality.reworks.length || quality.issues.length || quality.reorderBacklog?.qty || current.some((lot) =>
+            (lot.verdict?.counts.rework ?? 0) > 0 || (lot.verdict?.counts.reject ?? 0) > 0))
+            throw new DomainError('conflict', `${before.partNo} has Quality rework, rejection, or return history. Correct that flow before adding an operation.`)
+          const ids = new Set(current.map((lot) => lot.id))
+          const newStepId = nextSteps[nextSteps.length - 1].id!
+          delivered = { ...delivered, quality: { ...quality, revision: quality.revision + 1,
+            lots: quality.lots.map((lot) => ids.has(lot.id) ? { ...lot, supersededAt: at, supersededBy: auth.displayName, supersededByStepId: newStepId } : lot) } }
+          const approved = current.reduce((sum, lot) => sum + (lot.verdict?.counts.ok ?? 0), 0)
+          changes.push({ field: 'Quality handoff', before: approved ? `${approved} pcs approved` : 'Awaiting inspection', after: `Superseded by operation ${nextSteps.length}; reinspection required` })
+        }
+      }
+      const after = { ...delivered, revision: (before.revision ?? 0) + 1 }
       parts[index] = after
       const event = { id: randomUUID(), batchId, partId: before.id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at, reason, changes }
       events.push(event)
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, event.partId, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
     }
     for (const code of deliveries) await syncDeliveredNotice(client, { ...state, parts }, code)
-    return { state: { ...state, parts, audit: [...events, ...state.audit] }, result: { parts: input.parts.map((part) => parts.find((saved) => saved.id === part.id)), events } }
+    const machineJobs = { ...state.machineJobs }
+    if (input.operationAssignments) {
+      if (input.sheet !== 'PPC' || input.operationAssignments.length !== input.parts.length || new Set(input.operationAssignments.map((item) => item.partId)).size !== input.parts.length)
+        throw new DomainError('invalid', 'Review assignments for every changed part.')
+      const changed = { ...state, parts }
+      // One plan for the whole save: every part's assignments are checked against it.
+      const plan = machinePlan(changed)
+      const label = (machineId?: string | null, machinistId?: string | null) => `${state.shopMachines?.find((machine) => machine.id === machineId)?.code ?? 'No machine'} · ${state.machinists?.find((person) => person.id === machinistId)?.name ?? 'No machinist'}`
+      for (const item of input.operationAssignments) {
+        const index = parts.findIndex((candidate) => candidate.id === item.partId)
+        const part = parts[index]
+        if (!part || !input.parts.some((candidate) => candidate.id === item.partId)) throw new DomainError('invalid', 'Assignment part is not in this sheet save.')
+        const steps = (part.ppc.operations ?? []) as OperationStep[]
+        if (item.assignments.length !== steps.length || new Set(item.assignments.map((assignment) => assignment.index)).size !== steps.length)
+          throw new DomainError('invalid', 'Review every operation before saving assignments.')
+        if (!steps.length) continue
+        const named = item.assignments.map((assignment) => ({ stepId: steps[assignment.index]?.id ?? '', machineId: assignment.machineId, machinistId: assignment.machinistId }))
+        const ops = applyPartAssignments(changed, part.id, named, auth.displayName, machineJobs, plan)
+        if (!ops.length) continue
+        const changes = ops.map((op) => {
+          const job = plan.jobs.find((candidate) => candidate.partId === part.id && candidate.index === op - 1)!
+          const next = named.find((assignment) => assignment.stepId === job.stepId)!
+          return { field: `Operation ${op} machine`, before: label(job.machineId, job.machinistId), after: label(next.machineId, next.machinistId) }
+        })
+        // The part revision guards assignments as well as the route: bump it once per save.
+        const original = state.parts.find((candidate) => candidate.id === part.id)!
+        if ((part.revision ?? 0) === (original.revision ?? 0)) parts[index] = { ...part, revision: (part.revision ?? 0) + 1 }
+        const event = { id: randomUUID(), batchId, partId: part.id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at: new Date().toISOString(), reason, changes }
+        events.push(event)
+        await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, event.partId, auth.userId, auth.displayName, event.role, reason, JSON.stringify(changes), event.at])
+      }
+    }
+    return { state: { ...state, parts, machineJobs, audit: [...events, ...state.audit] }, result: { parts: input.parts.map((part) => parts.find((saved) => saved.id === part.id)), events } }
   })
 }

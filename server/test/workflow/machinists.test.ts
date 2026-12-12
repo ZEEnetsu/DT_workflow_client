@@ -10,6 +10,18 @@ const part = (assignedMachinist = '', id = 'p1'): PartRecord => ({ id, machineCo
 const legacy = (id: string, name: string, addedAt: string, removed = false) => ({ id, employeeId: `DT-${id}`, name, addedAt, addedBy: 'PPC', ...(removed ? { removedAt: '2026-10-01', removedBy: 'PPC' } : {}) }) as unknown as MachinistRecord
 
 describe('PPC machinist directory', () => {
+  it('links only an active Mechanist login and keeps that link unique', async () => {
+    const database = workflowPool(emptyState(), { mechanistLogins: ['mechanist'] })
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const headers = await signIn(app, 'ppc')
+      const add = (name: string, accountLoginId: string) => app.inject({ method: 'POST', url: '/api/machinists', headers, payload: { name, skills: ['CNC'], accountLoginId } })
+      expect((await add('Sanjay', 'mechanist')).json()).toMatchObject({ accountLoginId: 'mechanist' })
+      expect((await add('Neha', 'MECHANIST')).statusCode).toBe(409)
+      expect((await add('Neha', 'quality')).statusCode).toBe(400)
+    } finally { await app.close() }
+  })
+
   it('lets only PPC read and change the directory', async () => {
     const database = workflowPool(emptyState())
     const { app } = await testApp({ pool: database.pool })

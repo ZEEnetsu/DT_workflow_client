@@ -92,7 +92,7 @@ describe('PPC machinist directory', () => {
     await submit(dialog)
     const post = sent(fetcher, 'POST')
     expect(post.url).toBe('/api/machinists')
-    expect(post.body).toEqual({ name: 'Neha Joshi', skills: ['Welding', 'Tapping'], phone: '', email: '' })
+    expect(post.body).toEqual({ name: 'Neha Joshi', skills: ['Welding', 'Tapping'], phone: '', email: '', accountLoginId: '' })
     expect(host.textContent).toContain('Neha Joshi added as MCH-004.')
   })
 
@@ -112,7 +112,7 @@ describe('PPC machinist directory', () => {
     await submit(dialog)
     const put = sent(fetcher, 'PUT')
     expect(put.url).toBe('/api/machinists/m1')
-    expect(put.body).toEqual({ name: 'Sanjay Kumar', skills: ['VMC', 'CNC', 'Lathe'], phone: '+91 98111 20001', email: 'sanjay@example.com', revision: 2 })
+    expect(put.body).toEqual({ name: 'Sanjay Kumar', skills: ['VMC', 'CNC', 'Lathe'], phone: '+91 98111 20001', email: 'sanjay@example.com', accountLoginId: '', revision: 2 })
     expect(host.textContent).toContain('Sanjay Kumar (MCH-001) saved.')
   })
 
@@ -135,10 +135,10 @@ describe('PPC machinist directory', () => {
 
 describe('machinist form rules', () => {
   it('requires a name and a skill, checks optional contact details and lists only real changes', () => {
-    expect(machinistIssues({ name: 'A', skills: ['VMC'], phone: '', email: '' })).toEqual({})
-    expect(Object.keys(machinistIssues({ name: ' ', skills: [], phone: 'abc', email: 'x@' }))).toEqual(['name', 'skills', 'phone', 'email'])
-    const before = { name: 'Sanjay', skills: ['CNC', 'VMC'] as const, phone: '', email: '' }
-    expect(machinistChanges({ ...before, skills: [...before.skills] }, { name: ' Sanjay ', skills: ['VMC', 'CNC'], phone: '', email: '' })).toEqual([])
+    expect(machinistIssues({ name: 'A', skills: ['VMC'], phone: '', email: '', accountLoginId: '' })).toEqual({})
+    expect(Object.keys(machinistIssues({ name: ' ', skills: [], phone: 'abc', email: 'x@', accountLoginId: '' }))).toEqual(['name', 'skills', 'phone', 'email'])
+    const before = { name: 'Sanjay', skills: ['CNC', 'VMC'] as const, phone: '', email: '', accountLoginId: '' }
+    expect(machinistChanges({ ...before, skills: [...before.skills] }, { name: ' Sanjay ', skills: ['VMC', 'CNC'], phone: '', email: '', accountLoginId: '' })).toEqual([])
     expect(machinistChanges({ ...before, skills: [...before.skills] }, { ...before, skills: ['VMC'], phone: '98765 43210' }).map((change) => change.label)).toEqual(['Skills', 'Phone'])
   })
 })

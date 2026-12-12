@@ -35,8 +35,8 @@ describe('role permissions (RBAC matrix)', () => {
     expect(ppc).not.toContain('drawings:download')
   })
 
-  it('keeps Mechanist pending and grants Electrical Head and both Purchase roles their STD workspaces', () => {
-    expect(ROLE_PERMISSIONS.mechanist).toEqual([])
+  it('grants Mechanist own work controls and Electrical Head and Purchase their STD workspaces', () => {
+    expect(ROLE_PERMISSIONS.mechanist).toEqual(['machine.work:read', 'machine.work:write'])
     expect(ROLE_PERMISSIONS.electrical).toEqual(['std:read', 'std:import', 'std:approve', 'std:assign'])
     expect(ROLE_PERMISSIONS.purchase).toContain('std:purchase')
     expect(ROLE_PERMISSIONS.purchase).toEqual(expect.arrayContaining(['vendors:read', 'vendors:create', 'vendors:write']))
@@ -45,9 +45,12 @@ describe('role permissions (RBAC matrix)', () => {
     expect(ROLE_PERMISSIONS.purchase_minor).not.toContain('vendors:read')
     expect(ROLE_PERMISSIONS.purchase_minor).not.toContain('std:purchase')
     expect(ROLE_PERMISSIONS.purchase).not.toContain('std:minor:receive')
-    expect(comingSoonFor(['mechanist'])).toEqual([{ role: 'mechanist', label: 'Mechanist' }])
+    expect(comingSoonFor(['mechanist'])).toEqual([])
     expect(comingSoonFor(['quality', 'assembly'])).toEqual([])
-    expect(ROLES).toHaveLength(10)
+    // The shop-floor screen acts for any machinist and sees drawings in the viewer, but no sheets, plans or downloads.
+    expect(ROLE_PERMISSIONS.shopfloor).toEqual(['shopfloor:read', 'shopfloor:write', 'drawings:read'])
+    expect(comingSoonFor(['shopfloor'])).toEqual([])
+    expect(ROLES).toHaveLength(11)
   })
 
   it('gives Quality and Assembly their boards and view-only drawings, never the part sheets or PDF downloads', () => {

@@ -66,6 +66,11 @@ export const handoffs = {
     title: `Parts received on ${label(machine)}`, body: `${partList(partNos)} received today and ready for inspection.`,
   }),
 
+  machiningFinished: (machine: Machine, partNos: string[], day: string): Notice => ({
+    role: 'quality', kind: 'update', type: 'parts-delivered', severity: 'info', link: '/quality', machineCode: machine.code, dedupeKey: `machining-finished:${machine.code}:${day}`,
+    title: `Machining complete on ${label(machine)}`, body: `${partList(partNos)} finished in-house machining and is ready for inspection.`,
+  }),
+
   /** Rework or reject pieces that PPC must confirm; refreshed per machine per day. */
   qualityReturn: (machine: Machine, partNos: string[], day: string): Notice => ({
     role: 'ppc', kind: 'update', type: 'quality-return', severity: 'warning', link: '/ppc/quality-returns', machineCode: machine.code, dedupeKey: `quality-return:${machine.code}:${day}`,

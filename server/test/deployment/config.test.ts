@@ -14,6 +14,11 @@ describe('deployment configuration', () => {
   it.each(['true', '*', '0.0.0.0/0', '::/0', '127.0.0.1/33', 'proxy.example.test'])('rejects unsafe/invalid proxy trust %s', (TRUST_PROXY) => {
     expect(() => loadConfig({ ...production, TRUST_PROXY })).toThrow('TRUST_PROXY')
   })
+  it('allows any localhost port only for local development', () => {
+    expect(loadConfig({}).identity).toMatchObject({ allowedOrigins: ['http://localhost:5173'], allowLoopbackOrigins: true })
+    expect(loadConfig({ ALLOWED_ORIGINS: 'https://staging.example.test' }).identity.allowLoopbackOrigins).toBe(false)
+    expect(loadConfig(production).identity.allowLoopbackOrigins).toBe(false)
+  })
   it('rejects an origin mismatch and insecure public URLs', () => {
     expect(() => loadConfig({ ...production, PUBLIC_URL: 'https://other.example.test' })).toThrow('PUBLIC_URL')
     expect(() => loadConfig({ ...production, PUBLIC_URL: 'http://workflow.densotech.in' })).toThrow('PUBLIC_URL')

@@ -95,6 +95,8 @@ interface SheetOptions {
   user: DemoUser
   /** Visible rows in display order. */
   rows: Part[]
+  /** Optional displayed cell order when one logical part spans several table rows. */
+  visualRows?: string[][]
   /** Visible, navigable columns in display order. */
   columns: SheetColumn[]
   /** Every column the sheet can hold a pending value for, in apply order. */
@@ -106,7 +108,7 @@ interface SheetOptions {
   validate?: (candidate: Part, saved: Part, parts: Part[]) => FieldIssue[]
 }
 
-export function useSheet({ sheet, user, rows, columns, allColumns = columns, validate }: SheetOptions) {
+export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = columns, validate }: SheetOptions) {
   const { state, drafts, setPatches, undoPatches, clearPatches, saveParts, notify, refresh } = useDemo()
   const { patches, undo } = drafts[sheet]
   const tableRef = useRef<HTMLTableElement>(null)
@@ -123,7 +125,8 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
   const [reveal, setReveal] = useState<{ partId: string; field: string } | null>(null)
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
-  const rowSignature = rows.map((part) => part.id).join('|')
+  const visualGrid = visualRows ?? rows.map((part) => columns.map((column) => cellKey(part.id, column.key)))
+  const rowSignature = visualGrid.map((row) => row.join('|')).join(';')
   useEffect(() => {
     setAnchor(null); setActive(null); setExtra([]); editingRef.current = null; setEditingState(null)
   }, [rowSignature])
@@ -230,11 +233,11 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
     const column = columnByKey(columnKey)
     return !!part && !!column && canEdit(column, candidateOf(part), part)
   }
-  const editablePoint = ({ row, column }: GridPoint) => !!rows[row] && !!columns[column] && editableAt(cellKey(rows[row].id, columns[column].key))
+  const editablePoint = ({ row, column }: GridPoint) => !!visualGrid[row]?.[column] && editableAt(visualGrid[row][column])
   const position = (key: string | null) => {
     if (!key) return { row: -1, column: -1 }
-    const { partId, column } = splitKey(key)
-    return { row: rows.findIndex((part) => part.id === partId), column: columns.findIndex((item) => item.key === column) }
+    const row = visualGrid.findIndex((items) => items.includes(key))
+    return { row, column: row < 0 ? -1 : visualGrid[row].indexOf(key) }
   }
   const rectangle = () => {
     const from = position(anchor ?? active)
@@ -247,7 +250,7 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
     const rect = rectangle()
     if (rect) {
       for (let row = rect.top; row <= rect.bottom; row++) {
-        for (let column = rect.left; column <= rect.right; column++) keys.add(cellKey(rows[row].id, columns[column].key))
+        for (let column = rect.left; column <= rect.right; column++) if (visualGrid[row]?.[column]) keys.add(visualGrid[row][column])
       }
     } else if (active) keys.add(active)
     return [...keys].filter(editableAt)
@@ -269,9 +272,14 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
   const move = (rowStep: number, columnStep: number, extend = false, from = active) => {
     const at = position(from)
     if (at.row < 0 || at.column < 0) return
-    const next = stepToEditable(at, { row: rowStep, column: columnStep }, { rows: rows.length, columns: columns.length }, editablePoint)
+    let next = stepToEditable(at, { row: rowStep, column: columnStep }, { rows: visualGrid.length, columns: visualGrid[0]?.length ?? 0 }, editablePoint)
+    if (!next && visualRows && columnStep) {
+      const flat = visualGrid.flat()
+      const start = flat.indexOf(from ?? '')
+      for (let index = start + columnStep; index >= 0 && index < flat.length; index += columnStep) if (editableAt(flat[index])) { next = { row: Math.floor(index / visualGrid[0].length), column: index % visualGrid[0].length }; break }
+    }
     if (!next) return
-    const key = cellKey(rows[next.row].id, columns[next.column].key)
+    const key = visualGrid[next.row][next.column]
     if (extend) {
       setAnchor((current) => current ?? from)
       setActive(key)
@@ -280,15 +288,13 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
 
   const selectColumn = (columnKey: string) => {
     commitEdit()
-    const keys = rows.map((part) => cellKey(part.id, columnKey)).filter(editableAt)
+    const keys = visualGrid.flat().filter((key) => splitKey(key).column === columnKey && editableAt(key))
     if (!keys.length) return clearSelection()
-    setAnchor(keys[0])
-    setActive(keys[keys.length - 1])
-    setExtra([])
+    setAnchor(keys[0]); setActive(keys[0]); setExtra(keys)
   }
 
   const selectAll = () => {
-    const keys = rows.flatMap((part) => columns.map((column) => cellKey(part.id, column.key))).filter(editableAt)
+    const keys = visualGrid.flat().filter(editableAt)
     if (!keys.length) return
     setExtra(keys)
     setAnchor(keys[0])
@@ -363,6 +369,27 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
 
   const fillDown = () => {
     const rect = rectangle()
+    if (visualRows) {
+      const at = position(active)
+      const top = rect?.top ?? at.row - 1
+      const bottom = rect?.bottom ?? at.row
+      const left = rect?.left ?? at.column
+      const right = rect?.right ?? at.column
+      const edits: { partId: string; key: string; value: CellValue }[] = []
+      for (let column = left; column <= right; column++) {
+        const source = visualGrid[top]?.[column]
+        if (!source) continue
+        const sourceColumn = columnByKey(splitKey(source).column), sourcePart = partById(splitKey(source).partId)
+        if (!sourceColumn || !sourcePart || sourceColumn.kind === 'file') continue
+        const value = sourceColumn.get(candidateOf(sourcePart))
+        for (let row = top + 1; row <= bottom; row++) {
+          const target = visualGrid[row]?.[column]
+          if (target) { const point = splitKey(target); edits.push({ partId: point.partId, key: point.column, value }) }
+        }
+      }
+      applyEdits(edits)
+      return
+    }
     if (rect && rect.bottom > rect.top) {
       const edits = []
       for (let column = rect.left; column <= rect.right; column++) {
@@ -515,8 +542,10 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
       const left = rect?.left ?? position(active).column
       grid.forEach((line, rowOffset) => line.forEach((raw, columnOffset) => {
         total++
-        const part = rows[top + rowOffset]
-        const column = columns[left + columnOffset]
+        const target = visualGrid[top + rowOffset]?.[left + columnOffset]
+        const point = target ? splitKey(target) : null
+        const part = point && partById(point.partId)
+        const column = point && columnByKey(point.column)
         const value = part && column ? coerce(column, part, raw) : undefined
         if (part && column && value !== undefined) edits.push({ partId: part.id, key: column.key, value })
       }))
@@ -533,8 +562,10 @@ export function useSheet({ sheet, user, rows, columns, allColumns = columns, val
     event.preventDefault()
     const lines = []
     for (let row = rect.top; row <= rect.bottom; row++) {
-      const part = candidateOf(rows[row])
-      lines.push(columns.slice(rect.left, rect.right + 1).map((column) => column.get(part)).join('\t'))
+      lines.push(visualGrid[row].slice(rect.left, rect.right + 1).map((key) => {
+        const point = splitKey(key), part = partById(point.partId), column = columnByKey(point.column)
+        return part && column ? column.get(candidateOf(part)) : ''
+      }).join('\t'))
     }
     event.clipboardData.setData('text/plain', lines.join('\n'))
   }

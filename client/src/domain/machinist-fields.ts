@@ -7,15 +7,15 @@ export const MACHINIST_SKILLS = OPERATION_TYPES
 export type MachinistSkill = (typeof MACHINIST_SKILLS)[number]
 
 /** What PPC types in the add / edit form. The machinist ID is never typed: the server assigns it. */
-export interface MachinistFields { name: string; skills: MachinistSkill[]; phone: string; email: string }
+export interface MachinistFields { name: string; skills: MachinistSkill[]; phone: string; email: string; accountLoginId: string }
 export type MachinistIssues = Partial<Record<keyof MachinistFields, string>>
 
-export const emptyMachinist = (): MachinistFields => ({ name: '', skills: [], phone: '', email: '' })
-export const fieldsOf = (machinist: Machinist): MachinistFields => ({ name: machinist.name, skills: orderedSkills(machinist.skills ?? []), phone: machinist.phone ?? '', email: machinist.email ?? '' })
+export const emptyMachinist = (): MachinistFields => ({ name: '', skills: [], phone: '', email: '', accountLoginId: '' })
+export const fieldsOf = (machinist: Machinist): MachinistFields => ({ name: machinist.name, skills: orderedSkills(machinist.skills ?? []), phone: machinist.phone ?? '', email: machinist.email ?? '', accountLoginId: machinist.accountLoginId ?? '' })
 /** Skills de-duplicated, in the listed order (as the server stores them). */
 export const orderedSkills = (skills: readonly string[]): MachinistSkill[] => MACHINIST_SKILLS.filter((skill) => skills.includes(skill))
 /** The form as the server will store it. */
-export const cleanMachinist = (fields: MachinistFields): MachinistFields => ({ name: cleanLine(fields.name), skills: orderedSkills(fields.skills), phone: cleanLine(fields.phone), email: cleanEmail(fields.email) })
+export const cleanMachinist = (fields: MachinistFields): MachinistFields => ({ name: cleanLine(fields.name), skills: orderedSkills(fields.skills), phone: cleanLine(fields.phone), email: cleanEmail(fields.email), accountLoginId: cleanLine(fields.accountLoginId) })
 
 /** The server's checks and messages: name and at least one skill required; phone and email checked once filled in. */
 export function machinistIssues(fields: MachinistFields): MachinistIssues {
@@ -27,10 +27,11 @@ export function machinistIssues(fields: MachinistFields): MachinistIssues {
   if (phone) issues.phone = phone
   const email = emailIssue(fields.email)
   if (email) issues.email = email
+  if (fields.accountLoginId && (fields.accountLoginId.length > 80 || !/^[A-Za-z0-9._@-]+$/.test(fields.accountLoginId))) issues.accountLoginId = 'Enter a valid account login ID.'
   return issues
 }
 
-const LABELS: Record<keyof MachinistFields, string> = { name: 'Name', skills: 'Skills', phone: 'Phone', email: 'Email' }
+const LABELS: Record<keyof MachinistFields, string> = { name: 'Name', skills: 'Skills', phone: 'Phone', email: 'Email', accountLoginId: 'Account login ID' }
 export const skillsLabel = (skills: readonly string[]) => skills.join(', ')
 
 /** The edits an edit form would save, field by field, for the review before saving. */

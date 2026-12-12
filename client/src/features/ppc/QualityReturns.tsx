@@ -136,7 +136,7 @@ export function QualityReturnsPage() {
     </button>} />
     <div className={tw('stat-grid')}>
       <StatCard icon={<Stamp size={19} />} label="To confirm" value={board.confirm.length} detail={`${pieces(returned)} returned by Quality`} tone="purple" animatedPending />
-      <StatCard icon={<Wrench size={19} />} label="Rework at vendor" value={board.rework.length} detail={backWithQuality ? `${atVendor} at the vendor · ${backWithQuality} with Quality` : `${pieces(atVendor)} at the vendor`} tone="amber" />
+      <StatCard icon={<Wrench size={19} />} label="Rework" value={board.rework.length} detail={backWithQuality ? `${atVendor} out for rework · ${backWithQuality} with Quality` : `${pieces(atVendor)} out for rework`} tone="amber" />
       <StatCard icon={<RotateCcw size={19} />} label="Re-orders open" value={board.reorder.length} detail={`${pieces(toReplace)} to replace`} tone="red" />
       <StatCard icon={<CircleCheck size={19} />} label="Closed" value={board.closed.length} detail="Returns fully followed up" tone="green" />
     </div>

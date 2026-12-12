@@ -3,7 +3,7 @@
  * RBAC: routes check permissions, never role names, so a role's reach changes here only.
  */
 
-export const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical', 'purchase', 'purchase_minor'] as const
+export const ROLES = ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical', 'purchase', 'purchase_minor', 'shopfloor'] as const
 export type Role = (typeof ROLES)[number]
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -17,6 +17,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   electrical: 'Electrical Head',
   purchase: 'Purchase Major',
   purchase_minor: 'Purchase Minor',
+  shopfloor: 'Job floor',
 }
 
 /** Permission catalog, grouped by bounded context: `resource:action`. */
@@ -45,6 +46,10 @@ export const PERMISSIONS = {
   'parts.planning:write': 'Set routes, raw material, Mechanist assignment and delivery status',
   'machinists:read': 'View the machinist roster',
   'machinists:write': 'Add, edit, delete and restore machinists',
+  'machine.work:read': 'View own assigned machine operations',
+  'machine.work:write': 'Start, pause, stop and finish own machine operations',
+  'shopfloor:read': 'View every machinist\'s work on the shop-floor screen',
+  'shopfloor:write': 'Start, hold and finish work, and mark quick jobs done, for any machinist from the shop-floor screen',
   // procurement (PPC)
   'vendors:read': 'View the vendor directory',
   'vendors:create': 'Create vendor records',
@@ -76,7 +81,7 @@ export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[]
 
 /**
  * What each role may do. The Developer runs the Developer panel only and never sees business data (a Developer
- * account can't hold another role). Mechanist can sign in while its workspace is still being built.
+ * account can't hold another role). Mechanist can see and control only their assigned work.
  * Quality, Assembly and the Director
  * view drawings and previews through the page viewer only (no drawings:download) and never read the part sheets.
  */
@@ -85,12 +90,14 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
   ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
   director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'std:cancel'],
-  mechanist: [],
+  mechanist: ['machine.work:read', 'machine.work:write'],
   quality: ['quality:read', 'quality:inspect', 'drawings:read'],
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],
   electrical: ['std:read', 'std:import', 'std:approve', 'std:assign'],
   purchase: ['std:read', 'std:purchase', 'std:receive', 'vendors:read', 'vendors:create', 'vendors:write'],
   purchase_minor: ['std:read', 'std:minor:receive'],
+  // One account on the shop-floor screen: machinists tap their name; drawings open in the page viewer only.
+  shopfloor: ['shopfloor:read', 'shopfloor:write', 'drawings:read'],
 }
 
 export function permissionsFor(roles: readonly Role[]): Permission[] {
@@ -118,6 +125,7 @@ export const WORKSPACES: readonly Workspace[] = [
   { key: 'electrical', label: 'Electrical Head', path: '/electrical', role: 'electrical' },
   { key: 'purchase', label: 'Purchase Major', path: '/purchase', role: 'purchase' },
   { key: 'purchase_minor', label: 'Purchase Minor', path: '/purchase-minor', role: 'purchase_minor' },
+  { key: 'shopfloor', label: 'Job floor', path: '/floor', role: 'shopfloor' },
 ]
 
 export function workspacesFor(roles: readonly Role[]) {

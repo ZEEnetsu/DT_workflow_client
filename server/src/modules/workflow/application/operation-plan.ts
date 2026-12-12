@@ -3,6 +3,12 @@ import { DomainError } from '../../../shared/domain/errors.js'
 /** Keep these labels in step with client/src/domain/operations.ts. */
 export const OPERATION_TYPES = ['VMC', 'Milling M/C', 'CNC', 'Lathe', 'Surface Grinder', 'Drilling M/C', 'Welding', 'Tapping'] as const
 /**
+ * Quick machines: short jobs with no fixed person. Anyone free does them, they are not assigned to a machinist, and
+ * the shop floor marks them done in one tap. The other machines are planned: one machinist each, timed start to finish.
+ */
+export const QUICK_TYPES: readonly string[] = ['Surface Grinder', 'Drilling M/C', 'Welding', 'Tapping']
+export const isQuickType = (type: string) => QUICK_TYPES.includes(type)
+/**
  * One operation of a part's in-house route. `id` (op-1, op-2…) is the server's and stays with the operation while
  * its type or hours change, so the machinist plan keeps its place and machinist; a removed operation takes it along.
  */
@@ -25,10 +31,10 @@ export function withStepIds<T extends { id?: unknown }>(steps: readonly T[]): (T
 
 /**
  * Checks a submitted route. An operation keeps its id only if it is one of this part's saved operations;
- * a new one gets the next free id, past every id saved or submitted, so a removed operation's id is not
- * handed to a new one in the same save.
+ * a new one gets the next free id, past every id saved, submitted or `used` before (machine jobs and queue
+ * priorities of removed operations: `retired`), so a new operation never inherits a removed one's job or queue place.
  */
-export function validateOperations(partNo: string, value: unknown, stored: readonly { id?: unknown }[] = []): OperationStep[] {
+export function validateOperations(partNo: string, value: unknown, stored: readonly { id?: unknown }[] = [], retired: readonly string[] = []): OperationStep[] {
   if (!Array.isArray(value) || value.length > 5) throw new DomainError('invalid', `${partNo}: choose no more than five operations.`)
   const known = new Set(stored.map((step) => step.id).filter((id): id is string => typeof id === 'string'))
   const used = new Set<string>()
@@ -47,7 +53,7 @@ export function validateOperations(partNo: string, value: unknown, stored: reado
     if (typeof step.id === 'string') used.add(step.id)
     return { id: step.id as string | undefined, type: step.type as OperationStep['type'], hoursPerPiece: hours }
   })
-  const taken: { id?: unknown }[] = [...stored, ...steps]
+  const taken: { id?: unknown }[] = [...stored, ...retired.map((id) => ({ id })), ...steps]
   return steps.map((step) => {
     if (step.id) return step as OperationStep
     const id = nextStepId(taken)

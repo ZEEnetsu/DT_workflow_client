@@ -5,6 +5,7 @@ import { createDatabase } from './shared/infrastructure/db/client.js'
 import { createIdentityService } from './modules/identity/infrastructure/create-identity.js'
 import { createMailDeps, createPurchaseMailDeps } from './modules/procurement/infrastructure/mail-deps.js'
 import { runNotificationJobs } from './modules/notifications/application/jobs.js'
+import { runShiftEndHold } from './modules/workflow/application/shop-floor.js'
 
 if (existsSync('.env')) process.loadEnvFile('.env')
 const config = loadConfig()
@@ -53,10 +54,15 @@ reminders?.unref()
 if (reminders) void notifyJobs()
 console.log(`Notifications: ${reminders ? `on · digest from ${String(config.notifications.digestHour).padStart(2, '0')}:00 IST` : 'off'}`)
 
+// Work still running when the shift ends goes on hold, its time counted up to the end of the shift.
+const shiftEnd = database && accounts === 'on' ? setInterval(() => void runShiftEndHold(database.pool).catch((error) => console.error(`Shift-end hold failed: ${error instanceof Error ? error.message : error}`)), 60_000) : undefined
+shiftEnd?.unref()
+
 const shutdown = async () => {
   clearInterval(sweep)
   clearInterval(alertFlush)
   clearInterval(reminders)
+  clearInterval(shiftEnd)
   await app.close()
   await database?.pool.end()
   process.exit(0)

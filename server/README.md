@@ -2,7 +2,7 @@
 
 Production/VPS/SPanel setup, private Cloudinary storage, HTTPS, individual accounts, backup and recovery instructions are in [deploy/README.md](../deploy/README.md). Build first, then use `pnpm db:migrate:production` and `pnpm deployment:check --services`. Deployment never resets or copies the local database automatically. [Storage setup and adapters](../docs/storage.md) describes testing other providers.
 
-Fastify, TypeScript, PostgreSQL, Drizzle, and private file storage back the Director, Designer and PPC screens. Authentication and RBAC apply to API reads and writes. The Developer runs the Developer panel (accounts, devices, sign-in rules, security settings and log) and sees no business data. Mechanist and Electrical retain login accounts and protected blank routes.
+Fastify, TypeScript, PostgreSQL, Drizzle, and private file storage back the Director, Designer and PPC screens. Authentication and RBAC apply to API reads and writes. The Developer runs the Developer panel (accounts, devices, sign-in rules, security settings and log) and sees no business data. Mechanists use their protected machine-work page; Electrical retains its own protected workspace.
 
 ## Local setup
 
@@ -17,6 +17,8 @@ pnpm dev
 ```
 
 The seed creates `developer`, `director`, `designer`, `ppc`, `mechanist`, `quality`, `assembly`, `electrical`, and `purchase`. Only Argon2id password hashes are stored. `pnpm user:create` provisions any account; the Developer panel (`/api/developer/users`) provisions business accounts only. Accounts made in the panel, and passwords a Developer resets, must choose a new password at the next sign-in. Developer accounts are created and recovered only with the command line (`pnpm user:create --role developer`, `pnpm security …`). Real staff accounts need individual passwords before production use.
+
+To populate the local demo database for Machine planning, run `pnpm db:seed-machine-plan-demo` from `server/` (or add `--dry-run` to preview). It adds model `9900`, two labeled demo orders, 22 scheduled operations, four demo machinists, and only the physical machines missing from the sample. Matching `demo-meera`, `demo-rohan`, `demo-kavya`, and `demo-aman` Mechanist accounts are linked to those operators; new accounts use `DEFAULT_USER_PASSWORD` from `server/.env`. Existing records are preserved; repeating the command makes no changes. It requires `APP_ENV=demo` and a local PostgreSQL connection. Sample drawings use the bundled demo PDF.
 
 The API runs at `http://127.0.0.1:4000`; API docs are at `/api/docs`. The client Vite server proxies `/api` to it. The server stores workflow state and append-only events in PostgreSQL. `STORAGE_PROVIDER=local` keeps private uploads under `server/.data/objects` for testing. Set `STORAGE_PROVIDER=cloudinary` and fill the three Cloudinary credentials to store authenticated raw assets remotely. Production requires PostgreSQL, configured Cloudinary storage, secure cookies, and HTTPS browser origins; infrastructure is not provisioned by this repository. PDF/STEP uploads remain limited to 50 KB (51,200 bytes).
 

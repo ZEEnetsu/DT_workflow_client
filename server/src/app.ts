@@ -14,7 +14,8 @@ import { projectRoutes } from './modules/workflow/http/projects.routes.js'
 import { workflowRoutes } from './modules/workflow/http/routes.js'
 import { vendorRoutes } from './modules/workflow/http/vendor.routes.js'
 import { machinistRoutes } from './modules/workflow/http/machinist.routes.js'
-import { operationQueueRoutes } from './modules/workflow/http/operation-queue.routes.js'
+import { machinePlanRoutes } from './modules/workflow/http/machine-plan.routes.js'
+import { shopFloorRoutes } from './modules/workflow/http/shop-floor.routes.js'
 import { qualityRoutes } from './modules/workflow/http/quality.routes.js'
 import { assemblyRoutes } from './modules/workflow/http/assembly.routes.js'
 import { cancellationRoutes } from './modules/workflow/http/cancellation.routes.js'
@@ -86,7 +87,7 @@ export async function buildApp({ config, mail, purchaseMail, identity, pool, log
   })
 
   // ---- identity: who you are and what you may do ----
-  await app.register(authPlugin, { identity, cookieSecure: config.identity.cookieSecure, allowedOrigins: config.identity.allowedOrigins })
+  await app.register(authPlugin, { identity, cookieSecure: config.identity.cookieSecure, allowedOrigins: config.identity.allowedOrigins, allowLoopbackOrigins: config.identity.allowLoopbackOrigins })
   // All read/write/mail responses use the same policy, including retries and error responses.
   app.addHook('onSend', async (request, reply, payload) => {
     const route = request.routeOptions.url ?? ''
@@ -116,7 +117,8 @@ export async function buildApp({ config, mail, purchaseMail, identity, pool, log
     await app.register(stdRoutes, { prefix: '/api', pool, identity, deps: purchaseMail })
     await app.register(vendorRoutes, { prefix: '/api', pool })
     await app.register(machinistRoutes, { prefix: '/api', pool })
-    await app.register(operationQueueRoutes, { prefix: '/api', pool })
+    await app.register(machinePlanRoutes, { prefix: '/api', pool })
+    await app.register(shopFloorRoutes, { prefix: '/api', pool })
     await app.register(projectRoutes, { prefix: '/api', pool })
     await app.register(qualityRoutes, { prefix: '/api', pool })
     await app.register(assemblyRoutes, { prefix: '/api', pool })

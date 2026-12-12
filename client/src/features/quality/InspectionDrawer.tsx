@@ -13,7 +13,7 @@ import { tw } from '../../shared/styles/classes'
 import { PieceStack } from './PieceBar'
 import { VerdictForm } from './VerdictForm'
 
-const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'Rework return': 'amber', 'Assembly issue': 'red' }
+const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'In-house machining': 'blue', 'Rework return': 'amber', 'Assembly issue': 'red' }
 type Photo = { name: string; url: string }
 
 /** "OK 3 · Rework 1 · by Quality Lead · 15 Oct" with each count in its colour. */
@@ -207,6 +207,16 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
           </li>
         })}</ol> : <p className={tw('q-empty')}>Nothing received yet.</p>}
       </section>
+      {!!part.supersededLots?.length && <section className={tw('q-dsection')} aria-label="Superseded inspections">
+        <h3 className={tw('q-dsection-title')}><History size={16} aria-hidden="true" />Superseded inspections<span className={tw('count-chip')}>{part.supersededLots.length}</span></h3>
+        <ol className={tw('q-lots')}>{part.supersededLots.map((lot) => <li key={lot.id} className={tw('q-lot')}>
+          <span className={tw('q-lot-round')} aria-hidden="true">{lot.round}</span>
+          <div className={tw('q-lot-card')}><div className={tw('q-lot-head')}><strong>Round {lot.round}</strong><StatusBadge tone="neutral">Superseded</StatusBadge><span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span></div>
+            <p className="mt-2 text-xs text-muted">A later machining operation requires a new inspection. Earlier results remain here for history.</p>
+            {lot.verdict ? <VerdictStamp verdict={lot.verdict} /> : <p className="mt-2 text-xs text-muted">No verdict was recorded.</p>}
+          </div>
+        </li>)}</ol>
+      </section>}
     </div>
 
     {viewing === 'drawing' && part.drawing && <PdfViewer attachment={part.drawing} onClose={() => setViewing(null)} />}

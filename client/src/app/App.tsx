@@ -42,8 +42,10 @@ import { StdOrderPicker, StdOrderProvider } from "../features/std/StdOrderScope"
 import { PpcPage } from "../features/ppc/Ppc";
 import { ReceivingPage } from "../features/ppc/Receiving";
 import { MachiningPage } from "../features/ppc/Machining";
-import { OperationPlanningPage } from "../features/ppc/OperationPlanning";
-import { MachinistPlanPage } from "../features/ppc/MachinistPlan";
+import { OperationPlanningPage } from "../features/ppc/OperationRouteSheet";
+import { MachinePlanningPage } from "../features/ppc/MachinePlanning";
+import { MyWorkPage } from "../features/mechanist/MyWork";
+import { ShopFloorApp } from "../features/floor/ShopFloorApp";
 import { QuotationPage } from "../features/ppc/Quotations";
 import { OrderPage } from "../features/ppc/Orders";
 import { QualityReturnsPage } from "../features/ppc/QualityReturns";
@@ -75,7 +77,6 @@ import { SettingsPage } from "../features/developer/SettingsPage";
 import { SecurityLogPage } from "../features/developer/SecurityLogPage";
 
 const blankRoles: { role: Role; label: string }[] = [
-  { role: 'mechanist', label: 'Mechanist' },
 ];
 const themeKey = "denso-tech-color-mode";
 type Theme = "light" | "dark";
@@ -138,6 +139,8 @@ function SessionApp() {
   if (status === 'loading') return <main className="grid min-h-dvh place-items-center bg-page text-ink" role="status">Checking session…</main>;
   if (status === 'signed-out') return <Routes><Route path="/login" element={<DeviceGate />} /><Route path="*" element={<Navigate to={signOutIntent === 'switch' ? '/login?switch=1' : signOutIntent === 'logout' ? '/login?signed-out=1' : '/login'} replace />} /></Routes>;
   if (profile?.mustChangePassword) return <ChangePasswordScreen />;
+  // The shop-floor screen is the whole app for its account: no sidebar, no other pages.
+  if ((profile?.activeRole ?? profile?.user.roles[0]) === 'shopfloor') return <ShopFloorApp />;
   return <StdOrderProvider key={profile?.activeRole ?? profile?.user.id}><WorkspaceApp /></StdOrderProvider>;
 }
 
@@ -193,7 +196,7 @@ function WorkspaceApp() {
   const ppcPage = inPpc ? ppcPageOf(location.pathname) : undefined;
   const onBatches = location.pathname === "/batches";
   const developerPage = developerPageOf(location.pathname);
-  const section = location.pathname.startsWith('/electrical') ? 'Electrical Head' : location.pathname.startsWith('/purchase-minor') ? 'Purchase Minor' : location.pathname.startsWith('/purchase') ? 'Purchase Major' : location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
+  const section = location.pathname.startsWith('/electrical') ? 'Electrical Head' : location.pathname.startsWith('/purchase-minor') ? 'Purchase Minor' : location.pathname.startsWith('/purchase') ? 'Purchase Major' : location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname.startsWith('/mechanist') ? 'Mechanist' : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
     ? "Designer"
     : ppcPage?.item.label ?? "Production planning");
 
@@ -202,7 +205,7 @@ function WorkspaceApp() {
   const crumb = location.pathname.startsWith("/director/vendors") || location.pathname.startsWith("/purchase/vendors") ? "Vendor directory" : /^\/director\/projects\/[^/]+\/journey$/.test(location.pathname) ? "Part journey" : section;
   const SectionIcon = ppcPage?.item.icon ?? developerPage?.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
   // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
-  const allMachines = location.pathname === "/ppc/quality-returns" || onBatches;
+  const allMachines = location.pathname === "/ppc/quality-returns" || location.pathname.startsWith('/ppc/machines') || onBatches;
   const onStdPage = location.pathname === '/electrical' || (location.pathname.startsWith('/purchase/') && !location.pathname.startsWith('/purchase/vendors'));
   const showStdPicker = canStd && onStdPage;
   const showPicker = ((canDesigner || canPpc) && !allMachines) || showStdPicker;
@@ -346,6 +349,7 @@ function WorkspaceApp() {
           {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
           {has('vendors:delete') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Building2 size={17} /><span>Vendors</span></NavLink>}
           {has('quality:read') && <NavLink to="/quality" title="Quality" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><BadgeCheck size={17} /><span>Quality</span></NavLink>}
+          {has('machine.work:read') && <NavLink to="/mechanist" title="My machine work" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Wrench size={17} /><span>My machine work</span></NavLink>}
           {has('assembly:read') && <NavLink to="/assembly" title="Assembly" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Wrench size={17} /><span>Assembly</span></NavLink>}
           {blankRoles.filter(({ role }) => profile?.activeRole ? profile.activeRole === role : profile?.user.roles.includes(role)).map(({ role, label }) => (
             <NavLink
@@ -422,7 +426,9 @@ function WorkspaceApp() {
             <Route path="/purchase-minor" element={has('std:minor:receive') ? <StdPurchaseMinor /> : <AccessDenied />} />
             <Route path="/ppc" element={canPpc ? (state.machines.length ? <PpcPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/operations" element={canPpc ? (state.machines.length ? <OperationPlanningPage /> : <NoPublishedMachine />) : <AccessDenied />} />
-            <Route path="/ppc/machinist-plan" element={canPpc && has('machinists:read') ? (state.machines.length ? <MachinistPlanPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+            <Route path="/ppc/machinist-plan" element={<MovedTo to="/ppc/machines" />} />
+            <Route path="/ppc/machines" element={canPpc ? <MachinePlanningPage /> : <AccessDenied />} />
+            <Route path="/ppc/machines/:id" element={canPpc ? <MachinePlanningPage /> : <AccessDenied />} />
             <Route path="/ppc/quotations" element={canPpc ? (state.machines.length ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/orders" element={canPpc ? (state.machines.length ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />
             <Route path="/ppc/receiving" element={canPpc ? (state.machines.length ? <ReceivingPage /> : <NoPublishedMachine />) : <AccessDenied />} />
@@ -433,6 +439,7 @@ function WorkspaceApp() {
             <Route path="/ppc/vendors/:code" element={canPpc ? <VendorDetailPage /> : <AccessDenied />} />
             <Route path="/ppc/machinists" element={has('machinists:read') ? <MachinistsPage /> : <AccessDenied />} />
             <Route path="/quality" element={has('quality:read') ? <QualityPage /> : <AccessDenied />} />
+            <Route path="/mechanist" element={has('machine.work:read') ? <MyWorkPage /> : <AccessDenied />} />
             <Route path="/assembly" element={has('assembly:read') ? <AssemblyPage /> : <AccessDenied />} />
             <Route path="/batches" element={has('parts:read') || has('quality:read') || has('assembly:read') ? <AllBatchesPage /> : <AccessDenied />} />
             {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={(profile?.activeRole ? profile.activeRole === role : profile?.user.roles.includes(role)) ? <BlankWorkspace /> : <AccessDenied />} />)}

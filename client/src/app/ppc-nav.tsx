@@ -22,7 +22,7 @@ export const PPC_STAGES: readonly PpcStage[] = [
   { key: "plan", label: "Plan", items: [
     { to: "/ppc", end: true, label: "Production planning", icon: ListChecks, count: "plan" },
     { to: "/ppc/operations", label: "Operation planning", icon: RouteIcon, count: "operations" },
-    { to: "/ppc/machinist-plan", label: "Machinist plan", icon: UserCog, count: "assign", permission: "machinists:read" },
+    { to: "/ppc/machines", label: "Machine planning", icon: UserCog, permission: "machinists:read" },
   ] },
   { key: "source", label: "Source", items: [
     { to: "/ppc/quotations", label: "Get quotation", icon: ReceiptText, count: "quotations" },

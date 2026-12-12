@@ -15,7 +15,7 @@ const covered = (panel: HTMLElement) => {
  * A side panel over the page, from the right (full width below 768 px). Focus moves in and stays in
  * while it is open, Escape or the backdrop closes it, and focus returns to the opener afterwards.
  */
-export function Drawer({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+export function Drawer({ label, onClose, children, className = '' }: { label: string; onClose: () => void; children: ReactNode; className?: string }) {
   const panel = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
   close.current = onClose
@@ -44,7 +44,7 @@ export function Drawer({ label, onClose, children }: { label: string; onClose: (
 
   const content = <>
     <div className={tw('drawer-backdrop')} role="presentation" onClick={() => close.current()} />
-    <div ref={panel} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className={tw('drawer-panel')}>
+    <div ref={panel} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className={`${tw('drawer-panel')} ${className}`}>
       {children}
     </div>
   </>

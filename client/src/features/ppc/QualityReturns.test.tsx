@@ -144,8 +144,8 @@ describe('Quality returns domain', () => {
 describe('Quality returns page', () => {
   it('counts each stage across every active machine and shows what Quality found, with vendor and PO', async () => {
     await render()
-    expect([kpi('To confirm'), kpi('Rework at vendor'), kpi('Re-orders open'), kpi('Closed')]).toEqual(['1', '1', '2', '1'])
-    expect(['To confirm', 'Rework at vendor', 'Re-orders', 'Closed'].map((label) => tab(label).textContent)).toEqual(['To confirm1', 'Rework at vendor1', 'Re-orders2', 'Closed1'])
+    expect([kpi('To confirm'), kpi('Rework'), kpi('Re-orders open'), kpi('Closed')]).toEqual(['1', '1', '2', '1'])
+    expect(['To confirm', 'Rework', 'Re-orders', 'Closed'].map((label) => tab(label).textContent)).toEqual(['To confirm1', 'Rework1', 'Re-orders2', 'Closed1'])
     expect(tab('To confirm').getAttribute('aria-selected')).toBe('true')
     const p1 = card('5069-001-001')!
     expect(p1.textContent).toContain('Apex Precision Works')

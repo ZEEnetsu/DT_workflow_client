@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PpcNav } from './ppc-nav'
 
-const counts = { plan: 2, operations: 2, assign: 0, quotations: 1, orders: 1, receiving: 2, machining: 3, returns: 0 }
+const counts = { plan: 2, operations: 2, quotations: 1, orders: 1, receiving: 2, machining: 3, returns: 0 }
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
