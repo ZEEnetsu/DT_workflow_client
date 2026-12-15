@@ -14,8 +14,8 @@ const state = (): WorkflowState => ({ version: 3, selectedMachineCode: '5060', i
   parts: [part('a', '5060', [{ id: 'op-1', type: 'VMC', hoursPerPiece: '2:00' }, { id: 'op-2', type: 'CNC', hoursPerPiece: '1:00' }]),
     part('b', '5060', [{ id: 'op-1', type: 'CNC', hoursPerPiece: '3:00' }]), part('old', '5070', [{ id: 'op-1', type: 'CNC', hoursPerPiece: '4:00' }])],
   shopMachines: [
-    { id: 'v', code: 'VMC-1', type: 'VMC', status: 'Active', revision: 0, createdAt: '', createdBy: '' },
-    { id: 'c', code: 'CNC-1', type: 'CNC', status: 'Active', revision: 0, createdAt: '', createdBy: '' },
+    { id: 'v', code: 'VMC-1', type: 'VMC', status: 'Active', machinistId: 'vman', revision: 0, createdAt: '', createdBy: '' },
+    { id: 'c', code: 'CNC-1', type: 'CNC', status: 'Active', machinistId: 'cman', revision: 0, createdAt: '', createdBy: '' },
   ],
   machinists: [
     { id: 'vman', code: 'MCH-1', name: 'V Operator', skills: ['VMC'], addedAt: '', addedBy: '' },

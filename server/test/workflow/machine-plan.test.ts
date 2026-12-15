@@ -13,8 +13,8 @@ const part: PartRecord = { id: a, machineCode: '5069', kind: 'MFG', partNo: '506
     operations: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00' }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30' }] }, revision: 0 }
 const fixture = () => ({ ...emptyState(), machines: [{ code: '5069', name: 'Press', status: 'Active' as const }], parts: [part],
   shopMachines: [
-    { id: v, code: 'VMC-1', type: 'VMC' as const, status: 'Active' as const, revision: 0, createdAt: '', createdBy: '' },
-    { id: c, code: 'CNC-1', type: 'CNC' as const, status: 'Active' as const, revision: 0, createdAt: '', createdBy: '' },
+    { id: v, code: 'VMC-1', type: 'VMC' as const, status: 'Active' as const, machinistId: vm, revision: 0, createdAt: '', createdBy: '' },
+    { id: c, code: 'CNC-1', type: 'CNC' as const, status: 'Active' as const, machinistId: cm, revision: 0, createdAt: '', createdBy: '' },
   ], machinists: [
     { id: vm, code: 'MCH-001', name: 'VMC worker', skills: ['VMC', 'CNC'], accountLoginId: 'mechanist', addedAt: '', addedBy: '' },
     { id: cm, code: 'MCH-002', name: 'CNC worker', skills: ['CNC'], accountLoginId: 'other-mechanist', addedAt: '', addedBy: '' },
@@ -30,16 +30,16 @@ describe('physical machine planning and work', () => {
       const ppc = await signIn(app, 'ppc')
       const { revision } = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json()
       const steps = [
-        { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v, machinistId: vm },
-        { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: null, machinistId: null },
-        { type: 'CNC', hoursPerPiece: '0:15', machineId: c, machinistId: cm },
+        { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v },
+        { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: null },
+        { type: 'CNC', hoursPerPiece: '0:15', machineId: c },
       ]
       const saved = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
         payload: { revision, parts: [{ partId: a, partRevision: 0, steps }] } })
       expect(saved.statusCode).toBe(200)
       expect(database.getState().parts[0].ppc.operations?.map((step) => step.id)).toEqual(['op-1', 'op-2', 'op-3'])
       expect(database.getState().machineJobs?.[`${a}/op-1`]).toEqual(old)
-      expect(database.getState().machineJobs?.[`${a}/op-3`]).toMatchObject({ status: 'Queued', machineId: c, machinistId: cm })
+      expect(database.getState().machineJobs?.[`${a}/op-3`]).toMatchObject({ status: 'Queued', machineId: c })
       expect(saved.json().plan.jobs.find((job: { stepId: string }) => job.stepId === 'op-3').previousKey).toBe(`${a}/op-2`)
     } finally { await app.close() }
   })
@@ -56,9 +56,9 @@ describe('physical machine planning and work', () => {
       const ppc = await signIn(app, 'ppc')
       const { revision } = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json()
       const steps = [
-        { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v, machinistId: vm },
-        { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c, machinistId: cm },
-        { type: 'VMC', hoursPerPiece: '0:15', machineId: v, machinistId: vm },
+        { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v },
+        { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c },
+        { type: 'VMC', hoursPerPiece: '0:15', machineId: v },
       ]
       const save = (reinspect?: { qualityRevision: number }) => app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
         payload: { revision, parts: [{ partId: a, partRevision: 0, steps, ...(reinspect ? { reinspect } : {}) }] } })
@@ -104,12 +104,12 @@ describe('physical machine planning and work', () => {
         const { revision } = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json()
         const saved = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
           payload: { revision, parts: [
-            { partId: b, partRevision: 0, reinspect: { qualityRevision: 1 }, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '0:30', machineId: null, machinistId: null },
-              { type: 'VMC', hoursPerPiece: '0:15', machineId: v, machinistId: vm }] },
+            { partId: b, partRevision: 0, reinspect: { qualityRevision: 1 }, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '0:30', machineId: null },
+              { type: 'VMC', hoursPerPiece: '0:15', machineId: v }] },
             { partId: a, partRevision: 0, reinspect: { qualityRevision: 1 }, steps: [
-              { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: null, machinistId: null },
-              { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c, machinistId: cm },
-              { type: 'VMC', hoursPerPiece: '0:15', machineId: v, machinistId: vm }] },
+              { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: null },
+              { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c },
+              { type: 'VMC', hoursPerPiece: '0:15', machineId: v }] },
           ] } })
         expect(saved.statusCode).toBe(409)
         expect(saved.json().error).toContain(blocked === 'assembly' ? 'Assembly' : 'Quality')
@@ -125,9 +125,9 @@ describe('physical machine planning and work', () => {
       const ppc = await signIn(app, 'ppc')
       const revision = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json().revision
       const steps = [
-        { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v, machinistId: vm },
-        { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c, machinistId: cm },
-        { type: 'CNC', hoursPerPiece: '0:45', machineId: c, machinistId: cm },
+        { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v },
+        { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c },
+        { type: 'CNC', hoursPerPiece: '0:45', machineId: c },
       ]
       const body = { revision, parts: [{ partId: a, partRevision: 0, steps }] }
       const mechanist = await signIn(app, 'mechanist')
@@ -140,7 +140,7 @@ describe('physical machine planning and work', () => {
       const saved = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc, payload: body })
       expect(saved.statusCode).toBe(200)
       expect(database.getState().parts[0].ppc.operations?.map((step) => step.id)).toEqual(['op-1', 'op-2', 'op-3'])
-      expect(database.getState().machineJobs?.[`${a}/op-3`]).toMatchObject({ machineId: c, machinistId: cm })
+      expect(database.getState().machineJobs?.[`${a}/op-3`]).toMatchObject({ machineId: c })
       expect(Date.parse(database.getState().machineJobs?.[`${a}/op-3`]?.queuedAt ?? '')).not.toBeNaN()
       // The route change and the assignment change are both in the part's history, and the part revision moves once.
       expect(database.getState().audit).toHaveLength(2)
@@ -161,14 +161,14 @@ describe('physical machine planning and work', () => {
       const ppc = await signIn(app, 'ppc')
       const revision = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json().revision
       const steps = [
-        { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c, machinistId: cm },
-        { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v, machinistId: vm },
+        { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c },
+        { id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v },
       ]
       const saved = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
         payload: { revision, parts: [{ partId: a, partRevision: 0, steps }] } })
       expect(saved.statusCode).toBe(200)
       expect(database.getState().parts[0].ppc.operations?.map((step) => step.id)).toEqual(['op-2', 'op-1'])
-      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ machineId: v, machinistId: vm })
+      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ machineId: v })
       expect(database.getState().machineJobs?.[`${a}/op-1`]?.queuedAt).toBe('2026-12-07T08:00:00.000Z')
       const started = database.getState()
       started.machineJobs![`${a}/op-1`].status = 'Running'
@@ -188,8 +188,8 @@ describe('physical machine planning and work', () => {
     try {
       const ppc = await signIn(app, 'ppc')
       const parts = [
-        { partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v, machinistId: vm }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c, machinistId: cm }] },
-        { partId: b, partRevision: 0, steps: [{ id: 'op-1', type: 'CNC', hoursPerPiece: '0:45', machineId: c, machinistId: cm }] },
+        { partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c }] },
+        { partId: b, partRevision: 0, steps: [{ id: 'op-1', type: 'CNC', hoursPerPiece: '0:45', machineId: c }] },
       ]
       const save = (payload: unknown) => app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc, payload })
       const invalid = await save({ parts: [parts[0], { ...parts[1], steps: [{ ...parts[1].steps[0], machineId: v }] }] })
@@ -200,7 +200,7 @@ describe('physical machine planning and work', () => {
       expect(Object.keys(database.getState().machineJobs ?? {})).toHaveLength(3)
       expect(database.getState().machineJobs?.[`${b}/op-1`]?.queuedAt).toEqual(expect.any(String))
       // Each part's revision guards its assignments: a second save from the same old view is refused.
-      const stale = await save({ parts: [{ ...parts[1], steps: [{ ...parts[1].steps[0], machinistId: vm }] }] })
+      const stale = await save({ parts: [{ ...parts[1], steps: [{ ...parts[1].steps[0], machineId: null }] }] })
       expect(stale.statusCode).toBe(409)
     } finally { await app.close() }
   })
@@ -216,7 +216,7 @@ describe('physical machine planning and work', () => {
     try {
       const ppc = await signIn(app, 'ppc')
       const save = (partRevision: number, machineId: string) => app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
-        payload: { parts: [{ partId: a, partRevision, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId, machinistId: vm }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: null, machinistId: null }] }] } })
+        payload: { parts: [{ partId: a, partRevision, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: null }] }] } })
       const same = await save(0, v)
       expect(same.statusCode).toBe(200)
       expect(database.getState().machineJobs?.[`${a}/op-1`]?.queuedAt).toBe(oldArrival)
@@ -240,7 +240,7 @@ describe('physical machine planning and work', () => {
       const ppc = await signIn(app, 'ppc')
       const revision = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json().revision
       const saved = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
-        payload: { revision, parts: [{ partId: b, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '0:10', machineId: v, machinistId: vm }] }] } })
+        payload: { revision, parts: [{ partId: b, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '0:10', machineId: v }] }] } })
       expect(saved.statusCode).toBe(200)
       const jobs = saved.json().plan.jobs
       const first = jobs.find((job: { partId: string }) => job.partId === a)
@@ -305,7 +305,9 @@ describe('physical machine planning and work', () => {
   })
 
   it('keeps PPC assignments private, enforces operation precedence and hands the final batch to Quality', async () => {
-    const database = workflowPool(fixture())
+    // One machinist runs both machines: every operation on them is theirs.
+    const base = fixture()
+    const database = workflowPool({ ...base, shopMachines: base.shopMachines.map((machine) => ({ ...machine, machinistId: vm })) })
     const { app } = await testApp({ pool: database.pool })
     try {
       const ppc = await signIn(app, 'ppc'), mechanist = await signIn(app, 'mechanist')
@@ -314,7 +316,7 @@ describe('physical machine planning and work', () => {
       const first = (await plan()).json()
       expect(first.jobs.map((job: { type: string }) => job.type)).toEqual(['VMC', 'CNC'])
       const assigned = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
-        payload: { parts: [{ partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v, machinistId: vm }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c, machinistId: vm }] }] } })
+        payload: { parts: [{ partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c }] }] } })
       expect(assigned.statusCode).toBe(200)
       const own = (await app.inject({ method: 'GET', url: '/api/my-work', headers: mechanist })).json()
       expect(own.jobs.map((job: { key: string }) => job.key)).toEqual([`${a}/op-1`, `${a}/op-2`])
@@ -385,7 +387,7 @@ describe('physical machine planning and work', () => {
     const base = fixture()
     const running = { machineId: v, machinistId: vm, status: 'Running' as const, completedPieces: 0, actualSeconds: 0, startedAt: new Date().toISOString() }
     const database = workflowPool({ ...base, machines: [...base.machines, { code: '5070', name: 'Old', status: 'Deleted' as const }], parts: [part, second],
-      machineJobs: { [`${a}/op-1`]: running, [`${b}/op-1`]: { ...running, machinistId: cm } } })
+      machineJobs: { [`${a}/op-1`]: running, [`${b}/op-1`]: { ...running } } })
     const { app } = await testApp({ pool: database.pool })
     try {
       const director = await signIn(app, 'director')
@@ -411,17 +413,17 @@ describe('physical machine planning and work', () => {
     try {
       const ppc = await signIn(app, 'ppc')
       const held = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
-        payload: { parts: [{ partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v, machinistId: vm }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c, machinistId: cm }] }] } })
+        payload: { parts: [{ partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c }] }] } })
       expect(held.statusCode).toBe(409)
       expect(held.json().error).toContain('on hold')
       expect(database.getState().machineJobs?.[`${a}/op-1`]).toBeUndefined()
       database.setState({ ...database.getState(), machines: [{ ...base.machines[0], status: 'Active' }] })
       // Remove OP2, then add an operation: it gets op-3, not op-2 with the old job's queue place.
       const removed = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
-        payload: { parts: [{ partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: null, machinistId: null }] }] } })
+        payload: { parts: [{ partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: null }] }] } })
       expect(removed.statusCode).toBe(200)
       const added = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
-        payload: { parts: [{ partId: a, partRevision: 1, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: null, machinistId: null }, { type: 'CNC', hoursPerPiece: '0:30', machineId: null, machinistId: null }] }] } })
+        payload: { parts: [{ partId: a, partRevision: 1, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: null }, { type: 'CNC', hoursPerPiece: '0:30', machineId: null }] }] } })
       expect(added.statusCode).toBe(200)
       expect(database.getState().parts[0].ppc.operations?.map((step) => step.id)).toEqual(['op-1', 'op-3'])
     } finally { await app.close() }

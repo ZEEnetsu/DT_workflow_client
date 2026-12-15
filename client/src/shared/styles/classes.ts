@@ -235,6 +235,9 @@ const recipes = {
   'machine-completed': 'gap-1.5 rounded-full bg-neutral-soft text-neutral-ink before:size-1.5 before:rounded-full before:bg-current',
   'machine-on-hold': 'gap-1.5 rounded-full bg-warning-soft text-warning-ink before:size-1.5 before:rounded-full before:bg-current',
   'table-action': tableAction,
+  // A row's actions behind one ⋮ button (shared/components/ActionMenu.tsx), in a fixed layer above the page.
+  'action-menu': 'fixed z-[60] grid rounded-xl border border-line bg-surface p-1.5 text-ink shadow-[0_18px_44px_-18px_rgba(6,19,44,.45)] outline-none motion-safe:animate-[menu-in_140ms_cubic-bezier(.2,.8,.2,1)] dark:shadow-[0_18px_44px_-14px_rgba(0,0,0,.7)]',
+  'action-menu-item': `flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-3 text-left text-[13px] font-semibold text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink focus-visible:bg-surface-hover focus-visible:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-not-allowed disabled:opacity-45 [&>svg]:shrink-0 [&>svg]:text-muted data-[danger]:text-danger-ink data-[danger]:hover:bg-danger-soft data-[danger]:focus-visible:bg-danger-soft data-[danger]:[&>svg]:text-danger-ink`,
   'mobile-row-action': `${tableAction} hidden max-[640px]:mt-1 max-[640px]:grid max-[640px]:size-7`,
   'attachment-link': `inline-flex max-w-[145px] cursor-pointer items-center gap-1.5 overflow-hidden border-0 bg-transparent py-1.5 text-[12px] font-bold text-ellipsis text-accent hover:enabled:underline [&>svg]:shrink-0 [&>span]:truncate disabled:cursor-default disabled:opacity-45 ${focusable}`,
   'muted-cell': 'text-muted',

@@ -31,13 +31,13 @@ function LiveBox({ op, className, title, asOf }: { op: PlannedJob; className: st
   </div>
 }
 
-/** One box per operation of the part: colour is its state, the text its hours; this machine's operation is ringed. */
-export function OpStrip({ row, asOf, codeOf }: { row: SheetRow; asOf?: string; codeOf: (machineId?: string) => string }) {
+/** One box per operation of the part (`ops` columns, empty ones dashed): colour is its state, the text its hours; this machine's operation is ringed. */
+export function OpStrip({ row, ops = 5, asOf, codeOf }: { row: SheetRow; ops?: number; asOf?: string; codeOf: (machineId?: string) => string }) {
   const { job, now, route } = row
   const bracket = now && now.index < job.index && (row.cls === 'upstream' || row.cls === 'blocked')
   const summary = route.map((op) => `OP ${op.index + 1} ${op.machineId ? codeOf(op.machineId) : 'no machine'} ${STATE_LABEL[boxState(op)]}${op.key === job.key ? ' (this machine)' : ''}`).join(', ')
   return <div className="mp-strip" role="group" aria-label={summary}>
-    {Array.from({ length: 5 }, (_, index) => {
+    {Array.from({ length: Math.max(ops, route.length) }, (_, index) => {
       const op = route[index]
       if (!op) return <div key={`ghost-${index}`} className="mp-box s-ghost" aria-hidden="true" />
       const state = boxState(op)

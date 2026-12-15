@@ -1,8 +1,7 @@
 import { useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import { AlertTriangle, Check, FileText, LogOut, Pause, Play } from 'lucide-react'
+import { AlertTriangle, ArrowRight, FileText, LogOut, ThumbsUp } from 'lucide-react'
 import { dialogClass, useModal } from '../../shared/components/Dialog'
 import type { PlannedJob } from '../ppc/machine-plan-api'
-import { pieceLimit } from '../ppc/machine-sheet'
 import type { FloorPerson } from './floor-api'
 import { quickWork } from './floor-model'
 
@@ -13,11 +12,11 @@ export function Avatar({ person, size = '' }: { person: Pick<FloorPerson, 'id' |
 }
 
 /** A large dialog for the floor, on the shared native dialog: Escape closes it unless work is being saved. */
-function FloorDialog({ title, sub, children, footer, error, busy, onClose, initialFocus }: {
-  title: ReactNode; sub?: ReactNode; children?: ReactNode; footer: ReactNode; error?: string; busy: boolean; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>
+function FloorDialog({ title, sub, children, footer, error, busy, onClose, initialFocus, className = '' }: {
+  title: ReactNode; sub?: ReactNode; children?: ReactNode; footer: ReactNode; error?: string; busy: boolean; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; className?: string
 }) {
   const id = useId(), modal = useModal(onClose, busy, initialFocus)
-  return <dialog {...modal} className={`${dialogClass} sf-modal`} aria-labelledby={`${id}-title`}>
+  return <dialog {...modal} className={`${dialogClass} sf-modal ${className}`} aria-labelledby={`${id}-title`}>
     <h2 id={`${id}-title`}>{title}</h2>{sub && <p className="sub">{sub}</p>}
     {children}
     {error && <p role="alert" className="err">{error}</p>}
@@ -25,87 +24,58 @@ function FloorDialog({ title, sub, children, footer, error, busy, onClose, initi
   </dialog>
 }
 
-export function Faces({ people, selected, onPick, machineOf }: { people: FloorPerson[]; selected?: string; onPick: (id: string) => void; machineOf: (id: string) => string }) {
-  return <div className="sf-faces" role="group" aria-label="People on the floor">{people.map((person) =>
+export function Faces({ people, selected, onPick, machineOf, label = 'People on the floor', describedBy }: {
+  people: FloorPerson[]; selected?: string; onPick: (id: string) => void; machineOf: (id: string) => string; label?: string; describedBy?: string
+}) {
+  return <div className="sf-faces" role="group" aria-label={label} aria-describedby={describedBy}>{people.map((person) =>
     <button key={person.id} type="button" className="sf-face" aria-pressed={person.id === selected} onClick={() => onPick(person.id)}>
       <Avatar person={person} /><b>{person.name}</b><span>{machineOf(person.id)}</span>
     </button>)}</div>
 }
 
-/** Who did it (or who is taking it): required, one tap on a face, then confirm. */
-export function WhoDialog({ title, sub, confirm, people, preselect, busy, error, machineOf, onClose, onConfirm }: {
-  title: string; sub: ReactNode; confirm: (name: string) => string; people: FloorPerson[]; preselect?: string; busy: boolean; error: string
-  machineOf: (id: string) => string; onClose: () => void; onConfirm: (who: string) => void
+/** The pieces of a batch in a circle, as on the floor's paper plan. */
+export function Qty({ pieces, size = '' }: { pieces: number; size?: '' | 'lg' }) {
+  return <span className={`sf-qty num ${size}`} role="img" aria-label={`${pieces} ${pieces === 1 ? 'piece' : 'pieces'}`} title={`${pieces} ${pieces === 1 ? 'piece' : 'pieces'}`}>
+    {pieces}<small aria-hidden="true">pcs</small>
+  </span>
+}
+
+/**
+ * The thumbs-up check: is this part really done here? A planned machine's work is recorded for its machinist; a quick
+ * job needs who did it. The last operation sends the batch to Quality, which the screen cannot undo, so it says so.
+ */
+export function DoneDialog({ job, where, machinist, people, machineOf, next, busy, error, onClose, onConfirm }: {
+  job: PlannedJob; where: string; machinist?: FloorPerson; people: FloorPerson[]; machineOf: (id: string) => string
+  next: { text: string; quality: boolean }; busy: boolean; error: string; onClose: () => void; onConfirm: (who: string) => void
 }) {
-  const [who, setWho] = useState(preselect)
-  const name = people.find((person) => person.id === who)?.name
-  return <FloorDialog title={title} sub={sub} busy={busy} error={error} onClose={onClose}
-    footer={<><button type="button" className="sf-btn sm" onClick={onClose} disabled={busy}>Cancel</button>
-      <button type="button" className="sf-btn go sm" disabled={!who || busy} onClick={() => who && onConfirm(who)}><Check size={20} aria-hidden="true" />{busy ? 'Saving…' : name ? confirm(name) : 'Choose who'}</button></>}>
-    <Faces people={people} selected={who} onPick={setWho} machineOf={machineOf} />
-  </FloorDialog>
-}
-
-const ALERTS = new Set(['Machine fault', 'Drawing question'])
-const HINTS: Record<string, string> = { Break: 'Tea, lunch', 'Tool change': 'Insert, cutter', Setting: 'Setup, offsets', Material: 'Waiting for stock', 'Machine fault': 'Also alerts PPC',
-  'Waiting for QC': 'First-piece check', 'Drawing question': 'Also alerts PPC', Other: 'Anything else' }
-/** Why the machine is stopping: one tap puts the job on hold. */
-export function HoldDialog({ job, code, reasons, busy, error, onClose, onPick }: { job: PlannedJob; code: string; reasons: string[]; busy: boolean; error: string; onClose: () => void; onPick: (reason: string) => void }) {
-  return <FloorDialog title={`Why is ${code} stopping?`} sub={<>{job.partNo} · OP {job.index + 1}. Tap a reason: the job goes on hold at once.</>} busy={busy} error={error} onClose={onClose}
-    footer={<button type="button" className="sf-btn sm" onClick={onClose} disabled={busy}>Cancel</button>}>
-    <div className="sf-chips">{reasons.map((reason) => <button key={reason} type="button" className={`sf-chip${ALERTS.has(reason) ? ' alarm' : ''}`} disabled={busy} onClick={() => onPick(reason)}>
-      {ALERTS.has(reason) ? <AlertTriangle size={22} aria-hidden="true" /> : <Pause size={22} aria-hidden="true" />}<span>{reason}<small>{HINTS[reason] ?? ''}</small></span>
-    </button>)}</div>
-  </FloorDialog>
-}
-
-/** Finished pieces so far: a big counter, never more than the operation before has passed on. */
-export function RecordDialog({ job, code, busy, error, onClose, onSave }: { job: PlannedJob; code: string; busy: boolean; error: string; onClose: () => void; onSave: (pieces: number) => void }) {
-  const limit = pieceLimit(job)
-  const [pieces, setPieces] = useState(Math.min(limit, job.completedPieces + 1))
-  const save = useRef<HTMLButtonElement>(null)
-  const more = pieces - job.completedPieces
-  return <FloorDialog title="Record finished pieces" initialFocus={save} busy={busy} error={error} onClose={onClose}
-    sub={<>{job.partNo} · OP {job.index + 1} on {code}. {job.completedPieces} already recorded. Use Finish batch when every piece is done.</>}
-    footer={<><button type="button" className="sf-btn sm" onClick={onClose} disabled={busy}>Cancel</button>
-      <button ref={save} type="button" className="sf-btn pri sm" disabled={busy || more <= 0} onClick={() => onSave(pieces)}><Check size={20} aria-hidden="true" />{busy ? 'Saving…' : 'Save pieces'}</button></>}>
-    <div className="sf-stepper">
-      <button type="button" aria-label="One fewer" disabled={pieces <= job.completedPieces + 1} onClick={() => setPieces(pieces - 1)}>−</button>
-      <output className="num" aria-live="polite">{pieces}<small>of {job.pieces} pcs done</small></output>
-      <button type="button" aria-label="One more" disabled={pieces >= limit} onClick={() => setPieces(pieces + 1)}>+</button>
+  const id = useId()
+  const [who, setWho] = useState<string>(), [tried, setTried] = useState(false)
+  const yes = useRef<HTMLButtonElement>(null), notYet = useRef<HTMLButtonElement>(null)
+  const person = machinist ?? people.find((item) => item.id === who)
+  const missing = tried && !person
+  const confirm = () => { if (person) onConfirm(person.id); else setTried(true) }
+  return <FloorDialog className="sf-done" title={<>Is <span className="num">{job.partNo}</span> done {job.quick ? 'at' : 'on'} {where}?</>} initialFocus={next.quality ? notYet : yes}
+    busy={busy} error={error} onClose={onClose}
+    footer={<><button ref={notYet} type="button" className="sf-btn" onClick={onClose} disabled={busy}>Not yet</button>
+      <button ref={yes} type="button" className="sf-btn go" disabled={busy} onClick={confirm} aria-describedby={missing ? `${id}-who-error` : undefined}>
+        <ThumbsUp size={24} aria-hidden="true" />{busy ? 'Saving…' : next.quality ? 'Yes, send to Quality' : 'Yes, done'}</button></>}>
+    <div className="sf-done-card">
+      <Qty pieces={job.pieces} size="lg" />
+      <div className="sf-done-part">
+        <b className="num">{job.partNo}</b><span>{job.partName}</span>
+        <small>OP {job.index + 1} of {job.steps} · {job.modelName} · order {job.orderCode}</small>
+      </div>
+      {job.priority !== 'Normal' && <span className={`sf-pri ${job.priority.toLowerCase()}`}>{job.priority}</span>}
     </div>
-    <p className="sf-review">{limit <= job.completedPieces ? <>No more pieces can be recorded yet: OP {job.index} has passed on {job.completedPieces} so far.</>
-      : <>Review: <b>{more}</b> more {more === 1 ? 'piece' : 'pieces'} finished. {limit < job.pieces - 1 ? `OP ${job.index} has passed on ${limit} so far.` : 'They move on to the next operation.'}</>}</p>
-  </FloorDialog>
-}
-
-export function FinishDialog({ job, code, after, busy, error, onClose, onConfirm }: { job: PlannedJob; code: string; after: string; busy: boolean; error: string; onClose: () => void; onConfirm: () => void }) {
-  const last = job.index === job.steps - 1, confirm = useRef<HTMLButtonElement>(null)
-  return <FloorDialog title={`Finish ${job.partNo} OP ${job.index + 1}?`} initialFocus={confirm} busy={busy} error={error} onClose={onClose}
-    sub={<>All <b>{job.pieces} pcs</b> are done on {code}. {last ? <>This is the last operation: the batch goes to <b>Quality</b> for inspection.</> : <>It moves on to <b>{after}</b>.</>}</>}
-    footer={<><button type="button" className="sf-btn sm" onClick={onClose} disabled={busy}>Not yet</button>
-      <button ref={confirm} type="button" className="sf-btn go sm" disabled={busy} onClick={onConfirm}><Check size={20} aria-hidden="true" />{busy ? 'Saving…' : last ? 'Finish · send to Quality' : 'Finish batch'}</button></>} />
-}
-
-/** Before a job starts: the quick job before it is still open. Was it done, and by whom? */
-export function BackflushDialog({ job, quick, person, code, people, busy, error, machineOf, onClose, onDone }: {
-  job: PlannedJob; quick: PlannedJob; person: FloorPerson; code: string; people: FloorPerson[]; busy: boolean; error: string
-  machineOf: (id: string) => string; onClose: () => void; onDone: (who: string) => void
-}) {
-  const [answer, setAnswer] = useState<'yes' | 'no'>()
-  const [who, setWho] = useState<string>()
-  const name = people.find((item) => item.id === who)?.name
-  const kind = quickWork(quick.type)
-  return <FloorDialog title={`Before ${person.name} starts: was the ${kind} done?`} busy={busy} error={error} onClose={onClose}
-    sub={<><b>{quick.type} · OP {quick.index + 1}</b> of {job.partNo} ({job.partName}) is still open in the quick jobs. OP {job.index + 1} on {code} can start once it is done.</>}
-    footer={<><button type="button" className="sf-btn sm" onClick={onClose} disabled={busy}>Cancel</button>
-      {answer === 'no' ? <button type="button" className="sf-btn sm" onClick={onClose}>Leave it for now</button>
-        : <button type="button" className="sf-btn go sm" disabled={answer !== 'yes' || !who || busy} onClick={() => who && onDone(who)}><Play size={20} aria-hidden="true" />{busy ? 'Saving…' : name ? `Mark done by ${name} · start` : 'Choose an answer'}</button>}</>}>
-    <div className="sf-split">
-      <button type="button" className="sf-choice" aria-pressed={answer === 'yes'} onClick={() => setAnswer('yes')}><b>Yes, it is done</b><span>Mark it done, then start on {code}</span></button>
-      <button type="button" className="sf-choice" aria-pressed={answer === 'no'} onClick={() => setAnswer('no')}><b>Not yet</b><span>It stays in the quick jobs for whoever is free</span></button>
-    </div>
-    {answer === 'yes' && <><p className="sub" style={{ margin: '22px 0 12px' }}>Who did the {kind}?</p><Faces people={people} selected={who} onPick={setWho} machineOf={machineOf} /></>}
+    {machinist ? <div className="sf-done-who"><Avatar person={machinist} /><div><b>{machinist.name}</b><span>{where}'s machinist · the work is recorded for them</span></div></div>
+      : <div className="sf-done-pick">
+        <p id={`${id}-who`} className="sf-pick-h">Who did the {quickWork(job.type)}?</p>
+        <Faces people={people} selected={who} onPick={(value) => { setWho(value); setTried(false) }} machineOf={machineOf} label={`Who did the ${quickWork(job.type)}?`} describedBy={missing ? `${id}-who-error` : undefined} />
+        {missing && <p id={`${id}-who-error`} role="alert" className="sf-field-err"><AlertTriangle size={18} aria-hidden="true" />Choose who did it.</p>}
+      </div>}
+    <p className={`sf-next${next.quality ? ' last' : ''}`}>{next.quality
+      ? <><AlertTriangle size={22} aria-hidden="true" /><span>Last operation: all <b>{job.pieces} pcs</b> go to <b>Quality</b> for inspection. This can't be undone from the screen.</span></>
+      : <><ArrowRight size={22} aria-hidden="true" /><span>Goes next to <b>{next.text}</b></span></>}</p>
   </FloorDialog>
 }
 
@@ -119,8 +89,8 @@ export function CallDialog({ reasons, people, busy, error, machineOf, onClose, o
     <div className="sf-chips">{reasons.map((item) => <button key={item} type="button" className={`sf-chip${item === 'Machine breakdown' || item === 'Quality issue' ? ' alarm' : ''}`} aria-pressed={reason === item} onClick={() => setReason(item)}>
       {item === 'Machine breakdown' || item === 'Quality issue' ? <AlertTriangle size={22} aria-hidden="true" /> : <FileText size={22} aria-hidden="true" />}<span>{item}</span>
     </button>)}</div>
-    <p className="sub" style={{ margin: '22px 0 12px' }}>Who is calling?</p>
-    <Faces people={people} selected={who} onPick={setWho} machineOf={machineOf} />
+    <p className="sf-pick-h">Who is calling?</p>
+    <Faces people={people} selected={who} onPick={setWho} machineOf={machineOf} label="Who is calling?" />
   </FloorDialog>
 }
 

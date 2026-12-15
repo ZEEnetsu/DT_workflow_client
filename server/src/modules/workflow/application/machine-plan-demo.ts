@@ -7,6 +7,7 @@ import type { MachineJobRecord, MachineWorkEvent, MachinistRecord, PartRecord, S
 
 export const MACHINE_DEMO_MODEL = '9900'
 const DEMO_NAME = 'DEMO Machine Planning Cell'
+/** `person` names who ran the machine in the sample; the machine's own machinist (crew below) runs its work now. */
 type Resource = { machine: string; person: 'meera' | 'rohan' | 'kavya' | 'aman' }
 type Spec = { number: string; name: string; assembly: string; quantity: number; priority: PartRecord['priority']; steps: { type: OperationStep['type']; time: string }[]; resources: [Resource[], Resource[]] }
 export const DEMO_OPERATORS: { key: Resource['person']; loginId: string; name: string; skills: string[] }[] = [
@@ -65,6 +66,10 @@ export function addMachinePlanningDemo(state: WorkflowState, now = new Date()): 
       addedAt: at, addedBy: 'Development seed', revision: 0 }
     machinists.push(record); personIds[person.key] = record.id
   }
+  // Each planned demo machine has one machinist (quick machines have none); a machine PPC already set keeps its own.
+  const crew: Record<string, Resource['person']> = { 'VMC-1': 'meera', 'CNC-2': 'meera', 'VMC-2': 'rohan', 'CNC-1': 'rohan', 'LATHE-1': 'kavya', 'MILLING-1': 'aman' }
+  for (const [index, machine] of shopMachines.entries())
+    if (crew[machine.code] && machine.machinistId === undefined) shopMachines[index] = { ...machine, machinistId: personIds[crew[machine.code]] }
 
   const orders = [
     { code: MACHINE_DEMO_MODEL, name: DEMO_NAME, modelCode: MACHINE_DEMO_MODEL, orderNo: 1, serials: [1], status: 'Active' as const, revision: 0, createdAt: at, publishedAt: at },
@@ -93,7 +98,7 @@ export function addMachinePlanningDemo(state: WorkflowState, now = new Date()): 
       spec.steps.forEach((_, index) => {
         const resource = spec.resources[orderIndex][index]
         const key = jobKey(partId, `op-${index + 1}`)
-        const record: MachineJobRecord = { machineId: machineId(resource.machine), machinistId: personIds[resource.person], status: 'Queued', completedPieces: 0, actualSeconds: 0, updatedAt: at, updatedBy: 'Development seed' }
+        const record: MachineJobRecord = { machineId: machineId(resource.machine), status: 'Queued', completedPieces: 0, actualSeconds: 0, updatedAt: at, updatedBy: 'Development seed' }
         if (spec.number === '9900-001-001' && orderIndex === 0 && index === 0) {
           Object.assign(record, { status: 'Paused', actualSeconds: 1800 })
           event(key, 'Start', resource.machine, 0, 0); event(key, 'Pause', resource.machine, 0, 1800)

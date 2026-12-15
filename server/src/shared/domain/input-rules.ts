@@ -26,6 +26,12 @@ export const LIMITS = {
   budget: 1_000_000_000_000,
   /** How far ahead a delivery or due date may be, in days. */
   daysAhead: 3 * 366,
+  /** The Director's employee ID (EMP Id). */
+  empId: 20,
+  /** An employee's role, such as Machinist or Stores. */
+  role: 40,
+  /** An employee's address. */
+  address: 300,
 } as const
 
 // Control characters (tab and line breaks aside), zero-width characters, bidirectional overrides and the BOM:
@@ -94,6 +100,17 @@ export function emailIssue(value: string, label = 'Email'): string | undefined {
 }
 
 /** 7 to 15 digits; spaces, brackets, dots and dashes allowed between them, + only in front. */
+/** The Director's employee ID as typed: 1–20 letters, digits, "/", "_" or "-", no spaces. Kept as typed; unique in any case. */
+export function empIdIssue(value: string, label = 'EMP Id'): string | undefined {
+  if (hasHidden(value)) return `${label} contains hidden characters. Retype it.`
+  const id = value.normalize('NFC').trim()
+  if (!id) return `${label} is required.`
+  if (id.length > LIMITS.empId) return `${label} can be at most ${LIMITS.empId} characters.`
+  if (!/^[A-Za-z0-9/_-]+$/.test(id)) return `${label} can use letters, digits, "/", "_" and "-" only, with no spaces.`
+  if (!/[A-Za-z0-9]/.test(id)) return `${label} needs letters or digits.`
+  return undefined
+}
+
 export function phoneIssue(value: string, label = 'Phone number'): string | undefined {
   if (hasHidden(value)) return `${label} contains hidden characters. Retype it.`
   const phone = cleanLine(value)

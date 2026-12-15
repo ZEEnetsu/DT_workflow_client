@@ -83,8 +83,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const published = new Set(machines.map((machine) => machine.code))
     // Everyone starts on the newest batch; the browser remembers each user's own pick after that.
     // Shop-floor events are read through the machine plan, never by the browser.
-    const { machineWorkEvents: _events, ...kept } = stored
-    const state = { ...kept, machinists: stored.machinists ?? [], machines, selectedMachineCode: machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)), operationQueues: Object.fromEntries(Object.entries(stored.operationQueues ?? {}).filter(([code]) => published.has(code))) }
+    // Employee records are the Director's alone: neither they nor their history leave GET /employees.
+    const { machineWorkEvents: _events, employees: _employees, ...kept } = stored
+    const state = { ...kept, audit: stored.audit.filter((event) => typeof event.employeeId !== 'string'), machinists: stored.machinists ?? [], machines, selectedMachineCode: machines[0]?.code ?? '', parts: stored.parts.filter((part) => published.has(part.machineCode)), operationQueues: Object.fromEntries(Object.entries(stored.operationQueues ?? {}).filter(([code]) => published.has(code))) }
     const auth = requireAuth(request)
     if (auth.permissions.includes('parts.design:write')) {
       // The Designer works on each model's one parts list; the models listed have a published order.

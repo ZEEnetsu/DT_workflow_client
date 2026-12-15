@@ -1,39 +1,114 @@
-import { useId, useState } from 'react'
-import { X } from 'lucide-react'
-import { OPERATION_TYPES } from '../../domain/operations'
-import type { ShopMachine } from '../../domain/types'
+import { useId, useRef, useState } from 'react'
+import { ArrowRight, Check, UserCheck, Users, X } from 'lucide-react'
+import { isQuickType } from '../../domain/operations'
+import type { Machinist, ShopMachine } from '../../domain/types'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
+import { BusyIcon } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
-import { machineRequest, saveWorkCalendar, type MachinePlanView, type WorkCalendar } from './machine-plan-api'
+import { saveMachineSettings, saveWorkCalendar, type MachinePlanView, type WorkCalendar } from './machine-plan-api'
 import { formatWorkMinutes } from './work-time'
 
 const duration = formatWorkMinutes
 
-export function MachineDialog({ machine, onClose, onSaved }: { machine?: ShopMachine; onClose: () => void; onSaved: (view: MachinePlanView) => void }) {
-  const [code, setCode] = useState(machine?.code ?? '')
-  const [type, setType] = useState<string>(machine?.type ?? 'CNC')
-  const [status, setStatus] = useState(machine?.status ?? 'Active')
-  const [setup, setSetup] = useState(String(machine?.setupMinutes ?? 0))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const id = useId(), modal = useModal(onClose, busy)
+const errorText = 'mt-1.5 block text-[11px] font-semibold leading-snug text-danger-ink'
+const labelText = 'mb-1.5 block text-xs font-bold text-ink'
+const kicker = `${tw('section-kicker')} mb-3`
+const active = (status: string) => status === 'Running' || status === 'Paused'
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+/**
+ * PPC's Machine settings: who runs the machine, its setup time and whether it is available. Code and type are the
+ * Director's. A new machinist takes over every operation on the machine, the running one included.
+ */
+export function MachineSettingsDialog({ machine, view, people, onClose, onSaved }: { machine: ShopMachine; view: MachinePlanView; people: Machinist[]; onClose: () => void; onSaved: (view: MachinePlanView, message: string) => void }) {
+  const quick = isQuickType(machine.type)
+  const [machinistId, setMachinistId] = useState(quick ? '' : machine.machinistId ?? '')
+  const [setup, setSetup] = useState(String(machine.setupMinutes ?? 0))
+  const [status, setStatus] = useState<ShopMachine['status']>(machine.status)
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const id = useId(), first = useRef<HTMLSelectElement>(null), modal = useModal(onClose, busy, first)
+  const codeOf = (machineId?: string) => view.shopMachines.find((item) => item.id === machineId)?.code ?? 'another machine'
+  const own = view.jobs.filter((job) => job.machineId === machine.id && job.status !== 'Finished')
+  const running = own.filter((job) => active(job.status)).length, waiting = own.length - running
+  const skilled = people.filter((person) => !person.removedAt && person.skills.includes(machine.type as Machinist['skills'][number]))
+  const current = people.find((person) => person.id === machine.machinistId)
+  const chosen = people.find((person) => person.id === machinistId)
+  /** Other machines each person runs now, so PPC sees who is already busy. */
+  const runsAlso = (personId: string) => view.shopMachines.filter((item) => item.id !== machine.id && item.machinistId === personId && !isQuickType(item.type)).map((item) => item.code)
+  const busyElsewhere = chosen && chosen.id !== machine.machinistId && running ? view.jobs.find((job) => job.machineId !== machine.id && job.machinistId === chosen.id && active(job.status)) : undefined
   const setupMinutes = Number(setup)
-  const setupIssue = setup.trim() === '' || !Number.isInteger(setupMinutes) || setupMinutes < 0 || setupMinutes > 600 ? 'Enter whole minutes from 0 to 600.' : ''
+  const issues = {
+    machinist: chosen && chosen.id !== machine.machinistId && (chosen.removedAt || !chosen.skills.includes(machine.type as Machinist['skills'][number])) ? `Choose a machinist skilled in ${machine.type}.`
+      : busyElsewhere ? `${chosen!.name} has work running or on hold on ${codeOf(busyElsewhere.machineId)}. Stop or finish one of the two jobs first.` : '',
+    setup: setup.trim() === '' || !Number.isInteger(setupMinutes) || setupMinutes < 0 || setupMinutes > 600 ? 'Enter whole minutes from 0 to 600.' : '',
+    status: status !== 'Active' && machine.status === 'Active' && running ? `Stop the ${plural(running, 'operation')} running or on hold on ${machine.code} first.` : '',
+  }
+  const name = (person?: Machinist) => person ? person.name : 'None'
+  const changes = [
+    ...(!quick && (machine.machinistId ?? '') !== machinistId ? [['Machinist', name(current), name(chosen)]] : []),
+    ...((machine.setupMinutes ?? 0) !== setupMinutes ? [['Setup time', `${machine.setupMinutes ?? 0} min`, `${setup} min`]] : []),
+    ...(machine.status !== status ? [['Availability', machine.status, status]] : []),
+  ]
+  const handover = quick ? 'Quick machine: no fixed machinist. Whoever is free does the work, and the shop floor records who did it.'
+    : !own.length ? `${chosen ? `${chosen.name} runs` : 'Nobody runs'} ${machine.code}. No open operations are on it yet.`
+    : chosen ? `${chosen.id === machine.machinistId ? `${chosen.name} keeps` : `${chosen.name} takes over`} ${[waiting && plural(waiting, 'waiting operation'), running && `${running} running or on hold`].filter(Boolean).join(' and ')} on ${machine.code}.`
+    : `${plural(own.length, 'open operation')} on ${machine.code} will wait until a machinist is chosen.`
   const save = async () => {
-    if (!code.trim()) { setError('Enter a machine code, such as CNC-1.'); return }
-    if (setupIssue) return
+    if (busy || !changes.length || Object.values(issues).some(Boolean)) return
     setBusy(true); setError('')
     try {
-      const path = machine ? `/machine-plan/machines/${encodeURIComponent(machine.id)}` : '/machine-plan/machines'
-      const view = await machineRequest<MachinePlanView>(path, machine ? 'PUT' : 'POST', { code: code.trim(), type, setupMinutes, ...(machine ? { revision: machine.revision, status } : {}) })
-      onSaved(view)
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save machine.') } finally { setBusy(false) }
+      const result = await saveMachineSettings(machine.id, { revision: machine.revision, machinistId: quick ? null : machinistId || null, setupMinutes, status })
+      onSaved(result, `${machine.code} settings saved${!quick && (machine.machinistId ?? '') !== machinistId ? ` · ${chosen ? `${chosen.name} runs it now` : 'no machinist'}` : ''}`)
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save the machine settings.') } finally { setBusy(false) }
   }
-  return <dialog {...modal} className={`${dialogClass} max-w-[520px]`} aria-labelledby={`${id}-title`}>
-    <header className="flex items-start justify-between gap-4 border-b border-line pb-4"><div><p className="text-xs font-bold uppercase tracking-widest text-accent">PPC / PHYSICAL MACHINES</p><h2 id={`${id}-title`} className="mt-1 text-xl font-bold">{machine ? 'Edit machine' : 'Add machine'}</h2><p className="mt-1 text-sm text-muted">Each CNC, VMC or other shop machine has its own queue.</p></div><button className={tw('icon-button')} aria-label="Close" onClick={onClose} disabled={busy}><X size={18} /></button></header>
-    <div className="grid gap-4 py-5 sm:grid-cols-2"><label className="text-sm font-semibold">Machine code<input className={`${fieldClass} mt-1.5`} value={code} onChange={(event) => setCode(event.target.value)} placeholder="CNC-1" maxLength={30} /></label><label className="text-sm font-semibold">Machine type<select className={`${fieldClass} mt-1.5`} value={type} onChange={(event) => setType(event.target.value)}>{OPERATION_TYPES.map((item) => <option key={item}>{item}</option>)}</select></label><div className="sm:col-span-2"><label className="text-sm font-semibold" htmlFor={`${id}-setup`}>Setup time per job</label><div className="relative mt-1.5"><input id={`${id}-setup`} className={`${fieldClass} pr-14`} type="number" min={0} max={600} step={1} inputMode="numeric" value={setup} aria-invalid={!!setupIssue} aria-describedby={`${id}-setup-hint`} onChange={(event) => setSetup(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-muted">min</span></div><p id={`${id}-setup-hint`} className={`mt-1 text-xs ${setupIssue ? 'font-semibold text-danger-ink' : 'text-muted'}`}>{setupIssue || 'Changeover before each job on this machine. The plan adds it before every waiting job.'}</p></div>{machine && <label className="text-sm font-semibold sm:col-span-2">Availability<select className={`${fieldClass} mt-1.5`} value={status} onChange={(event) => setStatus(event.target.value as ShopMachine['status'])}><option>Active</option><option>Out of service</option></select></label>}</div>
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
-    <footer className="flex flex-wrap justify-end gap-2 border-t border-line pt-4"><button type="button" className={tw('button button-secondary')} onClick={onClose} disabled={busy}>Cancel</button><button type="button" className={tw('button button-primary')} onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : 'Save machine'}</button></footer>
+  return <dialog {...modal} className={`${dialogClass} max-w-[560px] !overflow-hidden`} aria-labelledby={`${id}-title`}>
+    <div className="flex max-h-[calc(90dvh-2.5rem)] min-h-0 flex-col md:max-h-[calc(90dvh-3rem)]">
+      <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line pb-4">
+        <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-widest text-accent">PPC / Machine settings</p>
+          <h2 id={`${id}-title`} className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xl font-bold"><span>{machine.code}</span><span className="rounded-md bg-surface-soft px-2 py-1 text-xs font-extrabold tracking-wide text-ink-soft ring-1 ring-line">{machine.type}</span></h2>
+          <p className="mt-1 text-sm text-muted">The Director sets the code and type. {own.length ? `${plural(own.length, 'open operation')} on it now.` : 'No open operations on it yet.'}</p></div>
+        <button type="button" className={tw('icon-button')} aria-label="Close machine settings" onClick={onClose} disabled={busy}><X size={18} /></button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-5 pr-1">
+        <fieldset disabled={busy} className="grid min-w-0 gap-6">
+          <section aria-labelledby={`${id}-who`}>
+            <h3 id={`${id}-who`} className={kicker}>WHO RUNS IT</h3>
+            {quick ? <p className="flex gap-2 rounded-xl bg-surface-soft p-3 text-sm text-ink-soft"><Users size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />{handover}</p> : <>
+              <label className={labelText} htmlFor={`${id}-machinist`}>Machinist</label>
+              <select ref={first} id={`${id}-machinist`} className={`${fieldClass} aria-[invalid=true]:!outline-danger-ink`} value={machinistId} aria-invalid={!!issues.machinist} aria-describedby={`${id}-machinist-note`} onChange={(event) => setMachinistId(event.target.value)}>
+                <option value="">No machinist</option>
+                {current && !skilled.includes(current) && <option value={current.id}>{current.name} ({current.code}) · {current.removedAt ? 'removed' : `no ${machine.type} skill`}</option>}
+                {skilled.map((person) => { const also = runsAlso(person.id); return <option key={person.id} value={person.id}>{person.name} ({person.code}){also.length ? ` · also on ${also.join(', ')}` : ''}</option> })}
+              </select>
+              {issues.machinist ? <span id={`${id}-machinist-note`} role="alert" className={errorText}>{issues.machinist}</span>
+                : <p id={`${id}-machinist-note`} className="mt-2 flex gap-2 rounded-xl bg-accent-soft/60 p-3 text-xs font-semibold text-ink-soft" aria-live="polite"><UserCheck size={14} className="mt-px shrink-0 text-accent" aria-hidden="true" />{handover}</p>}
+              {!skilled.length && <span className={`${tw('field-hint')} mt-1.5 block`}>Nobody in the machinist directory has the {machine.type} skill yet.</span>}
+            </>}
+          </section>
+          <section aria-labelledby={`${id}-setup-title`}>
+            <h3 id={`${id}-setup-title`} className={kicker}>CHANGEOVER</h3>
+            <label className={labelText} htmlFor={`${id}-setup`}>Setup time per job</label>
+            <div className="relative max-w-[240px]"><input id={`${id}-setup`} className={`${fieldClass} pr-14 aria-[invalid=true]:!outline-danger-ink`} type="number" min={0} max={600} step={1} inputMode="numeric" value={setup} aria-invalid={!!issues.setup} aria-describedby={`${id}-setup-hint`} onChange={(event) => setSetup(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-muted">min</span></div>
+            <span id={`${id}-setup-hint`} className={issues.setup ? errorText : `${tw('field-hint')} mt-1.5 block`}>{issues.setup || 'The plan adds it before every waiting job on this machine.'}</span>
+          </section>
+          <fieldset className="min-w-0" aria-describedby={`${id}-status-hint`}>
+            <legend className={kicker}>AVAILABILITY</legend>
+            <div className="grid grid-cols-2 gap-2">{(['Active', 'Out of service'] as const).map((value) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] font-semibold text-ink-soft transition-colors hover:bg-surface-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:text-accent-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus-line)]">
+              <input type="radio" name={`${id}-status`} className="size-4 accent-accent" checked={status === value} onChange={() => setStatus(value)} />{value}</label>)}</div>
+            <span id={`${id}-status-hint`} className={issues.status ? errorText : `${tw('field-hint')} mt-1.5 block`}>{issues.status || (status === 'Active' ? 'Its queue is planned and the shop floor marks its work done.' : 'Its waiting operations show “Machine is out of service” until it is back.')}</span>
+          </fieldset>
+        </fieldset>
+      </div>
+      <footer className="shrink-0 border-t border-line pt-4">
+        <div className="mb-3 rounded-xl bg-surface-soft p-3 text-sm" aria-live="polite">
+          {changes.length ? <><p className="mb-1.5 text-xs font-bold text-ink-soft">{plural(changes.length, 'change')} to save</p>
+            <ul className="grid gap-1">{changes.map(([field, before, after]) => <li key={field} className="flex min-w-0 flex-wrap items-center gap-x-2 text-[13px]"><b className="text-ink">{field}</b><span className="min-w-0 break-words text-muted line-through decoration-muted/60">{before}</span><ArrowRight size={13} className="shrink-0 text-muted" aria-label="to" /><span className="min-w-0 break-words font-semibold text-ink">{after}</span></li>)}</ul></>
+            : <p className="text-muted">No changes yet.</p>}
+        </div>
+        {error && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2"><button type="button" className={tw('button button-secondary')} onClick={onClose} disabled={busy}>Cancel</button><button type="button" className={tw('button button-primary')} onClick={() => void save()} disabled={busy || !changes.length || Object.values(issues).some(Boolean)}><BusyIcon busy={busy} icon={Check} />{busy ? 'Saving…' : 'Save settings'}</button></div>
+      </footer>
+    </div>
   </dialog>
 }
 

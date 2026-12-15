@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { cleanCode, cleanEmail, cleanLine, cleanText, dayIssue, dueDayIssue, emailIssue, gstinIssue, lineIssue, LIMITS, moneyIssue, phoneIssue, reasonIssue, textIssue } from './input-rules.js'
+import { cleanCode, cleanEmail, cleanLine, cleanText, dayIssue, dueDayIssue, emailIssue, empIdIssue, gstinIssue, lineIssue, LIMITS, moneyIssue, phoneIssue, reasonIssue, textIssue } from './input-rules.js'
 
 // Zod forms of the input standard (input-rules.ts): each checks the value as sent and passes it on cleaned.
 
@@ -17,6 +17,8 @@ export const optionalReason = (label = 'Reason') => checked((value) => cleanLine
 export const email = (label = 'Email') => checked((value) => emailIssue(value, label), cleanEmail)
 export const phone = (label = 'Phone number') => checked((value) => phoneIssue(value, label), cleanLine)
 export const gstin = () => checked(gstinIssue, cleanCode)
+/** The Director's employee ID, trimmed and kept as typed. */
+export const empId = () => checked((value) => empIdIssue(value), (value) => value.normalize('NFC').trim())
 /** A real calendar day, YYYY-MM-DD. */
 export const day = (label = 'Date') => z.string().superRefine((value, context) => { const message = dayIssue(value, label); if (message) context.addIssue({ code: 'custom', message }) })
 /** A day something is due: today (India time) or later, at most about three years ahead. Checked when set. */

@@ -180,6 +180,8 @@
 .mp-ms b { font-size: 15px; font-weight: 800; }
 .mp-ms.name { padding-right: 20px; border-right: 1px solid var(--line); }
 .mp-ms.name b { font-size: 17px; color: var(--accent); }
+.mp-ms.op { padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); cursor: help; }
+.mp-ms.op span { color: var(--accent); }
 
 /* ===== Smart filters ===== */
 .mp-fbar { display: flex; align-items: center; gap: 10px; padding: 10px 24px; background: var(--surface-soft); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -208,7 +210,7 @@
 .mp-empty svg { color: var(--mp-dash); margin-bottom: 6px; }
 
 /* ===== OP boxes ===== */
-.mp-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: 34px 18px; column-gap: 6px; row-gap: 4px; position: relative; }
+.mp-strip { display: grid; grid-template-columns: repeat(var(--ops, 5), minmax(0, 1fr)); grid-template-rows: 34px 18px; column-gap: 6px; row-gap: 4px; position: relative; }
 .mp-box { grid-row: 1; position: relative; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 700; border: 1px solid transparent; min-width: 0; }
 .mp-box .in { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
 .mp-box .t { position: relative; z-index: 2; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
@@ -262,13 +264,13 @@
 .mp-qty { font-size: 10.5px; font-weight: 700; color: var(--ink-soft); background: var(--surface-soft); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; white-space: nowrap; align-self: flex-start; }
 
 /* ===== Sheet ===== */
-.mp-sheet { --cols: minmax(140px, .9fr) minmax(112px, 1fr) minmax(112px, 1fr) 84px minmax(70px, .55fr) minmax(156px, 1.2fr) minmax(40%, 3fr); min-width: 1110px; }
+.mp-sheet { --cols: minmax(140px, .9fr) minmax(112px, 1fr) minmax(112px, 1fr) 84px minmax(70px, .55fr) minmax(156px, 1.2fr) minmax(40%, 3fr); min-width: calc(1110px + (var(--ops, 5) - 5) * 44px); }
 .mp-sheet .mp-sh-head, .mp-sheet .mp-row { display: grid; grid-template-columns: var(--cols); }
 .mp-sh-head { font-size: 11.5px; color: var(--ink-soft); font-weight: 600; border-bottom: 1px solid var(--line); }
 .mp-sh-head > div { padding: 10px 12px; border-right: 1px solid var(--line); }
 .mp-sh-head > div:first-child, .mp-row > .c-no { padding-left: 28px; }
 .mp-sh-head > div:last-child, .mp-row > div:last-child { border-right: 0; }
-.mp-sh-ops { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: 6px; text-align: center; }
+.mp-sh-ops { display: grid; grid-template-columns: repeat(var(--ops, 5), minmax(0, 1fr)); column-gap: 6px; text-align: center; }
 .mp-row { position: relative; border-bottom: 1px solid var(--line); background: var(--surface); transition: background .2s; cursor: pointer; outline: 0; }
 .mp-row > div { padding: 14px 12px 12px; border-right: 1px solid var(--line); min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 .mp-row:hover { background: var(--surface-hover); }

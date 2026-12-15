@@ -109,7 +109,8 @@ export interface PpcFlow {
 
 /** One operation of an in-house route. `id` (op-1, op-2…) is given by the server and stays with the operation while its machine or hours change. */
 export interface OperationStep { id?: string; type: '' | 'VMC' | 'Milling M/C' | 'CNC' | 'Lathe' | 'Surface Grinder' | 'Drilling M/C' | 'Welding' | 'Tapping'; hoursPerPiece: string }
-export interface ShopMachine { id: string; code: string; type: Exclude<OperationStep['type'], ''>; status: 'Active' | 'Out of service'; revision: number; setupMinutes?: number; workedSeconds?: number }
+/** A physical machine. The Director adds it; PPC's Machine settings choose who runs it (`machinistId`), its setup time and availability. */
+export interface ShopMachine { id: string; code: string; type: Exclude<OperationStep['type'], ''>; status: 'Active' | 'Out of service'; revision: number; setupMinutes?: number; workedSeconds?: number; machinistId?: string | null }
 export interface MachineJob { machineId?: string; machinistId?: string; status: 'Queued' | 'Running' | 'Paused' | 'Stopped' | 'Finished'; completedPieces: number; actualSeconds: number; progressAtSeconds?: number; startedAt?: string }
 /** One operation in PPC's machinist plan for a batch: its place comes from the list order. */
 export interface QueueItem { partId: string; stepId: string; pin?: 'top' | 'bottom'; machinistId?: string }

@@ -227,6 +227,11 @@
   100% { transform: translate3d(calc(100cqw + 16px), var(--drift-y), 0); }
 }
 
+/* A row's action menu opening (ActionMenu): transform and opacity only. */
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
 @keyframes project-step-in {
   from { opacity: 0; transform: translate3d(18px, 6px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }

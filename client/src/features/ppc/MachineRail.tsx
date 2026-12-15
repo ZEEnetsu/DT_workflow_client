@@ -9,7 +9,8 @@ const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia
 
 function Pill({ machine, selected, max, onChoose }: { machine: RailMachine; selected: boolean; max: number; onChoose: (id: string) => void }) {
   return <button type="button" data-machine={machine.id} className={`mp-mc st-${machine.state}`} aria-current={selected ? 'page' : undefined}
-    aria-label={`${machine.code}: ${STATE_WORD[machine.state]}, ${machine.count} ${machine.count === 1 ? 'operation' : 'operations'}, ${hm(machine.loadMinutes)} hours of work`} onClick={() => onChoose(machine.id)}>
+    aria-label={`${machine.code}: ${STATE_WORD[machine.state]}, ${machine.count} ${machine.count === 1 ? 'operation' : 'operations'}, ${hm(machine.loadMinutes)} hours of work: OP1 ${hm(machine.op1Minutes)}, OP2–OP10 ${hm(machine.restMinutes)}`}
+    title={`${machine.code} · OP1 ${hm(machine.op1Minutes)} hr · OP2–OP10 ${hm(machine.restMinutes)} hr`} onClick={() => onChoose(machine.id)}>
     <span className="mp-mdot" aria-hidden="true" /><span className="mp-mid">{machine.code}</span><span className="mp-mcnt num">{machine.count}</span>
     <span className="mp-mload" aria-hidden="true"><i style={{ transform: `scaleX(${Math.min(1, machine.loadMinutes / max).toFixed(3)})` } as CSSProperties} /></span>
     <span className="mp-mhr num">{hm(machine.loadMinutes)} hr</span>

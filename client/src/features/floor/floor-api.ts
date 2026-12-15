@@ -1,15 +1,15 @@
-import type { PlannedJob, WorkCalendar } from '../ppc/machine-plan-api'
+import type { PlannedJob } from '../ppc/machine-plan-api'
 
-/** Everyone on the floor; `planned` people run a planned machine (CNC, VMC, Milling, Lathe), the rest do quick jobs. */
-export interface FloorPerson { id: string; code: string; name: string; planned: boolean }
-export interface FloorMachine { id: string; code: string; type: string; status: string; quick: boolean }
+/** Everyone who can be picked on the floor: who did a quick job, or who is calling PPC. */
+export interface FloorPerson { id: string; code: string; name: string }
+/** A physical machine; planned machines (CNC, VMC, Milling, Lathe) carry the machinist PPC set in Machine settings. */
+export interface FloorMachine { id: string; code: string; type: string; status: string; quick: boolean; machinistId?: string; machinistName?: string }
 export interface FloorView {
-  revision: number; asOf: string; calendar: WorkCalendar
+  revision: number; asOf: string
   people: FloorPerson[]; machines: FloorMachine[]
   /** Every operation of every part still in production, so each job has its whole route. */
   jobs: PlannedJob[]
-  feed: { at: string; who: string; what: string }[]
-  holdReasons: string[]; callReasons: string[]
+  callReasons: string[]
 }
 /** A recorded action the screen can still undo for a few seconds. */
 export interface FloorResult { eventId?: string; undoable?: boolean; view: FloorView }
@@ -22,11 +22,10 @@ async function floorRequest<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const getFloor = () => floorRequest<FloorView>('')
-export type WorkAction = 'Start' | 'Pause' | 'Resume' | 'Record' | 'Finish'
-/** Planned work, for the machinist it is assigned to; the job's status guards it. */
-export const floorAction = (body: { key: string; machinistId: string; action: WorkAction; expectedStatus: PlannedJob['status']; completedPieces?: number; holdReason?: string }) =>
-  floorRequest<FloorResult>('/action', body)
-/** Quick jobs: take one, leave it, or mark it done with who did it. */
-export const quickAction = (body: { key: string; machinistId: string; action: 'Take' | 'Leave' | 'Done' }) => floorRequest<FloorResult>('/quick', body)
+/**
+ * The thumbs-up: this operation is done, all its pieces. `machinistId` is the machine's machinist (planned work) or
+ * whoever did the quick job; the job's status guards against a screen that is out of date.
+ */
+export const markDone = (body: { key: string; machinistId: string; expectedStatus: PlannedJob['status'] }) => floorRequest<FloorResult>('/done', body)
 export const undoAction = (eventId: string) => floorRequest<{ view: FloorView }>('/undo', { eventId })
 export const callPpc = (body: { machinistId: string; reason: string }) => floorRequest<{ ok: true }>('/call', body)

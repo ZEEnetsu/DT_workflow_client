@@ -8,6 +8,8 @@ export const OPERATION_TYPES = ['VMC', 'Milling M/C', 'CNC', 'Lathe', 'Surface G
  */
 export const QUICK_TYPES: readonly string[] = ['Surface Grinder', 'Drilling M/C', 'Welding', 'Tapping']
 export const isQuickType = (type: string) => QUICK_TYPES.includes(type)
+/** A part's in-house route has at most this many operations (OP1–OP10); keep in step with client/src/domain/operations.ts. */
+export const MAX_OPERATIONS = 10
 /**
  * One operation of a part's in-house route. `id` (op-1, op-2…) is the server's and stays with the operation while
  * its type or hours change, so the machinist plan keeps its place and machinist; a removed operation takes it along.
@@ -35,7 +37,7 @@ export function withStepIds<T extends { id?: unknown }>(steps: readonly T[]): (T
  * priorities of removed operations: `retired`), so a new operation never inherits a removed one's job or queue place.
  */
 export function validateOperations(partNo: string, value: unknown, stored: readonly { id?: unknown }[] = [], retired: readonly string[] = []): OperationStep[] {
-  if (!Array.isArray(value) || value.length > 5) throw new DomainError('invalid', `${partNo}: choose no more than five operations.`)
+  if (!Array.isArray(value) || value.length > MAX_OPERATIONS) throw new DomainError('invalid', `${partNo}: choose no more than ten operations.`)
   const known = new Set(stored.map((step) => step.id).filter((id): id is string => typeof id === 'string'))
   const used = new Set<string>()
   const steps = value.map((item, index) => {

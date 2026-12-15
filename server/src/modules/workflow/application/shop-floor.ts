@@ -2,15 +2,11 @@ import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
 import type { Notice } from '../../notifications/domain/notice.js'
-import { DEFAULT_CALENDAR, machinePlan, RECENT_WORK_EVENTS, recordedSeconds, type PlannedJob, type WorkCalendar } from './machine-plan.js'
+import { DEFAULT_CALENDAR, machinePlan, RECENT_WORK_EVENTS, recordedSeconds, type WorkCalendar } from './machine-plan.js'
 import { handToQuality, type WorkActor } from './machine-work.js'
 import { isQuickType } from './operation-plan.js'
 import { readState, withLockedState, type MachineJobRecord, type MachineWorkEvent, type WorkflowState } from './state.js'
 
-/** Why a machine goes on hold, as the shop-floor screen offers them. */
-export const HOLD_REASONS = ['Break', 'Tool change', 'Setting', 'Material', 'Machine fault', 'Waiting for QC', 'Drawing question', 'Other'] as const
-/** Hold reasons that also call PPC. */
-export const ALERT_HOLD_REASONS: readonly string[] = ['Machine fault', 'Drawing question']
 export const CALL_REASONS = ['Machine breakdown', 'Material missing', 'Drawing question', 'Quality issue'] as const
 const URGENT_CALLS: readonly string[] = ['Machine breakdown', 'Quality issue']
 export const SHIFT_END = 'Shift end'
@@ -19,6 +15,8 @@ export const UNDO_SECONDS = 20
 /** History entries written by the app itself, such as the shift-end hold. */
 export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000'
 const IST_OFFSET = 330 * 60_000
+/** Blockers that only matter to the plan's timing: they never stop the floor from recording work that was done. */
+const PLANNING_ONLY: readonly string[] = ['Enter time per part', 'Priority order conflicts with another operation']
 
 const historyInsert = 'insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)'
 const partOf = (key: string) => key.split('/')[0]
@@ -31,45 +29,46 @@ export function floorPerson(state: WorkflowState, machinistId: string) {
 }
 
 /**
- * A quick machine's job from the shop floor: someone takes it (so nobody doubles up), leaves it, or marks it done.
- * Done needs who did it, and the batch must have reached it: the operation before is finished. The last operation
- * hands the batch to Quality, which cannot be undone from the screen.
+ * The shop floor's thumbs-up: one operation of one part is done, all its pieces. There is no timer: work goes from
+ * waiting straight to done. A planned machine's work is recorded for that machine's machinist; a quick job for whoever
+ * did it. The part must have reached the operation (the one before is done), and its order must not be on hold. The last
+ * operation hands the batch to Quality, which cannot be undone from the screen.
  */
-export async function applyQuickAction(state: WorkflowState, version: number, client: pg.PoolClient,
-  input: { key: string; action: 'Take' | 'Leave' | 'Done'; machinistId: string; actor: WorkActor }, now = new Date()) {
+export async function applyFloorDone(state: WorkflowState, version: number, client: pg.PoolClient,
+  input: { key: string; machinistId: string; expectedStatus: MachineJobRecord['status']; actor: WorkActor }, now = new Date()) {
   const view = machinePlan(state, version, now)
   const job = view.jobs.find((item) => item.key === input.key)
   if (!job) throw new DomainError('not_found', 'This operation is no longer in the plan.')
-  if (!job.quick) throw new DomainError('invalid', 'Only quick jobs are taken or marked done here.')
-  if (job.status === 'Finished') throw new DomainError('conflict', 'This quick job is already done.')
+  if (job.status === 'Finished') throw new DomainError('conflict', 'This operation is already done.')
+  if (job.status !== input.expectedStatus) throw new DomainError('conflict', 'This part changed. The screen has been refreshed.')
   const person = floorPerson(state, input.machinistId)
+  const code = job.machineId ? view.machines.find((machine) => machine.id === job.machineId)?.code ?? 'the machine' : job.type
+  const previous = job.previousKey ? view.jobs.find((item) => item.key === job.previousKey) : undefined
+  if (previous && previous.status !== 'Finished') throw new DomainError('conflict', `OP ${job.index} is not finished yet, so the part has not reached ${code}.`)
+  if (job.blocker && !PLANNING_ONLY.includes(job.blocker))
+    throw new DomainError('conflict', job.blocker === 'Order is on hold' ? 'The order is on hold, so its work cannot be marked done. PPC resumes it first.' : `${job.blocker}.`)
+  if (!job.quick && job.machinistId !== person.id) throw new DomainError('conflict', `${code}'s machinist is now ${job.machinistName ?? 'someone else'}. The screen has been refreshed.`)
   const old = state.machineJobs?.[input.key]
   const at = now.toISOString()
-  const base: MachineJobRecord = old ?? { ...(job.machineId ? { machineId: job.machineId } : {}), status: 'Queued', completedPieces: 0, actualSeconds: 0 }
-  const { claimedBy: _claimedBy, claimedAt: _claimedAt, ...unclaimed } = base
-  let record: MachineJobRecord, change: string, parts = state.parts, handsOver = false
-  if (input.action === 'Take') {
-    if (job.claimedBy && job.claimedBy !== person.id) throw new DomainError('conflict', `${job.claimedByName ?? 'Someone'} is already on it.`)
-    record = { ...base, claimedBy: person.id, claimedAt: at, updatedAt: at, updatedBy: input.actor.name }
-    change = `Taken by ${person.name}`
-  } else if (input.action === 'Leave') {
-    if (!job.claimedBy) throw new DomainError('conflict', 'Nobody is on this job.')
-    record = { ...unclaimed, updatedAt: at, updatedBy: input.actor.name }
-    change = `Left by ${job.claimedByName ?? person.name}`
-  } else {
-    if (job.blocker === 'Order is on hold') throw new DomainError('conflict', 'The order is on hold, so this job cannot be marked done yet.')
-    const previous = job.previousKey ? view.jobs.find((item) => item.key === job.previousKey) : undefined
-    if (previous && previous.status !== 'Finished') throw new DomainError('conflict', `OP ${job.index} is not finished yet, so the batch has not reached ${job.type}.`)
-    handsOver = job.index === job.steps - 1
-    if (handsOver) parts = await handToQuality(state, client, job, person.name, now)
-    const claimed = old?.claimedAt ? Math.max(0, Math.round((now.getTime() - Date.parse(old.claimedAt)) / 1000)) : 0
-    record = { ...unclaimed, status: 'Finished', completedPieces: job.pieces, actualSeconds: base.actualSeconds + claimed, doneBy: person.id, updatedAt: at, updatedBy: input.actor.name }
-    change = `Done by ${person.name} · ${job.pieces} pcs${handsOver ? ' · sent to Quality' : ''}`
-  }
-  const event: MachineWorkEvent = { id: randomUUID(), key: input.key, action: input.action, at, actorId: input.actor.userId, actor: input.actor.name, machineId: job.machineId ?? '',
-    completedPieces: record.completedPieces, machinistId: person.id, ...(handsOver ? {} : { before: old ?? null }) }
-  await client.query(historyInsert, [event.id, job.partId, input.actor.userId, input.actor.name, input.actor.role, '', JSON.stringify([{ field: `OP ${job.index + 1} ${job.type}`, before: job.claimedBy ? `Taken by ${job.claimedByName}` : 'Waiting', after: change }]), at])
-  const next = { ...state, parts, machineJobs: { ...state.machineJobs, [input.key]: record }, machineWorkEvents: [event, ...(state.machineWorkEvents ?? [])].slice(0, RECENT_WORK_EVENTS) }
+  // Older quick jobs may carry a "taken by" claim: it has no meaning once the work is done.
+  const { claimedBy: _claimedBy, claimedAt: _claimedAt, ...base } = (old ?? { ...(job.machineId ? { machineId: job.machineId } : {}), status: 'Queued', completedPieces: 0, actualSeconds: 0 }) as MachineJobRecord & { claimedBy?: string; claimedAt?: string }
+  // Work PPC started in an emergency keeps the time it ran.
+  const elapsed = base.status === 'Running' && base.startedAt ? Math.max(0, Math.round((now.getTime() - Date.parse(base.startedAt)) / 1000)) : 0
+  const actualSeconds = base.actualSeconds + elapsed
+  const workedBy = job.quick || (base.workedBy ?? []).includes(person.id) ? base.workedBy : [...base.workedBy ?? [], person.id]
+  const record: MachineJobRecord = { ...base, ...(workedBy?.length ? { workedBy } : {}), status: 'Finished', completedPieces: job.pieces, actualSeconds, progressAtSeconds: actualSeconds,
+    startedAt: undefined, holdReason: undefined, doneBy: person.id, updatedAt: at, updatedBy: input.actor.name }
+  const recorded = recordedSeconds(state)
+  const shopMachines = elapsed ? (state.shopMachines ?? []).map((machine) => machine.id === job.machineId
+    ? { ...machine, workedSeconds: (machine.workedSeconds ?? recorded.get(machine.id) ?? 0) + elapsed } : machine) : state.shopMachines
+  const handsOver = job.index === job.steps - 1
+  const parts = handsOver ? await handToQuality(state, client, job, person.name, now) : state.parts
+  const event: MachineWorkEvent = { id: randomUUID(), key: input.key, action: 'Done', at, actorId: input.actor.userId, actor: input.actor.name, machineId: job.machineId ?? '',
+    completedPieces: job.pieces, ...(elapsed ? { elapsedSeconds: elapsed } : {}), machinistId: person.id, ...(handsOver ? {} : { before: old ?? null }) }
+  const before = job.status === 'Queued' ? 'Waiting' : job.status === 'Paused' ? 'On hold' : job.status
+  await client.query(historyInsert, [event.id, job.partId, input.actor.userId, input.actor.name, input.actor.role, '', JSON.stringify([{ field: `OP ${job.index + 1} ${job.quick ? job.type : 'machine work'}`,
+    before, after: `Done by ${person.name} · ${code} · ${job.pieces}/${job.pieces} pcs${handsOver ? ' · sent to Quality' : ''}` }]), at])
+  const next = { ...state, parts, shopMachines, machineJobs: { ...state.machineJobs, [input.key]: record }, machineWorkEvents: [event, ...(state.machineWorkEvents ?? [])].slice(0, RECENT_WORK_EVENTS) }
   return { state: next, result: { revision: version + 1, eventId: event.id, undoable: !handsOver } }
 }
 
@@ -150,36 +149,23 @@ export async function runShiftEndHold(pool: pg.Pool, now = new Date()) {
   })
 }
 
-const VERB: Record<MachineWorkEvent['action'], string> = { Start: 'started', Pause: 'put on hold', Resume: 'resumed', Record: 'recorded pieces on', Stop: 'stopped', Finish: 'finished',
-  Take: 'took', Leave: 'left', Done: 'finished', Undo: 'undid' }
-
 /**
- * What the shop-floor screen shows: every active machinist (planned-machine people first), the work of every part still
- * in production with its whole route, and the latest actions on the floor.
+ * What the shop-floor screen shows: every machine with its machinist, the work of every part still in production with
+ * its whole route (so the screen knows where a part is and where it goes next), and everyone who can be picked as
+ * having done a quick job or calling PPC.
  */
 export function shopFloorView(state: WorkflowState, version: number, now = new Date()) {
   const plan = machinePlan(state, version, now)
   const open = new Set(plan.jobs.filter((job) => job.status !== 'Finished').map((job) => job.partId))
-  const byKey = new Map(plan.jobs.map((job) => [job.key, job]))
-  const people = (state.machinists ?? []).filter((person) => !person.removedAt)
-    .map((person) => ({ id: person.id, code: person.code, name: person.name, planned: person.skills.some((skill) => !isQuickType(skill)) }))
-  const names = new Map((state.machinists ?? []).map((person) => [person.id, person.name]))
-  const codes = new Map((state.shopMachines ?? []).map((machine) => [machine.id, machine.code]))
-  const feed = (state.machineWorkEvents ?? []).filter((event) => event.action !== 'Undo' && !event.undoneAt).slice(0, 8).map((event) => {
-    const job: PlannedJob | undefined = byKey.get(event.key)
-    const who = event.machinistId ? names.get(event.machinistId) ?? event.actor : event.actor
-    const what = `${VERB[event.action]} ${job ? `${job.partNo} OP ${job.index + 1}` : 'a job'}${job?.quick ? ` · ${job.type}` : codes.get(event.machineId) ? ` on ${codes.get(event.machineId)}` : ''}${event.reason ? ` · ${event.reason}` : ''}`
-    return { at: event.at, who, what }
-  })
-  return { revision: version, asOf: plan.asOf, calendar: plan.calendar, people,
-    machines: plan.machines.map((machine) => ({ id: machine.id, code: machine.code, type: machine.type, status: machine.status, quick: isQuickType(machine.type) })),
-    jobs: plan.jobs.filter((job) => open.has(job.partId)), feed, holdReasons: HOLD_REASONS, callReasons: CALL_REASONS }
+  const people = (state.machinists ?? []).filter((person) => !person.removedAt).map((person) => ({ id: person.id, code: person.code, name: person.name }))
+  return { revision: version, asOf: plan.asOf, people,
+    machines: plan.machines.map((machine) => ({ id: machine.id, code: machine.code, type: machine.type, status: machine.status, quick: isQuickType(machine.type),
+      ...(machine.machinistId ? { machinistId: machine.machinistId, machinistName: machine.machinistName } : {}) })),
+    jobs: plan.jobs.filter((job) => open.has(job.partId)), callReasons: CALL_REASONS }
 }
 export type ShopFloorView = ReturnType<typeof shopFloorView>
 
-/** A call from the floor, or a hold that needs PPC: an alert on PPC's screen. */
-export function floorNotice(kind: 'call' | 'hold', reason: string, person: string, where: string): Notice {
-  return kind === 'call'
-    ? { role: 'ppc', kind: 'update', type: 'floor-call', severity: URGENT_CALLS.includes(reason) ? 'danger' : 'warning', link: '/ppc/machines', title: `${person} needs PPC · ${reason}`, body: `${where}. Sent from the shop-floor screen.` }
-    : { role: 'ppc', kind: 'update', type: 'floor-hold', severity: 'warning', link: '/ppc/machines', title: `${where} on hold · ${reason}`, body: `${person} put the work on hold from the shop-floor screen.` }
+/** A call from the floor: an alert on PPC's screen, saying where the caller works. */
+export function floorNotice(reason: string, person: string, where: string): Notice {
+  return { role: 'ppc', kind: 'update', type: 'floor-call', severity: URGENT_CALLS.includes(reason) ? 'danger' : 'warning', link: '/ppc/machines', title: `${person} needs PPC · ${reason}`, body: `${where}. Sent from the shop-floor screen.` }
 }

@@ -72,11 +72,18 @@ it('splits the page into a header with the machine buttons, the machine band and
   const head = host.querySelector('.mp-head')!, band = host.querySelector('.mp-band')!, body = host.querySelector('.mp-body')!
   expect(head.querySelector('h1')?.textContent).toBe('Machine planning')
   expect(head.querySelector('.mp-sub')).toBeNull()
-  expect([...head.querySelectorAll('.mp-tools button')].map((item) => item.textContent?.trim())).toEqual(['Working hours', 'Machine settings', 'Add machine'])
+  expect([...head.querySelectorAll('.mp-tools button')].map((item) => item.textContent?.trim())).toEqual(['Working hours', 'Machine settings'])
   expect(band.querySelector('[data-machine="cnc"]')).toBeTruthy()
   expect(body.querySelector('input[aria-label="Search operations"]')).toBeTruthy()
   expect(body.querySelector('button[aria-label="Refresh"]')).toBeTruthy()
   expect(head.querySelector('input, button[aria-label="Refresh"]')).toBeNull()
+})
+
+it("shows the machine's open OP1 time and OP2–OP10 time beside its load", async () => {
+  await render()
+  const stats = [...host.querySelectorAll('.mp-mstats .mp-ms')].map((tile) => [tile.querySelector('span')?.textContent, tile.querySelector('b')?.textContent])
+  expect(stats).toEqual([['Machine', 'CNC-1'], ['In queue', '5'], ['Load', '5:20 hr'], ['OP1', '4:20 hr'], ['OP2–OP10', '1:00 hr'], ['Next arrival', '0:45 hr']])
+  expect(host.querySelector('[data-machine="vmc"]')?.getAttribute('aria-label')).toContain('OP1 0:45, OP2–OP10 0:00')
 })
 
 it('shows the Timeline in working hours with the machine schedule, and moves rows there too', async () => {
@@ -149,14 +156,15 @@ it('stops a job in an emergency only with a reason, for its machinist', async ()
   expect(sent('/override')[0]?.body).toEqual({ key: 'r/op-1', action: 'Stop', expectedStatus: 'Running', reason: 'Spindle alarm on CNC-1', completedPieces: 1 })
 })
 
-it('assigns a machine and machinist from the drawer for work that has none', async () => {
+it('assigns a machine from the drawer for work that has none; its machinist comes from Machine settings', async () => {
   await render('/ppc/machines/needs-machine')
   expect(host.querySelector('[data-machine="needs-machine"]')?.getAttribute('aria-current')).toBe('page')
   expect(host.querySelectorAll('[data-drag]')).toHaveLength(0)
   await click('Assign machine')
   const drawer = document.querySelector('[role="dialog"][aria-label="5069-001-011 operation 1"]')!
   expect(drawer.textContent).toContain('Needs a machine')
-  expect(drawer.textContent).toContain('joins CNC-1\'s queue as a new arrival · Sanjay')
-  await click('Save assignment')
-  expect(sent('/machine-plan/assign')[0]?.body).toEqual({ key: 'n/op-1', partRevision: 3, machineId: 'cnc', machinistId: 'worker' })
+  expect([...drawer.querySelectorAll('select option')].map((option) => option.textContent)).toEqual(['No machine', 'CNC-1 · Sanjay'])
+  expect(drawer.textContent).toContain("joins CNC-1's queue as a new arrival · Sanjay runs it")
+  await click('Save machine')
+  expect(sent('/machine-plan/assign')[0]?.body).toEqual({ key: 'n/op-1', partRevision: 3, machineId: 'cnc' })
 })

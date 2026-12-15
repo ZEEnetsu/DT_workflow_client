@@ -16,6 +16,8 @@ import {
   Boxes,
   Building2,
   ChevronRight,
+  Cog,
+  Contact,
   Factory,
   Layers3,
   LayoutGrid,
@@ -33,6 +35,8 @@ import { DirectorPage } from "../features/director/Director";
 import { PartJourneyPage } from "../features/director/PartJourney";
 import { StdCancellation } from '../features/std/StdCancellation';
 import { DirectorVendorsPage } from '../features/director/Vendors';
+import { DirectorMachinesPage } from '../features/director/Machines';
+import { EmployeesPage } from '../features/director/Employees';
 import { MachinistsPage } from '../features/ppc/Machinists';
 import { DesignerPage } from "../features/designer/Designer";
 import { StdWorkspace } from "../features/std/StdWorkspace";
@@ -80,6 +84,9 @@ const blankRoles: { role: Role; label: string }[] = [
 ];
 const themeKey = "denso-tech-color-mode";
 type Theme = "light" | "dark";
+
+/** Director pages with their own sidebar entry: the Director (projects) entry is not lit on them. */
+const DIRECTOR_DIRECTORIES = ['/director/vendors', '/director/machines', '/director/employees', '/director/std-orders']
 
 function savedTheme(): Theme {
   try {
@@ -202,8 +209,8 @@ function WorkspaceApp() {
 
   // Breadcrumb: Workspace › role area › (PPC stage ›) page, with the page's own sidebar icon.
   const area = inPpc ? "PPC" : isDesigner ? "Designer" : location.pathname.startsWith("/director") ? "Director" : developerPage ? "Developer" : undefined;
-  const crumb = location.pathname.startsWith("/director/vendors") || location.pathname.startsWith("/purchase/vendors") ? "Vendor directory" : /^\/director\/projects\/[^/]+\/journey$/.test(location.pathname) ? "Part journey" : section;
-  const SectionIcon = ppcPage?.item.icon ?? developerPage?.icon ?? { "Vendor directory": Building2, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
+  const crumb = location.pathname.startsWith("/director/vendors") || location.pathname.startsWith("/purchase/vendors") ? "Vendor directory" : location.pathname.startsWith("/director/machines") ? "Machine directory" : location.pathname.startsWith("/director/employees") ? "Employee records" : /^\/director\/projects\/[^/]+\/journey$/.test(location.pathname) ? "Part journey" : section;
+  const SectionIcon = ppcPage?.item.icon ?? developerPage?.icon ?? { "Vendor directory": Building2, "Machine directory": Cog, "Employee records": Contact, "Part journey": RouteIcon, Designer: LayoutGrid, Director: Factory, Quality: BadgeCheck, Assembly: Wrench, Batches: Layers3 }[crumb] ?? ShieldCheck;
   // Quality returns covers every active machine, and "View all batches" is the full list, so the picker steps aside there.
   const allMachines = location.pathname === "/ppc/quality-returns" || location.pathname.startsWith('/ppc/machines') || onBatches;
   const onStdPage = location.pathname === '/electrical' || (location.pathname.startsWith('/purchase/') && !location.pathname.startsWith('/purchase/vendors'));
@@ -346,8 +353,10 @@ function WorkspaceApp() {
           {has('std:purchase') && <><div className={tw('nav-label')}>PURCHASE / STD</div><NavLink to="/purchase/main" title="Main sheet" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><LayoutGrid size={17} /><span>Main sheet</span></NavLink><NavLink to="/purchase/quotations" title="Get quotation" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Get quotation</span></NavLink><NavLink to="/purchase/orders" title="Purchase orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Purchase orders</span></NavLink><NavLink to="/purchase/receiving" title="Receiving" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>Receiving</span></NavLink><NavLink to="/purchase/vendors" title="Vendor directory" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Building2 size={17} /><span>Vendor directory</span></NavLink></>}
           {has('std:minor:receive') && <NavLink to="/purchase-minor" title="Purchase Minor" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><PackageCheck size={17} /><span>Purchase Minor</span></NavLink>}
           {has('std:cancel') && <NavLink to="/director/std-orders" title="STD orders" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Boxes size={17} /><span>STD orders</span></NavLink>}
-          {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !location.pathname.startsWith('/director/vendors') ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
+          {has('projects:read') && <NavLink to="/director" title="Director" className={({ isActive }) => tw(`nav-link ${isActive && !DIRECTOR_DIRECTORIES.some((path) => location.pathname.startsWith(path)) ? 'active' : ''}`)}><Factory size={17} /><span>Director</span></NavLink>}
           {has('vendors:delete') && <NavLink to="/director/vendors" title="Vendors" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Building2 size={17} /><span>Vendors</span></NavLink>}
+          {has('employees:read') && <NavLink to="/director/employees" title="Employees" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Contact size={17} /><span>Employees</span></NavLink>}
+          {has('shopmachines:write') && <NavLink to="/director/machines" title="Machines" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Cog size={17} /><span>Machines</span></NavLink>}
           {has('quality:read') && <NavLink to="/quality" title="Quality" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><BadgeCheck size={17} /><span>Quality</span></NavLink>}
           {has('machine.work:read') && <NavLink to="/mechanist" title="My machine work" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Wrench size={17} /><span>My machine work</span></NavLink>}
           {has('assembly:read') && <NavLink to="/assembly" title="Assembly" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Wrench size={17} /><span>Assembly</span></NavLink>}
@@ -411,6 +420,8 @@ function WorkspaceApp() {
             <Route path="/director/std-orders" element={has('std:cancel') ? <StdCancellation /> : <AccessDenied />} />
             <Route path="/director/vendors" element={has('vendors:delete') ? <DirectorVendorsPage /> : <AccessDenied />} />
             <Route path="/director/vendors/:code" element={has('vendors:delete') ? <DirectorVendorsPage /> : <AccessDenied />} />
+            <Route path="/director/machines" element={has('shopmachines:write') ? <DirectorMachinesPage /> : <AccessDenied />} />
+            <Route path="/director/employees" element={has('employees:read') ? <EmployeesPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code/edit" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
             <Route path="/director/projects/:code/journey" element={has('projects:read') ? <PartJourneyPage /> : <AccessDenied />} />

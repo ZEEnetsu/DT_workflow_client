@@ -16,10 +16,10 @@ export const plannedJob = (key: string, partNo: string, start: number | undefine
  */
 export function cncPlan(jobs: PlannedJob[] = cncJobs()): MachinePlanView {
   return { revision: 3, asOf: '2026-12-12T06:00:00.000Z', calendar: { start: '09:00', end: '18:00', days: [1, 2, 3, 4, 5, 6] },
-    shopMachines: [{ id: 'vmc', code: 'VMC-1', type: 'VMC', status: 'Active', revision: 0 }, { id: 'cnc', code: 'CNC-1', type: 'CNC', status: 'Active', revision: 0 }],
+    shopMachines: [{ id: 'vmc', code: 'VMC-1', type: 'VMC', status: 'Active', revision: 0 }, { id: 'cnc', code: 'CNC-1', type: 'CNC', status: 'Active', revision: 0, machinistId: 'worker' }],
     machines: [
       { id: 'vmc', code: 'VMC-1', type: 'VMC', status: 'Active', jobCount: 1, workedMinutes: 0, remainingMinutes: 45, idleMinutes: 0, queueClearMinutes: 45, incomplete: false, queueToken: 'vmc-token' },
-      { id: 'cnc', code: 'CNC-1', type: 'CNC', status: 'Active', jobCount: 5, workedMinutes: 30, remainingMinutes: 290, idleMinutes: 0, queueClearMinutes: 260, incomplete: true, queueToken: 'token-1' },
+      { id: 'cnc', code: 'CNC-1', type: 'CNC', status: 'Active', machinistId: 'worker', machinistName: 'Sanjay', jobCount: 5, workedMinutes: 30, remainingMinutes: 290, idleMinutes: 0, queueClearMinutes: 260, incomplete: true, queueToken: 'token-1' },
     ],
     jobs, machinistLoad: [] }
 }

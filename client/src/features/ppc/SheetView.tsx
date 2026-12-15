@@ -1,5 +1,6 @@
 import type { CSSProperties, KeyboardEvent, RefObject } from 'react'
 import { GripVertical, Lock, OctagonX, Play, Wrench } from 'lucide-react'
+import { MAX_OPERATIONS } from '../../domain/operations'
 import { orderLabel } from '../../domain/orders'
 import { PriorityBadge } from '../../shared/components/ui'
 import type { PlannedJob } from './machine-plan-api'
@@ -46,6 +47,9 @@ export function RowActions({ row, onOpen, onEmergency }: { row: SheetRow; onOpen
   return null
 }
 
+/** OP columns to show: the longest route among the rows, at least five and at most ten. */
+export const opColumns = (rows: readonly SheetRow[]) => Math.min(MAX_OPERATIONS, Math.max(5, ...rows.map((row) => row.route.length)))
+
 const minutesSince = (iso: string) => Math.max(0, (Date.now() - Date.parse(iso)) / 60_000)
 
 /** Where the part is now, in words: the machine, the machinist, how long it has waited, why it is blocked. */
@@ -68,10 +72,11 @@ export function SheetView({ rows, code, asOf, codeOf, focusKey, enter, rootRef, 
   useRowFlip(rootRef, rows.map((row) => row.key).join('|'), skipFlip)
   const current = isCurrent(rows[0]) ? rows[0] : undefined
   const tag = headTag(current, code)
-  return <div ref={rootRef} className={`mp-sheet${enterClass(enter)}`} role="table" aria-label={`Operations on ${code}`}>
+  const ops = opColumns(rows)
+  return <div ref={rootRef} className={`mp-sheet${enterClass(enter)}`} style={{ '--ops': ops } as CSSProperties} role="table" aria-label={`Operations on ${code}`}>
     <div className="mp-sh-head" role="row">
       {['Part no.', 'Part name', 'Machine name', 'Priority', 'Material', 'Where now'].map((label) => <div key={label} role="columnheader">{label}</div>)}
-      <div role="columnheader"><div className="mp-sh-ops">{[1, 2, 3, 4, 5].map((number) => <span key={number}>OP{number}</span>)}</div></div>
+      <div role="columnheader"><div className="mp-sh-ops">{Array.from({ length: ops }, (_, index) => <span key={index}>OP{index + 1}</span>)}</div></div>
     </div>
     {rows.map((row, index) => {
       const { job } = row, draggable = canDrag(row), cur = row === current
@@ -85,7 +90,7 @@ export function SheetView({ rows, code, asOf, codeOf, focusKey, enter, rootRef, 
         <div className="c-pri" role="cell"><PriorityBadge priority={job.priority} /></div>
         <div className="c-mat" role="cell"><span className="nm" title={job.material}>{job.material || '—'}</span></div>
         <div className="c-where" role="cell"><WhereCell row={row} codeOf={codeOf} /><RowActions row={row} onOpen={onOpen} onEmergency={onEmergency} /></div>
-        <div className="c-ops" role="cell"><OpStrip row={row} asOf={asOf} codeOf={codeOf} /></div>
+        <div className="c-ops" role="cell"><OpStrip row={row} ops={ops} asOf={asOf} codeOf={codeOf} /></div>
       </div>
     })}
   </div>

@@ -96,14 +96,21 @@ export function sheetRows(view: MachinePlanView, machineId: string): SheetRow[] 
 }
 
 export type MachineState = 'running' | 'over' | 'paused' | 'ready' | 'idle' | 'blocked'
-export interface RailMachine { id: string; code: string; type: string; state: MachineState; count: number; loadMinutes: number; nextArrival?: number }
+export interface RailMachine {
+  id: string; code: string; type: string; state: MachineState; count: number; loadMinutes: number; nextArrival?: number
+  /** Open OP1 work on the machine (remaining time + setup), and open OP2–OP10 work: together they make the load. */
+  op1Minutes: number; restMinutes: number
+}
 
 function railStats(id: string, code: string, type: string, open: PlannedJob[], outOfService: boolean): RailMachine {
   const running = open.find((job) => job.status === 'Running')
   const state: MachineState = outOfService || id === NEEDS_MACHINE ? 'blocked' : id === QUICK_POOL ? open.length ? 'ready' : 'idle' : running ? running.overrun ? 'over' : 'running'
     : open.some((job) => job.status === 'Paused') ? 'paused' : open.some((job) => rowClass(job) === 'ready') ? 'ready' : 'idle'
   const arrivals = open.filter((job) => rowClass(job) === 'upstream').map((job) => job.arriveMinutes!)
-  return { id, code, type, state, count: open.length, loadMinutes: open.reduce((sum, job) => sum + job.remainingMinutes + (job.setupMinutes ?? 0), 0),
+  const work = (job: PlannedJob) => job.remainingMinutes + (job.setupMinutes ?? 0)
+  const op1Minutes = open.filter((job) => job.index === 0).reduce((sum, job) => sum + work(job), 0)
+  const restMinutes = open.filter((job) => job.index > 0).reduce((sum, job) => sum + work(job), 0)
+  return { id, code, type, state, count: open.length, loadMinutes: op1Minutes + restMinutes, op1Minutes, restMinutes,
     ...(arrivals.length ? { nextArrival: Math.min(...arrivals) } : {}) }
 }
 
@@ -145,7 +152,7 @@ export interface WhereNow { state: BoxState; title: string; detail: string; warn
 /** Where the part is now: what the boxes cannot show (machine, machinist, waiting time, the reason it is blocked). */
 export function whereNow(row: SheetRow, codeOf: (machineId?: string) => string): WhereNow {
   const { job, now, cls } = row
-  const who = job.quick ? job.claimedByName ? `${job.claimedByName} is on it` : 'Shared · whoever is free' : job.machinistName ?? 'No machinist'
+  const who = job.quick ? 'Shared · whoever is free' : job.machinistName ?? 'No machinist'
   const at = (op: PlannedJob) => `OP ${op.index + 1} · ${op.machineId ? codeOf(op.machineId) : 'No machine'}`
   if (!now) return { state: 'finished', title: 'Route complete', detail: 'All operations finished' }
   if (cls === 'done') return { state: 'finished', title: 'Done here', detail: `Now ${at(now)}` }

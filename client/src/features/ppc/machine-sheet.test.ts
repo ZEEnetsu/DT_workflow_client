@@ -33,6 +33,18 @@ describe('machine planning sheet rows', () => {
     expect(rail.ids).toEqual(['vmc', 'cnc', 'needs-machine'])
   })
 
+  it("splits each machine's open work into OP1 and OP2–OP10, with setup, and counts 0 when it has no OP1", () => {
+    const rail = railOf(cncPlan())
+    // CNC-1: OP1 of r (30 left), a (60), b (110) and z (60); OP2 of u (60).
+    expect(rail.groups[1].machines[0]).toMatchObject({ op1Minutes: 260, restMinutes: 60, loadMinutes: 320 })
+    expect(rail.groups[0].machines[0]).toMatchObject({ code: 'VMC-1', op1Minutes: 45, restMinutes: 0 })
+    const onlyLater = railOf(cncPlan([plannedJob('u/op-2', '5069-001-003', 0, 60, { setupMinutes: 15 }), plannedJob('v/op-3', '5069-001-004', 60, 90),
+      plannedJob('d/op-1', '5069-001-005', 0, 40, { status: 'Finished' })]))
+    expect(onlyLater.groups[1].machines[0]).toMatchObject({ op1Minutes: 0, restMinutes: 105, loadMinutes: 105 })
+    const twoParts = railOf(cncPlan([plannedJob('a/op-1', '5069-001-001', 0, 90), plannedJob('b/op-1', '5069-001-002', 90, 120, { setupMinutes: 10 })]))
+    expect(twoParts.groups[1].machines[0]).toMatchObject({ op1Minutes: 130, restMinutes: 0 })
+  })
+
   it('counts every smart filter and narrows by arrival window, search and machinist', () => {
     const rows = sheetRows(cncPlan(), 'cnc')
     expect(filterRows(rows, all).counts).toMatchObject({ all: 5, at: 3, soon: 1, upstream: 1, paused: 0, blocked: 1, over: 0, done: 0 })

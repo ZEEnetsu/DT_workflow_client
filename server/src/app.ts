@@ -14,6 +14,7 @@ import { projectRoutes } from './modules/workflow/http/projects.routes.js'
 import { workflowRoutes } from './modules/workflow/http/routes.js'
 import { vendorRoutes } from './modules/workflow/http/vendor.routes.js'
 import { machinistRoutes } from './modules/workflow/http/machinist.routes.js'
+import { employeeRoutes } from './modules/workflow/http/employee.routes.js'
 import { machinePlanRoutes } from './modules/workflow/http/machine-plan.routes.js'
 import { shopFloorRoutes } from './modules/workflow/http/shop-floor.routes.js'
 import { qualityRoutes } from './modules/workflow/http/quality.routes.js'
@@ -117,6 +118,7 @@ export async function buildApp({ config, mail, purchaseMail, identity, pool, log
     await app.register(stdRoutes, { prefix: '/api', pool, identity, deps: purchaseMail })
     await app.register(vendorRoutes, { prefix: '/api', pool })
     await app.register(machinistRoutes, { prefix: '/api', pool })
+    await app.register(employeeRoutes, { prefix: '/api', pool })
     await app.register(machinePlanRoutes, { prefix: '/api', pool })
     await app.register(shopFloorRoutes, { prefix: '/api', pool })
     await app.register(projectRoutes, { prefix: '/api', pool })

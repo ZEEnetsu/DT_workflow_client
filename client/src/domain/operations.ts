@@ -8,7 +8,8 @@ export const OPERATION_TYPES = ['VMC', 'Milling M/C', 'CNC', 'Lathe', 'Surface G
  */
 export const QUICK_TYPES: readonly string[] = ['Surface Grinder', 'Drilling M/C', 'Welding', 'Tapping']
 export const isQuickType = (type: string) => QUICK_TYPES.includes(type)
-export const MAX_OPERATIONS = 5
+/** A part's in-house route has at most this many operations (OP1–OP10); keep in step with the server's operation-plan.ts. */
+export const MAX_OPERATIONS = 10
 
 export const operationField = (index: number, kind: 'type' | 'hours') => `Operation ${index + 1} ${kind === 'type' ? 'operation' : 'hr/part'}`
 
@@ -47,7 +48,7 @@ export function operationIssues(part: Part): { field: string; message: string }[
   const steps = part.ppc.operations ?? []
   if (part.ppc.route !== 'In-house') return steps.length ? [{ field: operationField(0, 'type'), message: 'Only in-house parts can have operations.' }] : []
   const issues: { field: string; message: string }[] = []
-  if (steps.length > MAX_OPERATIONS) issues.push({ field: operationField(4, 'type'), message: 'Choose no more than five operations.' })
+  if (steps.length > MAX_OPERATIONS) issues.push({ field: operationField(MAX_OPERATIONS - 1, 'type'), message: 'Choose no more than ten operations.' })
   steps.forEach((step, index) => {
     if (!step.type) issues.push({ field: operationField(index, 'type'), message: 'Fill operations in order without gaps.' })
     else if (!OPERATION_TYPES.includes(step.type as typeof OPERATION_TYPES[number])) issues.push({ field: operationField(index, 'type'), message: 'Choose a listed operation.' })

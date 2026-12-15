@@ -11,16 +11,24 @@ const profile = { user: { id: 'floor', loginId: 'job-floor', displayName: 'Job f
   workspaces: [{ key: 'shopfloor', label: 'Job floor', path: '/floor' }], comingSoon: [], activeRole: 'shopfloor' as const }
 let host: HTMLDivElement, root: Root, calls: { path: string; body?: Record<string, unknown> }[]
 
+/** The last operations: marking them done sends the batch to Quality, which the screen cannot undo. */
+const LAST = new Set(['a/op-1', 'z/op-2', 'k/op-1'])
+let failing = ''
+
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
-  calls = []
+  calls = []; failing = ''
   let event = 0
+  const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url), body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ path, body })
-    const data = path === '/api/shop-floor' ? floorView() : path.endsWith('/call') ? { ok: true } : { eventId: `00000000-0000-4000-8000-00000000000${++event}`, undoable: true, view: floorView() }
-    return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    if (path === '/api/shop-floor') return json(floorView())
+    if (path.endsWith('/call')) return json({ ok: true })
+    if (path.endsWith('/undo')) return json({ view: floorView() })
+    if (body?.key === failing) return json({ error: 'This part changed. The screen has been refreshed.' }, 409)
+    return json({ eventId: `00000000-0000-4000-8000-00000000000${++event}`, undoable: !LAST.has(body?.key), view: floorView() })
   }))
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
@@ -29,61 +37,91 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 const render = () => act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><ShopFloorApp /></AuthProvider></MemoryRouter>))
 const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('button')]
 const press = (match: (button: HTMLButtonElement) => boolean, label: string) => act(async () => { const found = buttons().find(match); expect(found, label).toBeTruthy(); found!.click() })
-const byText = (text: string) => press((button) => button.textContent?.trim() === text || button.getAttribute('aria-label') === text, text)
+const byLabel = (label: string) => press((button) => button.getAttribute('aria-label') === label, label)
 const starting = (text: string) => press((button) => !!button.textContent?.trim().startsWith(text), text)
+const face = (name: string) => press((button) => button.classList.contains('sf-face') && !!button.textContent?.includes(name), name)
 const sent = (ending: string) => calls.filter((call) => call.path.endsWith(ending))
+const dialog = () => document.querySelector('dialog[open]')
+const toasts = () => document.querySelector('.sf-toasts')!
 
-it('lists the planned machinists as big tiles and the quick-job people as helpers', async () => {
+it('shows only the header and a fixed block per machine, with the parts that have reached it', async () => {
   await render()
-  const tiles = [...host.querySelectorAll('.sf-tile')].map((tile) => tile.getAttribute('aria-label'))
-  expect(tiles).toEqual(['Arjun, CNC-1', 'Rohan, CNC-2'])
-  expect(host.querySelector('.sf-helpers')?.textContent).toContain('Sana and anyone free take the quick jobs.')
-  expect(host.textContent).toContain('VMC-1 is waiting for this')
-  expect(host.textContent).toContain('Kavya recorded pieces on 5069-001-020')
-})
-
-it('asks whether the quick job before was done, and by whom, before starting', async () => {
-  await render()
-  await byText('Rohan, CNC-2')
-  expect(host.querySelector('.sf-now')?.textContent).toContain('5069-001-003')
-  await starting('Start 5069-001-003')
-  const dialog = () => document.querySelector('dialog[open]')!
-  expect(dialog().textContent).toContain('Before Rohan starts: was the tapping done?')
-  await starting('Yes, it is done')
-  expect(buttons().find((button) => button.textContent?.includes('Choose an answer'))?.disabled).toBe(true)
-  await press((button) => button.classList.contains('sf-face') && !!button.textContent?.includes('Sana'), 'Sana')
-  await starting('Mark done by Sana · start')
-  expect(calls.filter((call) => call.body).map((call) => [call.path, call.body])).toEqual([
-    ['/api/shop-floor/quick', { key: 'm/op-2', machinistId: 'sa', action: 'Done' }],
-    ['/api/shop-floor/action', { key: 'm/op-3', machinistId: 'ro', action: 'Start', expectedStatus: 'Queued' }],
+  expect([...host.querySelectorAll('.sf-block')].map((block) => block.getAttribute('aria-label'))).toEqual([
+    'CNC-1, CNC, Arjun, 2 parts', 'CNC-2, CNC, Rohan, 0 parts', 'VMC-1, VMC, Meera, 1 part', 'LATHE-1, Lathe, no machinist, 1 part', 'MILL-1, Milling, Rohan, 0 parts',
+    'Surface Grinder, quick job, anyone free, 0 parts', 'Drilling M/C, quick job, anyone free, 1 part', 'Welding, quick job, anyone free, 0 parts', 'Tapping, quick job, anyone free, 1 part',
   ])
+  const cnc = host.querySelector('.sf-block')!
+  expect([...cnc.querySelectorAll('.sf-row')].map((row) => [row.querySelector('.sf-pn')?.textContent, row.querySelector('.sf-pname')?.textContent,
+    row.querySelector('.sf-qty')?.getAttribute('aria-label'), row.querySelector('.sf-pri')?.textContent ?? ''])).toEqual([
+    ['5069-001-001', 'Base plate', '4 pieces', 'Urgent'], ['5069-001-004', 'Clamp plate', '8 pieces', 'High']])
+  // A drawing button only where the part has a drawing.
+  expect(cnc.querySelectorAll('[aria-label^="Drawing of"]')).toHaveLength(1)
+  // No timers, names to tap or feed: only the top band and the blocks.
+  for (const gone of ['Tap your name', 'Start', 'Hold', 'Latest on the floor', 'auto-hold']) expect(host.textContent).not.toContain(gone)
+  expect(host.querySelector('.sf-bar')?.textContent).toContain('Call PPC')
+  expect(host.textContent).toContain('No machinist · PPC sets one in Machine settings')
+  expect(host.textContent).toContain('Nothing here now')
 })
 
-it('holds the machine with a one-tap reason and can undo it from the toast', async () => {
+it("asks before a part is marked done for the machine's machinist, then offers Undo", async () => {
   await render()
-  await byText('Arjun, CNC-1')
-  await starting('Hold')
-  expect(document.querySelector('dialog[open]')?.textContent).toContain('Why is CNC-1 stopping?')
-  await starting('Tool change')
-  expect(sent('/action')[0]?.body).toEqual({ key: 'p/op-1', machinistId: 'ar', action: 'Pause', expectedStatus: 'Running', holdReason: 'Tool change' })
-  expect(document.querySelector('.sf-toasts')?.textContent).toContain('CNC-1 on hold · Tool change')
-  await byText('Undo')
+  await byLabel('Mark done: 5069-001-001 Base plate')
+  expect(dialog()?.querySelector('h2')?.textContent).toBe('Is 5069-001-001 done on CNC-1?')
+  expect(dialog()?.textContent).toContain('Arjun')
+  expect(dialog()?.textContent).toContain('OP 1 of 2')
+  expect(dialog()?.textContent).toContain('Goes next to OP 2 on VMC-1 · Meera')
+  expect(sent('/done')).toHaveLength(0)
+  await starting('Yes, done')
+  expect(sent('/done')[0]?.body).toEqual({ key: 'p/op-1', machinistId: 'ar', expectedStatus: 'Running' })
+  expect(dialog()).toBeNull()
+  expect(toasts().textContent).toContain('5069-001-001 done on CNC-1 · next OP 2 on VMC-1 · Meera')
+  await press((button) => button.textContent === 'Undo', 'Undo')
   expect(sent('/undo')[0]?.body).toEqual({ eventId: '00000000-0000-4000-8000-000000000001' })
 })
 
-it('needs who did a quick job before it is marked done, and calls PPC with a reason', async () => {
+it('warns that the last operation goes to Quality, and that cannot be undone', async () => {
   await render()
-  await starting('Open quick jobs')
-  const card = [...host.querySelectorAll('.sf-qcard')].find((item) => item.getAttribute('aria-label') === 'Drilling M/C · 5069-001-016')!
-  await act(async () => [...card.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Done')!.click())
-  expect(document.querySelector('dialog[open]')?.textContent).toContain('Who did the drilling?')
-  expect(buttons().find((button) => button.textContent?.includes('Choose who'))?.disabled).toBe(true)
-  await press((button) => button.classList.contains('sf-face') && !!button.textContent?.includes('Arjun'), 'Arjun')
-  await starting('Done by Arjun')
-  expect(sent('/quick')[0]?.body).toEqual({ key: 'q/op-2', machinistId: 'ar', action: 'Done' })
+  await byLabel('Mark done: 5069-001-004 Clamp plate')
+  expect(dialog()?.textContent).toContain("Last operation: all 8 pcs go to Quality for inspection. This can't be undone from the screen.")
+  // Not yet is focused first on the last operation.
+  expect(document.activeElement?.textContent).toBe('Not yet')
+  await starting('Yes, send to Quality')
+  expect(sent('/done')[0]?.body).toEqual({ key: 'a/op-1', machinistId: 'ar', expectedStatus: 'Queued' })
+  expect(toasts().textContent).toContain('5069-001-004 done on CNC-1 · sent to Quality')
+  expect(buttons().some((button) => button.textContent === 'Undo')).toBe(false)
+})
+
+it('needs who did a quick job before it is marked done', async () => {
+  await render()
+  await byLabel('Mark done: 5069-001-003 Motor flange')
+  expect(dialog()?.querySelector('h2')?.textContent).toBe('Is 5069-001-003 done at Tapping?')
+  await starting('Yes, done')
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe('Choose who did it.')
+  expect(sent('/done')).toHaveLength(0)
+  await face('Sana')
+  expect(dialog()?.querySelector('[role="alert"]')).toBeNull()
+  await starting('Yes, done')
+  expect(sent('/done')[0]?.body).toEqual({ key: 'm/op-2', machinistId: 'sa', expectedStatus: 'Queued' })
+  expect(toasts().textContent).toContain('5069-001-003 done at Tapping by Sana · next OP 3 on CNC-2 · Rohan')
+})
+
+it('keeps the thumbs-up off where the work cannot be marked done, and shows a refusal in the dialog', async () => {
+  await render()
+  const lathe = [...host.querySelectorAll<HTMLButtonElement>('.sf-thumb-btn')].find((button) => button.getAttribute('aria-label') === 'Mark done: 5069-001-030 Spacer')!
+  expect(lathe.disabled).toBe(true)
+  expect(lathe.closest('.sf-row')?.querySelector('.sf-why')?.textContent).toBe('No machinist')
+  failing = 'z/op-2'
+  await byLabel('Mark done: 5069-001-020 Cover')
+  await starting('Yes, send to Quality')
+  expect(dialog()?.querySelector('.err')?.textContent).toBe('This part changed. The screen has been refreshed.')
+})
+
+it('calls PPC with a reason and who is calling, named by the machines they run', async () => {
+  await render()
   await starting('Call PPC')
+  expect([...document.querySelectorAll('.sf-face')].map((button) => button.querySelector('b + span')?.textContent)).toEqual(['CNC-1', 'CNC-2, MILL-1', 'VMC-1', 'Quick jobs'])
   await starting('Machine breakdown')
-  await press((button) => button.classList.contains('sf-face') && !!button.textContent?.includes('Rohan'), 'Rohan')
+  await face('Rohan')
   await starting('Call PPC · Machine breakdown')
   expect(sent('/call')[0]?.body).toEqual({ machinistId: 'ro', reason: 'Machine breakdown' })
 })

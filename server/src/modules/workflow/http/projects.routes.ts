@@ -12,7 +12,7 @@ import { setPhasePlan } from '../application/phase-plan.js'
 export const projectRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
   app.get('/projects', { preHandler: requirePermission('projects:read') }, async () => {
     const { state } = await readState(pool)
-    return { projects: state.machines.map((project) => viewProject(state, project)), history: state.audit.filter((event) => event.role === 'Director') }
+    return { projects: state.machines.map((project) => viewProject(state, project)), history: state.audit.filter((event) => event.role === 'Director' && typeof event.employeeId !== 'string' && typeof event.shopMachineId !== 'string') }
   })
   app.get('/projects/:code', { preHandler: requirePermission('projects:read') }, async (request) => { const { state } = await readState(pool); const project = state.machines.find((item) => item.code === (request.params as { code: string }).code); if (!project) throw new DomainError('not_found', 'Project not found.'); return viewProject(state, project) })
   // Per-assembly readiness for the Director (who has no parts:read): piece counts by stage and the build status only.

@@ -28,8 +28,10 @@ export interface PlannedJob {
   arriveMinutes?: number
   /** A quick machine's job: no assigned machinist, a physical machine is optional, and the shop floor marks it done in one tap. */
   quick?: boolean
-  /** Quick jobs: who said they are on it, and who did the work. */
-  claimedBy?: string; claimedByName?: string; claimedAt?: string; doneBy?: string; doneByName?: string
+  /** Who marked the operation done on the shop floor. */
+  doneBy?: string; doneByName?: string
+  /** Machinists who worked this operation so far, in order: the machine's machinist can change mid-job. */
+  workedBy?: string[]
   /** Why the work is on hold (from the shop floor), and since when. */
   holdReason?: string; heldAt?: string
   /** The part's drawing, for the page viewer. */
@@ -39,6 +41,8 @@ export interface PlannedJob {
 export interface WorkCalendar { start: string; end: string; days: number[] }
 export interface MachineSummary {
   id: string; code: string; type: string; status: ShopMachine['status']; jobCount: number
+  /** Who runs the machine now (Machine settings); absent on quick machines and machines without one. */
+  machinistId?: string; machinistName?: string
   workedMinutes: number; remainingMinutes: number; idleMinutes: number; queueClearMinutes?: number; current?: string; incomplete: boolean
   setupMinutes?: number; queueClearAt?: string
   /** Changes with this machine's queue; a move is checked against it. */
@@ -58,7 +62,8 @@ export async function machineRequest<T>(path: string, method = 'GET', body?: unk
   return result as T
 }
 export const getMachinePlan = () => machineRequest<MachinePlanView>('/machine-plan')
-export interface OperationSheetStep { id?: string; type: string; hoursPerPiece: string; machineId: string | null; machinistId: string | null }
+/** One operation as the sheet saves it: its machine's machinist runs it, so none is chosen here. */
+export interface OperationSheetStep { id?: string; type: string; hoursPerPiece: string; machineId: string | null }
 /** Each part's revision guards its route and assignments; `reinspect` confirms a reviewed withdrawal of Quality's lot. */
 export const saveOperationSheet = (body: { parts: { partId: string; partRevision: number; steps: OperationSheetStep[]; reinspect?: { qualityRevision: number } }[] }) =>
   machineRequest<{ parts: unknown[]; plan: MachinePlanView }>('/operation-sheet/save', 'POST', body)
@@ -70,5 +75,8 @@ export const previewSequenceReset = (body: { machineId: string; token: string })
 export const resetSequence = (body: { machineId: string; token: string }) => machineRequest<MachinePlanView>('/machine-plan/reset', 'POST', body)
 /** PPC stepping in for the machinist in an emergency: the job's status guards it, and the reason goes in the part history. */
 export const overrideWork = (body: { key: string; action: 'Start' | 'Stop'; expectedStatus: PlannedJob['status']; completedPieces?: number; reason: string }) => machineRequest<MachinePlanView>('/machine-plan/override', 'POST', body)
-/** One operation's machine and machinist, checked against the part revision the planner saw. */
-export const assignOperation = (body: { key: string; partRevision: number; machineId: string | null; machinistId: string | null }) => machineRequest<MachinePlanView>('/machine-plan/assign', 'POST', body)
+/** One operation's physical machine, checked against the part revision the planner saw. */
+export const assignOperation = (body: { key: string; partRevision: number; machineId: string | null }) => machineRequest<MachinePlanView>('/machine-plan/assign', 'POST', body)
+/** PPC's Machine settings: who runs the machine, its setup time and availability. The machine's revision guards it. */
+export const saveMachineSettings = (id: string, body: { revision: number; machinistId: string | null; setupMinutes: number; status: ShopMachine['status'] }) =>
+  machineRequest<MachinePlanView>(`/machine-plan/machines/${encodeURIComponent(id)}/settings`, 'PUT', body)

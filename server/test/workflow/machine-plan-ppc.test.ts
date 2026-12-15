@@ -72,27 +72,31 @@ describe('PPC machine planning sheet', () => {
     } finally { await app.close() }
   })
 
-  it('assigns one operation from the drawer with the operation sheet checks, guarded by the part revision', async () => {
+  it('assigns one operation to a machine from the drawer with the operation sheet checks, guarded by the part revision', async () => {
     const database = workflowPool(fixture({ [`${a}/op-1`]: queued(v, vm) }))
     const { app } = await testApp({ pool: database.pool })
     try {
       const ppc = await signIn(app, 'ppc')
       const assign = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/machine-plan/assign', headers: ppc, payload })
-      expect((await assign({ key: `${a}/op-2`, partRevision: 0, machineId: v, machinistId: cm })).json().error).toContain('active CNC machine')
-      expect((await assign({ key: `${a}/op-2`, partRevision: 0, machineId: c, machinistId: null })).statusCode).toBe(200)
+      expect((await assign({ key: `${a}/op-2`, partRevision: 0, machineId: v })).json().error).toContain('active CNC machine')
+      // A machinist is never chosen per operation: the machine's machinist runs it.
+      expect((await assign({ key: `${a}/op-2`, partRevision: 0, machineId: c, machinistId: cm })).statusCode).toBe(400)
+      expect((await assign({ key: `${a}/op-2`, partRevision: 0, machineId: c })).statusCode).toBe(200)
       expect(database.getState().machineJobs?.[`${a}/op-2`]).toMatchObject({ machineId: c, status: 'Queued', queuedAt: expect.any(String) })
-      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ machineId: v, machinistId: vm })
       expect(database.getState().parts[0].revision).toBe(1)
+      // VMC-1 took its machinist from its older operation; CNC-1 has none yet.
+      const plan = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json()
+      expect(plan.jobs.find((job: Job) => job.key === `${a}/op-1`)).toMatchObject({ machinistId: vm })
+      expect(plan.jobs.find((job: Job) => job.key === `${a}/op-2`).blocker).toBe('Assign a machinist to CNC-1 in Machine settings')
       // The planner's view is now out of date.
-      expect((await assign({ key: `${a}/op-2`, partRevision: 0, machineId: c, machinistId: cm })).statusCode).toBe(409)
-      expect((await assign({ key: `${a}/op-1`, partRevision: 1, machineId: v, machinistId: cm })).json().error).toContain('skilled in VMC')
-      const saved = await assign({ key: `${a}/op-2`, partRevision: 1, machineId: c, machinistId: cm })
+      expect((await assign({ key: `${a}/op-2`, partRevision: 0, machineId: null })).statusCode).toBe(409)
+      const saved = await assign({ key: `${a}/op-2`, partRevision: 1, machineId: null })
       expect(saved.statusCode).toBe(200)
-      expect(saved.json().jobs.find((job: Job) => job.key === `${a}/op-2`)).toMatchObject({ machinistId: cm, partRevision: 2 })
+      expect(saved.json().jobs.find((job: Job) => job.key === `${a}/op-2`)).toMatchObject({ partRevision: 2, blocker: 'Assign a physical machine' })
       const [, , , , role, , changes] = database.getEvents().at(-1) as string[]
       expect(role).toBe('PPC')
-      expect(changes).toContain('CNC-1 · CNC worker')
-      expect((await assign({ key: `${a}/op-2`, partRevision: 2, machineId: c, machinistId: cm })).json().error).toContain('different machine')
+      expect(JSON.parse(changes)).toEqual([{ field: 'Operation 2 machine', before: 'CNC-1', after: 'No machine' }])
+      expect((await assign({ key: `${a}/op-2`, partRevision: 2, machineId: null })).json().error).toContain('different machine')
     } finally { await app.close() }
   })
 

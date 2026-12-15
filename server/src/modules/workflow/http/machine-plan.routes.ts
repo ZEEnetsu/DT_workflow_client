@@ -6,7 +6,8 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { cleanLine, reasonIssue } from '../../../shared/domain/input-rules.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { applyPartAssignments } from '../application/machine-assignments.js'
-import { OPERATION_TYPES } from '../application/operation-plan.js'
+import { isQuickType, MAX_OPERATIONS, OPERATION_TYPES } from '../application/operation-plan.js'
+import { recordMachineChange, shopMachineList } from '../application/shop-machines.js'
 import { machinePlan, MAX_SETUP_MINUTES, type MachinePlanView } from '../application/machine-plan.js'
 import { applyWorkAction, WORK_ACTIONS } from '../application/machine-work.js'
 import { readState, saveParts, withLockedState, type MachineJobRecord, type MachinePriority, type WorkflowState } from '../application/state.js'
@@ -27,12 +28,14 @@ const actionBody = z.object({ revision: revision.optional(), expectedStatus: job
 /** PPC stepping in for a machinist in an emergency: start or stop one job, with a reason. */
 const overrideBody = z.object({ key: z.string().min(3).max(200), action: z.enum(['Start', 'Stop']), expectedStatus: jobStatus,
   completedPieces: z.number().int().nonnegative().optional(), reason: z.string().max(1000) }).strict()
-/** One operation's machine and machinist, checked against the part revision the planner saw. */
-const assignBody = z.object({ key: z.string().min(3).max(200), partRevision: revision, machineId: z.string().min(1).max(100).nullable(), machinistId: z.string().min(1).max(100).nullable() }).strict()
+/** One operation's physical machine, checked against the part revision the planner saw. Its machinist is the machine's. */
+const assignBody = z.object({ key: z.string().min(3).max(200), partRevision: revision, machineId: z.string().min(1).max(100).nullable() }).strict()
+/** PPC's Machine settings: who runs the machine, its setup time and whether it is available. Code and type are the Director's. */
+const settingsBody = z.object({ revision, machinistId: z.string().uuid().nullable(), setupMinutes: setup, status: z.enum(['Active', 'Out of service']) }).strict()
 const resetBody = z.object({ machineId: z.string().min(1).max(100), token: z.string().max(20_000) }).strict()
 const operationSheetBody = z.object({ revision: revision.optional(), parts: z.array(z.object({ partId: z.string().uuid(), partRevision: revision,
   steps: z.array(z.object({ id: z.string().min(1).max(40).optional(), type: z.enum(OPERATION_TYPES), hoursPerPiece: z.string().max(30),
-    machineId: z.string().uuid().nullable(), machinistId: z.string().uuid().nullable() }).strict()).max(5),
+    machineId: z.string().uuid().nullable() }).strict()).max(MAX_OPERATIONS),
   /** PPC reviewed that this save withdraws the part's lot from Quality, at this Quality revision. */
   reinspect: z.object({ qualityRevision: revision }).strict().optional(),
 }).strict()).min(1).max(500) }).strict()
@@ -96,7 +99,7 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
     })
     // Each part's revision guards its route and its assignments; writes elsewhere in the shop do not refuse the save.
     const saved = await saveParts(pool, auth, { sheet: 'PPC', parts, reason: '',
-      operationAssignments: body.parts.map((item) => ({ partId: item.partId, assignments: item.steps.map((step, index) => ({ index, machineId: step.machineId, machinistId: step.machinistId })) })),
+      operationAssignments: body.parts.map((item) => ({ partId: item.partId, assignments: item.steps.map((step, index) => ({ index, machineId: step.machineId })) })),
       reinspect: body.parts.flatMap((item) => item.reinspect ? [{ partId: item.partId, qualityRevision: item.reinspect.qualityRevision }] : []) })
     const latest = await readState(pool)
     return { ...saved, plan: machinePlan(latest.state, latest.version) }
@@ -106,21 +109,26 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
     return machinePlan(state, version)
   })
 
-  app.post('/machine-plan/machines', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
+  // The Director's machine directory: the machines with who runs them and their open work, no part data.
+  app.get('/shop-machines', { preHandler: requirePermission('shopmachines:write') }, async () => shopMachineList((await readState(pool)).state))
+
+  // Only the Director adds a machine, or changes its code, type or setup time. A new planned machine has no machinist until PPC picks one.
+  app.post('/machine-plan/machines', { preHandler: requirePermission('shopmachines:write') }, async (request) => {
     const auth = requireAuth(request), fields = parse(machineBody, request.body)
-    return withLockedState(pool, async (state, version) => {
+    return withLockedState(pool, async (state, _version, client) => {
       if ((state.shopMachines ?? []).some((item) => item.code.toLowerCase() === fields.code.toLowerCase())) throw new DomainError('conflict', 'This physical machine code already exists.')
-      const machine = { ...fields, setupMinutes: fields.setupMinutes ?? 0, workedSeconds: 0, id: randomUUID(), status: 'Active' as const, revision: 0, createdAt: new Date().toISOString(), createdBy: auth.displayName }
-      const next = { ...state, shopMachines: [...state.shopMachines ?? [], machine] }
-      return { state: next, result: machinePlan(next, version + 1) }
+      const machine = { ...fields, setupMinutes: fields.setupMinutes ?? 0, workedSeconds: 0, id: randomUUID(), status: 'Active' as const, machinistId: null, revision: 0, createdAt: new Date().toISOString(), createdBy: auth.displayName }
+      const audit = await recordMachineChange(client, state, auth, 'Director', machine, 'Machine added', [{ field: 'Machine', before: null, after: `${machine.code} · ${machine.type} · ${machine.setupMinutes} min setup` }])
+      const next = { ...state, shopMachines: [...state.shopMachines ?? [], machine], audit }
+      return { state: next, result: { ...shopMachineList(next), id: machine.id } }
     })
   })
 
-  app.put('/machine-plan/machines/:id', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
+  app.put('/machine-plan/machines/:id', { preHandler: requirePermission('shopmachines:write') }, async (request) => {
     const auth = requireAuth(request)
-    const fields = parse(machineBody.extend({ revision, status: z.enum(['Active', 'Out of service']) }), request.body)
+    const fields = parse(machineBody.extend({ revision }), request.body)
     const { id } = request.params as { id: string }
-    return withLockedState(pool, async (state, version) => {
+    return withLockedState(pool, async (state, _version, client) => {
       const machines = [...state.shopMachines ?? []], index = machines.findIndex((item) => item.id === id)
       if (index < 0) throw new DomainError('not_found', 'Physical machine not found.')
       const old = machines[index]
@@ -128,9 +136,53 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
       if (machines.some((item) => item.id !== id && item.code.toLowerCase() === fields.code.toLowerCase())) throw new DomainError('conflict', 'This machine code already exists.')
       const own = machinePlan(state).jobs.filter((item) => item.machineId === id)
       if (fields.type !== old.type && own.some((item) => item.status !== 'Finished')) throw new DomainError('conflict', 'Move the open jobs before changing machine type.')
+      const setupMinutes = fields.setupMinutes ?? old.setupMinutes ?? 0
+      const changes = [['Code', old.code, fields.code], ['Type', old.type, fields.type], ['Setup time', `${old.setupMinutes ?? 0} min`, `${setupMinutes} min`]]
+        .filter(([, before, after]) => before !== after).map(([field, before, after]) => ({ field, before, after }))
+      if (!changes.length) throw new DomainError('invalid', 'Nothing changed.')
+      // A new type needs a machinist with that skill: the old one stays only if they have it.
+      const person = (state.machinists ?? []).find((item) => item.id === old.machinistId)
+      const keeps = !isQuickType(fields.type) && (fields.type === old.type || !!person?.skills.includes(fields.type))
+      const machinistId = keeps ? old.machinistId : null
+      if (old.machinistId && !machinistId) changes.push({ field: 'Machinist', before: person?.name ?? 'None', after: 'None' })
+      machines[index] = { ...old, code: fields.code, type: fields.type, setupMinutes, machinistId, revision: old.revision + 1, updatedAt: new Date().toISOString(), updatedBy: auth.displayName }
+      const audit = await recordMachineChange(client, state, auth, 'Director', machines[index], 'Machine edited', changes)
+      const next = { ...state, shopMachines: machines, audit }
+      return { state: next, result: shopMachineList(next) }
+    })
+  })
+
+  // PPC's Machine settings. A new machinist takes over every operation on the machine, the running one included.
+  app.put('/machine-plan/machines/:id/settings', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
+    const auth = requireAuth(request), fields = parse(settingsBody, request.body)
+    const { id } = request.params as { id: string }
+    return withLockedState(pool, async (state, version, client) => {
+      const machines = [...state.shopMachines ?? []], index = machines.findIndex((item) => item.id === id)
+      if (index < 0) throw new DomainError('not_found', 'Physical machine not found.')
+      const old = machines[index]
+      if (fields.revision !== old.revision) throw new DomainError('conflict', 'This machine changed. Refresh and review it again.')
+      const quick = isQuickType(old.type)
+      if (quick && fields.machinistId) throw new DomainError('invalid', 'Quick machines have no fixed machinist: whoever is free does the work.')
+      const plan = machinePlan(state, version)
+      const own = plan.jobs.filter((item) => item.machineId === id)
       if (fields.status !== 'Active' && own.some((item) => active(item.status))) throw new DomainError('conflict', 'Stop the current work before marking this machine out of service.')
-      machines[index] = { ...old, ...fields, setupMinutes: fields.setupMinutes ?? old.setupMinutes ?? 0, revision: old.revision + 1, updatedAt: new Date().toISOString(), updatedBy: auth.displayName }
-      const next = { ...state, shopMachines: machines }
+      const people = state.machinists ?? []
+      const machinistId = quick ? null : fields.machinistId
+      if (machinistId && machinistId !== old.machinistId) {
+        const person = people.find((item) => item.id === machinistId && !item.removedAt)
+        if (!person) throw new DomainError('invalid', 'Choose an active machinist from the directory.')
+        if (!person.skills.includes(old.type)) throw new DomainError('invalid', `${person.name} is not skilled in ${old.type}. Add the skill in the machinist directory first.`)
+        const elsewhere = plan.jobs.find((item) => item.machineId !== id && item.machinistId === person.id && active(item.status))
+        if (elsewhere && own.some((item) => active(item.status)))
+          throw new DomainError('conflict', `${person.name} has work running or on hold on ${plan.machines.find((machine) => machine.id === elsewhere.machineId)?.code ?? 'another machine'}. Stop or finish one of the two jobs first.`)
+      }
+      const name = (person?: string | null) => people.find((item) => item.id === person)?.name ?? 'None'
+      const changes = [['Machinist', name(old.machinistId), name(machinistId)], ['Setup time', `${old.setupMinutes ?? 0} min`, `${fields.setupMinutes} min`], ['Availability', old.status, fields.status]]
+        .filter(([, before, after]) => before !== after).map(([field, before, after]) => ({ field, before, after }))
+      if (!changes.length && (old.machinistId ?? null) === machinistId) throw new DomainError('invalid', 'Nothing changed.')
+      machines[index] = { ...old, machinistId, setupMinutes: fields.setupMinutes, status: fields.status, revision: old.revision + 1, updatedAt: new Date().toISOString(), updatedBy: auth.displayName }
+      const audit = await recordMachineChange(client, state, auth, 'PPC', machines[index], 'Machine settings', changes)
+      const next = { ...state, shopMachines: machines, audit }
       return { state: next, result: machinePlan(next, version + 1) }
     })
   })
@@ -181,7 +233,7 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
     })
   })
 
-  // One operation's machine and machinist from the plan, with the operation sheet's checks; the part revision guards it.
+  // One operation's machine from the plan, with the operation sheet's checks; the part revision guards it.
   app.post('/machine-plan/assign', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const auth = requireAuth(request), body = parse(assignBody, request.body)
     return withLockedState(pool, async (state, version, client) => {
@@ -191,14 +243,14 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
       const index = state.parts.findIndex((item) => item.id === job.partId), part = state.parts[index]
       if ((part.revision ?? 0) !== body.partRevision) throw new DomainError('conflict', `${part.partNo} changed after you opened it. Refresh and review it again.`)
       const assignments = plan.jobs.filter((item) => item.partId === job.partId).map((item) => item.key === job.key
-        ? { stepId: item.stepId, machineId: body.machineId, machinistId: body.machinistId }
-        : { stepId: item.stepId, machineId: item.machineId ?? null, machinistId: item.machinistId ?? null })
+        ? { stepId: item.stepId, machineId: body.machineId }
+        : { stepId: item.stepId, machineId: item.machineId ?? null })
       const machineJobs = { ...state.machineJobs }
-      if (!applyPartAssignments(state, part.id, assignments, auth.displayName, machineJobs, plan).length) throw new DomainError('invalid', 'Choose a different machine or machinist.')
-      const label = (machineId?: string | null, machinistId?: string | null) => `${state.shopMachines?.find((machine) => machine.id === machineId)?.code ?? 'No machine'} · ${state.machinists?.find((person) => person.id === machinistId)?.name ?? 'No machinist'}`
+      if (!applyPartAssignments(state, part.id, assignments, auth.displayName, machineJobs, plan).length) throw new DomainError('invalid', 'Choose a different machine.')
+      const label = (machineId?: string | null) => state.shopMachines?.find((machine) => machine.id === machineId)?.code ?? 'No machine'
       const at = new Date().toISOString()
       const event = { id: randomUUID(), batchId: randomUUID(), partId: part.id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at, reason: '',
-        changes: [{ field: `Operation ${job.index + 1} machine`, before: label(job.machineId, job.machinistId), after: label(body.machineId, body.machinistId) }] }
+        changes: [{ field: `Operation ${job.index + 1} machine`, before: label(job.machineId), after: label(body.machineId) }] }
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, event.partId, auth.userId, auth.displayName, event.role, '', JSON.stringify(event.changes), at])
       const parts = state.parts.map((item, position) => position === index ? { ...item, revision: (item.revision ?? 0) + 1 } : item)
       const next = { ...state, parts, machineJobs, audit: [event, ...state.audit] }

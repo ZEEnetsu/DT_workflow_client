@@ -10,7 +10,7 @@ describe('in-house operation plan', () => {
   it('shows all operation durations with a final hr suffix', () => {
     expect(formatDuration(1.5)).toBe('1:30 hr')
   })
-  it('keeps five ordered slots, allows repeated machines, and shifts later steps when one is removed', () => {
+  it('keeps up to ten ordered slots, allows repeated machines, and shifts later steps when one is removed', () => {
     let planned = setOperationType(part, 0, 'VMC')
     planned = setOperationHours(planned, 0, '1.25')
     planned = setOperationType(planned, 1, 'VMC')
@@ -23,6 +23,13 @@ describe('in-house operation plan', () => {
     expect(setOperationType(shifted, 0, 'Lathe').ppc.operations?.[0]).toEqual({ type: 'Lathe', hoursPerPiece: '' })
     const cleared = setOperationType(setOperationType(shifted, 1, ''), 0, '')
     expect(cleared.ppc.operations).toEqual([])
+  })
+
+  it('allows ten operations and flags an eleventh', () => {
+    let planned = part
+    for (let index = 0; index < 11; index++) planned = setOperationType(planned, index, 'VMC')
+    expect(operationIssues(planned)).toEqual([{ field: 'Operation 10 operation', message: 'Choose no more than ten operations.' }])
+    expect(operationIssues({ ...planned, ppc: { ...planned.ppc, operations: planned.ppc.operations!.slice(0, 10) } })).toEqual([])
   })
 
   it('calculates per-order batch hours and identifies incomplete estimates', () => {

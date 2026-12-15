@@ -71,10 +71,10 @@ export interface PlannedJob {
   arriveMinutes?: number
   /** A quick machine's job: no assigned machinist, a physical machine is optional, and it is marked done in one tap. */
   quick?: boolean
-  /** Quick jobs: who said they are on it. */
-  claimedBy?: string; claimedByName?: string; claimedAt?: string
-  /** Quick jobs: who did the work. */
+  /** Who marked the operation done on the shop floor. */
   doneBy?: string; doneByName?: string
+  /** Names of the machinists who worked this operation so far, in order (the machine's machinist can change mid-job). */
+  workedBy?: string[]
   /** Why the work is on hold, and since when. */
   holdReason?: string; heldAt?: string
   /** The part's drawing, for the page viewer. */
@@ -82,6 +82,8 @@ export interface PlannedJob {
 }
 export interface MachineSummary {
   id: string; code: string; type: string; status: ShopMachineRecord['status']; setupMinutes: number
+  /** The machinist who runs this machine now (PPC's Machine settings); absent on quick machines and machines without one. */
+  machinistId?: string; machinistName?: string
   jobCount: number; workedMinutes: number; remainingMinutes: number; idleMinutes: number
   queueClearMinutes?: number; queueClearAt?: string; current?: string; incomplete: boolean
   /** Changes whenever this machine's queue does: a move is checked against it, not against unrelated writes. */
@@ -178,13 +180,12 @@ export function machinePlan(state: WorkflowState, revision = 0, now = new Date()
     steps.forEach((step, index) => {
       if (!step.id || !step.type) return
       const key = jobKey(part.id, step.id)
-      const legacy = state.operationQueues?.[part.machineCode]?.items.find((item) => item.partId === part.id && item.stepId === step.id)
       const work = state.machineJobs?.[key]
       const quick = isQuickType(step.type)
       const machineId = work?.machineId
-      // Quick machines have no fixed person: an old assignment is ignored.
-      const machinistId = quick ? undefined : work?.machinistId ?? legacy?.machinistId
       const machine = machineId ? physical.get(machineId) : undefined
+      // The machine's machinist runs every planned operation on it; quick machines have no fixed person.
+      const machinistId = quick ? undefined : machine?.machinistId ?? undefined
       const person = machinistId ? people.get(machinistId) : undefined
       const status = work?.status ?? 'Queued'
       const elapsed = status === 'Running' && work?.startedAt ? Math.max(0, (now.getTime() - Date.parse(work.startedAt)) / 60000) : 0
@@ -204,7 +205,7 @@ export function machinePlan(state: WorkflowState, revision = 0, now = new Date()
         : machineId && (!machine || machine.status !== 'Active') ? 'Machine is out of service'
         : machine && machine.type !== step.type ? 'Machine type no longer matches the operation'
         : quick ? !estimateMinutes ? 'Enter time per part' : (part.ppc.material as { status?: string } | undefined)?.status !== 'Received' ? 'Waiting for material' : undefined
-        : !machinistId ? 'Assign a machinist'
+        : !machinistId ? `Assign a machinist to ${machine?.code ?? 'the machine'} in Machine settings`
         : !person || person.removedAt ? 'Machinist is unavailable'
         : !person.skills.includes(step.type) ? 'Machinist needs this operation skill'
         : !estimateMinutes ? 'Enter time per part'
@@ -216,8 +217,8 @@ export function machinePlan(state: WorkflowState, revision = 0, now = new Date()
         unitMinutes, setupMinutes: status === 'Finished' || active(status) ? 0 : Math.max(0, machine?.setupMinutes ?? 0),
         partRevision: part.revision ?? 0, ...(part.material ? { material: part.material } : {}), ...(work?.queuedAt ? { queuedAt: work.queuedAt } : {}),
         ...(part.drawing ? { drawingId: part.drawing.id } : {}), ...(quick ? { quick } : {}),
-        ...(quick && work?.claimedBy && status !== 'Finished' ? { claimedBy: work.claimedBy, claimedByName: people.get(work.claimedBy)?.name, claimedAt: work.claimedAt } : {}),
         ...(work?.doneBy ? { doneBy: work.doneBy, doneByName: people.get(work.doneBy)?.name } : {}),
+        ...(work?.workedBy?.length ? { workedBy: work.workedBy.map((id) => people.get(id)?.name ?? 'Former machinist') } : {}),
         ...(work?.holdReason && status === 'Paused' ? { holdReason: work.holdReason } : {}), ...(status === 'Paused' && work?.updatedAt ? { heldAt: work.updatedAt } : {}),
         ...(overrun ? { overrun } : {}), ...(due ? { due } : {}),
         ...(index ? { previousKey: jobKey(part.id, steps[index - 1].id) } : {}), ...(blocker ? { blocker } : {}),
@@ -320,14 +321,16 @@ export function machinePlan(state: WorkflowState, revision = 0, now = new Date()
     const edgesOf = (saved?.edges ?? []).map((edge) => `${edge.before}>${edge.after}`).join(',')
     const openKeys = new Set(open.map((job) => job.key))
     const sequenced = !!saved?.edges.some((edge) => openKeys.has(edge.before) && openKeys.has(edge.after))
+    const crew = !isQuickType(machine.type) && machine.machinistId ? people.get(machine.machinistId) : undefined
     return { id: machine.id, code: machine.code, type: machine.type, status: machine.status, setupMinutes: machine.setupMinutes ?? 0,
+      ...(crew ? { machinistId: crew.id, machinistName: crew.name } : {}),
       jobCount: open.length,
       workedMinutes: rounded(((recorded.get(machine.id) ?? 0) + running) / 60),
       remainingMinutes: rounded(open.reduce((sum, job) => sum + job.remainingMinutes, 0)),
       idleMinutes: rounded(Math.max(0, queueClearMinutes - scheduledWork)), queueClearMinutes: incomplete ? undefined : rounded(queueClearMinutes),
       ...(incomplete ? {} : { queueClearAt: at(queueClearMinutes) }),
       incomplete, current: own.find((job) => active(job.status))?.key,
-      queueToken: `${machine.revision}|${machine.status}|${open.map((job) => `${job.key}:${job.status}:${job.blocker ? 'b' : ''}`).sort().join(',')}|${edgesOf}`,
+      queueToken: `${machine.revision}|${machine.status}|${machine.machinistId ?? ''}|${open.map((job) => `${job.key}:${job.status}:${job.blocker ? 'b' : ''}`).sort().join(',')}|${edgesOf}`,
       ...(sequenced ? { sequence: { by: saved!.updatedBy, at: saved!.updatedAt } } : {}),
     }
   })

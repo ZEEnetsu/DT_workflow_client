@@ -112,16 +112,37 @@ export interface MachinistRecord {
   addedAt: string; addedBy: string; revision?: number; updatedAt?: string; updatedBy?: string
   removedAt?: string; removedBy?: string; restoredAt?: string; restoredBy?: string
 }
+/**
+ * A person in the Director's employee records. `empId` is typed by the Director, unique in any case (deleted
+ * records included) and never changes. Deleted records stay for history and can be restored. Separate from
+ * PPC's machinist directory.
+ */
+export interface EmployeeRecord {
+  id: string; empId: string; name: string; role: string; email?: string; phone?: string; address?: string
+  status: 'Active' | 'On hold'; revision: number
+  addedAt: string; addedBy: string; updatedAt?: string; updatedBy?: string
+  heldAt?: string; heldBy?: string
+  removedAt?: string; removedBy?: string; restoredAt?: string; restoredBy?: string
+}
 export interface ShopMachineRecord {
   id: string; code: string; type: OperationStep['type']; status: 'Active' | 'Out of service'; revision: number
   /** Fixed changeover before each job on this machine, in minutes. */
   setupMinutes?: number
   /** Seconds of recorded work on this machine; absent on machines from before the total was kept (machine-plan.ts recordedSeconds). */
   workedSeconds?: number
+  /**
+   * The machinist who runs this machine now; PPC sets it in Machine settings. Every planned operation on the machine is
+   * theirs. Undefined: never set (machinists.ts normalizeMachineCrew may fill it from older job records); null: cleared by PPC.
+   */
+  machinistId?: string | null
   createdAt: string; createdBy: string; updatedAt?: string; updatedBy?: string
 }
 export interface MachineJobRecord {
-  machineId?: string; machinistId?: string
+  machineId?: string
+  /** Older records only: operations were once assigned to a machinist. The machine's machinist now runs its operations. */
+  machinistId?: string
+  /** Machinists who started, held, recorded or finished this operation, in order: the machine's machinist can change mid-job. */
+  workedBy?: string[]
   /** First assignment to this physical machine; unchanged by work progress or machinist edits. */
   queuedAt?: string
   status: 'Queued' | 'Running' | 'Paused' | 'Stopped' | 'Finished'
@@ -129,9 +150,7 @@ export interface MachineJobRecord {
   updatedAt?: string; updatedBy?: string
   /** Why work on the machine is on hold (shop-floor reasons, or "Shift end"). */
   holdReason?: string
-  /** Quick jobs: the machinist who said they are on it, and when. */
-  claimedBy?: string; claimedAt?: string
-  /** Quick jobs: who did the work (required when it is marked done). */
+  /** Who marked it done on the shop floor (the machine's machinist, or whoever did a quick job). */
   doneBy?: string
 }
 export interface MachineWorkEvent {
@@ -139,7 +158,7 @@ export interface MachineWorkEvent {
   actorId: string; actor: string; machineId: string; completedPieces: number; elapsedSeconds?: number
   /** PPC's reason when it stepped in for the machinist (an emergency override), or the hold reason. */
   reason?: string
-  /** The machinist the shop-floor screen acted for. */
+  /** The machinist the shop-floor screen acted for. Take and Leave are older quick-job claims, kept for history. */
   machinistId?: string
   /** The job's record before this action, so the shop floor can undo it straight away; absent when it cannot be undone. */
   before?: MachineJobRecord | null
@@ -194,6 +213,8 @@ export interface WorkflowState {
   audit: Record<string, unknown>[]; emails: Record<string, unknown>[]
   /** Absent on workspaces saved before the roster existed. */
   machinists?: MachinistRecord[]
+  /** The Director's employee records; never sent with the workspace (employee.routes.ts). */
+  employees?: EmployeeRecord[]
   /** Physical shop-floor resources, separate from customer machine orders in `machines`. */
   shopMachines?: ShopMachineRecord[]
   /** One operation job per part/step ID. Historical jobs remain after route changes. */
@@ -645,7 +666,7 @@ export function usedStepIds(state: WorkflowState, part: PartRecord): string[] {
  * raw material and receiving need parts.planning:write.
  */
 /**
- * `operationAssignments` sets each operation's machine and machinist with the route (operation sheet); a change bumps
+ * `operationAssignments` sets each operation's physical machine with the route (operation sheet); a change bumps
  * the part's revision, so the part revision guards assignments too. `reinspect` lists the parts whose save may
  * withdraw an In-house machining lot from Quality (an operation added after machining finished), with the Quality
  * revision PPC reviewed; without it such a save is refused.
@@ -749,7 +770,7 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
       const changed = { ...state, parts }
       // One plan for the whole save: every part's assignments are checked against it.
       const plan = machinePlan(changed)
-      const label = (machineId?: string | null, machinistId?: string | null) => `${state.shopMachines?.find((machine) => machine.id === machineId)?.code ?? 'No machine'} · ${state.machinists?.find((person) => person.id === machinistId)?.name ?? 'No machinist'}`
+      const label = (machineId?: string | null) => state.shopMachines?.find((machine) => machine.id === machineId)?.code ?? 'No machine'
       for (const item of input.operationAssignments) {
         const index = parts.findIndex((candidate) => candidate.id === item.partId)
         const part = parts[index]
@@ -758,13 +779,13 @@ export async function saveParts(pool: pg.Pool, auth: AuthContext, input: { sheet
         if (item.assignments.length !== steps.length || new Set(item.assignments.map((assignment) => assignment.index)).size !== steps.length)
           throw new DomainError('invalid', 'Review every operation before saving assignments.')
         if (!steps.length) continue
-        const named = item.assignments.map((assignment) => ({ stepId: steps[assignment.index]?.id ?? '', machineId: assignment.machineId, machinistId: assignment.machinistId }))
+        const named = item.assignments.map((assignment) => ({ stepId: steps[assignment.index]?.id ?? '', machineId: assignment.machineId }))
         const ops = applyPartAssignments(changed, part.id, named, auth.displayName, machineJobs, plan)
         if (!ops.length) continue
         const changes = ops.map((op) => {
           const job = plan.jobs.find((candidate) => candidate.partId === part.id && candidate.index === op - 1)!
           const next = named.find((assignment) => assignment.stepId === job.stepId)!
-          return { field: `Operation ${op} machine`, before: label(job.machineId, job.machinistId), after: label(next.machineId, next.machinistId) }
+          return { field: `Operation ${op} machine`, before: label(job.machineId), after: label(next.machineId) }
         })
         // The part revision guards assignments as well as the route: bump it once per save.
         const original = state.parts.find((candidate) => candidate.id === part.id)!

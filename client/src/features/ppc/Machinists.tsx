@@ -12,8 +12,8 @@ import { useDemo } from '../../state/store'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { LIMITS } from '../../domain/input-rules'
 import { emptyMachinist, fieldsOf, machinistChanges, machinistIssues, MACHINIST_SKILLS, skillsLabel, type MachinistFields, type MachinistIssues, type MachinistSkill } from '../../domain/machinist-fields'
-/** Open machine operations (not finished) assigned to the machinist. */
-const plannedFor = (state: { machineJobs?: Record<string, { machinistId?: string; status: string }> }, id: string) => Object.values(state.machineJobs ?? {}).filter((job) => job.machinistId === id && job.status !== 'Finished').length
+/** Codes of the machines this machinist runs (PPC's Machine settings). */
+const machinesOf = (state: { shopMachines?: { code: string; machinistId?: string | null }[] }, id: string) => (state.shopMachines ?? []).filter((machine) => machine.machinistId === id).map((machine) => machine.code)
 import { addMachinist, listMachinists, removeMachinist, restoreMachinist, updateMachinist, type MachinistRoster } from './machinists-api'
 
 const labels = { name: 'Name', code: 'Machinist ID', skills: 'Skills', phone: 'Phone', email: 'Email', accountLoginId: 'Account login ID', status: 'Status', assignments: 'Assigned parts', employeeId: 'Employee ID' }
@@ -131,7 +131,7 @@ function PersonSummary({ machinist }: { machinist: Machinist }) {
   </div>
 }
 
-function ConfirmDialog({ machinist, mode, assigned, planned, onClose, onDone }: { machinist: Machinist; mode: 'delete' | 'restore'; assigned: number; planned: number; onClose: () => void; onDone: (machinist: Machinist) => void }) {
+function ConfirmDialog({ machinist, mode, assigned, machines, onClose, onDone }: { machinist: Machinist; mode: 'delete' | 'restore'; assigned: number; machines: string[]; onClose: () => void; onDone: (machinist: Machinist) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const modal = useModal(onClose, busy)
@@ -141,7 +141,7 @@ function ConfirmDialog({ machinist, mode, assigned, planned, onClose, onDone }: 
     <h2 id={`${id}-title`} className="text-xl font-bold">{deleting ? `Delete ${machinist.name}?` : `Restore ${machinist.name}?`}</h2>
     <PersonSummary machinist={machinist} />
     <p className="mt-4 text-sm leading-relaxed text-muted">{deleting
-      ? <>They move to <b className="text-ink-soft">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''}{planned ? ` ${planned} open machine ${planned === 1 ? 'operation stays' : 'operations stay'} theirs and ${planned === 1 ? 'shows' : 'show'} Machinist is unavailable in Machine planning until reassigned on the operation sheet.` : ''} The history is kept.</>
+      ? <>They move to <b className="text-ink-soft">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''}{machines.length ? ` They run ${machines.join(', ')}: ${machines.length === 1 ? 'its work shows' : 'their work shows'} “Machinist is unavailable” in Machine planning until PPC picks someone else in Machine settings.` : ''} The history is kept.</>
       : <>They return to the active directory with the same machinist ID and details.</>}</p>
     <PersistentMessage scope={`machinists-${mode}-${machinist.id}-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
     <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={deleting ? `${tw('button status-red')} border-transparent` : tw('button button-primary')} disabled={busy} onClick={async () => { setBusy(true); setError(''); try { onDone(await (deleting ? removeMachinist : restoreMachinist)(machinist)) } catch (failure) { setError(failure instanceof Error ? failure.message : `Could not ${mode} the machinist.`) } finally { setBusy(false) } }}><BusyIcon busy={busy} icon={deleting ? Trash2 : RotateCcw} />{busy ? (deleting ? 'Deleting…' : 'Restoring…') : deleting ? 'Delete machinist' : 'Restore machinist'}</button></div>
@@ -187,10 +187,11 @@ export function MachinistsPage() {
           search={<SearchBox value={search} onChange={setSearch} placeholder="Search name, ID, phone or email" />}
           filters={filters}
         />
-        <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Machinist ID</th><th>Name</th><th>Skills</th><th>Work account</th><th>Phone</th><th>Email</th><th>{view === 'deleted' ? 'Deleted' : 'Added'}</th><th className={tw('action-col')} data-export="skip">Actions</th></tr></thead><tbody>{visible.map((person) => <tr key={person.id}>
+        <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Machinist ID</th><th>Name</th><th>Skills</th><th>Machines</th><th>Work account</th><th>Phone</th><th>Email</th><th>{view === 'deleted' ? 'Deleted' : 'Added'}</th><th className={tw('action-col')} data-export="skip">Actions</th></tr></thead><tbody>{visible.map((person) => <tr key={person.id}>
           <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{person.code}</span></td>
           <td><strong className="text-ink">{person.name}</strong></td>
           <td className="whitespace-normal py-2" data-export-value={skillsLabel(person.skills)}><SkillChips skills={person.skills} /></td>
+          <td className="whitespace-normal py-2" data-export-value={machinesOf(state, person.id).join(', ')}>{(() => { const codes = machinesOf(state, person.id); return codes.length ? <span className="flex max-w-[220px] flex-wrap gap-1">{codes.map((code) => <span key={code} className="rounded-md bg-surface-soft px-2 py-0.5 text-[11px] font-bold text-ink ring-1 ring-line">{code}</span>)}</span> : <span className={tw('muted-cell')}>—</span> })()}</td>
           <td>{person.accountLoginId || '—'}</td>
           <td>{contact(person.phone, `tel:${(person.phone ?? '').replace(/[^\d+]/g, '')}`)}</td>
           <td>{contact(person.email, `mailto:${person.email ?? ''}`)}</td>
@@ -204,6 +205,6 @@ export function MachinistsPage() {
       <section className={`${tw('surface')} mt-5 p-5 md:p-6`}><h2 className="mb-4 font-bold">Directory history</h2><RecordHistory events={history} labels={labels} empty="Added, edited, deleted and restored machinists will appear here." /></section>
     </>}
     {editing && <MachinistDialog machinist={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(person) => changed(editing === 'new' ? `${person.name} added as ${person.code}.` : `${person.name} (${person.code}) saved.`)} />}
-    {confirming && <ConfirmDialog machinist={confirming.machinist} mode={confirming.mode} assigned={assignedTo(confirming.machinist.name)} planned={plannedFor(state, confirming.machinist.id)} onClose={() => setConfirming(null)} onDone={(person) => changed(confirming.mode === 'delete' ? `${person.name} deleted. Restore them from the Deleted tab if needed.` : `${person.name} restored.`)} />}
+    {confirming && <ConfirmDialog machinist={confirming.machinist} mode={confirming.mode} assigned={assignedTo(confirming.machinist.name)} machines={machinesOf(state, confirming.machinist.id)} onClose={() => setConfirming(null)} onDone={(person) => changed(confirming.mode === 'delete' ? `${person.name} deleted. Restore them from the Deleted tab if needed.` : `${person.name} restored.`)} />}
   </>
 }

@@ -65,7 +65,7 @@ describe('role routes and visible controls', () => {
     expect(renderRoute('/ppc', ppc)).toContain('href="/ppc/machinists"')
   })
 
-  it('shows an editable five-step operation sheet only to PPC', () => {
+  it('shows an operation sheet edited in its cells only to PPC', () => {
     const page = renderRoute('/ppc/operations')
     expect(page).toContain('Operation planning')
     expect(page).toContain('Operation route sheet')
@@ -193,6 +193,18 @@ describe('role routes and visible controls', () => {
     const page = renderRoute('/ppc', profile, { ...seed, parts: seed.parts.filter((part) => part.machineCode !== seed.selectedMachineCode), awaitingDrawings: { [seed.selectedMachineCode]: 4 } })
     expect(page).toContain('4 waiting for a Designer PDF')
     expect(page).toContain('No drawing-ready parts yet · 4 waiting for a Designer PDF')
+  })
+
+  it('gives the Director the Employees and Machines pages, and nobody else', () => {
+    const director: Profile = { ...profile, user: { ...profile.user, roles: ['director'] }, permissions: ['projects:read', 'shopmachines:write', 'employees:read', 'employees:write'], workspaces: [{ key: 'director', label: 'Director', path: '/director' }] }
+    const page = renderRoute('/director/employees', director)
+    expect(page).toContain('href="/director/employees"')
+    expect(page).toContain('href="/director/machines"')
+    expect(page).toContain('Employee records')
+    expect(renderRoute('/ppc')).not.toContain('href="/director/employees"')
+    expect(renderRoute('/ppc')).not.toContain('href="/director/machines"')
+    expect(renderRoute('/director/employees')).toContain('Access denied')
+    expect(renderRoute('/director/machines')).toContain('Access denied')
   })
 
   it('routes to the vendor directory and detail screens', () => {

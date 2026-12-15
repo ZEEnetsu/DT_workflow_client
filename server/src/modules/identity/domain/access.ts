@@ -32,6 +32,8 @@ export const PERMISSIONS = {
   'projects:write': 'Create and edit projects',
   'projects:publish': 'Publish and complete projects, and put them on hold and resume them',
   'projects:delete': 'Delete projects and restore deleted ones',
+  'employees:read': 'View employee records',
+  'employees:write': 'Add, edit, hold, delete and restore employee records',
   // engineering (Designer)
   'machines:read': 'View machines and assemblies',
   'parts:read': 'View part lists',
@@ -43,13 +45,14 @@ export const PERMISSIONS = {
   'drawings:upload': 'Upload or replace PDF drawings and STEP files',
   'sheet-history:read': 'View sheet and part change history',
   // planning (PPC)
-  'parts.planning:write': 'Set routes, raw material, Mechanist assignment and delivery status',
+  'parts.planning:write': 'Set routes, raw material, machine settings (machinist, setup, availability) and delivery status',
   'machinists:read': 'View the machinist roster',
   'machinists:write': 'Add, edit, delete and restore machinists',
+  'shopmachines:write': 'Add physical machines and edit their code, type and setup time',
   'machine.work:read': 'View own assigned machine operations',
   'machine.work:write': 'Start, pause, stop and finish own machine operations',
-  'shopfloor:read': 'View every machinist\'s work on the shop-floor screen',
-  'shopfloor:write': 'Start, hold and finish work, and mark quick jobs done, for any machinist from the shop-floor screen',
+  'shopfloor:read': 'View every machine\'s work on the shop-floor screen',
+  'shopfloor:write': 'Mark work done on the shop-floor screen: for the machine\'s machinist, or a quick job with who did it',
   // procurement (PPC)
   'vendors:read': 'View the vendor directory',
   'vendors:create': 'Create vendor records',
@@ -89,14 +92,14 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   developer: ['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'],
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
   ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
-  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'std:cancel'],
+  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'std:cancel', 'shopmachines:write', 'employees:read', 'employees:write'],
   mechanist: ['machine.work:read', 'machine.work:write'],
   quality: ['quality:read', 'quality:inspect', 'drawings:read'],
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],
   electrical: ['std:read', 'std:import', 'std:approve', 'std:assign'],
   purchase: ['std:read', 'std:purchase', 'std:receive', 'vendors:read', 'vendors:create', 'vendors:write'],
   purchase_minor: ['std:read', 'std:minor:receive'],
-  // One account on the shop-floor screen: machinists tap their name; drawings open in the page viewer only.
+  // One account on the shop-floor screen: machinists tap a thumbs-up when work is done; drawings open in the page viewer only.
   shopfloor: ['shopfloor:read', 'shopfloor:write', 'drawings:read'],
 }
 

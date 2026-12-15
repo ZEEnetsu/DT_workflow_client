@@ -20,8 +20,8 @@ const queued = (machineId: string | undefined, machinistId: string | undefined, 
 const fixture = (machineJobs: Record<string, MachineJobRecord> = { [`${a}/op-1`]: queued(cnc, arjun), [`${a}/op-3`]: queued(vmc, arjun) }): WorkflowState => ({
   ...emptyState(), machines: [{ code: '5069', name: 'Press', status: 'Active' as const }], parts: [plate, pin],
   shopMachines: [
-    { id: cnc, code: 'CNC-1', type: 'CNC' as const, status: 'Active' as const, revision: 0, createdAt: '', createdBy: '' },
-    { id: vmc, code: 'VMC-1', type: 'VMC' as const, status: 'Active' as const, revision: 0, createdAt: '', createdBy: '' },
+    { id: cnc, code: 'CNC-1', type: 'CNC' as const, status: 'Active' as const, machinistId: arjun, revision: 0, createdAt: '', createdBy: '' },
+    { id: vmc, code: 'VMC-1', type: 'VMC' as const, status: 'Active' as const, machinistId: arjun, revision: 0, createdAt: '', createdBy: '' },
     { id: drill, code: 'DRILLING-1', type: 'Drilling M/C' as const, status: 'Active' as const, revision: 0, createdAt: '', createdBy: '' },
   ],
   machinists: [
@@ -56,92 +56,110 @@ describe('quick machines in the plan', () => {
 })
 
 describe('shop-floor screen', () => {
-  it('shows every machinist and their work, only to the shop-floor account', async () => {
+  const done = (key: string, machinistId: string, expectedStatus = 'Queued') => ({ key, machinistId, expectedStatus })
+
+  it('shows every machine with its machinist and the open work, only to the shop-floor account', async () => {
     const { app, floor } = await floorApp()
     try {
       const ppc = await signIn(app, 'ppc')
       expect((await app.inject({ method: 'GET', url: '/api/shop-floor', headers: ppc })).statusCode).toBe(403)
       const view = (await app.inject({ method: 'GET', url: '/api/shop-floor', headers: floor })).json()
-      expect(view.people).toEqual([expect.objectContaining({ name: 'Arjun', planned: true }), expect.objectContaining({ name: 'Sana', planned: false })])
+      expect(view.people).toEqual([{ id: arjun, code: 'MCH-001', name: 'Arjun' }, { id: sana, code: 'MCH-002', name: 'Sana' }])
+      expect(view.machines).toEqual([
+        { id: cnc, code: 'CNC-1', type: 'CNC', status: 'Active', quick: false, machinistId: arjun, machinistName: 'Arjun' },
+        { id: vmc, code: 'VMC-1', type: 'VMC', status: 'Active', quick: false, machinistId: arjun, machinistName: 'Arjun' },
+        { id: drill, code: 'DRILLING-1', type: 'Drilling M/C', status: 'Active', quick: true },
+      ])
       expect(view.jobs.find((job: { key: string }) => job.key === `${a}/op-2`)).toMatchObject({ quick: true, drawingId: 'drawing' })
-      expect(view.holdReasons).toContain('Machine fault')
+      expect(view.callReasons).toContain('Machine breakdown')
+      for (const gone of ['feed', 'holdReasons', 'calendar']) expect(view).not.toHaveProperty(gone)
     } finally { await app.close() }
   })
 
-  it('starts, holds with a reason and finishes a machinist\'s own work, with a short undo', async () => {
+  it("marks a part done for the machine's machinist with no timer, and the next operation gets it", async () => {
     const { app, database, post } = await floorApp()
     try {
-      const start = { key: `${a}/op-1`, machinistId: arjun, action: 'Start', expectedStatus: 'Queued' }
-      expect((await post('/action', { ...start, machinistId: sana })).statusCode).toBe(403)
-      const started = await post('/action', start)
-      expect(started.statusCode).toBe(200)
-      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ status: 'Running', updatedBy: 'Arjun · shop floor' })
-      expect((await post('/action', { ...start, action: 'Pause', expectedStatus: 'Running' })).json().error).toContain('why the machine is stopping')
-      const held = await post('/action', { ...start, action: 'Pause', expectedStatus: 'Running', holdReason: 'Machine fault' })
-      expect(held.statusCode).toBe(200)
-      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ status: 'Paused', holdReason: 'Machine fault' })
-      expect(held.json().view.jobs.find((job: { key: string }) => job.key === `${a}/op-1`).holdReason).toBe('Machine fault')
-      // A machine fault also tells PPC.
-      expect(database.getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'ppc', type: 'floor-hold', title: 'CNC-1 · 5069-001-001 OP 1 on hold · Machine fault' })]))
-      const undone = await post('/undo', { eventId: held.json().eventId })
-      expect(undone.statusCode).toBe(200)
-      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ status: 'Running' })
-      expect(database.getState().machineJobs?.[`${a}/op-1`]?.holdReason).toBeUndefined()
-      expect((await post('/undo', { eventId: held.json().eventId })).json().error).toContain('already undone')
-      // An older action cannot be undone once something came after it... and nothing can after the undo window.
-      const finished = await post('/action', { ...start, action: 'Finish', expectedStatus: 'Running' })
-      expect(finished.statusCode).toBe(200)
-      expect((await post('/undo', { eventId: started.json().eventId })).statusCode).toBe(409)
-      const state = database.getState(), event = state.machineWorkEvents![0], old = new Date(Date.now() - 30_000).toISOString()
-      database.setState({ ...state, machineWorkEvents: [{ ...event, at: old }, ...state.machineWorkEvents!.slice(1)], machineJobs: { ...state.machineJobs, [event.key]: { ...state.machineJobs![event.key], updatedAt: old } } })
+      expect((await post('/done', done(`${a}/op-1`, sana))).json().error).toBe("CNC-1's machinist is now Arjun. The screen has been refreshed.")
+      expect((await post('/done', done(`${a}/op-1`, arjun, 'Running'))).json().error).toBe('This part changed. The screen has been refreshed.')
+      expect((await post('/done', done(`${a}/op-3`, arjun))).json().error).toBe('OP 2 is not finished yet, so the part has not reached VMC-1.')
+      expect((await post('/done', { key: `${a}/op-1`, expectedStatus: 'Queued' })).statusCode).toBe(400)
+      const first = await post('/done', done(`${a}/op-1`, arjun))
+      expect(first.statusCode).toBe(200)
+      expect(first.json().undoable).toBe(true)
+      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ status: 'Finished', completedPieces: 2, actualSeconds: 0, doneBy: arjun, workedBy: [arjun], updatedBy: 'Arjun · shop floor' })
+      const [, partId, , actor, role, , changes] = database.getEvents().at(-1) as string[]
+      expect({ partId, actor, role }).toEqual({ partId: a, actor: 'Arjun · shop floor', role: 'Shop floor' })
+      expect(JSON.parse(changes)).toEqual([{ field: 'OP 1 machine work', before: 'Waiting', after: 'Done by Arjun · CNC-1 · 2/2 pcs' }])
+      expect((await post('/done', done(`${a}/op-1`, arjun))).json().error).toBe('This operation is already done.')
+      // The drilling after it has the part now: anyone marks it done, with who did it.
+      const drilled = await post('/done', done(`${a}/op-2`, sana))
+      expect(drilled.statusCode).toBe(200)
+      expect(database.getState().machineJobs?.[`${a}/op-2`]).toMatchObject({ status: 'Finished', completedPieces: 2, doneBy: sana })
+      expect(database.getState().machineJobs?.[`${a}/op-2`]?.workedBy).toBeUndefined()
+      expect(JSON.parse((database.getEvents().at(-1) as string[])[6])[0]).toMatchObject({ field: 'OP 2 Drilling M/C', after: 'Done by Sana · Drilling M/C · 2/2 pcs' })
+      expect(drilled.json().view.jobs.find((job: { key: string }) => job.key === `${a}/op-3`).blocker).toBeUndefined()
+      // Undo takes back the screen's latest action only.
+      expect((await post('/undo', { eventId: first.json().eventId })).statusCode).toBe(409)
+      expect((await post('/undo', { eventId: drilled.json().eventId })).statusCode).toBe(200)
+      expect(database.getState().machineJobs?.[`${a}/op-2`]).toBeUndefined()
+      expect((await post('/undo', { eventId: drilled.json().eventId })).json().error).toContain('already undone')
+      // ...and nothing once the undo window has passed.
+      const state = database.getState(), event = state.machineWorkEvents!.find((item) => item.id === first.json().eventId)!
+      const old = new Date(Date.now() - 30_000).toISOString()
+      database.setState({ ...state, machineWorkEvents: [{ ...event, at: old }], machineJobs: { ...state.machineJobs, [event.key]: { ...state.machineJobs![event.key], updatedAt: old } } })
       expect((await post('/undo', { eventId: event.id })).json().error).toContain('too late')
     } finally { await app.close() }
   })
 
-  it('lets anyone take a quick job and mark it done with who did it, once the batch has reached it', async () => {
-    const { app, database, post } = await floorApp()
+  it('sends the batch to Quality after its last operation, and that cannot be undone', async () => {
+    const { app, database, post } = await floorApp(fixture({
+      [`${a}/op-1`]: queued(cnc, arjun, { status: 'Finished', completedPieces: 2 }), [`${a}/op-2`]: queued(undefined, undefined, { status: 'Finished', completedPieces: 2 }), [`${a}/op-3`]: queued(vmc, arjun) }))
     try {
-      const drilling = { key: `${a}/op-2`, machinistId: sana }
-      expect((await post('/quick', { ...drilling, action: 'Done' })).json().error).toContain('OP 1 is not finished yet')
-      expect((await post('/quick', { key: `${a}/op-2`, action: 'Done' })).statusCode).toBe(400)
-      expect((await post('/quick', { ...drilling, action: 'Take' })).statusCode).toBe(200)
-      expect((await post('/quick', { ...drilling, machinistId: arjun, action: 'Take' })).json().error).toBe('Sana is already on it.')
-      // Planned work cannot be taken from the quick list, and quick work cannot be started.
-      expect((await post('/quick', { key: `${a}/op-1`, machinistId: sana, action: 'Take' })).statusCode).toBe(400)
-      expect((await post('/action', { key: `${a}/op-2`, machinistId: sana, action: 'Start', expectedStatus: 'Queued' })).statusCode).toBe(400)
-      await post('/action', { key: `${a}/op-1`, machinistId: arjun, action: 'Start', expectedStatus: 'Queued' })
-      await post('/action', { key: `${a}/op-1`, machinistId: arjun, action: 'Finish', expectedStatus: 'Running' })
-      const done = await post('/quick', { ...drilling, action: 'Done' })
-      expect(done.statusCode).toBe(200)
-      expect(done.json().undoable).toBe(true)
-      expect(database.getState().machineJobs?.[`${a}/op-2`]).toMatchObject({ status: 'Finished', completedPieces: 2, doneBy: sana })
-      expect(database.getState().machineJobs?.[`${a}/op-2`]?.claimedBy).toBeUndefined()
-      // VMC after it can start now.
-      expect(done.json().view.jobs.find((job: { key: string }) => job.key === `${a}/op-3`).startMinutes).toBe(0)
-      const [, partId, , actor, role, , changes] = database.getEvents().at(-1) as string[]
-      expect({ partId, actor, role }).toEqual({ partId: a, actor: 'Sana · shop floor', role: 'Shop floor' })
-      expect(changes).toContain('Done by Sana')
+      const last = await post('/done', done(`${a}/op-3`, arjun))
+      expect(last.statusCode).toBe(200)
+      expect(last.json().undoable).toBe(false)
+      expect(database.getState().parts.find((part) => part.id === a)?.quality?.lots[0]).toMatchObject({ source: 'In-house machining', qty: 2, deliveredBy: 'Arjun' })
+      expect(JSON.parse((database.getEvents().at(-1) as string[])[6])[0].after).toBe('Done by Arjun · VMC-1 · 2/2 pcs · sent to Quality')
+      expect((await post('/undo', { eventId: last.json().eventId })).json().error).toContain('went to Quality')
+      // A quick job as the last operation does the same.
+      const pin = await post('/done', done(`${b}/op-1`, sana))
+      expect(pin.json().undoable).toBe(false)
+      expect(database.getState().parts.find((part) => part.id === b)?.quality?.lots[0]).toMatchObject({ qty: 2, deliveredBy: 'Sana' })
     } finally { await app.close() }
   })
 
-  it('hands a batch to Quality when its last operation is a quick job, and that cannot be undone', async () => {
-    const { app, database, post } = await floorApp()
+  it('counts the time of work PPC started, and refuses work on a held order', async () => {
+    const tenMinutesAgo = new Date(Date.now() - 600_000).toISOString()
+    const { app, database, post } = await floorApp(fixture({ [`${a}/op-1`]: queued(cnc, arjun, { status: 'Running', startedAt: tenMinutesAgo, actualSeconds: 60 }), [`${a}/op-3`]: queued(vmc, arjun) }))
     try {
-      const done = await post('/quick', { key: `${b}/op-1`, machinistId: sana, action: 'Done' })
-      expect(done.statusCode).toBe(200)
-      expect(done.json().undoable).toBe(false)
-      expect(database.getState().parts.find((part) => part.id === b)?.quality?.lots[0]).toMatchObject({ source: 'In-house machining', qty: 2, deliveredBy: 'Sana' })
-      expect((await post('/undo', { eventId: done.json().eventId })).json().error).toContain('went to Quality')
+      expect((await post('/done', done(`${a}/op-1`, arjun, 'Running'))).statusCode).toBe(200)
+      const record = database.getState().machineJobs?.[`${a}/op-1`]
+      expect(record?.actualSeconds).toBeGreaterThanOrEqual(660)
+      expect(record?.startedAt).toBeUndefined()
+      expect(database.getState().shopMachines?.find((machine) => machine.id === cnc)?.workedSeconds).toBeGreaterThanOrEqual(600)
+    } finally { await app.close() }
+    const held = await floorApp({ ...fixture(), machines: [{ code: '5069', name: 'Press', status: 'On hold' as const }] })
+    try {
+      expect((await held.post('/done', done(`${a}/op-1`, arjun))).json().error).toBe('The order is on hold, so its work cannot be marked done. PPC resumes it first.')
+    } finally { await held.app.close() }
+  })
+
+  it('keeps only the thumbs-up: the old start, hold and quick-claim routes are gone', async () => {
+    const { app, post } = await floorApp()
+    try {
+      expect((await post('/action', { key: `${a}/op-1`, machinistId: arjun, action: 'Start', expectedStatus: 'Queued' })).statusCode).toBe(404)
+      expect((await post('/quick', { key: `${a}/op-2`, machinistId: sana, action: 'Take' })).statusCode).toBe(404)
     } finally { await app.close() }
   })
 
-  it('calls PPC from the floor with the reason and where the caller is', async () => {
+  it('calls PPC from the floor with the reason and the machines the caller runs', async () => {
     const { app, database, post } = await floorApp()
     try {
-      await post('/action', { key: `${a}/op-1`, machinistId: arjun, action: 'Start', expectedStatus: 'Queued' })
       expect((await post('/call', { machinistId: arjun, reason: 'Machine breakdown' })).statusCode).toBe(200)
-      expect(database.getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'ppc', type: 'floor-call', severity: 'danger',
-        title: 'Arjun needs PPC · Machine breakdown', body: expect.stringContaining('At CNC-1 · 5069-001-001 OP 1') })]))
+      expect((await post('/call', { machinistId: sana, reason: 'Material missing' })).statusCode).toBe(200)
+      expect(database.getNotifications()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ role: 'ppc', type: 'floor-call', severity: 'danger', title: 'Arjun needs PPC · Machine breakdown', body: 'At CNC-1, VMC-1. Sent from the shop-floor screen.' }),
+        expect.objectContaining({ severity: 'warning', title: 'Sana needs PPC · Material missing', body: 'Quick jobs. Sent from the shop-floor screen.' })]))
       expect((await post('/call', { machinistId: arjun, reason: 'Coffee' })).statusCode).toBe(400)
     } finally { await app.close() }
   })

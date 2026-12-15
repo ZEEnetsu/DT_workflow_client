@@ -8,7 +8,8 @@ const material = { supplier: '', price: '', orderDate: '', expectedDate: '', sta
 const part = (): PartRecord => ({ id: 'part-1', machineCode: '5069', kind: 'MFG', partNo: '5069-001-001', partName: 'Base plate', assemblyName: 'Frame', priority: 'Normal', quantity: 2, material: 'EN8', hardening: '', surfaceTreatment: '', drawnBy: '', drawing: { id: 'pdf', name: 'plate.pdf', type: 'PDF', attachedAt: '' }, ppc: { route: 'In-house', material }, revision: 0 })
 
 describe('operation-plan validation', () => {
-  it('accepts one to five ordered operations with repeated machines and optional hours', () => {
+  it('accepts one to ten ordered operations with repeated machines and optional hours', () => {
+    expect(validateOperations('P', Array.from({ length: 10 }, () => ({ type: 'VMC' })))).toHaveLength(10)
     expect(validateOperations('P', [{ type: 'VMC', hoursPerPiece: '1.25' }, { type: 'VMC' }])).toEqual([{ id: 'op-1', type: 'VMC', hoursPerPiece: '1.25' }, { id: 'op-2', type: 'VMC', hoursPerPiece: '' }])
     expect(validateOperations('P', [])).toEqual([])
     expect(validateOperations('P', [{ type: 'VMC', hoursPerPiece: '1:30' }])[0].hoursPerPiece).toBe('1:30')
@@ -23,8 +24,8 @@ describe('operation-plan validation', () => {
     expect(() => validateOperations('P', [{ id: 7, type: 'VMC' }], stored)).toThrow()
   })
 
-  it('rejects unsupported types, gaps, malformed or excessive hours, and over five slots', () => {
-    for (const operations of [[{ type: '' }], [{ type: 'Paint' }], [{ type: 'VMC', hoursPerPiece: '0' }], [{ type: 'VMC', hoursPerPiece: '0:00' }], [{ type: 'VMC', hoursPerPiece: '1:60' }], [{ type: 'VMC', hoursPerPiece: '-1' }], [{ type: 'VMC', hoursPerPiece: '1.234' }], [{ type: 'VMC', hoursPerPiece: 1 }], Array(6).fill({ type: 'VMC' })])
+  it('rejects unsupported types, gaps, malformed or excessive hours, and over ten slots', () => {
+    for (const operations of [[{ type: '' }], [{ type: 'Paint' }], [{ type: 'VMC', hoursPerPiece: '0' }], [{ type: 'VMC', hoursPerPiece: '0:00' }], [{ type: 'VMC', hoursPerPiece: '1:60' }], [{ type: 'VMC', hoursPerPiece: '-1' }], [{ type: 'VMC', hoursPerPiece: '1.234' }], [{ type: 'VMC', hoursPerPiece: 1 }], Array(11).fill({ type: 'VMC' })])
       expect(() => validateOperations('P', operations)).toThrow()
   })
 

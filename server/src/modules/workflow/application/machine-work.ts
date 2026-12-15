@@ -40,8 +40,8 @@ export async function applyWorkAction(state: WorkflowState, version: number, cli
   if (!job) throw new DomainError('not_found', 'This operation is no longer in the plan.')
   if (job.quick) throw new DomainError('invalid', 'Quick jobs are not started or held: mark them done on the shop-floor list.')
   const old = state.machineJobs?.[key]
-  if (input.machinistId !== undefined && (!old || job.machinistId !== input.machinistId || !job.machineId)) throw new DomainError('forbidden', 'This operation is not assigned to you.')
-  if (!old || !job.machineId || !job.machinistId) throw new DomainError('conflict', 'Assign a machine and a machinist to this operation first.')
+  if (input.machinistId !== undefined && (!old || job.machinistId !== input.machinistId || !job.machineId)) throw new DomainError('forbidden', 'This operation is on a machine assigned to someone else.')
+  if (!old || !job.machineId || !job.machinistId) throw new DomainError('conflict', 'Assign a machine to this operation, and a machinist to that machine, first.')
   const status = old.status
   if (input.expectedStatus && input.expectedStatus !== status) throw new DomainError('conflict', `This operation is now ${status.toLowerCase()}. Refresh your work queue.`)
   if (input.completedPieces !== undefined && action !== 'Stop' && action !== 'Record') throw new DomainError('invalid', 'Record completed pieces when recording progress or stopping work; Finish records the full batch.')
@@ -78,7 +78,10 @@ export async function applyWorkAction(state: WorkflowState, version: number, cli
   const { actor } = input
   // Recording pieces closes the running segment and opens the next one, so time is counted once.
   const holdReason = action === 'Pause' ? input.holdReason : action === 'Record' && status === 'Paused' ? old.holdReason : undefined
-  const record: MachineJobRecord = { ...old, status: nextStatus, completedPieces: pieces, actualSeconds,
+  // The machine's machinist can change mid-job: the operation keeps everyone who worked it (PPC acts for the machine's machinist).
+  const worker = input.machinistId ?? job.machinistId
+  const workedBy = worker && !(old.workedBy ?? []).includes(worker) ? [...old.workedBy ?? [], worker] : old.workedBy
+  const record: MachineJobRecord = { ...old, ...(workedBy ? { workedBy } : {}), status: nextStatus, completedPieces: pieces, actualSeconds,
     progressAtSeconds: pieces !== old.completedPieces ? actualSeconds : old.progressAtSeconds,
     ...(nextStatus === 'Running' ? { startedAt: now.toISOString() } : { startedAt: undefined }), holdReason, updatedAt: now.toISOString(), updatedBy: actor.name }
   const reason = input.reason ?? ''

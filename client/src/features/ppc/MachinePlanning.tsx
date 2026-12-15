@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowDownUp, CalendarClock, ChartGantt, ListFilter, Lock, Plus, RefreshCcw, Rows3, Search, Settings2 } from 'lucide-react'
+import { ArrowDownUp, CalendarClock, ChartGantt, ListFilter, Lock, RefreshCcw, Rows3, Search, Settings2 } from 'lucide-react'
 import type { ShopMachine } from '../../domain/types'
 import { useDemo } from '../../state/store'
-import { CalendarDialog, DAYS, MachineDialog } from './MachineDialogs'
+import { CalendarDialog, DAYS, MachineSettingsDialog } from './MachineDialogs'
 import { EmergencyDialog } from './EmergencyDialog'
 import { MachineJobDrawer } from './MachineJobDrawer'
 import { getMachinePlan, previewMachineMove, previewSequenceReset, resetSequence, saveMachineMove, type MachinePlanView, type PlannedJob } from './machine-plan-api'
@@ -63,7 +63,7 @@ export function MachinePlanningPage() {
   const mode: ViewMode = viewOf(params.get('view')) ?? prefs.view
   const [search, setSearch] = useState(''), [machinistId, setMachinistId] = useState('')
   const [openKey, setOpenKey] = useState<string | null>(null), [focusKey, setFocusKey] = useState<string>()
-  const [editing, setEditing] = useState<ShopMachine | 'new' | null>(null), [hours, setHours] = useState(false)
+  const [editing, setEditing] = useState<ShopMachine | null>(null), [hours, setHours] = useState(false)
   const [review, setReview] = useState<Review | null>(null), [reviewError, setReviewError] = useState('')
   const [emergency, setEmergency] = useState<{ job: PlannedJob; action: 'Start' | 'Stop' } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -215,8 +215,7 @@ export function MachinePlanningPage() {
           <div className="mp-ttl"><h1>Machine planning</h1><span className="mp-pill num">{view ? `${view.jobs.filter((job) => job.status !== 'Finished').length} operations` : 'Loading…'}</span></div>
           <div className="mp-tools">
             <button type="button" className="mp-btn" onClick={() => setHours(true)} disabled={!view}><CalendarClock size={14} aria-hidden="true" />Working hours</button>
-            <button type="button" className="mp-btn" onClick={() => detail && setEditing(detail)} disabled={!detail}><Settings2 size={14} aria-hidden="true" />Machine settings</button>
-            <button type="button" className="mp-btn pri" onClick={() => setEditing('new')} disabled={!view}><Plus size={14} aria-hidden="true" />Add machine</button>
+            <button type="button" className="mp-btn pri" onClick={() => detail && setEditing(detail)} disabled={!detail} title={detail ? `Machinist, setup time and availability of ${detail.code}` : 'Choose a physical machine first'}><Settings2 size={14} aria-hidden="true" />Machine settings</button>
           </div>
         </header>
         <div className="mp-legend">
@@ -225,7 +224,7 @@ export function MachinePlanningPage() {
         </div>
       </section>
       {!view ? <section className="mp"><div className="mp-empty" role="status"><b>Loading machine plan…</b></div></section>
-        : !rail?.ids.length ? <section className="mp"><div className="mp-empty"><b>No physical machines yet</b><span>Add a machine to build its operation queue.</span><button type="button" className="mp-btn pri" onClick={() => setEditing('new')}><Plus size={14} aria-hidden="true" />Add machine</button></div></section>
+        : !rail?.ids.length ? <section className="mp"><div className="mp-empty"><b>No physical machines yet</b><span>The Director adds machines. Each one then gets its own operation queue here.</span></div></section>
         : <>
           <MachineRail rail={rail} selected={machineId} onChoose={choose} />
           <section className="mp mp-body" aria-label={`Operations on ${code}`}>
@@ -239,6 +238,8 @@ export function MachinePlanningPage() {
                 <div className="mp-ms name"><span>Machine</span><b>{code}</b></div>
                 <div className="mp-ms"><span>In queue</span><b className="num">{stats?.count ?? 0}</b></div>
                 <div className="mp-ms"><span>Load</span><b className="num">{hm(stats?.loadMinutes ?? 0)} hr</b></div>
+                <div className="mp-ms op" title={`Time still to run on ${code} for every part's first operation: remaining time plus setup. 0:00 when no OP1 is on this machine.`}><span>OP1</span><b className="num">{hm(stats?.op1Minutes ?? 0)} hr</b></div>
+                <div className="mp-ms op" title={`Time still to run on ${code} for every part's second to tenth operation: remaining time plus setup.`}><span>OP2–OP10</span><b className="num">{hm(stats?.restMinutes ?? 0)} hr</b></div>
                 <div className="mp-ms"><span>Next arrival</span><b className="num">{stats?.nextArrival !== undefined ? `${hm(stats.nextArrival)} hr` : '—'}</b></div>
               </div>
             </div>
@@ -270,9 +271,10 @@ export function MachinePlanningPage() {
           </section>
         </>}
     </div>
-    {drawerRow && view && <MachineJobDrawer row={drawerRow} view={view} people={people} asOf={view.asOf} codeOf={codeOf} onClose={() => setOpenKey(null)}
+    {drawerRow && view && <MachineJobDrawer row={drawerRow} view={view} asOf={view.asOf} codeOf={codeOf} onClose={() => setOpenKey(null)}
+      onSettings={(machine) => { const target = view.shopMachines.find((item) => item.id === machine); if (target) { setOpenKey(null); setEditing(target) } }}
       onEmergency={(job, action) => setEmergency({ job, action })} onSaved={(result, message) => { setView(result); toast(message) }} />}
-    {editing && <MachineDialog machine={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(result) => { setView(result); setEditing(null); toast('Physical machine saved'); if (editing === 'new') navigate(`/ppc/machines/${result.machines.at(-1)?.id}`) }} />}
+    {editing && view && <MachineSettingsDialog machine={editing} view={view} people={people} onClose={() => setEditing(null)} onSaved={(result, message) => { setView(result); setEditing(null); toast(message) }} />}
     {hours && view && <CalendarDialog calendar={view.calendar ?? { start: '09:00', end: '18:00', days: [1, 2, 3, 4, 5, 6] }} onClose={() => setHours(false)} onSaved={(result) => { setView(result); setHours(false); toast('Working hours saved and the plan recalculated') }} />}
     {emergency && <EmergencyDialog job={emergency.job} action={emergency.action} code={codeOf(emergency.job.machineId)} onClose={() => setEmergency(null)} onDone={(result, message) => { setView(result); setEmergency(null); toast(message) }} />}
     {review && machineId && <SequenceDialog kind={review.kind} before={review.before} after={review.after} machineId={machineId} code={code} moved={review.key} busy={busy} error={reviewError} onCancel={cancelReview} onConfirm={() => void confirmReview()} />}
