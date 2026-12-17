@@ -26,7 +26,12 @@ export interface StdMajorOverview { order: StdOrder; lines: StdOverviewLine[] }
 
 /** Old STD dispatches predate the Purchase mailbox; their uncertain sends belong to PPC. */
 export const stdReviewMailbox = (dispatch: StdView['dispatches'][number]) => dispatch.senderMailbox ?? 'the previous PPC mailbox'
-export interface StdImportPreview { id: string | null; issues: { row: number; column: string; message: string }[]; rows: { row: number; partNo: string; assemblyName: string; shortForm: string; remarks: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update'; approvalPreview?: string }[] }
+/** A problem in an uploaded STD tab: `cell` (e.g. D57), the value found there and the row's part locate it. */
+export interface StdImportIssue {
+  row: number; column: string; message: string
+  kind?: 'sheet' | 'header' | 'row'; cell?: string; value?: string; expected?: string; partNo?: string; description?: string
+}
+export interface StdImportPreview { id: string | null; layout?: string; issues: StdImportIssue[]; rows: { row: number; partNo: string; assemblyName: string; shortForm: string; remarks: string; description: string; reqQtyPerMachine: number; inStock: number; orderQty: number; action: 'add' | 'update'; approvalPreview?: string }[] }
 
 async function checked(response: Response) {
   const body = await response.json().catch(() => null)

@@ -8,7 +8,7 @@ import { cleanLine, dueDayIssue, moneyIssue } from '../../../shared/domain/input
 import { readAttachment } from '../../../shared/http/attachment-upload.js'
 import type { AuthContext, IdentityService } from '../../identity/application/identity-service.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
-import { commitStdImport, MAX_STD_WORKBOOK_BYTES, parseStdWorkbook, prepareStdImport, STD_HEADERS, type PreparedStdRow } from '../application/std-import.js'
+import { commitStdImport, locateStdIssues, MAX_STD_WORKBOOK_BYTES, parseStdWorkbook, prepareStdImport, STD_HEADERS, type PreparedStdRow } from '../application/std-import.js'
 import { assertOrderActive, readState, withLockedState, type StdOrderLine, type WorkflowState } from '../application/state.js'
 import { putPrivate } from '../infrastructure/private-files.js'
 import { stdMailRoutes } from './std-mail.routes.js'
@@ -412,9 +412,9 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const { state } = await readState(pool)
     const { lines } = view(state, requireAuth(request), code)
     const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'APPROVED BY'], ...lines.map((line) => [line.part!.assemblyName, line.part!.remarks ?? '', line.part!.category, line.part!.partNo, line.part!.shortForm ?? '', line.part!.description, line.part!.modelNo, line.part!.make, line.reqQtyPerMachine, line.inStock, line.approvedBy ?? ''])])
-    const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'BOP LIST')
+    const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, sheet, 'STD')
     reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    reply.header('Content-Disposition', `attachment; filename="${code}-STD-BOP.xlsx"`)
+    reply.header('Content-Disposition', `attachment; filename="${code}-STD.xlsx"`)
     return reply.send(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer)
   })
   app.post('/std/orders/:code/lines', { preHandler: requirePermission('std:import') }, async (request) => {
@@ -544,11 +544,15 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     const { state, version } = await readState(pool)
     assertOrderActive(state, code)
     const upload = await request.file({ limits: { fileSize: MAX_STD_WORKBOOK_BYTES, files: 1 } })
-    if (!upload) throw new DomainError('invalid', 'Choose a BOP LIST workbook.')
+    if (!upload) throw new DomainError('invalid', 'Choose an STD list workbook.')
     const buffer = await readAttachment(upload, MAX_STD_WORKBOOK_BYTES)
     const parsed = parseStdWorkbook(buffer, upload.filename)
-    const prepared = parsed.issues.length ? { rows: [] as PreparedStdRow[], issues: parsed.issues } : prepareStdImport(state, code, parsed.rows)
-    if (prepared.issues.length) return { id: null, issues: prepared.issues, rows: prepared.rows }
+    // Row problems from reading and from numbering are reported together, so one upload shows every cell to fix.
+    const sheetProblem = parsed.issues.some((issue) => issue.kind !== 'row')
+    const prepared = sheetProblem ? { rows: [] as PreparedStdRow[], issues: [] } : prepareStdImport(state, code, parsed.rows)
+    const wholeList = prepared.issues.some((issue) => issue.kind === 'sheet')
+    const issues = locateStdIssues(wholeList ? prepared.issues : [...parsed.issues, ...prepared.issues], parsed)
+    if (issues.length) return { id: null, issues, rows: [], layout: parsed.layout }
     const sourceKey = await putPrivate(buffer, 'imports', 'xlsx')
     const id = randomUUID()
     await pool.query('insert into workflow_imports(id,machine_code,kind,actor_id,filename,sha256,source_key,rows,preview,state_version,status,created_at,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now(),now()+interval \'30 minutes\')', [id, code, 'STD_BOP', auth.userId, upload.filename, parsed.sha256, sourceKey, JSON.stringify(prepared.rows), JSON.stringify({ count: prepared.rows.length }), version, 'preview'])

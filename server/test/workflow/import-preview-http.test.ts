@@ -65,7 +65,7 @@ describe('HTTP workbook preview and commit', () => {
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
         ['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'SHORT FORM', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK', 'APPROVED BY'],
         ['Cabinet', '', 'ELEC', database.getState().stdCatalog?.[0]?.partNo ?? '', 'L1', 'Relay', 'R1', 'Maker', 3, 1, name],
-      ]), 'BOP LIST')
+      ]), 'STD')
       const form = await multipart({}, [{ field: 'file', name: 'STD-BOP.xlsx', content: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer }])
       return app.inject({ method: 'POST', url: '/api/std/orders/5069/imports/preview', headers: { ...electrical, ...form.headers }, payload: form.payload })
     }
@@ -79,6 +79,30 @@ describe('HTTP workbook preview and commit', () => {
     expect((await app.inject({ method: 'POST', url: `/api/std/imports/${second.json().id}/commit`, headers: electrical })).statusCode).toBe(200)
     expect(database.getState().stdLines?.[0].approvedBy).toBe('Designer Two')
     expect(database.eventChanges.some((value) => JSON.parse(String(value))[0]?.field === 'APPROVED BY' && JSON.parse(String(value))[0]?.after === 'Designer Two')).toBe(true)
+    await app.close()
+  })
+  it('refuses STD uploads without an STD tab and returns every row problem located by cell', async () => {
+    const database = importPool()
+    const { app } = await testApp({ pool: database.pool })
+    const electrical = await signIn(app, 'electrical')
+    const upload = async (tab: string, rows: unknown[][]) => {
+      const workbook = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), tab)
+      const form = await multipart({}, [{ field: 'file', name: 'STD.xlsx', content: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer }])
+      return app.inject({ method: 'POST', url: '/api/std/orders/5069/imports/preview', headers: { ...electrical, ...form.headers }, payload: form.payload })
+    }
+    const list = ['PART NO', 'LABEL NO', 'DESCRIPTION', 'MODEL NO', 'REQ QTY', 'MAKE', 'INSTOCK QTY', 'ORDER QTY', 'ASSEMBLY NAME', 'CATEGORY', 'APPROVED BY', 'REMARKS']
+    const rows = [list, ['5069-901-001', '', 'Relay', 'R1', 1, '', '', '', 'PANEL', 'ELEC', '', ''], ['5069-901-002', '', 'Valve', 'V1', 1, '', '', '', 'PNEU PANEL', 'PHNE', '', '']]
+    const wrongTab = await upload('BOP LIST', rows)
+    expect(wrongTab.statusCode).toBe(400)
+    expect(wrongTab.json().error).toMatch(/No worksheet named STD.*“BOP LIST”/)
+    const bad = await upload('STD', rows)
+    expect(bad.statusCode, bad.body).toBe(200)
+    expect(bad.json()).toMatchObject({ id: null, rows: [], layout: 'Numbered list' })
+    expect(bad.json().issues.map((issue: { cell: string; message: string; value: string; description: string }) => [issue.cell, issue.message, issue.value, issue.description])).toEqual([
+      ['A3', '901 belongs to PANEL (row 2)', '5069-901-002', 'Valve'],
+      ['J3', 'Use MECH, ELEC or PNEU', 'PHNE', 'Valve'],
+    ])
     await app.close()
   })
   it('stores a SolidWorks list (number and name in one cell) as separate part number and name', async () => {

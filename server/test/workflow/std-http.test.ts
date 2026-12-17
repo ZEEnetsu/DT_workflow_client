@@ -350,7 +350,7 @@ describe('STD role and purchasing HTTP flow', () => {
     const template = await app.inject({ url: '/api/std/orders/5069/template', headers: electrical })
     expect(template.statusCode).toBe(200)
     const book = XLSX.read(template.rawPayload, { type: 'buffer' })
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['BOP LIST'], { header: 1, defval: '' })
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets['STD'], { header: 1, defval: '' })
     expect(rows[0]).toEqual(['ASSY NAME', 'REMARKS', 'MECH/ELEC/PNEU', 'PART NO.', 'LABEL NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK', 'APPROVED BY'])
   })
 

@@ -19,7 +19,7 @@ export const handoffs = {
     title: `New project ${label(machine)}`, body: `Published by ${actor}. Designer imports MFG; Electrical Head imports STD.`,
   }, {
     role: 'electrical', kind: 'update', type: 'std-import-requested', severity: 'info', link: '/electrical', machineCode: machine.code,
-    title: `STD list needed for ${label(machine)}`, body: `${actor} published this order. Upload its BOP LIST and verify the calculated quantities.`,
+    title: `STD list needed for ${label(machine)}`, body: `${actor} published this order. Upload its STD list and verify the calculated quantities.`,
   }],
 
   /** The Designer hears only when the model has no open order left. */

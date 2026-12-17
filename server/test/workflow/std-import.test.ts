@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
-import { commitStdImport, parseStdWorkbook, prepareStdImport, STD_HEADERS } from '../../src/modules/workflow/application/std-import.js'
+import { commitStdImport, locateStdIssues, parseStdWorkbook, prepareStdImport, STD_HEADERS } from '../../src/modules/workflow/application/std-import.js'
 import { emptyState, type WorkflowState } from '../../src/modules/workflow/application/state.js'
 
 const samplePath = 'D:/users/Downloads/5069-BOLT PRESSING MACHINE BOP LIST - SAMPLE.xlsx'
@@ -14,24 +14,24 @@ const workbook = (rows: unknown[][]) => {
   const book = XLSX.utils.book_new()
   const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'ORDER QTY', 'LOCATION', 'CE LINK', 'DATASHEET', 'PRICE PER UNIT(RS.)'], ...rows])
   sheet.K2 = { t: 'n', v: 999, f: 'I2-J2' }
-  XLSX.utils.book_append_sheet(book, sheet, 'BOP LIST')
+  XLSX.utils.book_append_sheet(book, sheet, 'STD')
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ignore this tab']]), 'BOUGHT OUT LIST')
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer
 }
 const approvedWorkbook = (rows: unknown[][]) => {
   const book = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'ORDER QTY', 'APPROVED BY'], ...rows]), 'BOP LIST')
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'ORDER QTY', 'APPROVED BY'], ...rows]), 'STD')
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer
 }
 
 describe('STD BOP import', () => {
-  it('imports the STD parts list layout when its BOP list tab is empty, keeping assigned numbers and approvers', () => {
+  it('imports the Numbered list layout from the STD tab, ignoring other tabs and keeping assigned numbers and approvers', () => {
     const book = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
       ['PART NO', 'LABEL NO', 'DESCRIPTION', 'MODEL NO', 'REQ QTY', 'MAKE ', 'INSTOCK QTY', 'ORDER QTY', 'Assembly name', 'Category', 'APPROVED BY', 'REMARKS'],
       ['5070-901-001', 'PLC-01', 'PLC', 'FX5U', 1, 'Mitsubishi', 5, '', 'PANEL', 'ELEC', 'DSN', ''],
       ['5070-902-001', 'DCV-1', 'Valve', '4WE10', 2, '', 0, '', 'POWER PACK', 'MECH', '', ''],
-    ]), 'HYD PRESS 30T STD PART LIST')
+    ]), 'STD')
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([]), 'BOP list')
     const parsed = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'parts.xlsx')
     expect(parsed.issues).toEqual([])
@@ -47,24 +47,64 @@ describe('STD BOP import', () => {
     expect(reimport.issues).toEqual([])
     expect(reimport.rows.map((item) => item.action)).toEqual(['update', 'update'])
     const wrongModel = prepareStdImport(initial, '5070', [{ ...parsed.rows[0], partNo: '5071-901-001' }])
-    expect(wrongModel.issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 2, column: 'PART NO' })]))
+    expect(wrongModel.issues).toEqual([expect.objectContaining({ kind: 'sheet', message: 'This list numbers parts for model 5071, but order 5070 is model 5070. Choose a 5071 order and upload it again.' })])
+    const badNumber = prepareStdImport(initial, '5070', [parsed.rows[0], { ...parsed.rows[1], partNo: '5070-9X1-001' }])
+    expect(badNumber.issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 3, field: 'partNo', message: 'Use 5070-NNN-NNN' })]))
     const reusedAssembly = prepareStdImport(initial, '5070', [parsed.rows[0], { ...parsed.rows[1], partNo: '5070-901-002' }])
-    expect(reusedAssembly.issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 3, column: 'PART NO', message: 'This assembly number belongs to another assembly.' })]))
+    expect(reusedAssembly.issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 3, field: 'partNo', message: '901 belongs to PANEL (row 2)' })]))
   })
 
-  it('finds a BOP LIST by its headers when the worksheet tab was renamed', () => {
-    const book = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Other data']]), 'BOUGHT OUT LIST')
-    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[...STD_HEADERS], ['Cabinet', '', 'ELEC', '', 'L-17', 'Relay', 'R1', 'Maker', 3, 1]]), 'Sheet1')
-    const parsed = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'renamed.xlsx')
+  it('reads only a tab named STD and names the tabs it found otherwise', () => {
+    const write = (tabs: [string, unknown[][]][]) => {
+      const book = XLSX.utils.book_new()
+      for (const [name, rows] of tabs) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name)
+      return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+    }
+    const good: unknown[][] = [[...STD_HEADERS], ['Cabinet', '', 'ELEC', '', 'L-17', 'Relay', 'R1', 'Maker', 3, 1]]
+    expect(() => parseStdWorkbook(write([['BOP LIST', good], ['Sheet1', good]]), 'bop.xlsx')).toThrow('No worksheet named STD. Rename the tab to STD and upload again. Tabs in this file: “BOP LIST”, “Sheet1”.')
+    expect(() => parseStdWorkbook(write([['STD parts 5070', good]]), 'report.xlsx')).toThrow(/No worksheet named STD/)
+    const parsed = parseStdWorkbook(write([['Other data', [['ignore']]], [' Std ', good]]), 'std.xlsx')
     expect(parsed.issues).toEqual([])
     expect(parsed.rows[0]).toMatchObject({ shortForm: 'L-17', description: 'Relay' })
   })
 
-  it('explains when an STD sheet report is uploaded instead of a BOP LIST', () => {
+  it('compares the header row with the closest layout and reports only the cells that differ', () => {
     const book = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Part no.', 'Model no.', 'Description', 'Assembly name', 'APPROVED BY']]), 'STD parts 5070')
-    expect(() => parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'report.xlsx')).toThrow(/STD parts 5070.*Numbered list/)
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+      ['Part no.', 'LABEL NO', 'Description', 'Model no.', 'REQ QTY/MC', 'Make', 'IN STOCK', 'Assembly name', 'REMARKS', 'Category', 'Purchase Person'],
+      ['5073-901-001', '', 'ADJUSTMENT PADS', 'SLB 80', 12, 'SWIFT', '', 'LOADING CONVEYOR', '', 'MECH', ''],
+    ]), 'STD')
+    const parsed = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'list.xlsx')
+    expect(parsed.layout).toBe('Numbered list')
+    expect(parsed.issues.map((issue) => [issue.kind, issue.cell, issue.value, issue.expected])).toEqual([
+      ['header', 'E1', 'REQ QTY/MC', 'REQ QTY'], ['header', 'G1', 'IN STOCK', 'INSTOCK QTY'], ['header', 'H1', 'Assembly name', 'ORDER QTY'],
+      ['header', 'I1', 'REMARKS', 'ASSEMBLY NAME'], ['header', 'K1', 'Purchase Person', 'APPROVED BY'], ['header', 'L1', '', 'REMARKS'],
+    ])
+  })
+
+  it('points at headers placed below title rows', () => {
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['FEEDER PICKER BOP'], [], [...STD_HEADERS], ['Cabinet', '', 'ELEC', '', '', 'Relay', 'R1', 'Maker', 3, 1]]), 'STD')
+    const parsed = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'titled.xlsx')
+    expect(parsed.issues).toEqual([expect.objectContaining({ kind: 'header', row: 3, cell: 'A3', message: 'The headers are in row 3. Delete the rows above them so the headers start in row 1.' })])
+  })
+
+  it('locates row problems by cell, found value and part, and names assembly clashes', () => {
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+      ['PART NO', 'LABEL NO', 'DESCRIPTION', 'MODEL NO', 'REQ QTY', 'MAKE', 'INSTOCK QTY', 'ORDER QTY', 'ASSEMBLY NAME', 'CATEGORY', 'APPROVED BY', 'REMARKS'],
+      ['5070-907-001', '', 'EXTRUSION 40x40', 'X1', 1, '', '', '', 'EXTRUSION', 'MECH', '', ''],
+      ['5070-907-002', '', 'BOLT', 'B1', '1M', '', '', '', 'EXTRUSION', 'PHNE', '', ''],
+      ['5070-907-003', '', 'V-BELT', 'A36', 1, '', '', '', 'STEP FEEDER', 'MECH', '', ''],
+    ]), 'STD')
+    const parsed = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'list.xlsx')
+    const initial = { ...emptyState(), machines: [{ code: '5070', modelCode: '5070', orderNo: 1, name: 'Press', status: 'Active' as const, serials: [1] }] }
+    const issues = locateStdIssues([...parsed.issues, ...prepareStdImport(initial, '5070', parsed.rows).issues], parsed)
+    expect(issues.map(({ cell, column, value, message, partNo, description }) => ({ cell, column, value, message, partNo, description }))).toEqual([
+      { cell: 'E3', column: 'REQ QTY', value: '1M', message: 'Whole number, 0 or more', partNo: '5070-907-002', description: 'BOLT' },
+      { cell: 'J3', column: 'CATEGORY', value: 'PHNE', message: 'Use MECH, ELEC or PNEU', partNo: '5070-907-002', description: 'BOLT' },
+      { cell: 'A4', column: 'PART NO', value: '5070-907-003', message: '907 belongs to EXTRUSION (row 2)', partNo: '5070-907-003', description: 'V-BELT' },
+    ])
   })
 
   it('reads only BOP inputs and reports incomplete item rows', () => {
@@ -90,7 +130,7 @@ describe('STD BOP import', () => {
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
       ['PART NO', 'LABEL NO', 'DESCRIPTION', 'MODEL NO', 'REQ QTY', 'MAKE', 'INSTOCK QTY', 'ORDER QTY', 'ASSEMBLY NAME', 'CATEGORY', 'APPROVED BY', 'REMARKS'],
       ['5070-901-001', 'L1', '', 'R1', 0, '', '', '', 'Cabinet', 'ELEC', '', ''],
-    ]), 'STD PARTS')
+    ]), 'std ')
     const list = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'parts.xlsx')
     expect(list.issues).toEqual([])
     expect(list.rows[0]).toMatchObject({ description: '', reqQtyPerMachine: 0, inStock: 0 })
@@ -115,7 +155,7 @@ describe('STD BOP import', () => {
     const legacyBook = XLSX.utils.book_new()
     const legacyHeaders: string[] = [...STD_HEADERS]
     legacyHeaders[4] = 'SHORT FORM'
-    XLSX.utils.book_append_sheet(legacyBook, XLSX.utils.aoa_to_sheet([legacyHeaders, ['Cabinet', '', 'ELEC', '', 'OLD', 'Relay', 'R1', 'Maker', 3, 0]]), 'BOP LIST')
+    XLSX.utils.book_append_sheet(legacyBook, XLSX.utils.aoa_to_sheet([legacyHeaders, ['Cabinet', '', 'ELEC', '', 'OLD', 'Relay', 'R1', 'Maker', 3, 0]]), 'STD')
     expect(parseStdWorkbook(XLSX.write(legacyBook, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'legacy.xlsx').rows[0].shortForm).toBe('OLD')
     expect(parsed.rows[0]).toMatchObject({ remarks: '42', shortForm: '#/1' })
     const initial = state()
@@ -128,9 +168,9 @@ describe('STD BOP import', () => {
     expect(saved.stdCatalog![0]).toMatchObject({ remarks: '', shortForm: '' })
     expect(saved.stdLines![0]).toMatchObject({ approvedBy: 'Head', poSentAt: '2026-11-17T00:00:00Z', orderQty: 6 })
     const book = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ASSY NAME', 'MECH/ELEC/PNEU', 'PART NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK']]), 'BOP LIST')
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ASSY NAME', 'MECH/ELEC/PNEU', 'PART NO.', 'DESCRIPTION', 'MODEL NO.', 'MAKE', 'REQ QTY/MC', 'IN STOCK']]), 'STD')
     const missing = parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'old.xlsx')
-    expect(missing.issues.some((issue) => issue.message === 'Expected REMARKS.')).toBe(true)
+    expect(missing.issues.some((issue) => issue.message === 'Expected REMARKS')).toBe(true)
     expect(missing.issues.some((issue) => issue.message === 'Expected LABEL NO.')).toBe(true)
   })
 
@@ -259,20 +299,17 @@ describe('STD BOP import', () => {
     expect(parseStdWorkbook(numeric, 'bop.xlsx').issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 2, column: 'APPROVED BY' })]))
     const book = XLSX.utils.book_new()
     const sheet = XLSX.utils.aoa_to_sheet([[...STD_HEADERS, 'APPROVED BY', 'Approved by'], ['Cabinet', '', 'ELEC', '', '', 'Relay', 'R1', 'Maker', 3, 1, 'Name']])
-    XLSX.utils.book_append_sheet(book, sheet, 'BOP LIST')
+    XLSX.utils.book_append_sheet(book, sheet, 'STD')
     expect(parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'bop.xlsx').issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 1, column: 'APPROVED BY' })]))
     sheet.L1 = undefined as never
     sheet.K2 = { t: 's', v: 'Name', f: 'A2' }
     expect(parseStdWorkbook(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer, 'bop.xlsx').issues).toEqual(expect.arrayContaining([expect.objectContaining({ row: 2, column: 'APPROVED BY' })]))
   })
 
-  it.skipIf(!existsSync(samplePath))('reads the supplied two-tab sample and flags its incomplete rows', () => {
+  it.skipIf(!existsSync(samplePath))('refuses the supplied two-tab sample until a tab is named STD', () => {
     const buffer = readFileSync(samplePath)
     const book = XLSX.read(buffer, { type: 'buffer' })
     expect(book.SheetNames).toContain('BOP LIST')
-    expect(book.SheetNames).toContain('BOUGHT OUT LIST')
-    const parsed = parseStdWorkbook(buffer, '5069-BOLT PRESSING MACHINE BOP LIST - SAMPLE.xlsx')
-    expect(parsed.rows).toHaveLength(0)
-    expect(parsed.issues.some((issue) => issue.message === 'Expected REMARKS.')).toBe(true)
+    expect(() => parseStdWorkbook(buffer, '5069-BOLT PRESSING MACHINE BOP LIST - SAMPLE.xlsx')).toThrow(/No worksheet named STD.*“BOP LIST”/)
   })
 })
