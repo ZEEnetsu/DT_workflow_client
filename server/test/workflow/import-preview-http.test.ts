@@ -190,7 +190,7 @@ describe('HTTP workbook preview and commit', () => {
     } finally { await app.close() }
   })
 
-  it('settles an Assembly issue Quality already inspected when a re-import lowers the quantity', async () => {
+  it('refuses a re-import that would change a part after Quality received it', async () => {
     const database = importPool()
     const { app } = await testApp({ pool: database.pool })
     try {
@@ -204,9 +204,9 @@ describe('HTTP workbook preview and commit', () => {
         const form = await multipart({}, [{ field: 'file', name: 'parts.xlsx', content: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer }])
         const preview = await app.inject({ method: 'POST', url: '/api/machines/5069/imports/preview?kind=MFG', headers: { ...headers, ...form.headers }, payload: form.payload })
         expect(preview.statusCode).toBe(200)
-        expect((await app.inject({ method: 'POST', url: `/api/imports/${preview.json().id}/commit`, headers, payload: { reason } })).statusCode).toBe(200)
+        return app.inject({ method: 'POST', url: `/api/imports/${preview.json().id}/commit`, headers, payload: { reason } })
       }
-      await reimport(3)
+      expect((await reimport(3)).statusCode).toBe(200)
       // Assembly sent one of the three approved pieces back; Quality rejected it, so the issue waits for a replacement.
       const verdict = (ok: number, reject: number) => ({ counts: { ok, rework: 0, reject }, findings: reject ? { reject: { defects: ['Damage' as const], remark: 'Cracked', photos: [] } } : {}, at: '2026-10-05T07:00:00Z', by: 'quality user', byId: 'q' })
       const quality: PartQuality = {
@@ -218,11 +218,12 @@ describe('HTTP workbook preview and commit', () => {
         issues: [{ id: 'issue-1', pieces: 1, remark: 'Thread damaged', raisedAt: '2026-10-06T05:00:00Z', raisedBy: 'assembly user', lotId: 'lot-2' }],
       }
       database.getState().parts[0].quality = quality
-      await reimport(2, 'Only two needed')
+      const refused = await reimport(2, 'Only two needed')
+      expect(refused.statusCode).toBe(409)
+      expect(refused.json().error).toContain('design data is locked')
       const part = database.getState().parts[0]
-      expect(part.quantity).toBe(2)
-      expect(part.quality!.issues[0].resolvedAt).toEqual(expect.any(String))
-      expect(JSON.parse(String(database.eventChanges.at(-1)))).toEqual([{ field: 'quantity', before: 3, after: 2 }])
+      expect(part.quantity).toBe(3)
+      expect(part.quality!.issues[0].resolvedAt).toBeUndefined()
     } finally { await app.close() }
   })
 

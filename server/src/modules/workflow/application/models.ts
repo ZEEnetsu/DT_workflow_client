@@ -44,6 +44,8 @@ export const ordersOf = (state: WorkflowState, modelCode: string) => state.machi
 export const isOpen = (order: Pick<MachineRecord, 'status' | 'pauses'>) => lifecycleOf(order) !== 'Completed'
 export const openOrdersOf = (state: WorkflowState, modelCode: string) => ordersOf(state, modelCode).filter(isOpen)
 export const designPartsOf = (state: WorkflowState, modelCode: string) => (state.designParts ?? []).filter((part) => part.modelCode === modelCode)
+export const omittedFromOrder = (state: WorkflowState, orderCode: string, designId: string) =>
+  (state.omittedDesignParts?.[orderCode] ?? []).includes(designId)
 
 const withoutDrive = ({ driveFileId: _drive, ...file }: AttachmentRecord): AttachmentRecord => file
 const fileKey = (file?: AttachmentRecord) => file ? JSON.stringify([file.id, file.name, file.type, file.attachedAt, file.sha256 ?? null, file.originalBytes ?? null, file.storedBytes ?? null]) : ''
@@ -270,6 +272,6 @@ export function assertDesignInSync(before: WorkflowState, after: WorkflowState) 
   if (!changedDesign.length) return
   const copies = new Set(after.parts.map((part) => `${part.machineCode}:${part.designId}`))
   for (const part of changedDesign) {
-    for (const order of open.values()) if ((order.modelCode ?? modelCodeOf(order.code)) === part.modelCode && !copies.has(`${order.code}:${part.id}`)) fail(part.partNo, order.code)
+    for (const order of open.values()) if ((order.modelCode ?? modelCodeOf(order.code)) === part.modelCode && !omittedFromOrder(after, order.code, part.id) && !copies.has(`${order.code}:${part.id}`)) fail(part.partNo, order.code)
   }
 }

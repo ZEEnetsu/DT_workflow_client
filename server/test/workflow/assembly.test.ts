@@ -451,7 +451,7 @@ describe('Assembly HTTP API', () => {
     expect((await build('5069', '001', { action: 'complete', revision: 2 })).statusCode).toBe(409)
   })
 
-  it('settles an inspected issue when the Designer lowers the quantity, so the build can complete', async () => {
+  it('keeps a received part locked when an inspected Assembly issue remains open', async () => {
     const { database, assembly, post, build, issue, qualityPart, verdict, deliver, design } = await setup()
     await deliver('a')
     const delivered = await qualityPart('a')
@@ -466,15 +466,14 @@ describe('Assembly HTTP API', () => {
     expect((await post(`/api/quality/parts/a/lots/${issueLot.id}/confirm`, { qualityRevision: (await qualityPart('a')).qualityRevision }, 'ppc')).statusCode).toBe(200)
     expect(await assembly('5069:001')).toMatchObject({ status: 'In build', issue: true, parts: [{ okCount: 1, quantity: 2, openIssues: [{ pieces: 1 }] }, {}] })
 
-    // The build needs only the one OK piece now: the issue settles without buying the replacement.
-    expect((await design('a', { quantity: 1 })).statusCode).toBe(200)
-    expect(JSON.parse(String(database.getEvents().at(-1)![6]))).toEqual([{ field: 'quantity', before: '2', after: '1' }])
-    expect(database.getState().parts.find((item) => item.id === 'a')!.quality!.issues[0].resolvedAt).toEqual(expect.any(String))
-    expect(await assembly('5069:001')).toMatchObject({ status: 'In build', issue: false, parts: [{ okCount: 1, quantity: 1, openIssues: [] }, {}] })
-    expect((await build('5069', '001', { action: 'complete', revision: 1 })).statusCode).toBe(200)
+    const changed = await design('a', { quantity: 1 })
+    expect(changed.statusCode).toBe(409)
+    expect(changed.json().error).toContain('vendor RFQ or PO')
+    expect(database.getState().parts.find((item) => item.id === 'a')!.quality!.issues[0].resolvedAt).toBeUndefined()
+    expect(await assembly('5069:001')).toMatchObject({ status: 'In build', issue: true, parts: [{ okCount: 1, quantity: 2, openIssues: [{ pieces: 1 }] }, {}] })
   })
 
-  it('keeps an MFG part in its assembly once that assembly started building', async () => {
+  it('keeps committed MFG part data locked once an assembly started building', async () => {
     const started = { startedAt: '2026-10-06T05:00:00Z', startedBy: 'assembly user' }
     const { database, assembly, design } = await setup({ assemblyBuilds: {
       '5069:002': { machineCode: '5069', assemblyCode: '002', status: 'In build', ...started, revision: 1 },
@@ -482,17 +481,16 @@ describe('Assembly HTTP API', () => {
     } })
     const out = await design('c', { partNo: '5069-005-001', assemblyName: 'Assembly 005' })
     expect(out.statusCode).toBe(409)
-    expect(out.json().error).toBe('5069 · #1: Assembly 002 is in build, so 5069-002-001 cannot move to another assembly.')
+    expect(out.json().error).toContain('design data is locked')
     const into = await design('g', { partNo: '5069-004-002', assemblyName: 'Assembly 004' })
     expect(into.statusCode).toBe(409)
-    expect(into.json().error).toBe('5069 · #1: Assembly 004 is completed, so 5069-003-001 cannot move into it.')
-    // A new MFG number within the assembly and a move between assemblies that never started are fine. STD edits belong to Electrical Head.
-    expect((await design('c', { partNo: '5069-002-005' })).statusCode).toBe(200)
-    expect((await design('g', { partNo: '5069-005-001', assemblyName: 'Assembly 005' })).statusCode).toBe(200)
+    expect(into.json().error).toContain('design data is locked')
+    expect((await design('c', { partNo: '5069-002-005' })).statusCode).toBe(409)
+    expect((await design('g', { partNo: '5069-005-001', assemblyName: 'Assembly 005' })).statusCode).toBe(409)
     expect((await design('s', { partNo: '5069-002-009', assemblyName: 'Assembly 002' })).statusCode).toBe(400)
     // Builds saved before machines had serials belong to the order's first machine.
-    expect(Object.keys(database.getState().assemblyBuilds!).sort()).toEqual(['5069:002:1', '5069:004:1'])
-    expect(await assembly('5069:002')).toMatchObject({ status: 'In build', serials: [{ serial: 1, revision: 1 }], parts: [{ partNo: '5069-002-002' }, { partNo: '5069-002-005' }] })
+    expect(Object.keys(database.getState().assemblyBuilds!).sort()).toEqual(['5069:002', '5069:004'])
+    expect(await assembly('5069:002')).toMatchObject({ status: 'In build', serials: [{ serial: 1, revision: 1 }] })
   })
 
   it('accepts builds and issues only on active machines and MFG parts', async () => {

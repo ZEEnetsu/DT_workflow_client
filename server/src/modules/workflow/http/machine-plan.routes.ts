@@ -9,7 +9,7 @@ import { applyPartAssignments } from '../application/machine-assignments.js'
 import { isQuickType, MAX_OPERATIONS, OPERATION_TYPES } from '../application/operation-plan.js'
 import { recordMachineChange, shopMachineList } from '../application/shop-machines.js'
 import { machinePlan, MAX_SETUP_MINUTES, type MachinePlanView } from '../application/machine-plan.js'
-import { applyWorkAction, WORK_ACTIONS } from '../application/machine-work.js'
+import { applyWorkAction } from '../application/machine-work.js'
 import { readState, saveParts, withLockedState, type MachineJobRecord, type MachinePriority, type WorkflowState } from '../application/state.js'
 
 const revision = z.number().int().nonnegative()
@@ -22,12 +22,9 @@ const calendarBody = z.object({ start: clock, end: clock, days: z.array(z.number
 // `revision` is accepted from pages opened before queue tokens and ignored: a move is checked against its machine's queue.
 const moveBody = z.object({ revision: revision.optional(), token: z.string().max(20_000), key: z.string().min(3).max(200), before: z.string().min(3).max(200).nullable() }).strict()
 const jobStatus = z.enum(['Queued', 'Running', 'Paused', 'Stopped', 'Finished'])
-// The job's own status guards an action, so unrelated writes elsewhere never refuse it; `revision` is ignored.
-const actionBody = z.object({ revision: revision.optional(), expectedStatus: jobStatus.optional(),
-  key: z.string().min(3).max(200), action: z.enum(WORK_ACTIONS), completedPieces: z.number().int().nonnegative().optional() }).strict()
-/** PPC stepping in for a machinist in an emergency: start or stop one job, with a reason. */
+/** PPC can start a job with an optional note or stop it in an emergency with a required reason. */
 const overrideBody = z.object({ key: z.string().min(3).max(200), action: z.enum(['Start', 'Stop']), expectedStatus: jobStatus,
-  completedPieces: z.number().int().nonnegative().optional(), reason: z.string().max(1000) }).strict()
+  completedPieces: z.number().int().nonnegative().optional(), reason: z.string().max(1000).default('') }).strict()
 /** One operation's physical machine, checked against the part revision the planner saw. Its machinist is the machine's. */
 const assignBody = z.object({ key: z.string().min(3).max(200), partRevision: revision, machineId: z.string().min(1).max(100).nullable() }).strict()
 /** PPC's Machine settings: who runs the machine, its setup time and whether it is available. Code and type are the Director's. */
@@ -44,11 +41,6 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value)
   if (!result.success) throw new DomainError('invalid', result.error.issues[0]?.message ?? 'Invalid request.')
   return result.data
-}
-function ownWork(state: WorkflowState, loginId: string) {
-  const person = (state.machinists ?? []).find((item) => !item.removedAt && item.accountLoginId?.toLowerCase() === loginId.toLowerCase())
-  if (!person) throw new DomainError('forbidden', 'Your account is not linked to an active machinist. Ask PPC to link your login ID in the machinist directory.')
-  return person
 }
 const active = (status?: MachineJobRecord['status']) => status === 'Running' || status === 'Paused'
 /** Waiting work PPC can reorder: not running, paused, finished or blocked. */
@@ -87,6 +79,11 @@ function resetPreview(state: WorkflowState, version: number, machineId: string, 
 
 /** Cross-order physical-machine plan and the machinist's own work clock. */
 export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
+  const currentPlan = async (write: Promise<MachinePlanView>) => {
+    await write
+    const { state, version } = await readState(pool)
+    return machinePlan(state, version)
+  }
   app.post('/operation-sheet/save', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const auth = requireAuth(request), body = parse(operationSheetBody, request.body)
     if (new Set(body.parts.map((item) => item.partId)).size !== body.parts.length) throw new DomainError('invalid', 'Each part can appear only once.')
@@ -156,7 +153,7 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
   app.put('/machine-plan/machines/:id/settings', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const auth = requireAuth(request), fields = parse(settingsBody, request.body)
     const { id } = request.params as { id: string }
-    return withLockedState(pool, async (state, version, client) => {
+    return currentPlan(withLockedState(pool, async (state, version, client) => {
       const machines = [...state.shopMachines ?? []], index = machines.findIndex((item) => item.id === id)
       if (index < 0) throw new DomainError('not_found', 'Physical machine not found.')
       const old = machines[index]
@@ -184,15 +181,15 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
       const audit = await recordMachineChange(client, state, auth, 'PPC', machines[index], 'Machine settings', changes)
       const next = { ...state, shopMachines: machines, audit }
       return { state: next, result: machinePlan(next, version + 1) }
-    })
+    }))
   })
 
   app.put('/machine-plan/calendar', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const fields = parse(calendarBody, request.body)
-    return withLockedState(pool, async (state, version) => {
+    return currentPlan(withLockedState(pool, async (state, version) => {
       const next = { ...state, shopCalendar: { start: fields.start, end: fields.end, days: [...fields.days].sort() } }
       return { state: next, result: machinePlan(next, version + 1) }
-    })
+    }))
   })
 
   app.post('/machine-plan/preview', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
@@ -202,10 +199,10 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
   })
   app.post('/machine-plan/move', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const body = parse(moveBody, request.body), auth = requireAuth(request)
-    return withLockedState(pool, async (state, version) => {
+    return currentPlan(withLockedState(pool, async (state, version) => {
       const { next, priorities } = movePreview(state, version + 1, body.key, body.before, body.token, auth.displayName)
       return { state: { ...state, machinePriorities: priorities }, result: next }
-    })
+    }))
   })
 
   app.post('/machine-plan/reset/preview', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
@@ -215,28 +212,28 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
   })
   app.post('/machine-plan/reset', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const body = parse(resetBody, request.body)
-    return withLockedState(pool, async (state, version) => {
+    return currentPlan(withLockedState(pool, async (state, version) => {
       const { next, priorities } = resetPreview(state, version + 1, body.machineId, body.token)
       return { state: { ...state, machinePriorities: priorities }, result: next }
-    })
+    }))
   })
 
-  // An emergency: PPC starts or stops one job for its machinist, under the same rules as the shop floor, with a reason in the part's history.
+  // PPC starts or stops one job for its machinist, following the machine plan's work rules.
   app.post('/machine-plan/override', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const auth = requireAuth(request), body = parse(overrideBody, request.body)
-    const problem = reasonIssue(body.reason)
+    const problem = body.action === 'Stop' || body.reason.trim() ? reasonIssue(body.reason) : undefined
     if (problem) throw new DomainError('invalid', problem)
-    return withLockedState(pool, async (state, version, client) => {
+    return currentPlan(withLockedState(pool, async (state, version, client) => {
       const applied = await applyWorkAction(state, version, client, { key: body.key, action: body.action, expectedStatus: body.expectedStatus,
         completedPieces: body.completedPieces, reason: cleanLine(body.reason), actor: { userId: auth.userId, name: auth.displayName, role: 'PPC' } })
       return { state: applied.state, result: machinePlan(applied.state, version + 1) }
-    })
+    }))
   })
 
   // One operation's machine from the plan, with the operation sheet's checks; the part revision guards it.
   app.post('/machine-plan/assign', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const auth = requireAuth(request), body = parse(assignBody, request.body)
-    return withLockedState(pool, async (state, version, client) => {
+    return currentPlan(withLockedState(pool, async (state, version, client) => {
       const plan = machinePlan(state, version)
       const job = plan.jobs.find((item) => item.key === body.key)
       if (!job) throw new DomainError('not_found', 'This operation is no longer in the plan.')
@@ -255,24 +252,7 @@ export const machinePlanRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (a
       const parts = state.parts.map((item, position) => position === index ? { ...item, revision: (item.revision ?? 0) + 1 } : item)
       const next = { ...state, parts, machineJobs, audit: [event, ...state.audit] }
       return { state: next, result: machinePlan(next, version + 1) }
-    })
+    }))
   })
 
-  app.get('/my-work', { preHandler: requirePermission('machine.work:read') }, async (request) => {
-    const auth = requireAuth(request), { state, version } = await readState(pool)
-    const person = ownWork(state, auth.loginId), view = machinePlan(state, version)
-    const jobs = view.jobs.filter((item) => item.machinistId === person.id)
-    const machineIds = new Set(jobs.map((item) => item.machineId))
-    return { revision: version, asOf: view.asOf, person: { id: person.id, code: person.code, name: person.name },
-      machines: view.machines.filter((machine) => machineIds.has(machine.id)).map((machine) => ({ id: machine.id, code: machine.code, type: machine.type, status: machine.status })), jobs }
-  })
-
-  app.post('/my-work/action', { preHandler: requirePermission('machine.work:write') }, async (request) => {
-    const auth = requireAuth(request), body = parse(actionBody, request.body)
-    return withLockedState(pool, async (state, version, client) => {
-      const person = ownWork(state, auth.loginId)
-      return applyWorkAction(state, version, client, { key: body.key, action: body.action, expectedStatus: body.expectedStatus, completedPieces: body.completedPieces,
-        machinistId: person.id, actor: { userId: auth.userId, name: auth.displayName, role: 'Mechanist' } })
-    })
-  })
 }

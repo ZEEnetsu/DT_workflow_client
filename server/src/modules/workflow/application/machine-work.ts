@@ -30,7 +30,7 @@ const allowedFrom: Record<WorkAction, MachineJobRecord['status'][]> = { Start: [
  * One shop-floor action on one operation, with every rule the machine plan depends on: the job's own status,
  * operation precedence and piece flow, the plan's order and PPC's sequence, one active job per machine and
  * machinist, and pieces that only go up. Finishing the last operation hands the batch to Quality.
- * The machinist's own work page and PPC's emergency override both come through here.
+ * Automatic starts and PPC's manual start or emergency stop come through here.
  */
 export async function applyWorkAction(state: WorkflowState, version: number, client: pg.PoolClient, input: WorkActionInput, now = new Date()) {
   const { key, action } = input
@@ -97,7 +97,9 @@ export async function applyWorkAction(state: WorkflowState, version: number, cli
   // The full shop-floor history lives with the part's history; the state row keeps only recent events.
   const machine = shopMachines.find((item) => item.id === job.machineId)
   const done = `${machine?.code ?? ''} · ${pieces}/${job.pieces} pcs`
-  const after = reason ? `Emergency ${action.toLowerCase()} by PPC for ${job.machinistName ?? 'the machinist'} · ${done}` : `${action === 'Record' ? 'Pieces recorded' : action === 'Pause' ? 'Hold' : action} · ${done}${input.holdReason ? ` · ${input.holdReason}` : ''}`
+  const after = actor.role === 'PPC' && action === 'Start' ? `Started by PPC for ${job.machinistName ?? 'the machinist'} · ${done}`
+    : actor.role === 'PPC' && action === 'Stop' ? `Emergency stop by PPC for ${job.machinistName ?? 'the machinist'} · ${done}`
+    : `${action === 'Record' ? 'Pieces recorded' : action === 'Pause' ? 'Hold' : action} · ${done}${input.holdReason ? ` · ${input.holdReason}` : ''}`
   const changes = [{ field: `OP ${job.index + 1} machine work`, before: status, after }]
   await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, job.partId, actor.userId, actor.name, actor.role, reason, JSON.stringify(changes), event.at])
   const next = { ...state, parts, shopMachines, machineJobs: { ...state.machineJobs, [key]: record }, machineWorkEvents: [event, ...(state.machineWorkEvents ?? [])].slice(0, RECENT_WORK_EVENTS) }

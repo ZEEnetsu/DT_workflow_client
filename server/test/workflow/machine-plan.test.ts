@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { emptyState, type PartRecord } from '../../src/modules/workflow/application/state.js'
-import { signIn, testApp } from '../support/harness.js'
+import { emptyState, withLockedState, type PartRecord } from '../../src/modules/workflow/application/state.js'
+import { DEV_PASSWORD, signIn, testApp } from '../support/harness.js'
 import { workflowPool } from '../support/workflow-pool.js'
 import { pieceLedger } from '../../src/modules/workflow/application/quality.js'
 import { qualityBoardPart } from '../../src/modules/workflow/application/quality-views.js'
@@ -51,7 +51,7 @@ describe('physical machine planning and work', () => {
     const database = workflowPool({ ...base, parts: [{ ...part, quality: { revision: 1, lots: [lot], reworks: [], issues: [] } }],
       machineJobs: { [`${a}/op-1`]: { machineId: v, machinistId: vm, status: 'Finished' as const, completedPieces: 2, actualSeconds: 7200 },
         [`${a}/op-2`]: { machineId: c, machinistId: cm, status: 'Finished' as const, completedPieces: 2, actualSeconds: 1800 } } })
-    const { app } = await testApp({ pool: database.pool })
+    const { app, accounts } = await testApp({ pool: database.pool })
     try {
       const ppc = await signIn(app, 'ppc')
       const { revision } = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json()
@@ -75,12 +75,11 @@ describe('physical machine planning and work', () => {
       expect(updated.quality?.revision).toBe(2)
       expect(pieceLedger(updated).ok).toBe(0)
       expect(qualityBoardPart(database.getState(), updated).supersededLots?.[0].verdict?.counts.ok).toBe(2)
-      const worker = await signIn(app, 'mechanist')
-      const start = await app.inject({ method: 'POST', url: '/api/my-work/action', headers: worker,
-        payload: { revision: saved.json().plan.revision, key: `${a}/op-3`, action: 'Start' } })
-      expect(start.statusCode).toBe(200)
-      const finish = await app.inject({ method: 'POST', url: '/api/my-work/action', headers: worker,
-        payload: { revision: start.json().revision, key: `${a}/op-3`, action: 'Finish' } })
+      expect(database.getState().machineJobs?.[`${a}/op-3`]?.status).toBe('Running')
+      await accounts!.identity.createUser({ loginId: 'job-floor', displayName: 'Job floor', roles: ['shopfloor'] }, {}, { cli: true })
+      const floor = await signIn(app, 'job-floor', DEV_PASSWORD)
+      const finish = await app.inject({ method: 'POST', url: '/api/shop-floor/done', headers: floor,
+        payload: { key: `${a}/op-3`, machinistId: vm, expectedStatus: 'Running' } })
       expect(finish.statusCode).toBe(200)
       expect(database.getState().parts[0].quality?.lots).toHaveLength(2)
       expect(database.getState().parts[0].quality?.lots[1]).toMatchObject({ source: 'In-house machining', qty: 2 })
@@ -205,7 +204,7 @@ describe('physical machine planning and work', () => {
     } finally { await app.close() }
   })
 
-  it('treats a direct machine reassignment as a new queue arrival', async () => {
+  it('prevents moving an operation after its assigned machine starts it automatically', async () => {
     const oldArrival = '2026-12-07T08:00:00.000Z'
     const secondVmc = '77777777-7777-4777-8777-777777777777'
     const base = fixture()
@@ -221,9 +220,10 @@ describe('physical machine planning and work', () => {
       expect(same.statusCode).toBe(200)
       expect(database.getState().machineJobs?.[`${a}/op-1`]?.queuedAt).toBe(oldArrival)
       expect(database.getState().parts[0].revision ?? 0).toBe(0)
+      expect(database.getState().machineJobs?.[`${a}/op-1`]?.status).toBe('Running')
       const moved = await save(0, secondVmc)
-      expect(moved.statusCode).toBe(200)
-      expect(Date.parse(database.getState().machineJobs?.[`${a}/op-1`]?.queuedAt ?? '')).toBeGreaterThan(Date.parse(oldArrival))
+      expect(moved.statusCode).toBe(409)
+      expect(database.getState().machineJobs?.[`${a}/op-1`]?.machineId).toBe(v)
     } finally { await app.close() }
   })
 
@@ -251,23 +251,49 @@ describe('physical machine planning and work', () => {
     } finally { await app.close() }
   })
 
-  it('requires the first automatically scheduled job to start before a later job', async () => {
+  it('starts the first ready queued job automatically and leaves the next waiting', async () => {
     const second: PartRecord = { ...part, id: b, partNo: '5069-001-002', partName: 'Shaft', ppc: { ...part.ppc,
       operations: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '3:00' }] } }
     const base = fixture()
-    const database = workflowPool({ ...base, parts: [part, second], machineJobs: {
+    const database = workflowPool({ ...base, shopCalendar: { start: '00:00', end: '23:59', days: [0, 1, 2, 3, 4, 5, 6] }, parts: [part, second], machineJobs: {
       [`${a}/op-1`]: { machineId: v, machinistId: vm, status: 'Queued', completedPieces: 0, actualSeconds: 0 },
       [`${b}/op-1`]: { machineId: v, machinistId: vm, status: 'Queued', completedPieces: 0, actualSeconds: 0 },
     } })
+    await withLockedState(database.pool, async (state) => ({ state, result: true }))
+    expect(database.getState().machineJobs?.[`${a}/op-1`]?.status).toBe('Running')
+    expect(database.getState().machineJobs?.[`${b}/op-1`]?.status).toBe('Queued')
+  })
+
+  it('starts blocked work when material becomes ready and resumes a shift-end hold', async () => {
+    const base = fixture()
+    const waiting = { ...part, ppc: { ...part.ppc, material: { ...part.ppc.material!, status: 'Ordered' as const } } }
+    const database = workflowPool({ ...base, shopCalendar: { start: '00:00', end: '23:59', days: [0, 1, 2, 3, 4, 5, 6] }, parts: [waiting],
+      machineJobs: { [`${a}/op-1`]: { machineId: v, status: 'Queued', completedPieces: 0, actualSeconds: 0 } } })
+    await withLockedState(database.pool, async (state) => ({ state, result: true }))
+    expect(database.getState().machineJobs?.[`${a}/op-1`]?.status).toBe('Queued')
+    await withLockedState(database.pool, async (state) => ({ state: { ...state, parts: state.parts.map((item) => item.id === a
+      ? { ...item, ppc: { ...item.ppc, material: { ...item.ppc.material!, status: 'Received' as const } } } : item) }, result: true }))
+    expect(database.getState().machineJobs?.[`${a}/op-1`]?.status).toBe('Running')
+    await withLockedState(database.pool, async (state) => ({ state: { ...state, machineJobs: { ...state.machineJobs,
+      [`${a}/op-1`]: { ...state.machineJobs![`${a}/op-1`], status: 'Paused' as const, startedAt: undefined, holdReason: 'Shift end' } } }, result: true }))
+    expect(database.getState().machineJobs?.[`${a}/op-1`]?.status).toBe('Running')
+    expect(database.getState().machineJobs?.[`${a}/op-1`]?.holdReason).toBeUndefined()
+  })
+
+  it('accepts PPC Start without a reason while Emergency stop still requires one', async () => {
+    const base = fixture()
+    const database = workflowPool({ ...base, shopCalendar: { start: '00:00', end: '23:59', days: [0, 1, 2, 3, 4, 5, 6] }, machineJobs: {
+      [`${a}/op-1`]: { machineId: v, status: 'Stopped', completedPieces: 0, actualSeconds: 0 },
+    } })
     const { app } = await testApp({ pool: database.pool })
     try {
-      const worker = await signIn(app, 'mechanist')
-      const own = (await app.inject({ method: 'GET', url: '/api/my-work', headers: worker })).json()
-      const later = own.jobs.find((job: { key: string }) => job.key === `${b}/op-1`)
-      expect(later.startMinutes).toBeGreaterThan(0)
-      const attempted = await app.inject({ method: 'POST', url: '/api/my-work/action', headers: worker,
-        payload: { revision: own.revision, key: later.key, action: 'Start' } })
-      expect(attempted.statusCode).toBe(409)
+      const ppc = await signIn(app, 'ppc')
+      const send = (action: 'Start' | 'Stop', expectedStatus: 'Stopped' | 'Running', reason?: string) => app.inject({ method: 'POST', url: '/api/machine-plan/override', headers: ppc,
+        payload: { key: `${a}/op-1`, action, expectedStatus, ...(reason === undefined ? {} : { reason }) } })
+      const started = await send('Start', 'Stopped')
+      expect(started.statusCode, started.body).toBe(200)
+      expect(database.getState().machineJobs?.[`${a}/op-1`]?.status).toBe('Running')
+      expect((await send('Stop', 'Running')).statusCode).toBe(400)
     } finally { await app.close() }
   })
 
@@ -284,7 +310,7 @@ describe('physical machine planning and work', () => {
     } })
     const { app } = await testApp({ pool: database.pool })
     try {
-      const ppc = await signIn(app, 'ppc'), worker = await signIn(app, 'mechanist')
+      const ppc = await signIn(app, 'ppc')
       const original = (await app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })).json()
       const token = original.machines.find((item: { code: string }) => item.code === 'CNC-1').queueToken
       const move = { token, key: `${a}/op-2`, before: `${b}/op-1` }
@@ -298,87 +324,7 @@ describe('physical machine planning and work', () => {
       expect(database.getState().machinePriorities).toBeUndefined()
       const saved = await app.inject({ method: 'POST', url: '/api/machine-plan/move', headers: ppc, payload: move })
       expect(saved.statusCode).toBe(200)
-      const attempted = await app.inject({ method: 'POST', url: '/api/my-work/action', headers: worker,
-        payload: { revision: saved.json().revision, key: `${b}/op-1`, action: 'Start' } })
-      expect(attempted.statusCode).toBe(409)
-    } finally { await app.close() }
-  })
-
-  it('keeps PPC assignments private, enforces operation precedence and hands the final batch to Quality', async () => {
-    // One machinist runs both machines: every operation on them is theirs.
-    const base = fixture()
-    const database = workflowPool({ ...base, shopMachines: base.shopMachines.map((machine) => ({ ...machine, machinistId: vm })) })
-    const { app } = await testApp({ pool: database.pool })
-    try {
-      const ppc = await signIn(app, 'ppc'), mechanist = await signIn(app, 'mechanist')
-      expect((await app.inject({ method: 'GET', url: '/api/machine-plan', headers: mechanist })).statusCode).toBe(403)
-      const plan = () => app.inject({ method: 'GET', url: '/api/machine-plan', headers: ppc })
-      const first = (await plan()).json()
-      expect(first.jobs.map((job: { type: string }) => job.type)).toEqual(['VMC', 'CNC'])
-      const assigned = await app.inject({ method: 'POST', url: '/api/operation-sheet/save', headers: ppc,
-        payload: { parts: [{ partId: a, partRevision: 0, steps: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00', machineId: v }, { id: 'op-2', type: 'CNC', hoursPerPiece: '0:30', machineId: c }] }] } })
-      expect(assigned.statusCode).toBe(200)
-      const own = (await app.inject({ method: 'GET', url: '/api/my-work', headers: mechanist })).json()
-      expect(own.jobs.map((job: { key: string }) => job.key)).toEqual([`${a}/op-1`, `${a}/op-2`])
-      const action = async (revision: number, key: string, name: string, completedPieces?: number) => app.inject({ method: 'POST', url: '/api/my-work/action', headers: mechanist,
-        payload: { revision, key, action: name, ...(completedPieces === undefined ? {} : { completedPieces }) } })
-      expect((await action(own.revision, `${a}/op-2`, 'Start')).statusCode).toBe(409)
-      const started = await action(own.revision, `${a}/op-1`, 'Start')
-      expect(started.statusCode).toBe(200)
-      const paused = await action(started.json().revision, `${a}/op-1`, 'Pause')
-      expect(paused.statusCode).toBe(200)
-      const stopped = await action(paused.json().revision, `${a}/op-1`, 'Stop', 1)
-      expect(stopped.statusCode).toBe(200)
-      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ status: 'Stopped', completedPieces: 1 })
-      const restarted = await action(stopped.json().revision, `${a}/op-1`, 'Start')
-      const finished = await action(restarted.json().revision, `${a}/op-1`, 'Finish')
-      expect(finished.statusCode).toBe(200)
-      expect(database.getState().parts[0].quality?.lots ?? []).toHaveLength(0)
-      expect((await plan()).json().jobs.find((job: { stepId: string }) => job.stepId === 'op-2').startMinutes).toBe(0)
-      const secondStarted = await action(finished.json().revision, `${a}/op-2`, 'Start')
-      expect(secondStarted.statusCode).toBe(200)
-      const secondFinished = await action(secondStarted.json().revision, `${a}/op-2`, 'Finish')
-      expect(secondFinished.statusCode).toBe(200)
-      expect(database.getState().parts[0].quality?.lots[0]).toMatchObject({ source: 'In-house machining', qty: 2 })
-      expect(database.getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'quality', title: expect.stringContaining('Machining complete') })]))
-    } finally { await app.close() }
-  })
-
-  it('lets pieces flow to the next operation, records progress and keeps shop-floor actions free of unrelated writes', async () => {
-    const base = fixture()
-    const database = workflowPool({ ...base, parts: [{ ...part, quantity: 3 }], machineJobs: {
-      [`${a}/op-1`]: { machineId: v, machinistId: vm, status: 'Queued' as const, completedPieces: 0, actualSeconds: 0 },
-      [`${a}/op-2`]: { machineId: c, machinistId: cm, status: 'Queued' as const, completedPieces: 0, actualSeconds: 0 },
-    } })
-    const { app } = await testApp({ pool: database.pool })
-    // The harness has one Mechanist login: hand it from the VMC worker to the CNC worker and back.
-    const linkTo = (id: string) => { const next = database.getState(); next.machinists = next.machinists!.map((person) => ({ ...person, accountLoginId: person.id === id ? 'mechanist' : 'nobody' })); database.setState(next) }
-    try {
-      const worker = await signIn(app, 'mechanist')
-      const act = (key: string, action: string, extra: Record<string, unknown> = {}) =>
-        app.inject({ method: 'POST', url: '/api/my-work/action', headers: worker, payload: { key, action, ...extra } })
-      expect((await act(`${a}/op-1`, 'Start', { revision: 0 })).statusCode).toBe(200)
-      // An unrelated write elsewhere does not refuse a stale page's action.
-      database.setState({ ...database.getState(), audit: [{ id: 'other-write' }] })
-      const recorded = await act(`${a}/op-1`, 'Record', { completedPieces: 1, revision: 0, expectedStatus: 'Running' })
-      expect(recorded.statusCode).toBe(200)
-      expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ status: 'Running', completedPieces: 1 })
-      // The job's own status still guards a stale action.
-      expect((await act(`${a}/op-1`, 'Pause', { expectedStatus: 'Paused' })).statusCode).toBe(409)
-      linkTo(cm)
-      // OP2 starts on the finished piece while OP1 keeps running: no waiting for the whole batch.
-      expect((await act(`${a}/op-2`, 'Start')).statusCode).toBe(200)
-      expect((await act(`${a}/op-2`, 'Record', { completedPieces: 2 })).json().error).toContain('Only 1 pieces')
-      expect((await act(`${a}/op-2`, 'Finish')).json().error).toContain('OP 1 must finish')
-      linkTo(vm)
-      expect((await act(`${a}/op-1`, 'Finish')).statusCode).toBe(200)
-      linkTo(cm)
-      expect((await act(`${a}/op-2`, 'Finish')).statusCode).toBe(200)
-      expect(database.getState().parts[0].quality?.lots[0]).toMatchObject({ source: 'In-house machining', qty: 3 })
-      // Shop-floor history goes to the part's history, and each machine keeps its worked total.
-      expect(database.getEvents().filter((event) => (event as unknown[])[4] === 'Mechanist')).toHaveLength(5)
-      expect(database.getState().shopMachines?.every((machine) => typeof machine.workedSeconds === 'number')).toBe(true)
-      expect(database.getState().machineWorkEvents).toHaveLength(5)
+      expect(database.getState().machineJobs?.[`${b}/op-1`]?.status).toBe('Queued')
     } finally { await app.close() }
   })
 
@@ -400,8 +346,8 @@ describe('physical machine planning and work', () => {
       const state = database.getState()
       state.machineJobs![`${a}/op-1`] = { machineId: v, machinistId: vm, status: 'Queued', completedPieces: 0, actualSeconds: 0 }
       database.setState(state)
-      const started = await app.inject({ method: 'POST', url: '/api/my-work/action', headers: await signIn(app, 'mechanist'), payload: { key: `${a}/op-1`, action: 'Start' } })
-      expect(started.statusCode).toBe(200)
+      await withLockedState(database.pool, async (current) => ({ state: current, result: true }))
+      expect(database.getState().machineJobs?.[`${a}/op-1`]?.status).toBe('Running')
     } finally { await app.close() }
   })
 

@@ -104,12 +104,11 @@ describe('role routes and visible controls', () => {
     expect(ppc).not.toContain('Sample workbooks')
   })
 
-  it('opens the machinist work page only with machine-work permission', () => {
-    const mechanist: Profile = { ...profile, user: { ...profile.user, roles: ['mechanist'] }, permissions: ['machine.work:read', 'machine.work:write'], workspaces: [{ key: 'mechanist', label: 'Mechanist', path: '/mechanist' }] }
-    const page = renderRoute('/mechanist', mechanist)
-    expect(page).toContain('My machine work')
-    expect(page).not.toContain('Design control')
-    expect(renderRoute('/mechanist', { ...mechanist, permissions: [] })).toContain('Access denied')
+  it('opens the shared Job Floor for machinists without a separate work page', () => {
+    const mechanist: Profile = { ...profile, user: { ...profile.user, roles: ['mechanist'] }, permissions: ['shopfloor:read', 'shopfloor:write'], workspaces: [{ key: 'mechanist', label: 'Job floor', path: '/floor' }] }
+    const page = renderRoute('/floor', mechanist)
+    expect(page).toContain('Loading the shop floor')
+    expect(page).not.toContain('My machine work')
   })
   it('opens the Developer panel for a Developer and keeps everyone else out of it', () => {
     const developer: Profile = { user: { ...profile.user, roles: ['developer'] }, permissions: ['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'], workspaces: [{ key: 'developer', label: 'Developer', path: '/developer' }], comingSoon: [] }

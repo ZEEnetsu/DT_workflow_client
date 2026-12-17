@@ -36,7 +36,7 @@ describe('role permissions (RBAC matrix)', () => {
   })
 
   it('grants Mechanist own work controls and Electrical Head and Purchase their STD workspaces', () => {
-    expect(ROLE_PERMISSIONS.mechanist).toEqual(['machine.work:read', 'machine.work:write'])
+    expect(ROLE_PERMISSIONS.mechanist).toEqual(['shopfloor:read', 'shopfloor:write', 'drawings:read'])
     expect(ROLE_PERMISSIONS.electrical).toEqual(['std:read', 'std:import', 'std:approve', 'std:assign'])
     expect(ROLE_PERMISSIONS.purchase).toContain('std:purchase')
     expect(ROLE_PERMISSIONS.purchase).toEqual(expect.arrayContaining(['vendors:read', 'vendors:create', 'vendors:write']))

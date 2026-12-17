@@ -18,18 +18,18 @@ describe('shop-floor model', () => {
     ])
   })
 
-  it('gives each quick machine type a block, whoever is free does the work', () => {
+  it('gives each physical quick machine a block, whoever is free does the work', () => {
     expect(quickBlocks(floorView()).map((block) => [block.title, block.quick, block.jobs.map((job) => job.key)])).toEqual([
-      ['Surface Grinder', true, []], ['Drilling M/C', true, ['k/op-1']], ['Welding', true, []], ['Tapping', true, ['m/op-2']],
+      ['DRILLING-1', true, ['k/op-1']], ['TAP-1', true, ['m/op-2']],
     ])
   })
 
   it('turns the thumbs-up off only for blockers that stop the work, as the server does', () => {
-    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1))).toBeUndefined()
-    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1, { blocker: 'Enter time per part' }))).toBeUndefined()
-    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1, { blocker: 'Priority order conflicts with another operation' }))).toBeUndefined()
-    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1, { blocker: 'Order is on hold' }))).toBe('Order is on hold')
-    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1, { blocker: 'Machine is out of service' }))).toBe('Machine is out of service')
+    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1))).toBe('Waiting to start')
+    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1, { status: 'Running', blocker: 'Enter time per part' }))).toBeUndefined()
+    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1, { status: 'Running', blocker: 'Priority order conflicts with another operation' }))).toBeUndefined()
+    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1, { status: 'Running', blocker: 'Order is on hold' }))).toBe('Order is on hold')
+    expect(doneBlocker(plannedJob('x/op-1', '1', 0, 1, { status: 'Running', blocker: 'Machine is out of service' }))).toBe('Machine is out of service')
   })
 
   it('says where a part goes next, and who runs the machines on the face pickers', () => {

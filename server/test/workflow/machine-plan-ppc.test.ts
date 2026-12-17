@@ -48,22 +48,20 @@ describe('PPC machine planning sheet', () => {
       const override = (headers: Record<string, string>, payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/machine-plan/override', headers, payload })
       const start = { key: `${a}/op-1`, action: 'Start', expectedStatus: 'Queued', reason: 'Shop screen is down' }
       expect((await override(worker, start)).statusCode).toBe(403)
-      const unexplained = await override(ppc, { ...start, reason: ' ' })
-      expect(unexplained.statusCode).toBe(400)
-      expect(unexplained.json().error).toContain('Reason')
       // Piece flow: OP 2 has nothing to work on yet.
       expect((await override(ppc, { ...start, key: `${a}/op-2` })).json().error).toContain('Wait for OP 1')
       // The plan's order still holds: the shorter job is first on VMC-1, so the shaft cannot jump it.
       expect((await override(ppc, { ...start, key: `${b}/op-1` })).statusCode).toBe(409)
       expect((await override(ppc, { ...start, expectedStatus: 'Running' })).statusCode).toBe(409)
-      const started = await override(ppc, start)
+      const started = await override(ppc, { key: `${a}/op-1`, action: 'Start', expectedStatus: 'Queued' })
       expect(started.statusCode).toBe(200)
       expect(started.json().jobs.find((job: Job) => job.key === `${a}/op-1`).status).toBe('Running')
+      expect((await override(ppc, { key: `${a}/op-1`, action: 'Stop', expectedStatus: 'Running' })).statusCode).toBe(400)
       const stopped = await override(ppc, { key: `${a}/op-1`, action: 'Stop', expectedStatus: 'Running', completedPieces: 1, reason: 'Spindle alarm on VMC-1' })
       expect(stopped.statusCode).toBe(200)
       expect(database.getState().machineJobs?.[`${a}/op-1`]).toMatchObject({ status: 'Stopped', completedPieces: 1, updatedBy: expect.any(String) })
-      expect(database.getState().machineWorkEvents?.[0]).toMatchObject({ action: 'Stop', reason: 'Spindle alarm on VMC-1' })
-      const [, partId, , , role, reason, changes] = database.getEvents().at(-1) as string[]
+      expect(database.getState().machineWorkEvents?.find((event) => event.key === `${a}/op-1` && event.action === 'Stop')).toMatchObject({ action: 'Stop', reason: 'Spindle alarm on VMC-1' })
+      const [, partId, , , role, reason, changes] = database.getEvents().findLast((event) => (event as string[])[1] === a && (event as string[])[4] === 'PPC') as string[]
       expect({ partId, role, reason }).toEqual({ partId: a, role: 'PPC', reason: 'Spindle alarm on VMC-1' })
       expect(changes).toContain('Emergency stop by PPC for VMC worker')
       // Blocked work does not start, even in an emergency.

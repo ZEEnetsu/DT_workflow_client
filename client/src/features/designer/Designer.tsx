@@ -1,6 +1,6 @@
 import { tw } from '../../shared/styles/classes'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { FileCheck2, FilePlus2, History, Info, Layers3, Pencil, Plus, UploadCloud, X } from 'lucide-react'
+import { FileCheck2, FilePlus2, History, Info, Layers3, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { designerFilterFields, selectDesignerParts, type ListView } from './designer-list'
 import { groupPartsByAssembly } from '../../domain/grouping'
@@ -22,6 +22,7 @@ import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { useListFilters } from '../../shared/components/Filters'
 import { ImportReview, type ImportPhase } from './ImportReview'
 import { AddPartDialog } from './AddPartDialog'
+import { DeletePartDialog } from './DeletePartDialog'
 import { designSheetIssues } from './design-sheet-rules'
 
 type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
@@ -33,6 +34,7 @@ export function DesignerPage() {
   const [panel, setPanel] = useState<Panel>(null)
   const [jump, setJump] = useState<{ id: string; field: string } | null>(null)
   const [adding, setAdding] = useState(false)
+  const [deleting, setDeleting] = useState<Part | null>(null)
   // The sample menu opens to the right of its button when there is no room to its left (narrow windows).
   const [samplesLeft, setSamplesLeft] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
@@ -68,7 +70,8 @@ export function DesignerPage() {
   const selected = state.parts.find((part) => part.id === selectedId && part.machineCode === machineCode)
   const mfg = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG')
   const groups = groupPartsByAssembly(paging.rows)
-  const columns = (kind === 'STD' ? stdColumns : designerColumns).filter((column) => !column.visibleColumnKey)
+  const columns = (kind === 'STD' ? stdColumns : designerColumns).filter((column) => !column.visibleColumnKey).map((column) =>
+    column.fileType ? column : { ...column, lockReason: (_candidate: Part, saved: Part) => saved.dataLockReason ?? null })
   const sheet = useSheet({ sheet: 'Designer', user: demoUsers.designer, rows: groups.flatMap((group) => group.parts), columns, allColumns: designerColumns, validate: designSheetIssues })
   useEffect(() => {
     if (!jump) return
@@ -168,7 +171,10 @@ export function DesignerPage() {
     </section>
     <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
     {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}
-    {selected && <PartPanel key={selected.id} part={selected} onClose={() => setPanel(null)} />}
+    {selected && <PartPanel key={selected.id} part={selected} onClose={() => setPanel(null)} onDelete={() => setDeleting(selected)} deleteBlocked={sheet.summary.cells > 0} />}
+    {deleting && <DeletePartDialog part={deleting} modelCode={machineCode} onClose={() => setDeleting(null)} onDeleted={(orderCode) => {
+      setDeleting(null); setPanel(null); notify('success', `${deleting.partNo} removed from order ${orderCode}.`); void refresh()
+    }} />}
     {adding && <AddPartDialog machineCode={machineCode} kind="MFG" onClose={() => setAdding(false)} onCreated={(part) => {
       setAdding(false)
       notify('success', part.kind === 'MFG' ? `${part.partNo} added. Attach its PDF drawing to send it to PPC.` : `${part.partNo} added.`)
@@ -187,10 +193,11 @@ function RowButton({ part, open, onToggle, mobile = false }: { part: Part; open:
   return <button className={tw(mobile ? 'mobile-row-action' : 'table-action')} type="button" data-export="skip" aria-label={`${open ? 'Close' : 'Open'} ${part.partNo} row`} title={open ? 'Close part history' : 'Open part history'} aria-expanded={open} onMouseDown={(event) => event.stopPropagation()} onClick={() => onToggle(part.id)}>{open ? <X size={mobile ? 14 : 15} /> : <Pencil size={mobile ? 14 : 15} />}</button>
 }
 
-function PartPanel({ part, onClose }: { part: Part; onClose: () => void }) {
+function PartPanel({ part, onClose, onDelete, deleteBlocked }: { part: Part; onClose: () => void; onDelete: () => void; deleteBlocked: boolean }) {
   const { state } = useDemo()
   return <section className={tw("surface editor-surface")} data-row-editor aria-label={`Part ${part.partNo}`}>
     <div className={tw("editor-header")}><div><div className={tw("section-kicker")}>DESIGNER / PART HISTORY</div><h2>{part.partNo} <span>· {part.partName}</span></h2><p>{part.assemblyName} · {part.quantity} required · {part.material}</p></div><button className={tw("icon-button")} type="button" onClick={onClose} aria-label="Close part history"><X size={18} /></button></div>
     <PartHistory state={state} part={part} />
+    <div className="mt-4 flex justify-end border-t border-line pt-4"><button className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} type="button" disabled={deleteBlocked} title={deleteBlocked ? 'Save or discard sheet changes first.' : undefined} onClick={onDelete}><Trash2 size={16} />Delete from an order…</button></div>
   </section>
 }

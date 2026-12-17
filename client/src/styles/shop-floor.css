@@ -108,6 +108,8 @@
 .sf-row-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
 .sf-why { color: var(--warning-ink); font-size: 13px; font-weight: 700; line-height: 1.25; }
 .sf-thumb-btn { display: grid; place-items: center; flex: none; width: 62px; height: 62px; border-radius: 18px; border: 0; background: var(--sf-go); color: #fff !important; box-shadow: 0 6px 16px color-mix(in srgb, var(--sf-go) 32%, transparent); transition: background .15s, transform .1s; }
+.sf-thumb-btn.take { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; }
+.sf-thumb-btn.take span { font-size: 10px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
 .sf-thumb-btn:hover:not(:disabled) { background: var(--sf-go-hover); }
 .sf-thumb-btn:active:not(:disabled) { transform: scale(.93); }
 .sf-thumb-btn:disabled { border: 1.5px dashed var(--mp-line-2); background: var(--surface); color: var(--muted) !important; box-shadow: none; cursor: not-allowed; }

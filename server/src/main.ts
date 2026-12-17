@@ -6,6 +6,7 @@ import { createIdentityService } from './modules/identity/infrastructure/create-
 import { createMailDeps, createPurchaseMailDeps } from './modules/procurement/infrastructure/mail-deps.js'
 import { runNotificationJobs } from './modules/notifications/application/jobs.js'
 import { runShiftEndHold } from './modules/workflow/application/shop-floor.js'
+import { runAutoMachineWork } from './modules/workflow/application/auto-machine-work-runner.js'
 
 if (existsSync('.env')) process.loadEnvFile('.env')
 const config = loadConfig()
@@ -57,12 +58,15 @@ console.log(`Notifications: ${reminders ? `on · digest from ${String(config.not
 // Work still running when the shift ends goes on hold, its time counted up to the end of the shift.
 const shiftEnd = database && accounts === 'on' ? setInterval(() => void runShiftEndHold(database.pool).catch((error) => console.error(`Shift-end hold failed: ${error instanceof Error ? error.message : error}`)), 60_000) : undefined
 shiftEnd?.unref()
+const autoWork = database && accounts === 'on' ? setInterval(() => void runAutoMachineWork(database.pool).catch((error) => console.error(`Automatic machine start failed: ${error instanceof Error ? error.message : error}`)), 60_000) : undefined
+autoWork?.unref()
 
 const shutdown = async () => {
   clearInterval(sweep)
   clearInterval(alertFlush)
   clearInterval(reminders)
   clearInterval(shiftEnd)
+  clearInterval(autoWork)
   await app.close()
   await database?.pool.end()
   process.exit(0)

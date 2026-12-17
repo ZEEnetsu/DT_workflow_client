@@ -50,7 +50,7 @@ describe('optional DXF attachments', () => {
       expect(downloaded.statusCode).toBe(200)
       expect(downloaded.rawPayload).toEqual(source)
       expect(downloaded.headers['content-disposition']).toContain('precision.DXF')
-      expect((await app.inject({ url, headers: await signIn(app, 'mechanist') })).statusCode).toBe(403)
+      expect((await app.inject({ url, headers: await signIn(app, 'mechanist') })).statusCode).toBe(200)
       await app.inject({ method: 'POST', url: '/api/auth/logout', headers: ppc })
       expect((await app.inject({ url, headers: ppc })).statusCode).toBe(401)
     } finally { await app.close() }

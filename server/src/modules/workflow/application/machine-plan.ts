@@ -69,8 +69,9 @@ export interface PlannedJob {
   queuedAt?: string
   /** Working minutes until a piece from the operation before is ready here: 0 when one is ready now, absent while that operation has no plan. */
   arriveMinutes?: number
-  /** A quick machine's job: no assigned machinist, a physical machine is optional, and it is marked done in one tap. */
+  /** A quick job uses a physical machine and starts when a free worker takes it on Job Floor. */
   quick?: boolean
+  takenBy?: string; takenByName?: string
   /** Who marked the operation done on the shop floor. */
   doneBy?: string; doneByName?: string
   /** Names of the machinists who worked this operation so far, in order (the machine's machinist can change mid-job). */
@@ -201,7 +202,7 @@ export function machinePlan(state: WorkflowState, revision = 0, now = new Date()
         : overrun ? Math.max(1, Math.min(unitMinutes, OVERRUN_ALLOWANCE_MINUTES)) : Math.max(1, rounded(left))
       const blocker = status === 'Finished' ? undefined
         : order.status !== 'Active' ? 'Order is on hold'
-        : !machineId && !quick ? 'Assign a physical machine'
+        : !machineId ? 'Assign a physical machine'
         : machineId && (!machine || machine.status !== 'Active') ? 'Machine is out of service'
         : machine && machine.type !== step.type ? 'Machine type no longer matches the operation'
         : quick ? !estimateMinutes ? 'Enter time per part' : (part.ppc.material as { status?: string } | undefined)?.status !== 'Received' ? 'Waiting for material' : undefined
@@ -216,6 +217,7 @@ export function machinePlan(state: WorkflowState, revision = 0, now = new Date()
         priority: part.batchPriority ?? part.priority, pieces, completedPieces, status, estimateMinutes, actualMinutes, remainingMinutes, workedSeconds: Math.floor(exactWorkedSeconds),
         unitMinutes, setupMinutes: status === 'Finished' || active(status) ? 0 : Math.max(0, machine?.setupMinutes ?? 0),
         partRevision: part.revision ?? 0, ...(part.material ? { material: part.material } : {}), ...(work?.queuedAt ? { queuedAt: work.queuedAt } : {}),
+        ...(work?.takenBy ? { takenBy: work.takenBy, takenByName: people.get(work.takenBy)?.name ?? 'Former machinist' } : {}),
         ...(part.drawing ? { drawingId: part.drawing.id } : {}), ...(quick ? { quick } : {}),
         ...(work?.doneBy ? { doneBy: work.doneBy, doneByName: people.get(work.doneBy)?.name } : {}),
         ...(work?.workedBy?.length ? { workedBy: work.workedBy.map((id) => people.get(id)?.name ?? 'Former machinist') } : {}),

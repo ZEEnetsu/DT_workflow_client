@@ -68,3 +68,12 @@ export async function listAssemblies(machineCode: string): Promise<{ assemblies:
 export async function createPart(machineCode: string, part: NewPart): Promise<{ part: Part }> {
   return checked(await fetch(`/api/models/${encodeURIComponent(modelCodeOf(machineCode))}/parts`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(part) })).then((response) => response.json())
 }
+export interface PartRemovalOption { code: string; status: string; partRevision: number; blockedReason?: string }
+export async function partRemovalOptions(modelCode: string, partId: string): Promise<{ orders: PartRemovalOption[] }> {
+  return checked(await fetch(`/api/models/${encodeURIComponent(modelCodeOf(modelCode))}/parts/${encodeURIComponent(partId)}/removal-options`, { credentials: 'same-origin' })).then((response) => response.json())
+}
+export async function removePartFromOrder(modelCode: string, orderCode: string, part: Part, partRevision: number) {
+  return checked(await fetch(`/api/models/${encodeURIComponent(modelCodeOf(modelCode))}/orders/${encodeURIComponent(orderCode)}/parts/${encodeURIComponent(part.id)}`, {
+    method: 'DELETE', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: part.revision ?? 0, partRevision }),
+  })).then((response) => response.json()) as Promise<{ orderCode: string; partNo: string; removed: true }>
+}

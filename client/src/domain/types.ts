@@ -264,6 +264,8 @@ export interface Part {
   units?: number
   /** Designer view, server-owned: an RFQ or purchase order went out, so drawing and CAD changes are locked. */
   sentToVendor?: 'RFQ' | 'PO'
+  /** Why this model part's text fields can no longer be edited across its open orders. */
+  dataLockReason?: string
   /** Designer view: missing CAD files temporarily unlocked by the production script. */
   lateCadUpload?: ('STEP' | 'DXF')[]
 }

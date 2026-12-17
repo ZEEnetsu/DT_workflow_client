@@ -18,6 +18,7 @@ import { partCorrections } from './reason-policy.js'
 import { validateOperations, type OperationStep } from './operation-plan.js'
 import { applyPartAssignments, type JobAssignment } from './machine-assignments.js'
 import { machinePlan, type WorkCalendar } from './machine-plan.js'
+import { autoStartReady } from './auto-machine-work.js'
 import type { OperationQueue } from './operation-queue.js'
 import { assertWorkable } from './order-status.js'
 
@@ -139,6 +140,8 @@ export interface ShopMachineRecord {
 }
 export interface MachineJobRecord {
   machineId?: string
+  /** Quick work: the free machinist who took this job on the shared Job Floor screen. */
+  takenBy?: string
   /** Older records only: operations were once assigned to a machinist. The machine's machinist now runs its operations. */
   machinistId?: string
   /** Machinists who started, held, recorded or finished this operation, in order: the machine's machinist can change mid-job. */
@@ -158,7 +161,7 @@ export interface MachineWorkEvent {
   actorId: string; actor: string; machineId: string; completedPieces: number; elapsedSeconds?: number
   /** PPC's reason when it stepped in for the machinist (an emergency override), or the hold reason. */
   reason?: string
-  /** The machinist the shop-floor screen acted for. Take and Leave are older quick-job claims, kept for history. */
+  /** The machinist the shared Job Floor screen acted for. */
   machinistId?: string
   /** The job's record before this action, so the shop floor can undo it straight away; absent when it cannot be undone. */
   before?: MachineJobRecord | null
@@ -233,6 +236,8 @@ export interface WorkflowState {
   /** Filled by normalizeState for workspaces saved before models existed. */
   models?: ModelRecord[]
   designParts?: DesignPart[]
+  /** Model parts intentionally omitted from one order by Designer; other orders still follow the model. */
+  omittedDesignParts?: Record<string, string[]>
   /** Short-lived, one-use grants for missing model STEP and DXF files, keyed by design part id. */
   cadUploadGrants?: Record<string, import('./late-cad-upload.js').CadUploadGrant>
   stdCatalog?: StdCatalogPart[]
@@ -344,7 +349,7 @@ export async function allocatePoNumber(client: pg.PoolClient, now = new Date()):
   return poNumber
 }
 
-export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowState, version: number, client: pg.PoolClient) => Promise<{ state: WorkflowState; result: T }>, connection?: pg.PoolClient): Promise<T> {
+export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowState, version: number, client: pg.PoolClient) => Promise<{ state: WorkflowState; result: T }>, connection?: pg.PoolClient, options: { autoStart?: boolean } = {}): Promise<T> {
   const client = connection ?? await pool.connect()
   try {
     await client.query('begin')
@@ -353,7 +358,8 @@ export async function withLockedState<T>(pool: pg.Pool, fn: (state: WorkflowStat
     const row = await client.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1 for update')
     const current = normalizeState(row.rows[0].data)
     const { state, result } = await fn(current, row.rows[0].version, client)
-    const next = normalizeState(state)
+    const proposed = normalizeState(state)
+    const next = normalizeState(options.autoStart === false ? proposed : (await autoStartReady(proposed, row.rows[0].version + 1, client)).state)
     assertDesignInSync(current, next)
     await client.query('update workflow_state set data=$1, version=$2, updated_at=now() where id=1', [next, row.rows[0].version + 1])
     await client.query('commit')

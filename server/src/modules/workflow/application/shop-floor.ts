@@ -5,6 +5,7 @@ import type { Notice } from '../../notifications/domain/notice.js'
 import { DEFAULT_CALENDAR, machinePlan, RECENT_WORK_EVENTS, recordedSeconds, type WorkCalendar } from './machine-plan.js'
 import { handToQuality, type WorkActor } from './machine-work.js'
 import { isQuickType } from './operation-plan.js'
+import { withinWorkShift } from './auto-machine-work.js'
 import { readState, withLockedState, type MachineJobRecord, type MachineWorkEvent, type WorkflowState } from './state.js'
 
 export const CALL_REASONS = ['Machine breakdown', 'Material missing', 'Drawing question', 'Quality issue'] as const
@@ -28,12 +29,38 @@ export function floorPerson(state: WorkflowState, machinistId: string) {
   return person
 }
 
-/**
- * The shop floor's thumbs-up: one operation of one part is done, all its pieces. There is no timer: work goes from
- * waiting straight to done. A planned machine's work is recorded for that machine's machinist; a quick job for whoever
- * did it. The part must have reached the operation (the one before is done), and its order must not be on hold. The last
- * operation hands the batch to Quality, which cannot be undone from the screen.
- */
+/** A free worker takes a ready quick job on its physical machine. */
+export async function takeQuickJob(state: WorkflowState, version: number, client: pg.PoolClient,
+  input: { key: string; machinistId: string; expectedStatus: MachineJobRecord['status']; actor: WorkActor }, now = new Date()) {
+  const view = machinePlan(state, version, now)
+  const job = view.jobs.find((item) => item.key === input.key)
+  if (!job?.quick) throw new DomainError('not_found', 'This quick job is no longer available.')
+  if (!withinWorkShift(state.shopCalendar ?? DEFAULT_CALENDAR, now)) throw new DomainError('conflict', 'The machine shift is closed. Take this job when the shift opens.')
+  const shiftResume = job.status === 'Paused' && state.machineJobs?.[job.key]?.holdReason === SHIFT_END
+  if (job.status !== input.expectedStatus || job.status !== 'Queued' && !shiftResume) throw new DomainError('conflict', 'This quick job has changed. Refresh the screen.')
+  const person = floorPerson(state, input.machinistId)
+  if (view.jobs.some((item) => item.key !== job.key && (item.status === 'Running' || item.status === 'Paused' && item.holdReason !== SHIFT_END)
+    && (item.machinistId === person.id || item.takenBy === person.id)))
+    throw new DomainError('conflict', `${person.name} already has work in progress. Choose a free worker.`)
+  if (!job.machineId || job.blocker || job.startMinutes !== 0 || job.arriveMinutes)
+    throw new DomainError('conflict', job.blocker ?? 'This quick job is not ready on its machine yet.')
+  const previous = job.previousKey ? view.jobs.find((item) => item.key === job.previousKey) : undefined
+  if (previous && previous.status !== 'Finished') throw new DomainError('conflict', 'The preceding operation must finish first.')
+  if (view.jobs.some((item) => item.key !== job.key && item.machineId === job.machineId && (item.status === 'Running' || item.status === 'Paused')))
+    throw new DomainError('conflict', 'This machine already has work in progress.')
+  const at = now.toISOString(), old = state.machineJobs?.[job.key]
+  const record: MachineJobRecord = { ...old, machineId: job.machineId, status: 'Running', completedPieces: old?.completedPieces ?? 0,
+    actualSeconds: old?.actualSeconds ?? 0, startedAt: at, takenBy: person.id, holdReason: undefined,
+    workedBy: [...new Set([...(old?.workedBy ?? []), person.id])], updatedAt: at, updatedBy: input.actor.name }
+  const event: MachineWorkEvent = { id: randomUUID(), key: job.key, action: 'Take', at, actorId: input.actor.userId, actor: input.actor.name,
+    machineId: job.machineId, completedPieces: record.completedPieces, machinistId: person.id, before: old ?? null }
+  await client.query(historyInsert, [event.id, job.partId, input.actor.userId, input.actor.name, input.actor.role, '', JSON.stringify([
+    { field: `OP ${job.index + 1} quick job`, before: shiftResume ? 'Shift end' : 'Waiting', after: `Taken by ${person.name}` }]), at])
+  return { state: { ...state, machineJobs: { ...state.machineJobs, [job.key]: record }, machineWorkEvents: [event, ...(state.machineWorkEvents ?? [])].slice(0, RECENT_WORK_EVENTS) },
+    result: { eventId: event.id, undoable: true } }
+}
+
+/** Finish a running operation; the last operation hands the batch to Quality. */
 export async function applyFloorDone(state: WorkflowState, version: number, client: pg.PoolClient,
   input: { key: string; machinistId: string; expectedStatus: MachineJobRecord['status']; actor: WorkActor }, now = new Date()) {
   const view = machinePlan(state, version, now)
@@ -47,15 +74,16 @@ export async function applyFloorDone(state: WorkflowState, version: number, clie
   if (previous && previous.status !== 'Finished') throw new DomainError('conflict', `OP ${job.index} is not finished yet, so the part has not reached ${code}.`)
   if (job.blocker && !PLANNING_ONLY.includes(job.blocker))
     throw new DomainError('conflict', job.blocker === 'Order is on hold' ? 'The order is on hold, so its work cannot be marked done. PPC resumes it first.' : `${job.blocker}.`)
+  if (job.status !== 'Running') throw new DomainError('conflict', 'This operation has not started. Wait for its timer to start.')
   if (!job.quick && job.machinistId !== person.id) throw new DomainError('conflict', `${code}'s machinist is now ${job.machinistName ?? 'someone else'}. The screen has been refreshed.`)
   const old = state.machineJobs?.[input.key]
+  if (job.quick && old?.takenBy !== person.id) throw new DomainError('conflict', 'This quick job was taken by another worker. Refresh the screen.')
   const at = now.toISOString()
-  // Older quick jobs may carry a "taken by" claim: it has no meaning once the work is done.
-  const { claimedBy: _claimedBy, claimedAt: _claimedAt, ...base } = (old ?? { ...(job.machineId ? { machineId: job.machineId } : {}), status: 'Queued', completedPieces: 0, actualSeconds: 0 }) as MachineJobRecord & { claimedBy?: string; claimedAt?: string }
+  const base = old!
   // Work PPC started in an emergency keeps the time it ran.
   const elapsed = base.status === 'Running' && base.startedAt ? Math.max(0, Math.round((now.getTime() - Date.parse(base.startedAt)) / 1000)) : 0
   const actualSeconds = base.actualSeconds + elapsed
-  const workedBy = job.quick || (base.workedBy ?? []).includes(person.id) ? base.workedBy : [...base.workedBy ?? [], person.id]
+  const workedBy = (base.workedBy ?? []).includes(person.id) ? base.workedBy : [...base.workedBy ?? [], person.id]
   const record: MachineJobRecord = { ...base, ...(workedBy?.length ? { workedBy } : {}), status: 'Finished', completedPieces: job.pieces, actualSeconds, progressAtSeconds: actualSeconds,
     startedAt: undefined, holdReason: undefined, doneBy: person.id, updatedAt: at, updatedBy: input.actor.name }
   const recorded = recordedSeconds(state)
@@ -65,7 +93,7 @@ export async function applyFloorDone(state: WorkflowState, version: number, clie
   const parts = handsOver ? await handToQuality(state, client, job, person.name, now) : state.parts
   const event: MachineWorkEvent = { id: randomUUID(), key: input.key, action: 'Done', at, actorId: input.actor.userId, actor: input.actor.name, machineId: job.machineId ?? '',
     completedPieces: job.pieces, ...(elapsed ? { elapsedSeconds: elapsed } : {}), machinistId: person.id, ...(handsOver ? {} : { before: old ?? null }) }
-  const before = job.status === 'Queued' ? 'Waiting' : job.status === 'Paused' ? 'On hold' : job.status
+  const before = 'Running'
   await client.query(historyInsert, [event.id, job.partId, input.actor.userId, input.actor.name, input.actor.role, '', JSON.stringify([{ field: `OP ${job.index + 1} ${job.quick ? job.type : 'machine work'}`,
     before, after: `Done by ${person.name} · ${code} · ${job.pieces}/${job.pieces} pcs${handsOver ? ' · sent to Quality' : ''}` }]), at])
   const next = { ...state, parts, shopMachines, machineJobs: { ...state.machineJobs, [input.key]: record }, machineWorkEvents: [event, ...(state.machineWorkEvents ?? [])].slice(0, RECENT_WORK_EVENTS) }
@@ -118,12 +146,14 @@ export function lastShiftEnd(calendar: WorkCalendar, now: Date): Date | undefine
 
 /**
  * Work still running when the shift ended goes on hold, its time counted up to the end of the shift and not beyond.
- * Undefined when nothing ran past the end of the last shift.
+ * A manual start outside the calendar contributes zero off-shift time.
  */
 export function holdAtShiftEnd(state: WorkflowState, now = new Date()) {
   const end = lastShiftEnd(state.shopCalendar ?? DEFAULT_CALENDAR, now)
   if (!end) return undefined
-  const running = Object.entries(state.machineJobs ?? {}).filter(([, work]) => work.status === 'Running' && work.startedAt && Date.parse(work.startedAt) < end.getTime())
+  const calendar = state.shopCalendar ?? DEFAULT_CALENDAR
+  const running = Object.entries(state.machineJobs ?? {}).filter(([, work]) => work.status === 'Running' && work.startedAt
+    && (Date.parse(work.startedAt) < end.getTime() || !withinWorkShift(calendar, new Date(work.startedAt))))
   if (!running.length) return undefined
   const at = now.toISOString(), machineJobs = { ...state.machineJobs }, worked = new Map<string, number>(), events: MachineWorkEvent[] = []
   for (const [key, work] of running) {

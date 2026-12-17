@@ -25,7 +25,8 @@ import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
 import { addPart, assembliesOf } from '../application/add-part.js'
-import { applyDesignChanges, asPart, changeReason, designChangeNotices, designerParts, designRevision, saveDesignParts, sentToVendor, type DesignWrite } from '../application/design.js'
+import { applyDesignChanges, asPart, changeReason, designChangeNotices, designDataLock, designerParts, designRevision, saveDesignParts, sentToVendor, type DesignWrite } from '../application/design.js'
+import { orderRemovalOptions, removeOrderPart } from '../application/remove-order-part.js'
 import { activeCadTypes, consumeCadUpload } from '../application/late-cad-upload.js'
 import { DESIGN_TEXT_FIELDS, designFrom, designPartsOf, modelOf, openOrdersOf, ordersOf } from '../application/models.js'
 import { ppcPartView } from '../application/quality-views.js'
@@ -154,6 +155,21 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
 
   for (const scope of ['models', 'machines']) app.post(`/${scope}/:code/parts`, { preHandler: requirePermission('parts:create') }, async (request) =>
     addPart(pool, requireAuth(request), modelCodeOfParam((request.params as { code: string }).code), request.body))
+
+  app.get('/models/:code/parts/:id/removal-options', { preHandler: requirePermission('parts.design:write') }, async (request) => {
+    const { code, id } = request.params as { code: string; id: string }
+    const modelCode = modelCodeOfParam(code)
+    const { state } = await readState(pool)
+    const design = (state.designParts ?? []).find((item) => item.id === id && item.modelCode === modelCode && item.kind === 'MFG')
+    if (!design) throw new DomainError('not_found', 'Model part not found.')
+    return { orders: orderRemovalOptions(state, design) }
+  })
+  app.delete('/models/:code/orders/:orderCode/parts/:id', { preHandler: requirePermission('parts.design:write') }, async (request) => {
+    const { code, orderCode, id } = request.params as { code: string; orderCode: string; id: string }
+    const parsed = z.object({ revision: z.number().int().nonnegative(), partRevision: z.number().int().nonnegative() }).strict().safeParse(request.body)
+    if (!parsed.success) throw new DomainError('invalid', 'Review the current part and order before deleting.')
+    return removeOrderPart(pool, requireAuth(request), modelCodeOfParam(code), machineOf(orderCode), id, parsed.data)
+  })
 
   app.post('/parts/batch', async (request) => {
     const auth = requireAuth(request)
@@ -509,6 +525,10 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
         validatePart(asPart(after), designs.map(asPart), before?.id)
         const changes = before ? Object.keys(after).filter((key) => !['revision', 'id'].includes(key) && JSON.stringify(before[key as keyof DesignPart]) !== JSON.stringify(after[key as keyof DesignPart])).map((field) => ({ field, before: historyValue(field, before[field as keyof DesignPart]), after: historyValue(field, after[field as keyof DesignPart]) })) : [{ field: 'Imported row', before: null, after: after.partNo }]
         if (!changes.length) continue
+        if (before && changes.some((change) => DESIGN_TEXT_FIELDS.includes(change.field as typeof DESIGN_TEXT_FIELDS[number]))) {
+          const lock = designDataLock(state, before)
+          if (lock) throw new DomainError('conflict', `${before.partNo}: ${lock}`)
+        }
         if (before && partCorrections(asPart(before), asPart(after)).length && !reason) throw new DomainError('invalid', `Enter a reason before overwriting saved values on ${after.partNo}.`)
         if (before) designs[index] = after; else designs.push(after)
         writes.push({ before, after })

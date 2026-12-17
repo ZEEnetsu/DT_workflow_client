@@ -99,7 +99,7 @@ export function MachineJobDrawer({ row, view, asOf, codeOf, onClose, onEmergency
               <div className="mp-opc-f"><span>{op.type}</span><span>{op.blocker && state === 'blocked' ? op.blocker : STATE_LABEL[state]}</span></div>
               <div className="mp-opc-t num">{hm(op.unitMinutes)} × {op.pieces} pcs = <b>{hm(op.estimateMinutes)} hr</b>{op.status !== 'Finished' && op.completedPieces > 0 ? ` · ${op.completedPieces}/${op.pieces} pcs done` : ''}{op.status === 'Finished' ? ` · actual ${hm(op.actualMinutes)} hr` : ''}</div>
               {isActive(op) && <div className="mp-acts"><button type="button" className="mp-btn sm stop" onClick={() => onEmergency(op, 'Stop')}><OctagonX size={13} aria-hidden="true" />Emergency stop</button></div>}
-              {canEmergencyStart(op) && <div className="mp-acts"><button type="button" className="mp-btn sm" onClick={() => onEmergency(op, 'Start')}><Play size={12} aria-hidden="true" />Emergency start</button></div>}
+              {canEmergencyStart(op) && <div className="mp-acts"><button type="button" className="mp-btn sm" onClick={() => onEmergency(op, 'Start')}><Play size={12} aria-hidden="true" />Start</button></div>}
               {needsMachine(op) ? <><p className="mp-warnline">{op.blocker ?? 'Assign a physical machine'}</p><AssignBox key={`${op.key}:${op.partRevision}`} op={op} view={view} onSaved={onSaved} /></>
                 : op.machineId && isMachinistBlocker(op.blocker) && <><p className="mp-warnline">{op.blocker}</p><div className="mp-acts"><button type="button" className="mp-btn sm pri" onClick={() => onSettings(op.machineId!)}><Settings2 size={12} aria-hidden="true" />{codeOf(op.machineId)} settings</button></div></>}
             </section>

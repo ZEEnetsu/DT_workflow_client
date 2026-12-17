@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import { AlertTriangle, ArrowRight, FileText, LogOut, ThumbsUp } from 'lucide-react'
+import { AlertTriangle, ArrowRight, FileText, LogOut, Play, ThumbsUp } from 'lucide-react'
 import { dialogClass, useModal } from '../../shared/components/Dialog'
 import type { PlannedJob } from '../ppc/machine-plan-api'
 import type { FloorPerson } from './floor-api'
@@ -40,18 +40,36 @@ export function Qty({ pieces, size = '' }: { pieces: number; size?: '' | 'lg' })
   </span>
 }
 
+export function TakeDialog({ job, where, people, machineOf, busy, error, onClose, onConfirm }: {
+  job: PlannedJob; where: string; people: FloorPerson[]; machineOf: (id: string) => string; busy: boolean; error: string;
+  onClose: () => void; onConfirm: (who: string) => void
+}) {
+  const id = useId(), [who, setWho] = useState<string>(), [tried, setTried] = useState(false)
+  const person = people.find((item) => item.id === who), missing = tried && !person
+  return <FloorDialog title={<>Take <span className="num">{job.partNo}</span> on {where}</>} sub="Choose the worker taking this quick job. Its timer starts when you confirm."
+    busy={busy} error={error} onClose={onClose} footer={<><button type="button" className="sf-btn" onClick={onClose} disabled={busy}>Cancel</button>
+      <button type="button" className="sf-btn go" disabled={busy || !people.length} onClick={() => person ? onConfirm(person.id) : setTried(true)}><Play size={22} aria-hidden="true" />{busy ? 'Starting…' : 'Take job and start timer'}</button></>}>
+    <div className="sf-done-card"><Qty pieces={job.pieces} size="lg" /><div className="sf-done-part"><b className="num">{job.partNo}</b><span>{job.partName}</span>
+      <small>OP {job.index + 1} of {job.steps} · {job.modelName} · order {job.orderCode}</small></div></div>
+    <div className="sf-done-pick"><p id={`${id}-who`} className="sf-pick-h">Who is taking the {quickWork(job.type)}?</p>
+      {!people.length && <p className="sf-field-err">No worker is free right now. Finish or stop their current work first.</p>}
+      <Faces people={people} selected={who} onPick={(value) => { setWho(value); setTried(false) }} machineOf={machineOf} label={`Worker taking ${job.partNo}`} describedBy={missing ? `${id}-who-error` : undefined} />
+      {missing && <p id={`${id}-who-error`} role="alert" className="sf-field-err"><AlertTriangle size={18} aria-hidden="true" />Choose a worker.</p>}</div>
+  </FloorDialog>
+}
+
 /**
  * The thumbs-up check: is this part really done here? A planned machine's work is recorded for its machinist; a quick
  * job needs who did it. The last operation sends the batch to Quality, which the screen cannot undo, so it says so.
  */
-export function DoneDialog({ job, where, machinist, people, machineOf, next, busy, error, onClose, onConfirm }: {
-  job: PlannedJob; where: string; machinist?: FloorPerson; people: FloorPerson[]; machineOf: (id: string) => string
+export function DoneDialog({ job, where, machinist, people, next, busy, error, onClose, onConfirm }: {
+  job: PlannedJob; where: string; machinist?: FloorPerson; people: FloorPerson[]
   next: { text: string; quality: boolean }; busy: boolean; error: string; onClose: () => void; onConfirm: (who: string) => void
 }) {
   const id = useId()
-  const [who, setWho] = useState<string>(), [tried, setTried] = useState(false)
+  const [tried, setTried] = useState(false)
   const yes = useRef<HTMLButtonElement>(null), notYet = useRef<HTMLButtonElement>(null)
-  const person = machinist ?? people.find((item) => item.id === who)
+  const person = machinist ?? people.find((item) => item.id === job.takenBy)
   const missing = tried && !person
   const confirm = () => { if (person) onConfirm(person.id); else setTried(true) }
   return <FloorDialog className="sf-done" title={<>Is <span className="num">{job.partNo}</span> done {job.quick ? 'at' : 'on'} {where}?</>} initialFocus={next.quality ? notYet : yes}
@@ -67,12 +85,8 @@ export function DoneDialog({ job, where, machinist, people, machineOf, next, bus
       </div>
       {job.priority !== 'Normal' && <span className={`sf-pri ${job.priority.toLowerCase()}`}>{job.priority}</span>}
     </div>
-    {machinist ? <div className="sf-done-who"><Avatar person={machinist} /><div><b>{machinist.name}</b><span>{where}'s machinist · the work is recorded for them</span></div></div>
-      : <div className="sf-done-pick">
-        <p id={`${id}-who`} className="sf-pick-h">Who did the {quickWork(job.type)}?</p>
-        <Faces people={people} selected={who} onPick={(value) => { setWho(value); setTried(false) }} machineOf={machineOf} label={`Who did the ${quickWork(job.type)}?`} describedBy={missing ? `${id}-who-error` : undefined} />
-        {missing && <p id={`${id}-who-error`} role="alert" className="sf-field-err"><AlertTriangle size={18} aria-hidden="true" />Choose who did it.</p>}
-      </div>}
+    {person ? <div className="sf-done-who"><Avatar person={person} /><div><b>{person.name}</b><span>{job.quick ? 'Took this quick job' : `${where}'s machinist`} · work is recorded for them</span></div></div>
+      : <p id={`${id}-who-error`} role="alert" className="sf-field-err"><AlertTriangle size={18} aria-hidden="true" />The worker is unavailable. Refresh the screen.</p>}
     <p className={`sf-next${next.quality ? ' last' : ''}`}>{next.quality
       ? <><AlertTriangle size={22} aria-hidden="true" /><span>Last operation: all <b>{job.pieces} pcs</b> go to <b>Quality</b> for inspection. This can't be undone from the screen.</span></>
       : <><ArrowRight size={22} aria-hidden="true" /><span>Goes next to <b>{next.text}</b></span></>}</p>

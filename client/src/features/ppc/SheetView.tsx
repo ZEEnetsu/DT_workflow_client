@@ -43,7 +43,7 @@ export function RowActions({ row, onOpen, onEmergency }: { row: SheetRow; onOpen
   if (job.quick) return null
   if (!job.machineId) return job.status === 'Finished' ? null : <div className="mp-acts"><button type="button" className="mp-btn sm" onClick={(event) => { stop(event); onOpen(row.key) }}><Wrench size={12} aria-hidden="true" />Assign machine</button></div>
   if (isActive(job)) return <div className="mp-acts"><button type="button" className="mp-btn sm stop" aria-label={`Emergency stop ${op}`} onClick={(event) => { stop(event); onEmergency(job, 'Stop') }}><OctagonX size={13} aria-hidden="true" />Emergency stop</button></div>
-  if (canEmergencyStart(job)) return <div className="mp-acts"><button type="button" className="mp-btn sm" aria-label={`Emergency start ${op}`} onClick={(event) => { stop(event); onEmergency(job, 'Start') }}><Play size={12} aria-hidden="true" />Emergency start</button></div>
+  if (canEmergencyStart(job)) return <div className="mp-acts"><button type="button" className="mp-btn sm" aria-label={`Start ${op}`} onClick={(event) => { stop(event); onEmergency(job, 'Start') }}><Play size={12} aria-hidden="true" />Start</button></div>
   return null
 }
 

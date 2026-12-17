@@ -19,7 +19,7 @@ const businessRoles: { role: Role; label: string; path: string }[] = [
   { role: 'purchase_minor', label: 'Purchase Minor', path: '/purchase-minor' },
   { role: 'quality', label: 'Quality', path: '/quality' },
   { role: 'assembly', label: 'Assembly', path: '/assembly' },
-  { role: 'mechanist', label: 'Mechanist', path: '/mechanist' },
+  { role: 'mechanist', label: 'Job floor', path: '/floor' },
   { role: 'shopfloor', label: 'Job floor', path: '/floor' },
 ]
 

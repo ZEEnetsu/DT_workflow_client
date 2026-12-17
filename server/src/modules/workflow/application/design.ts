@@ -9,7 +9,7 @@ import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import type { Notice } from '../../notifications/domain/notice.js'
 import { istDay } from '../../notifications/domain/time.js'
-import { DESIGN_FILE_FIELDS, DESIGN_TEXT_FIELDS, designPartsOf, mergeDesign, openOrdersOf, sameDesign } from './models.js'
+import { DESIGN_FILE_FIELDS, DESIGN_TEXT_FIELDS, designPartsOf, mergeDesign, omittedFromOrder, openOrdersOf, sameDesign } from './models.js'
 import { activeCadTypes } from './late-cad-upload.js'
 import { onBoard } from './order-status.js'
 import { assemblyCodeOf, checkAssemblyMove, settleQuantityChange, startedSerials } from './quality.js'
@@ -58,6 +58,7 @@ export function applyDesignChanges(state: WorkflowState, writes: readonly Design
   const copies: CopyChange[] = []
   for (const { after: design } of writes) {
     for (const order of openOrdersOf(state, design.modelCode)) {
+      if (omittedFromOrder(state, order.code, design.id)) continue
       const index = parts.findIndex((part) => part.machineCode === order.code && part.designId === design.id)
       if (index < 0) {
         const copy = newCopy(order, design)
@@ -82,6 +83,29 @@ const vendorFlow = (part: PartRecord) => part.ppc.route === 'Vendor' ? part.ppc.
 const ordered = (part: PartRecord) => {
   const flow = vendorFlow(part)
   return !!flow && (!!flow.orderSentAt || !!flow.rfqSentAt || Object.keys(flow.rfqSentTo ?? {}).length > 0)
+}
+
+/** The first order milestone after which Designer may no longer change a model part's data. */
+export function copyDataLock(state: WorkflowState, copy: PartRecord): string | undefined {
+    const orderCode = copy.machineCode
+    const vendor = copy.ppc.route === 'Vendor' ? copy.ppc.vendor as VendorFlow | undefined : undefined
+    if (vendor && (vendor.rfqSentAt || Object.keys(vendor.rfqSentTo ?? {}).length || vendor.orderSentAt)
+      || (copy.ppc.vendorHistory as { flow?: VendorFlow }[] | undefined)?.some((entry) => entry.flow?.rfqSentAt || Object.keys(entry.flow?.rfqSentTo ?? {}).length || entry.flow?.orderSentAt))
+      return `${orderLabel(orderCode)} has a vendor RFQ or PO. Its design data is locked.`
+    const material = copy.ppc.route === 'In-house' ? copy.ppc.material as { status?: string; orderDate?: string } | undefined : undefined
+    if (material && (material.status === 'Ordered' || material.status === 'Received' || !!material.orderDate))
+      return `${orderLabel(orderCode)} has ordered or received material. Its design data is locked.`
+    if (Object.entries(state.machineJobs ?? {}).some(([key, work]) => key.startsWith(`${copy.id}/`) && work.status !== 'Queued') || copy.quality?.lots.length)
+      return `${orderLabel(orderCode)} has production history. Its design data is locked.`
+}
+
+export function designDataLock(state: WorkflowState, design: Pick<DesignPart, 'id' | 'modelCode'>): string | undefined {
+  for (const order of openOrdersOf(state, design.modelCode)) {
+    const copy = state.parts.find((part) => part.machineCode === order.code && part.designId === design.id)
+    if (!copy) continue
+    const lock = copyDataLock(state, copy)
+    if (lock) return lock
+  }
 }
 
 /**
@@ -162,6 +186,8 @@ export async function saveDesignParts(pool: pg.Pool, auth: AuthContext, input: {
       validatePart(asPart(candidate), designs.filter((part) => part.modelCode === before.modelCode).map(asPart), before.id)
       const changes = DESIGN_TEXT_FIELDS.filter((field) => candidate[field] !== before[field]).map((field) => ({ field, before: JSON.stringify(before[field] ?? null), after: JSON.stringify(candidate[field] ?? null) }))
       if (!changes.length) continue
+      const lock = designDataLock(state, before)
+      if (lock) throw new DomainError('conflict', `${before.partNo}: ${lock}`)
       const corrections = partCorrections(asPart(before), asPart(candidate))
       if (corrections.length && !reason) throw new DomainError('invalid', `Enter a reason before correcting ${corrections[0]} on ${before.partNo}.`)
       const after = { ...candidate, revision: before.revision + 1 }
@@ -186,7 +212,7 @@ export async function saveDesignParts(pool: pg.Pool, auth: AuthContext, input: {
 
 /** Copies of the model's parts list for an order that does not have them yet: a new order starts ready to plan. */
 export const copiesForOrder = (state: WorkflowState, order: MachineRecord): PartRecord[] =>
-  designPartsOf(state, order.modelCode ?? order.code).filter((design) => !state.parts.some((part) => part.machineCode === order.code && part.designId === design.id)).map((design) => newCopy(order, design))
+  designPartsOf(state, order.modelCode ?? order.code).filter((design) => !omittedFromOrder(state, order.code, design.id) && !state.parts.some((part) => part.machineCode === order.code && part.designId === design.id)).map((design) => newCopy(order, design))
 
 /** Another model's parts list for a variant: new ids, part numbers renumbered to the new model, the same files. */
 export const copyModelParts = (state: WorkflowState, from: string, to: string): DesignPart[] =>
@@ -195,9 +221,10 @@ export const copyModelParts = (state: WorkflowState, from: string, to: string): 
 /** A model part as the Designer's sheet shows it, marked once it went out to a vendor. */
 export function designerView(state: WorkflowState, design: DesignPart): PartRecord & { sentToVendor?: 'RFQ' | 'PO' } {
   const sent = sentToVendor(state, design)
-  if (!sent) return asPart(design)
+  const dataLockReason = designDataLock(state, design)
+  if (!sent) return { ...asPart(design), ...(dataLockReason ? { dataLockReason } : {}) }
   const lateCadUpload = activeCadTypes(state, design)
-  return { ...asPart(design), sentToVendor: sent, ...(lateCadUpload.length ? { lateCadUpload } : {}) }
+  return { ...asPart(design), sentToVendor: sent, ...(dataLockReason ? { dataLockReason } : {}), ...(lateCadUpload.length ? { lateCadUpload } : {}) }
 }
 
 /** Model parts of models with a published order, as the Designer's sheet shows them. */

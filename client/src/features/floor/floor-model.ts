@@ -1,4 +1,3 @@
-import { QUICK_TYPES } from '../../domain/operations'
 import type { PlannedJob } from '../ppc/machine-plan-api'
 import { byPlan } from '../ppc/machine-sheet'
 import type { FloorMachine, FloorView } from './floor-api'
@@ -21,6 +20,7 @@ export function arrived(view: FloorView, job: PlannedJob) {
 
 /** Why the thumbs-up is off for a job that is here, if it is: the same rule the server applies. */
 export function doneBlocker(job: PlannedJob) {
+  if (job.status !== 'Running') return job.status === 'Queued' ? 'Waiting to start' : 'On hold'
   if (!job.blocker || PLANNING_ONLY.includes(job.blocker)) return undefined
   return job.blocker === 'Order is on hold' ? 'Order is on hold' : job.blocker
 }
@@ -46,10 +46,12 @@ export function machineBlocks(view: FloorView): FloorBlock[] {
   }))
 }
 
-/** One block per quick machine type: no fixed person, whoever is free does it. */
+/** One block per physical quick machine: no fixed person, whoever is free takes its next job. */
 export function quickBlocks(view: FloorView): FloorBlock[] {
-  return QUICK_TYPES.map((type) => ({ key: `quick:${type}`, title: type, type, quick: true,
-    jobs: view.jobs.filter((job) => job.quick && job.type === type && here(view, job)).sort(byPlan) }))
+  return view.machines.filter((machine) => machine.quick).map((machine) => ({ key: machine.id, title: machine.code, type: machine.type, quick: true, machine,
+    jobs: view.jobs.filter((job) => job.quick && job.machineId === machine.id && here(view, job)).sort(byPlan),
+    ...(machine.status !== 'Active' ? { off: 'Out of service' as const } : {}),
+  }))
 }
 
 /** Where the part goes once this operation is done: its next operation's machine, or Quality after the last. */

@@ -26,7 +26,7 @@ const world = (): WorkflowState => ({
   ],
   vendors: [{ code: 'V1', name: 'Apex', email: 'apex@example.test' }],
   parts: [
-    copy('a1', '5069', '5069-001-001', { ppc: { route: 'Vendor', vendor: rfq }, drawing: { ...drawing, driveFileId: 'drive-1' } }),
+    copy('a1', '5069', '5069-001-001', { ppc: { route: 'Vendor', vendor: { ...rfq, rfqSentAt: undefined, rfqSentTo: {} } }, drawing: { ...drawing, driveFileId: 'drive-1' } }),
     copy('b1', '5069', '5069-001-002'),
     copy('a2', '5069-2', '5069-001-001'),
     copy('b2', '5069-2', '5069-001-002'),
@@ -89,8 +89,7 @@ describe('one live parts list per model', () => {
       // The order's own Drive copy survives a change that keeps the same drawing.
       expect(copies['5069'].drawing?.driveFileId).toBe('drive-1')
       expect(database.getState().designParts!.find((part) => part.id === 'a1')).toMatchObject({ quantity: 3, revision: 2 })
-      // PPC hears about the part whose RFQ already went out, on the active order only.
-      expect(database.getNotifications().filter((notice) => notice.type === 'design-changed')).toMatchObject([{ role: 'ppc', machine_code: '5069', body: expect.stringContaining('5069-001-001') }])
+      expect(database.getNotifications().filter((notice) => notice.type === 'design-changed')).toEqual([])
     } finally { await app.close() }
   })
 
@@ -99,6 +98,41 @@ describe('one live parts list per model', () => {
     try {
       expect((await save('b1', { quantity: 5 })).statusCode).toBe(200)
       expect(database.getNotifications().filter((notice) => notice.type === 'design-changed')).toEqual([])
+    } finally { await app.close() }
+  })
+
+  it('removes one uncommitted order copy without removing its model part or recreating it on edit', async () => {
+    const { app, database, designer, save, workspace } = await setup()
+    try {
+      const options = await app.inject({ url: '/api/models/5069/parts/a1/removal-options', headers: designer })
+      expect(options.statusCode).toBe(200)
+      expect(options.json().orders.map((order: { code: string }) => order.code)).toEqual(['5069', '5069-2'])
+      const removed = await app.inject({ method: 'DELETE', url: '/api/models/5069/orders/5069-2/parts/a1', headers: designer,
+        payload: { revision: 1, partRevision: 1 } })
+      expect(removed.statusCode, removed.body).toBe(200)
+      expect(database.getState().parts.some((part) => part.id === 'a2')).toBe(false)
+      expect(database.getState().parts.some((part) => part.id === 'a1')).toBe(true)
+      expect((await workspace()).designParts.some((part) => part.id === 'a1')).toBe(true)
+      expect((await save('a1', { quantity: 3 })).statusCode).toBe(200)
+      expect(database.getState().parts.some((part) => part.designId === 'a1' && part.machineCode === '5069-2')).toBe(false)
+      expect(database.getState().parts.find((part) => part.id === 'a1')?.quantity).toBe(3)
+      expect((await app.inject({ method: 'DELETE', url: '/api/models/5069/orders/5069-2/parts/a1', headers: designer,
+        payload: { revision: 2, partRevision: 1 } })).statusCode).toBe(409)
+    } finally { await app.close() }
+  })
+
+  it('locks design edits and order removal once material is ordered or an RFQ is sent', async () => {
+    const committed = world()
+    committed.parts[0].ppc = { route: 'Vendor', vendor: rfq }
+    committed.parts[1].ppc = { route: 'In-house', material: { supplier: 'Steel', price: '', orderDate: at, expectedDate: '', status: 'Ordered', assignedMachinist: '' } }
+    const { app, designer, save } = await setup(committed)
+    try {
+      expect((await save('a1', { quantity: 3 })).statusCode).toBe(409)
+      expect((await save('b1', { quantity: 3 })).statusCode).toBe(409)
+      const options = (await app.inject({ url: '/api/models/5069/parts/a1/removal-options', headers: designer })).json().orders
+      expect(options.find((order: { code: string }) => order.code === '5069').blockedReason).toContain('vendor RFQ')
+      expect((await app.inject({ method: 'DELETE', url: '/api/models/5069/orders/5069/parts/a1', headers: designer,
+        payload: { revision: 1, partRevision: 1 } })).statusCode).toBe(409)
     } finally { await app.close() }
   })
 
@@ -131,6 +165,7 @@ describe('one live parts list per model', () => {
   it('keeps the model locked through a partial cancellation across open orders', async () => {
     const active = world()
     active.machines[1].status = 'Active'
+    active.parts[0].ppc = { route: 'Vendor', vendor: rfq }
     active.parts[2].ppc = { route: 'Vendor', vendor: rfq }
     const { app, database, designer, workspace } = await setup(active)
     try {
@@ -200,21 +235,17 @@ describe('one live parts list per model', () => {
     } finally { await app.close() }
   })
 
-  it('tells PPC only about the ordered parts each change altered', async () => {
+  it('locks only parts whose RFQ was sent, leaving other parts editable', async () => {
     const both = world()
     both.parts = both.parts.map((part) => part.id === 'b1' ? { ...part, ppc: { route: 'Vendor', vendor: rfq } } : part)
     const { app, database, save } = await setup(both)
     try {
-      const notices = () => database.getNotifications().filter((notice) => notice.type === 'design-changed').map((notice) => notice.body)
       expect((await save('a1', { quantity: 3 })).statusCode).toBe(200)
-      expect(notices()).toEqual(['designer user changed 1 part (5069-001-001) after the RFQ or purchase order went out. Check the quantity and drawing with the vendor.'])
-      // A later change to another ordered part names that part alone, not everything changed today.
-      expect((await save('b1', { material: 'EN24' })).statusCode).toBe(200)
-      expect(notices()).toHaveLength(2)
-      expect(notices()[1]).toContain('1 part (5069-001-002)')
-      // The same part changed again the same day refreshes its notice instead of adding one.
+      const locked = await save('b1', { material: 'EN24' })
+      expect(locked.statusCode).toBe(409)
+      expect(locked.json().error).toContain('vendor RFQ or PO')
       expect((await save('a1', { quantity: 4 })).statusCode).toBe(200)
-      expect(notices()).toHaveLength(2)
+      expect(database.getNotifications().filter((notice) => notice.type === 'design-changed')).toEqual([])
     } finally { await app.close() }
   })
 

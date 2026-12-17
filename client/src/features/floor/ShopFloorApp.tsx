@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, FileText, Hand, Megaphone, Moon, MoreHorizontal, Sun, ThumbsUp } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, FileText, Hand, Megaphone, Moon, MoreHorizontal, Play, Sun, ThumbsUp } from 'lucide-react'
 import { ChevronMark } from '../../shared/components/Brand'
 import { PdfViewer } from '../../shared/components/PdfViewer'
 import { useAuth } from '../../state/auth'
 import { deviceMode, useDevice } from '../device/DeviceContext'
 import { useDeviceHeartbeat } from '../device/device-session'
 import type { PlannedJob } from '../ppc/machine-plan-api'
-import { callPpc, getFloor, markDone, undoAction, type FloorPerson, type FloorResult, type FloorView } from './floor-api'
-import { Avatar, CallDialog, DoneDialog, Qty, SignOutDialog } from './FloorDialogs'
+import { callPpc, getFloor, markDone, takeJob, undoAction, type FloorPerson, type FloorResult, type FloorView } from './floor-api'
+import { Avatar, CallDialog, DoneDialog, Qty, SignOutDialog, TakeDialog } from './FloorDialogs'
 import { doneBlocker, machineBlocks, machinesOf, nextStep, quickBlocks, type FloorBlock } from './floor-model'
 
 const POLL_MS = 10_000, UNDO_SECONDS = 10
 /** A dialog left open on the shared screen closes by itself after this long without a touch. */
 const IDLE_CLOSE_MS = 60_000
 const THEME_KEY = 'denso-tech-color-mode'
-type Dialog = { kind: 'done'; job: PlannedJob; block: FloorBlock } | { kind: 'call' } | { kind: 'signout' }
+type Dialog = { kind: 'done' | 'take'; job: PlannedJob; block: FloorBlock } | { kind: 'call' } | { kind: 'signout' }
 interface Toast { id: number; text: ReactNode; eventId?: string; warn?: boolean; seconds: number }
 const errorText = (failure: unknown) => failure instanceof Error ? failure.message : 'The screen could not reach the server.'
 
@@ -45,8 +45,9 @@ function useHiddenBelow(list: RefObject<HTMLUListElement | null>, count: number)
   return hidden
 }
 
-function JobRow({ job, index, off, busy, onDone, onDrawing }: { job: PlannedJob; index: number; off?: string; busy: boolean; onDone: () => void; onDrawing: () => void }) {
-  const why = off ?? doneBlocker(job)
+function JobRow({ job, index, off, busy, onDone, onTake, onDrawing }: { job: PlannedJob; index: number; off?: string; busy: boolean; onDone: () => void; onTake: () => void; onDrawing: () => void }) {
+  const taking = !!job.quick && (job.status === 'Queued' || job.status === 'Paused' && job.holdReason === 'Shift end')
+  const why = off ?? (taking ? job.blocker || job.startMinutes !== 0 || job.arriveMinutes ? job.blocker ?? 'Waiting for machine' : undefined : doneBlocker(job))
   return <li className={`sf-row p-${job.priority.toLowerCase()}`} style={{ '--i': Math.min(index, 8) } as CSSProperties}>
     <div className="sf-row-main">
       <b className="sf-pn num">{job.partNo}</b>
@@ -59,12 +60,12 @@ function JobRow({ job, index, off, busy, onDone, onDrawing }: { job: PlannedJob;
     <Qty pieces={job.pieces} />
     {job.drawingId ? <button type="button" className="sf-icon-btn" onClick={onDrawing} aria-label={`Drawing of ${job.partNo}`}><FileText size={22} aria-hidden="true" /></button>
       : <span className="sf-icon-gap" aria-hidden="true" />}
-    <button type="button" className="sf-thumb-btn" disabled={busy || !!why} onClick={onDone} title={why ?? 'Done'}
-      aria-label={`Mark done: ${job.partNo} ${job.partName}`}><ThumbsUp size={28} aria-hidden="true" /></button>
+    <button type="button" className={`sf-thumb-btn${taking ? ' take' : ''}`} disabled={busy || !!why} onClick={taking ? onTake : onDone} title={why ?? (taking ? 'Take job' : 'Done')}
+      aria-label={`${taking ? 'Take job' : 'Mark done'}: ${job.partNo} ${job.partName}`}>{taking ? <><Play size={22} aria-hidden="true" /><span>Take job</span></> : <ThumbsUp size={28} aria-hidden="true" />}</button>
   </li>
 }
 
-function Block({ block, busy, onDone, onDrawing }: { block: FloorBlock; busy: boolean; onDone: (job: PlannedJob) => void; onDrawing: (job: PlannedJob) => void }) {
+function Block({ block, busy, onDone, onTake, onDrawing }: { block: FloorBlock; busy: boolean; onDone: (job: PlannedJob) => void; onTake: (job: PlannedJob) => void; onDrawing: (job: PlannedJob) => void }) {
   const list = useRef<HTMLUListElement>(null)
   const hidden = useHiddenBelow(list, block.jobs.length)
   const count = `${block.jobs.length} ${block.jobs.length === 1 ? 'part' : 'parts'}`
@@ -79,7 +80,7 @@ function Block({ block, busy, onDone, onDrawing }: { block: FloorBlock; busy: bo
         <span className="sf-count num">{count}</span>
       </div>
       <div className="sf-bh-sub">
-        {block.quick ? <span>Anyone free · pick who did it</span>
+        {block.quick ? <span>Anyone free · take a job to start its timer</span>
           : <><span className="sf-bh-type">{block.type}</span>
             {machinist ? <span className="sf-bh-who"><Avatar person={machinist} size="sm" /><b>{machinist.name}</b></span>
               : <span className="sf-bh-none"><AlertTriangle size={16} aria-hidden="true" />No machinist · PPC sets one in Machine settings</span>}</>}
@@ -87,7 +88,7 @@ function Block({ block, busy, onDone, onDrawing }: { block: FloorBlock; busy: bo
     </header>
     <div className="sf-bbody">
       {block.jobs.length ? <ul ref={list} className="sf-list" tabIndex={0} aria-label={`Parts at ${block.title}`}>
-        {block.jobs.map((job, index) => <JobRow key={job.key} job={job} index={index} off={block.off} busy={busy} onDone={() => onDone(job)} onDrawing={() => onDrawing(job)} />)}
+        {block.jobs.map((job, index) => <JobRow key={job.key} job={job} index={index} off={block.off} busy={busy} onDone={() => onDone(job)} onTake={() => onTake(job)} onDrawing={() => onDrawing(job)} />)}
       </ul> : <div className="sf-empty"><CheckCircle2 size={30} aria-hidden="true" /><span>Nothing here now</span></div>}
       {hidden > 0 && <><div className="sf-fade" aria-hidden="true" />
         <button type="button" className="sf-more" onClick={() => list.current?.scrollBy({ top: list.current.clientHeight * 0.8, behavior: 'smooth' })}>
@@ -96,11 +97,7 @@ function Block({ block, busy, onDone, onDrawing }: { block: FloorBlock; busy: bo
   </section>
 }
 
-/**
- * The shop-floor screen: one account on one big screen, showing every machine as a fixed block with the parts on it now.
- * There are no timers: the machinist taps the thumbs-up when a part is done, and it moves on to its next operation, or
- * to Quality after the last. Quick machines have one block per type, and who did the work is picked on the screen.
- */
+/** The shared floor screen: regular work starts automatically; a free worker takes a quick job. */
 export function ShopFloorApp() {
   const { logout } = useAuth()
   const { check } = useDevice()
@@ -160,14 +157,17 @@ export function ShopFloorApp() {
 
   const blocks = useMemo(() => view ? { machines: machineBlocks(view), quick: quickBlocks(view) } : undefined, [view])
   const people = view?.people ?? []
+  const availablePeople = view ? people.filter((person) => !view.jobs.some((job) => (job.status === 'Running' || job.status === 'Paused' && job.holdReason !== 'Shift end')
+    && (job.machinistId === person.id || job.takenBy === person.id))) : []
   const machineOf = useCallback((id: string) => view ? machinesOf(view, id) : '', [view])
 
   if (!view || !blocks) return <main className="sf grid place-items-center" role="status">
     <div className="sf-card"><h2>{loadError ? 'The screen cannot reach the server' : 'Loading the shop floor…'}</h2>{loadError && <p>{loadError} It tries again every 10 seconds.</p>}</div>
   </main>
 
-  const block = (item: FloorBlock) => <Block key={item.key} block={item} busy={busy || offline} onDone={(job) => openDialog({ kind: 'done', job, block: item })} onDrawing={setDrawing} />
+  const block = (item: FloorBlock) => <Block key={item.key} block={item} busy={busy || offline} onDone={(job) => openDialog({ kind: 'done', job, block: item })} onTake={(job) => openDialog({ kind: 'take', job, block: item })} onDrawing={setDrawing} />
   const done = dialog?.kind === 'done' ? dialog : undefined
+  const take = dialog?.kind === 'take' ? dialog : undefined
   const doneMachinist: FloorPerson | undefined = done?.block.machine?.machinistId
     ? { id: done.block.machine.machinistId, code: '', name: done.block.machine.machinistName ?? 'Machinist' } : undefined
 
@@ -194,10 +194,12 @@ export function ShopFloorApp() {
 
     {done && (() => {
       const next = nextStep(view, done.job), where = done.block.title
-      return <DoneDialog job={done.job} where={where} machinist={doneMachinist} people={people} machineOf={machineOf} next={next} busy={busy} error={dialogError} onClose={() => setDialog(null)}
+      return <DoneDialog job={done.job} where={where} machinist={doneMachinist} people={people} next={next} busy={busy} error={dialogError} onClose={() => setDialog(null)}
         onConfirm={(who) => void run(() => markDone({ key: done.job.key, machinistId: who, expectedStatus: done.job.status }),
           <><ThumbsUp aria-hidden="true" /><b>{done.job.partNo}</b> done {done.block.quick ? `at ${where} by ${people.find((item) => item.id === who)?.name ?? 'them'}` : `on ${where}`}{next.quality ? ' · sent to Quality' : ` · next ${next.text}`}</>)} />
     })()}
+    {take && <TakeDialog job={take.job} where={take.block.title} people={availablePeople} machineOf={machineOf} busy={busy} error={dialogError} onClose={() => setDialog(null)}
+      onConfirm={(who) => void run(() => takeJob({ key: take.job.key, machinistId: who, expectedStatus: take.job.status }), <><Play aria-hidden="true" /><b>{take.job.partNo}</b> started on {take.block.title}</>)} />}
     {dialog?.kind === 'call' && <CallDialog reasons={view.callReasons} people={people} busy={busy} error={dialogError} machineOf={machineOf} onClose={() => setDialog(null)}
       onSend={(reason, who) => { setBusy(true); setDialogError(''); callPpc({ machinistId: who, reason }).then(() => { setDialog(null); toast(<>PPC alerted · <b>{reason}</b> · {people.find((item) => item.id === who)?.name}</>) }).catch((failure) => setDialogError(errorText(failure))).finally(() => setBusy(false)) }} />}
     {dialog?.kind === 'signout' && <SignOutDialog busy={busy} onClose={() => setDialog(null)} onConfirm={() => void logout()} />}

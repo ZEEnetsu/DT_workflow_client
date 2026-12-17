@@ -22,7 +22,7 @@ describe('auth routes', () => {
     for (const role of ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
       const response = await app.inject({ method: 'GET', url: '/api/auth/me', headers: await signIn(app, role) })
       expect(response.statusCode).toBe(200)
-      expect(response.json().workspaces).toContainEqual(expect.objectContaining({ path: `/${role}` }))
+      expect(response.json().workspaces).toContainEqual(expect.objectContaining({ path: role === 'mechanist' ? '/floor' : `/${role}` }))
     }
   })
   it('signs in with a secure session cookie and returns the role dashboard', async () => {
@@ -56,10 +56,10 @@ describe('auth routes', () => {
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { ...ppc, 'x-background': 'yes' } })).cookies.find((item) => item.name === 'dt_session')?.expires).toBeInstanceOf(Date)
   })
 
-  it('gives Mechanist a protected work route', async () => {
+  it('gives Mechanist the shared Job Floor route', async () => {
     const { app } = await testApp()
     const mechanist = await signIn(app, 'mechanist')
-    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: mechanist })).json()).toMatchObject({ permissions: ['machine.work:read', 'machine.work:write'], workspaces: [{ path: '/mechanist' }], comingSoon: [] })
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: mechanist })).json()).toMatchObject({ permissions: ['drawings:read', 'shopfloor:read', 'shopfloor:write'], workspaces: [{ path: '/floor' }], comingSoon: [] })
   })
 
   it('returns 423 once the account is locked', async () => {

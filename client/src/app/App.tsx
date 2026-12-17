@@ -48,7 +48,6 @@ import { ReceivingPage } from "../features/ppc/Receiving";
 import { MachiningPage } from "../features/ppc/Machining";
 import { OperationPlanningPage } from "../features/ppc/OperationRouteSheet";
 import { MachinePlanningPage } from "../features/ppc/MachinePlanning";
-import { MyWorkPage } from "../features/mechanist/MyWork";
 import { ShopFloorApp } from "../features/floor/ShopFloorApp";
 import { QuotationPage } from "../features/ppc/Quotations";
 import { OrderPage } from "../features/ppc/Orders";
@@ -147,7 +146,7 @@ function SessionApp() {
   if (status === 'signed-out') return <Routes><Route path="/login" element={<DeviceGate />} /><Route path="*" element={<Navigate to={signOutIntent === 'switch' ? '/login?switch=1' : signOutIntent === 'logout' ? '/login?signed-out=1' : '/login'} replace />} /></Routes>;
   if (profile?.mustChangePassword) return <ChangePasswordScreen />;
   // The shop-floor screen is the whole app for its account: no sidebar, no other pages.
-  if ((profile?.activeRole ?? profile?.user.roles[0]) === 'shopfloor') return <ShopFloorApp />;
+  if (['shopfloor', 'mechanist'].includes(profile?.activeRole ?? profile?.user.roles[0] ?? '')) return <ShopFloorApp />;
   return <StdOrderProvider key={profile?.activeRole ?? profile?.user.id}><WorkspaceApp /></StdOrderProvider>;
 }
 
@@ -203,7 +202,7 @@ function WorkspaceApp() {
   const ppcPage = inPpc ? ppcPageOf(location.pathname) : undefined;
   const onBatches = location.pathname === "/batches";
   const developerPage = developerPageOf(location.pathname);
-  const section = location.pathname.startsWith('/electrical') ? 'Electrical Head' : location.pathname.startsWith('/purchase-minor') ? 'Purchase Minor' : location.pathname.startsWith('/purchase') ? 'Purchase Major' : location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname.startsWith('/mechanist') ? 'Mechanist' : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
+  const section = location.pathname.startsWith('/electrical') ? 'Electrical Head' : location.pathname.startsWith('/purchase-minor') ? 'Purchase Minor' : location.pathname.startsWith('/purchase') ? 'Purchase Major' : location.pathname.startsWith("/director") ? "Director" : location.pathname.startsWith("/quality") ? "Quality" : location.pathname === "/assembly" ? "Assembly" : onBatches ? "Batches" : blankSection ?? developerPage?.label ?? (isDesigner
     ? "Designer"
     : ppcPage?.item.label ?? "Production planning");
 
@@ -358,7 +357,6 @@ function WorkspaceApp() {
           {has('employees:read') && <NavLink to="/director/employees" title="Employees" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Contact size={17} /><span>Employees</span></NavLink>}
           {has('shopmachines:write') && <NavLink to="/director/machines" title="Machines" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Cog size={17} /><span>Machines</span></NavLink>}
           {has('quality:read') && <NavLink to="/quality" title="Quality" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><BadgeCheck size={17} /><span>Quality</span></NavLink>}
-          {has('machine.work:read') && <NavLink to="/mechanist" title="My machine work" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Wrench size={17} /><span>My machine work</span></NavLink>}
           {has('assembly:read') && <NavLink to="/assembly" title="Assembly" className={({ isActive }) => tw(`nav-link ${isActive ? 'active' : ''}`)}><Wrench size={17} /><span>Assembly</span></NavLink>}
           {blankRoles.filter(({ role }) => profile?.activeRole ? profile.activeRole === role : profile?.user.roles.includes(role)).map(({ role, label }) => (
             <NavLink
@@ -450,7 +448,6 @@ function WorkspaceApp() {
             <Route path="/ppc/vendors/:code" element={canPpc ? <VendorDetailPage /> : <AccessDenied />} />
             <Route path="/ppc/machinists" element={has('machinists:read') ? <MachinistsPage /> : <AccessDenied />} />
             <Route path="/quality" element={has('quality:read') ? <QualityPage /> : <AccessDenied />} />
-            <Route path="/mechanist" element={has('machine.work:read') ? <MyWorkPage /> : <AccessDenied />} />
             <Route path="/assembly" element={has('assembly:read') ? <AssemblyPage /> : <AccessDenied />} />
             <Route path="/batches" element={has('parts:read') || has('quality:read') || has('assembly:read') ? <AllBatchesPage /> : <AccessDenied />} />
             {blankRoles.map(({ role }) => <Route key={role} path={`/${role}`} element={(profile?.activeRole ? profile.activeRole === role : profile?.user.roles.includes(role)) ? <BlankWorkspace /> : <AccessDenied />} />)}

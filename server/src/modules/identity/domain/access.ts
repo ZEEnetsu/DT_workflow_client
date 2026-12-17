@@ -49,10 +49,8 @@ export const PERMISSIONS = {
   'machinists:read': 'View the machinist roster',
   'machinists:write': 'Add, edit, delete and restore machinists',
   'shopmachines:write': 'Add physical machines and edit their code, type and setup time',
-  'machine.work:read': 'View own assigned machine operations',
-  'machine.work:write': 'Start, pause, stop and finish own machine operations',
   'shopfloor:read': 'View every machine\'s work on the shop-floor screen',
-  'shopfloor:write': 'Mark work done on the shop-floor screen: for the machine\'s machinist, or a quick job with who did it',
+  'shopfloor:write': 'Take a quick job or mark running machine work done on the shared Job Floor screen',
   // procurement (PPC)
   'vendors:read': 'View the vendor directory',
   'vendors:create': 'Create vendor records',
@@ -84,7 +82,7 @@ export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[]
 
 /**
  * What each role may do. The Developer runs the Developer panel only and never sees business data (a Developer
- * account can't hold another role). Mechanist can see and control only their assigned work.
+ * account can't hold another role). Machinists use the shared Job Floor screen.
  * Quality, Assembly and the Director
  * view drawings and previews through the page viewer only (no drawings:download) and never read the part sheets.
  */
@@ -93,13 +91,13 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
   ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
   director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'std:cancel', 'shopmachines:write', 'employees:read', 'employees:write'],
-  mechanist: ['machine.work:read', 'machine.work:write'],
+  mechanist: ['shopfloor:read', 'shopfloor:write', 'drawings:read'],
   quality: ['quality:read', 'quality:inspect', 'drawings:read'],
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],
   electrical: ['std:read', 'std:import', 'std:approve', 'std:assign'],
   purchase: ['std:read', 'std:purchase', 'std:receive', 'vendors:read', 'vendors:create', 'vendors:write'],
   purchase_minor: ['std:read', 'std:minor:receive'],
-  // One account on the shop-floor screen: machinists tap a thumbs-up when work is done; drawings open in the page viewer only.
+  // The shared Job Floor account can take quick jobs and mark running work done; drawings open in the page viewer only.
   shopfloor: ['shopfloor:read', 'shopfloor:write', 'drawings:read'],
 }
 
@@ -122,7 +120,7 @@ export const WORKSPACES: readonly Workspace[] = [
   { key: 'ppc', label: 'PPC', path: '/ppc', role: 'ppc' },
   { key: 'developer', label: 'Developer', path: '/developer', role: 'developer' },
   { key: 'director', label: 'Director', path: '/director', role: 'director' },
-  { key: 'mechanist', label: 'Mechanist', path: '/mechanist', role: 'mechanist' },
+  { key: 'mechanist', label: 'Job floor', path: '/floor', role: 'mechanist' },
   { key: 'quality', label: 'Quality', path: '/quality', role: 'quality' },
   { key: 'assembly', label: 'Assembly', path: '/assembly', role: 'assembly' },
   { key: 'electrical', label: 'Electrical Head', path: '/electrical', role: 'electrical' },

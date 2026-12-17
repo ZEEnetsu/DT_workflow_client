@@ -26,8 +26,9 @@ export interface PlannedJob {
   queuedAt?: string
   /** Working minutes until a piece from the operation before is ready here: 0 when one is ready now. */
   arriveMinutes?: number
-  /** A quick machine's job: no assigned machinist, a physical machine is optional, and the shop floor marks it done in one tap. */
+  /** A quick job uses a physical machine and starts when a free worker takes it on Job Floor. */
   quick?: boolean
+  takenBy?: string; takenByName?: string
   /** Who marked the operation done on the shop floor. */
   doneBy?: string; doneByName?: string
   /** Machinists who worked this operation so far, in order: the machine's machinist can change mid-job. */
@@ -74,7 +75,7 @@ export const saveWorkCalendar = (body: WorkCalendar) => machineRequest<MachinePl
 export const previewSequenceReset = (body: { machineId: string; token: string }) => machineRequest<{ before: MachinePlanView; after: MachinePlanView }>('/machine-plan/reset/preview', 'POST', body)
 export const resetSequence = (body: { machineId: string; token: string }) => machineRequest<MachinePlanView>('/machine-plan/reset', 'POST', body)
 /** PPC stepping in for the machinist in an emergency: the job's status guards it, and the reason goes in the part history. */
-export const overrideWork = (body: { key: string; action: 'Start' | 'Stop'; expectedStatus: PlannedJob['status']; completedPieces?: number; reason: string }) => machineRequest<MachinePlanView>('/machine-plan/override', 'POST', body)
+export const overrideWork = (body: { key: string; action: 'Start' | 'Stop'; expectedStatus: PlannedJob['status']; completedPieces?: number; reason?: string }) => machineRequest<MachinePlanView>('/machine-plan/override', 'POST', body)
 /** One operation's physical machine, checked against the part revision the planner saw. */
 export const assignOperation = (body: { key: string; partRevision: number; machineId: string | null }) => machineRequest<MachinePlanView>('/machine-plan/assign', 'POST', body)
 /** PPC's Machine settings: who runs the machine, its setup time and availability. The machine's revision guards it. */

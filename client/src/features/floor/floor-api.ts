@@ -22,6 +22,7 @@ async function floorRequest<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const getFloor = () => floorRequest<FloorView>('')
+export const takeJob = (body: { key: string; machinistId: string; expectedStatus: PlannedJob['status'] }) => floorRequest<FloorResult>('/take', body)
 /**
  * The thumbs-up: this operation is done, all its pieces. `machinistId` is the machine's machinist (planned work) or
  * whoever did the quick job; the job's status guards against a screen that is out of date.
