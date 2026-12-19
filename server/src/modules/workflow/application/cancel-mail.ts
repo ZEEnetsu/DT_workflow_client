@@ -4,21 +4,24 @@ import type { AuthContext } from '../../identity/application/identity-service.js
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
 import { dispatchReminder } from '../../notifications/domain/reminders.js'
 import { emailIssue } from '../../../shared/domain/input-rules.js'
-import { logMailFailure, MAIL_FAILURE, type MailDeps } from '../../procurement/application/send-mail.js'
-import { vendorNoticeEmail, type EmailContent, type NoticeKind } from '../../procurement/domain/email-templates.js'
+import { logMailFailure, MAIL_FAILURE, shareDrawings, storeDrawings, type MailDeps } from '../../procurement/application/send-mail.js'
+import { vendorNoticeEmail, type EmailContent, type FileLink, type NoticeKind } from '../../procurement/domain/email-templates.js'
 import { logoImage, referencedImages } from '../../procurement/infrastructure/email-images.js'
-import { knownRejection, withDispatchLock } from './batch-mail.js'
+import type { MailThread } from '../../procurement/application/ports.js'
+import { getPrivate } from '../infrastructure/private-files.js'
+import { knownRejection, threadRoot, withDispatchLock } from './batch-mail.js'
 import { cancellableFlow, withEmailStatus, type CancelKind } from './cancellation.js'
 import { orderQuantity, orderRefOf, pendingPieces, vendorFlowOf } from './quality.js'
-import { withLockedState, withWorkflowLock, type WorkflowState } from './state.js'
+import type { OpenVendorWork, RevisionFiles } from './drawing-revision.js'
+import { withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
 
 /**
- * The vendor's email after a cancellation: 'CANCEL' for a purchase order, 'WITHDRAW' for an RFQ. The cancellation
- * itself has already committed, so these never go through the RFQ/PO batch flow (batch-mail.ts): each send, retry
+ * The Director's notices to a vendor: 'CANCEL' for a purchase order, 'WITHDRAW' for an RFQ, and 'REVISION' for a
+ * revised drawing on one that stays open. What the notice tells has already committed, so these never go through the RFQ/PO batch flow (batch-mail.ts): each send, retry
  * and mailbox review here touches only its dispatch row, state.emails, the archived email status and `mail:` notices.
  */
 
-export const NOTICE_KINDS = ['CANCEL', 'WITHDRAW'] as const
+export const NOTICE_KINDS = ['CANCEL', 'WITHDRAW', 'REVISION'] as const
 /** Automatic retries stop after this many attempts in all; Retry by hand still works. */
 export const NOTICE_MAX_ATTEMPTS = 3
 /** A notice still 'prepared' this long after its cancellation was never attempted (the server stopped). */
@@ -28,12 +31,23 @@ export const noticeKindOf = (kind: CancelKind): NoticeKind | undefined => kind =
 interface NoticeLine { partId: string; partNo: string; partName: string; assemblyName: string; quantity: number }
 export interface NoticeSnapshot {
   actorId: string; actorName: string; recipient: { vendorCode: string; name: string; email: string }
-  lines: NoticeLine[]; cancellationId: string; content: EmailContent; preparedAt: string
+  lines: NoticeLine[]; cancellationId?: string; content: EmailContent; preparedAt: string
+  revision?: RevisionNotice
+}
+/** A revised drawing for an open RFQ or purchase order, sent as a reply in that document's own thread. */
+interface RevisionNotice {
+  rev: number; document: 'RFQ' | 'ORDER'; cadWithdrawn: boolean; note?: string
+  /** A purchase order's vendor also gets the CAD files; an RFQ shares the PDF alone. */
+  files: RevisionFiles
+  /** The email this one answers, when it is on record. */
+  original?: { id: string; subject: string }
+  thread?: MailThread
+  links?: FileLink[]
 }
 interface NoticeOutcome { attempts: number; to?: string; mode?: MailDeps['mode']; sentAt?: string; messageId?: string; error?: string }
 export interface NoticeDispatch { id: string; machine_code: string; kind: NoticeKind; vendor_code: string; status: string; po_number: string | null; data: NoticeSnapshot; outcome: NoticeOutcome | null }
 export interface NoticeResult { dispatchId: string; status: string; to?: string; sentAt?: string; messageId?: string; error?: string }
-type NoticeMail = Pick<MailDeps, 'mailer' | 'mode' | 'redirectTo'>
+export type NoticeMail = Pick<MailDeps, 'mailer' | 'mode' | 'redirectTo' | 'drive'>
 
 const validEmail = (value: unknown): value is string => typeof value === 'string' && !!value && !emailIssue(value)
 const resultOf = (dispatch: NoticeDispatch): NoticeResult => ({ dispatchId: dispatch.id, status: dispatch.status, ...(dispatch.outcome?.to ? { to: dispatch.outcome.to } : {}), ...(dispatch.outcome?.sentAt ? { sentAt: dispatch.outcome.sentAt } : {}), ...(dispatch.outcome?.messageId ? { messageId: dispatch.outcome.messageId } : {}), ...(dispatch.outcome?.error ? { error: dispatch.outcome.error } : {}) })
@@ -69,16 +83,74 @@ export function prepareNotice(state: WorkflowState, machineCode: string, input: 
   return { kind, content, lines, recipient, ...(poNumber ? { poNumber } : {}) }
 }
 
-/** Records the notice as 'prepared' inside the cancellation's transaction; the send follows after commit. */
-export async function insertNotice(client: pg.PoolClient, id: string, machineCode: string, notice: ReturnType<typeof prepareNotice>, cancellationId: string, auth: AuthContext, at: string) {
-  const data: NoticeSnapshot = { actorId: auth.userId, actorName: auth.displayName, recipient: notice.recipient, lines: notice.lines, cancellationId, content: notice.content, preparedAt: at }
+const TEST_PREFIX = /^\[TEST for [^\]]*\] /
+const revisionContent = (machineCode: string, vendorName: string, lines: NoticeLine[], sender: string, poNumber: string | undefined, revision: RevisionNotice) => vendorNoticeEmail({
+  kind: 'REVISION', machineCode, vendorName, lines: lines.map((line) => ({ ...line, ...(revision.links ? { links: revision.links } : {}) })), sender: { name: sender, role: 'Director' },
+  poNumber, note: revision.note, rev: revision.rev, cadWithdrawn: revision.cadWithdrawn, replyTo: revision.original?.subject,
+})
+
+/**
+ * The email that brings a revised drawing to a vendor working to the old one. It keeps the purchase order's number
+ * and changes nothing on the order. `part` is the order's copy before the revision applies.
+ */
+export function prepareRevisionNotice(state: WorkflowState, part: PartRecord, work: OpenVendorWork, rev: number, files: RevisionFiles, note: string | undefined, sender: string) {
+  const vendor = state.vendors.find((item) => item.code === work.vendorCode)
+  const recipient = { vendorCode: work.vendorCode, name: work.vendorName, email: String(vendor?.email ?? '') }
+  const order = work.kind === 'ORDER'
+  const sent = state.emails.find((email) => email.kind === work.kind && email.vendorCode === work.vendorCode && Array.isArray(email.partIds) && email.partIds.includes(part.id) && (!order || email.poNumber === work.poNumber))
+  const original = sent && typeof sent.subject === 'string' ? { id: String(sent.id), subject: sent.subject.replace(TEST_PREFIX, '') } : undefined
+  // Gmail's id of the first email is also its thread's id; a reference typed in a mailbox review is not one.
+  const gmailThreadId = sent?.mode === 'google' && /^[0-9a-f]{12,}$/i.test(String(sent.messageId ?? '')) ? String(sent.messageId) : undefined
+  const revision: RevisionNotice = {
+    rev, document: work.kind, cadWithdrawn: order && ((!!part.step && !files.step) || (!!part.dxf && !files.dxf)), ...(note?.trim() ? { note: note.trim() } : {}),
+    files: order ? files : { drawing: files.drawing },
+    ...(original ? { original, thread: { root: threadRoot(original.id), reply: true, ...(gmailThreadId ? { gmailThreadId } : {}) } } : {}),
+  }
+  const lines: NoticeLine[] = [{ partId: part.id, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: orderQuantity(part) }]
+  // The file links exist only once the files are shared, at sending; the preview shows where they go.
+  const shown: FileLink[] = filesOf(revision.files).map(({ label, file }) => ({ label, name: file.name, url: '#' }))
+  const content = revisionContent(part.machineCode, recipient.name, lines, sender, work.poNumber, { ...revision, links: shown })
+  return { kind: 'REVISION' as const, content, lines, recipient, revision, ...(work.poNumber ? { poNumber: work.poNumber } : {}) }
+}
+const filesOf = (files: RevisionFiles) => ([['Drawing (PDF)', files.drawing], ['3D model (STEP)', files.step], ['CAD drawing (DXF)', files.dxf]] as [string, AttachmentRecord | undefined][]).flatMap(([label, file]) => file ? [{ label, file }] : [])
+
+/** Uploads and shares the revised files and writes their links into the email, saved before it is sent. */
+async function prepareRevisionFiles(client: pg.PoolClient, deps: NoticeMail, dispatch: NoticeDispatch) {
+  const revision = dispatch.data.revision
+  if (!revision) return
+  const { drawing, step, dxf } = revision.files
+  const bytes = (file?: AttachmentRecord) => file ? getPrivate(`attachments/${file.id}`) : undefined
+  const ref = (file: AttachmentRecord) => ({ name: file.name, ...(file.driveFileId ? { fileId: file.driveFileId } : {}) })
+  const { stored, links } = await storeDrawings(deps, { drawing: ref(drawing), ...(step ? { step: ref(step) } : {}), ...(dxf ? { dxf: ref(dxf) } : {}) }, { drawing: await bytes(drawing), step: await bytes(step), dxf: await bytes(dxf) })
+  revision.files = { drawing: { ...drawing, driveFileId: stored.drawing.fileId }, ...(step ? { step: { ...step, driveFileId: stored.step!.fileId } } : {}), ...(dxf ? { dxf: { ...dxf, driveFileId: stored.dxf!.fileId } } : {}) }
+  revision.links = links
+  dispatch.data.content = revisionContent(dispatch.machine_code, dispatch.data.recipient.name, dispatch.data.lines, dispatch.data.actorName, dispatch.po_number ?? undefined, revision)
+  // Saved now, so a retry reuses the stored files.
+  await client.query('update workflow_mail_dispatches set data=$2 where id=$1', [dispatch.id, JSON.stringify(dispatch.data)])
+}
+
+/** Emails with these parts that did not go out yet are obsolete: a later send prepares fresh ones. */
+export async function supersedeUnsent(client: pg.PoolClient, machineCode: string, partIds: readonly string[], kinds: readonly ('RFQ' | 'ORDER' | 'REVISION')[] = ['RFQ', 'ORDER', 'REVISION']) {
+  for (const kind of kinds) {
+    const { rows } = await client.query<{ id: string; status: string; data: { lines: { partId: string }[] } }>("select * from workflow_mail_dispatches where machine_code=$1 and kind=$2 and status in ('prepared','failed','sending','uncertain') order by created_at", [machineCode, kind])
+    for (const row of rows) {
+      if (!['prepared', 'failed'].includes(row.status) || !row.data.lines.some((line) => partIds.includes(line.partId))) continue
+      await client.query('update workflow_mail_dispatches set status=$2 where id=$1', [row.id, 'superseded'])
+      await resolveNotices(client, `mail:${row.id}`)
+    }
+  }
+}
+
+/** Records the notice as 'prepared' inside the transaction of what it tells; the send follows after commit. */
+export async function insertNotice(client: pg.PoolClient, id: string, machineCode: string, notice: ReturnType<typeof prepareNotice> | ReturnType<typeof prepareRevisionNotice>, cancellationId: string | undefined, auth: AuthContext, at: string) {
+  const data: NoticeSnapshot = { actorId: auth.userId, actorName: auth.displayName, recipient: notice.recipient, lines: notice.lines, ...(cancellationId ? { cancellationId } : {}), content: notice.content, preparedAt: at, ...('revision' in notice ? { revision: notice.revision } : {}) }
   await client.query('insert into workflow_mail_dispatches(id,machine_code,kind,vendor_code,status,po_number,data) values($1,$2,$3,$4,$5,$6,$7)', [id, machineCode, notice.kind, notice.recipient.vendorCode, 'prepared', notice.poNumber ?? null, JSON.stringify(data)])
 }
 
 async function loadNotice(client: pg.PoolClient, id: string) {
   const { rows } = await client.query<NoticeDispatch>('select * from workflow_mail_dispatches where id=$1', [id])
   const dispatch = rows[0]
-  if (!dispatch || !(NOTICE_KINDS as readonly string[]).includes(dispatch.kind)) throw new DomainError('not_found', 'Cancellation email not found.')
+  if (!dispatch || !(NOTICE_KINDS as readonly string[]).includes(dispatch.kind)) throw new DomainError('not_found', 'Vendor email not found.')
   return dispatch
 }
 
@@ -87,19 +159,24 @@ async function settle(pool: pg.Pool, client: pg.PoolClient | undefined, dispatch
   await withLockedState(pool, async (state, _, transaction) => {
     await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [dispatch.id, status, JSON.stringify(outcome)])
     const ids = new Set(dispatch.data.lines.map((line) => line.partId))
-    const parts = state.parts.map((part) => ids.has(part.id) ? withEmailStatus(part, dispatch.id, status) : part)
+    const shared = status === 'sent' ? dispatch.data.revision?.files : undefined
+    // Later emails of the order reuse the revised files this one stored.
+    const withDrive = (part: PartRecord): PartRecord => !shared ? part : { ...part, ...Object.fromEntries((['drawing', 'step', 'dxf'] as const).flatMap((field) => part[field] && part[field].id === shared[field]?.id ? [[field, { ...part[field], driveFileId: shared[field]!.driveFileId }]] : [])) }
+    const parts = state.parts.map((part) => ids.has(part.id) ? withDrive(withEmailStatus(part, dispatch.id, status)) : part)
     const info = { id: dispatch.id, machineCode: dispatch.machine_code, kind: dispatch.kind, vendorName: dispatch.data.recipient.name, status, parts: dispatch.data.lines.length, ...(dispatch.po_number ? { poNumber: dispatch.po_number } : {}) }
     if (status !== 'sent') {
       await notify(transaction, dispatchReminder(info), { refresh: true })
       return { state: { ...state, parts }, result: undefined }
     }
     await resolveNotices(transaction, `mail:${dispatch.id}`)
-    const { content, recipient, lines } = dispatch.data
+    const { content, recipient, lines, revision } = dispatch.data
+    const files = revision ? filesOf(revision.files) : []
     const email = {
       id: dispatch.id, kind: dispatch.kind, partIds: lines.map((line) => line.partId), vendorCode: dispatch.vendor_code, machineCode: dispatch.machine_code, vendorName: recipient.name,
       lines: lines.map(({ partId, partNo, partName, assemblyName, quantity }) => ({ partId, partNo, partName, assemblyName, quantity })), ...(dispatch.po_number ? { poNumber: dispatch.po_number } : {}),
-      subject: content.subject, body: content.text, html: content.html, attachmentNames: [], actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId,
+      subject: content.subject, body: content.text, html: content.html, attachmentNames: files.map(({ file }) => file.name), actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId,
       mode: mode ?? outcome.mode, ...(redirectTo ? { redirectedTo: redirectTo } : {}),
+      ...(revision ? { rev: revision.rev, document: revision.document, links: (revision.links ?? []).map((link) => ({ label: `${lines[0].partNo} · ${link.label}`, url: link.url })), ...(revision.original ? { replyTo: revision.original.id } : {}) } : {}),
     }
     return { state: { ...state, parts, emails: [email, ...state.emails] }, result: undefined }
   }, client)
@@ -117,19 +194,33 @@ export async function sendNoticeDispatch(pool: pg.Pool, deps: NoticeMail, id: st
     const dispatch = await loadNotice(client, id)
     if (!['prepared', 'failed'].includes(dispatch.status)) return resultOf(dispatch)
     const attempts = (dispatch.outcome?.attempts ?? 0) + 1
-    const { recipient, content } = dispatch.data
+    const { recipient } = dispatch.data
     if (!validEmail(recipient.email)) {
       const outcome = { attempts, error: `${recipient.name} has no valid email address in the vendor directory.` }
       await settle(pool, undefined, dispatch, 'failed', outcome)
       return resultOf({ ...dispatch, status: 'failed', outcome })
     }
     const to = deps.redirectTo ?? recipient.email
-    const mail = { ...content, subject: deps.redirectTo ? `[TEST for ${recipient.email}] ${content.subject}` : content.subject }
+    let step: 'store' | 'share' = 'store'
+    try {
+      await prepareRevisionFiles(client, deps, dispatch)
+      step = 'share'
+      if (dispatch.data.revision) await shareDrawings(deps, filesOf(dispatch.data.revision.files).map(({ file }) => file.driveFileId!), to)
+    } catch (error) {
+      logMailFailure(`${step} for ${dispatch.kind} notice ${id}`, error)
+      const outcome = { attempts, to, mode: deps.mode, error: error instanceof DomainError ? error.message : step === 'share' && !deps.redirectTo ? MAIL_FAILURE.linkShare : MAIL_FAILURE[step] }
+      await settle(pool, undefined, dispatch, 'failed', outcome)
+      return resultOf({ ...dispatch, status: 'failed', outcome })
+    }
+    const { content, revision } = dispatch.data
+    // A test copy answers the test copy of the original, so its subject is "Re: [TEST for …] …".
+    const prefix = deps.redirectTo ? `[TEST for ${recipient.email}] ` : ''
+    const mail = { ...content, subject: revision?.original ? `Re: ${prefix}${revision.original.subject}` : `${prefix}${content.subject}` }
     const claimed = await client.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1 and status in ($4,$5)', [id, 'sending', JSON.stringify({ attempts, to, mode: deps.mode }), 'prepared', 'failed'])
     if (!claimed.rowCount) return resultOf(await loadNotice(client, id))
     let messageId: string
     try {
-      ({ messageId } = await deps.mailer.send({ to, ...mail, images: referencedImages(mail.html, [logoImage()]) }))
+      ({ messageId } = await deps.mailer.send({ to, ...mail, images: referencedImages(mail.html, [logoImage()]), ...(revision?.thread ? { thread: revision.thread } : {}) }))
     } catch (error) {
       logMailFailure(`sending ${dispatch.kind} notice ${id}`, error)
       const status = knownRejection(error) ? 'failed' : 'uncertain'
@@ -165,7 +256,7 @@ export async function reconcileNoticeDispatch(pool: pg.Pool, id: string, deliver
 export const noticeRetryDue = (dispatch: Pick<NoticeDispatch, 'status' | 'data' | 'outcome'>, now: Date) =>
   (dispatch.outcome?.attempts ?? 0) < NOTICE_MAX_ATTEMPTS && (dispatch.status === 'failed' || (dispatch.status === 'prepared' && now.getTime() - Date.parse(dispatch.data.preparedAt) >= STALE_PREPARED_MS))
 
-/** The reminder job's bounded automatic retry of cancellation emails. */
+/** The reminder job's bounded automatic retry of the Director's notices to vendors. */
 export async function retryNoticeDispatches(pool: pg.Pool, deps: NoticeMail, now = new Date()) {
   const due: string[] = []
   for (const kind of NOTICE_KINDS) {

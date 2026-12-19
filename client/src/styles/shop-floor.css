@@ -67,6 +67,7 @@
 .sf-pri { display: inline-flex; align-items: center; flex: none; padding: 2px 8px; border-radius: 7px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .sf-pri.urgent { background: var(--danger-soft); color: var(--danger-ink); }
 .sf-pri.high { background: var(--warning-soft); color: var(--warning-ink); }
+.sf-pri.rev { background: var(--accent-soft); color: var(--accent); }
 /* Pieces in a circle, as on the paper plan */
 .sf-qty { display: grid; place-items: center; align-content: center; flex: none; width: 52px; height: 52px; border-radius: 50%; border: 2.5px solid var(--accent); background: var(--surface); color: var(--accent); font-size: 19px; font-weight: 800; line-height: 1; }
 .sf-qty small { margin-top: 2px; font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }

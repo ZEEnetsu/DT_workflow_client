@@ -1,7 +1,8 @@
 import type { DesignPart, WorkflowState } from './state.js'
 
 export type CadFileType = 'STEP' | 'DXF'
-export interface CadUploadGrant { types: CadFileType[]; expiresAt: string }
+/** `open` grants come from an approved drawing revision: they last until the slot is filled. */
+export interface CadUploadGrant { types: CadFileType[]; expiresAt: string; open?: true }
 
 const fieldOf = (type: CadFileType) => type === 'STEP' ? 'step' : 'dxf'
 export const missingCadTypes = (part: Pick<DesignPart, 'step' | 'dxf'>): CadFileType[] =>
@@ -18,7 +19,7 @@ export function findCadPart(state: WorkflowState, modelCode: string, partNo: str
 export function activeCadTypes(state: WorkflowState, part: DesignPart, now = new Date()): CadFileType[] {
   const grant = state.cadUploadGrants?.[part.id]
   const expires = Date.parse(grant?.expiresAt ?? '')
-  if (!grant || !Number.isFinite(expires) || expires <= now.getTime()) return []
+  if (!grant || !grant.open && (!Number.isFinite(expires) || expires <= now.getTime())) return []
   return missingCadTypes(part).filter((type) => grant.types.includes(type))
 }
 

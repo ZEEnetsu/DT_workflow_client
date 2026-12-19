@@ -18,6 +18,8 @@ export interface PlannedJob {
   blocker?: string; startMinutes?: number; finishMinutes?: number; pipelineMinutes?: number; previousKey?: string
   /** Planned times as dates within the shop's working hours. */
   startAt?: string; finishAt?: string
+  /** The drawing's revision number, once above 0. */
+  drawingRev?: number
   /** The design's material grade, such as EN8. */
   material?: string
   /** The part's revision: an assignment from the plan is checked against it. */

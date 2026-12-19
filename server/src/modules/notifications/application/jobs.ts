@@ -1,8 +1,7 @@
 import type pg from 'pg'
 import type { Mailer } from '../../procurement/application/ports.js'
-import type { MailDeps } from '../../procurement/application/send-mail.js'
 import { logoImage, referencedImages } from '../../procurement/infrastructure/email-images.js'
-import { retryNoticeDispatches, STALE_PREPARED_MS } from '../../workflow/application/cancel-mail.js'
+import { NOTICE_KINDS, retryNoticeDispatches, STALE_PREPARED_MS, type NoticeMail } from '../../workflow/application/cancel-mail.js'
 import { readState } from '../../workflow/application/state.js'
 import { digestEmail, type DigestItem } from '../domain/digest-email.js'
 import { NOTIFY_ROLES } from '../domain/notice.js'
@@ -17,7 +16,7 @@ export interface NotificationJobConfig {
   /** Test switch shared with vendor mail: every digest goes here instead. */
   redirectTo?: string
   /** Vendor mail; when set, failed cancellation emails are retried automatically a few times. */
-  vendorMail?: Pick<MailDeps, 'mailer' | 'mode' | 'redirectTo'>
+  vendorMail?: NoticeMail
 }
 
 const JOB_LOCK = 'denso-notifications'
@@ -52,7 +51,7 @@ async function syncReminders(client: pg.PoolClient, now: Date) {
   const { state } = await readState(client)
   // A cancellation email still 'prepared' long after its cancellation was never attempted (the server stopped): it counts
   // as failed. RFQ/PO batches keep stale snapshots 'prepared' on purpose until a new Send all pending supersedes them.
-  const failed = await client.query<{ id: string; machine_code: string; kind: DispatchInfo['kind']; status: string; po_number: string | null; vendor_name: string | null; parts: number }>("select id, machine_code, kind, status, po_number, data->'recipient'->>'name' as vendor_name, jsonb_array_length(data->'lines') as parts from workflow_mail_dispatches where status in ('failed','uncertain') or (status='prepared' and kind in ('CANCEL','WITHDRAW') and created_at < $1)", [new Date(now.getTime() - STALE_PREPARED_MS)])
+  const failed = await client.query<{ id: string; machine_code: string; kind: DispatchInfo['kind']; status: string; po_number: string | null; vendor_name: string | null; parts: number }>(`select id, machine_code, kind, status, po_number, data->'recipient'->>'name' as vendor_name, jsonb_array_length(data->'lines') as parts from workflow_mail_dispatches where status in ('failed','uncertain') or (status='prepared' and kind in (${NOTICE_KINDS.map((kind) => `'${kind}'`).join(',')}) and created_at < $1)`, [new Date(now.getTime() - STALE_PREPARED_MS)])
   const dispatches: DispatchInfo[] = failed.rows.map((row) => ({ id: row.id, machineCode: row.machine_code, kind: row.kind, status: row.status === 'prepared' ? 'failed' : row.status, poNumber: row.po_number ?? undefined, vendorName: row.vendor_name ?? 'vendor', parts: Number(row.parts) }))
   const wanted = openReminders(state, dispatches, now)
 

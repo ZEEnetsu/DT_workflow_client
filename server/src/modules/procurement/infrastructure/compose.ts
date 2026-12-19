@@ -7,7 +7,7 @@ import type { OutgoingMail } from '../application/ports.js'
  */
 export function composeMime(mail: OutgoingMail, from?: string): Promise<Buffer> {
   const attachments = (mail.images ?? []).map((image) => ({ ...image, contentDisposition: 'inline' as const }))
-  return new MailComposer({ from, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, attachments }).compile().build()
+  return new MailComposer({ from, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, attachments, ...(mail.thread ? { references: mail.thread.root, ...(mail.thread.reply ? { inReplyTo: mail.thread.root } : {}) } : {}) }).compile().build()
 }
 
 export const fromHeader = (name: string, address?: string) => address ? `"${name.replace(/"/g, '')}" <${address}>` : undefined

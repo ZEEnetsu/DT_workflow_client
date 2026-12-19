@@ -4,6 +4,7 @@ import {
   type PieceLedger, type QualityIncoming, type QualityLock, type QualityPartStatus, type Verdict,
 } from './quality.js'
 import { batchesOf, type BatchSummary } from './batches.js'
+import { pendingRevisionOf } from './drawing-revision.js'
 import { partPriority } from './models.js'
 import type { AttachmentRecord, MachineRecord, PartRecord, WorkflowState } from './state.js'
 import { onBoard } from './order-status.js'
@@ -13,24 +14,26 @@ import { onBoard } from './order-status.js'
  * lot or an attachment, so prices, PO numbers, quotes, emails, machinists and Drive IDs cannot leak.
  */
 
-export interface AttachmentRef { id: string; name: string; type: 'PDF' | 'STEP' | 'DXF' | 'IMAGE'; attachedAt: string }
+export interface AttachmentRef { id: string; name: string; type: 'PDF' | 'STEP' | 'DXF' | 'IMAGE'; attachedAt: string; rev?: number }
 export interface QualityFindingView { defects: DefectCategory[]; remark: string; photos: AttachmentRef[] }
 export interface QualityVerdictView { counts: { ok: number; rework: number; reject: number }; findings: { rework?: QualityFindingView; reject?: QualityFindingView }; at: string; by: string }
 export interface QualityBoardLot {
   id: string; round: number; source: LotSource; qty: number; deliveredAt: string; vendorName?: string
   verdict?: QualityVerdictView; finalizedAt?: string; issueRemark?: string; drawingRevised?: boolean
-  supersededAt?: string; supersededBy?: string
+  supersededAt?: string; supersededBy?: string; supersededByRev?: number
 }
 export interface QualityBoardPart {
   /** `quantity` is what Quality inspects towards: every machine of the order; `units` is how many machines that is. */
   id: string; machineCode: string; partNo: string; assemblyCode: string; assemblyName: string; partName: string; quantity: number; units: number
   priority: 'Urgent' | 'High' | 'Normal'; material: string; hardening: string; surfaceTreatment: string
   preview?: AttachmentRef; drawing?: AttachmentRef; vendorName?: string
+  /** The revision the Designer asked for, while the Director decides. */
+  revisionPending?: number
   qualityRevision: number; status: QualityPartStatus; lock?: QualityLock; incoming?: QualityIncoming; ledger: PieceLedger; lots: QualityBoardLot[]; supersededLots?: QualityBoardLot[]
 }
 export interface QualityBoard { machines: BatchSummary[]; parts: QualityBoardPart[]; defects: DefectCategory[] }
 
-export const attachmentRef = (file: AttachmentRecord): AttachmentRef => ({ id: file.id, name: file.name, type: file.type, attachedAt: file.attachedAt })
+export const attachmentRef = (file: AttachmentRecord): AttachmentRef => ({ id: file.id, name: file.name, type: file.type, attachedAt: file.attachedAt, ...(file.rev ? { rev: file.rev } : {}) })
 
 const ledgerView = (ledger: PieceLedger): PieceLedger => ({
   required: ledger.required, ok: ledger.ok, awaiting: ledger.awaiting, reworkToConfirm: ledger.reworkToConfirm, rejectToConfirm: ledger.rejectToConfirm,
@@ -60,7 +63,7 @@ function lotView(state: WorkflowState, part: PartRecord, lot: InspectionLot): Qu
     ...(vendorName ? { vendorName } : {}),
     ...(lot.verdict ? { verdict: verdictView(lot.verdict) } : {}),
     ...(lot.finalizedAt ? { finalizedAt: lot.finalizedAt } : {}),
-    ...(lot.supersededAt ? { supersededAt: lot.supersededAt, supersededBy: lot.supersededBy } : {}),
+    ...(lot.supersededAt ? { supersededAt: lot.supersededAt, supersededBy: lot.supersededBy, ...(lot.supersededByRev !== undefined ? { supersededByRev: lot.supersededByRev } : {}) } : {}),
     ...(issueRemark ? { issueRemark } : {}),
     ...(drawingRevised ? { drawingRevised } : {}),
   }
@@ -79,6 +82,7 @@ export function qualityBoardPart(state: WorkflowState, part: PartRecord): Qualit
   const status = qualityStatus(part, ledger)
   const vendorName = currentVendorName(state, part)
   const incoming = qualityIncoming(part)
+  const pending = pendingRevisionOf(state, part.designId)
   const superseded = (part.quality?.lots ?? []).filter((lot) => !!lot.supersededAt)
   return {
     id: part.id, machineCode: part.machineCode, partNo: part.partNo, assemblyCode: assemblyCodeOf(part.partNo), assemblyName: part.assemblyName,
@@ -87,6 +91,7 @@ export function qualityBoardPart(state: WorkflowState, part: PartRecord): Qualit
     ...(part.preview && part.drawing ? { preview: attachmentRef(part.preview) } : {}),
     ...(part.drawing ? { drawing: attachmentRef(part.drawing) } : {}),
     ...(vendorName ? { vendorName } : {}),
+    ...(pending ? { revisionPending: pending.rev } : {}),
     qualityRevision: part.quality?.revision ?? 0, status, ...(status === 'Locked' ? { lock: qualityLock(part) } : {}),
     // Only the stage and the agreed day: never the quote, price or PO behind them.
     ...(incoming ? { incoming: incoming.due ? { stage: incoming.stage, due: incoming.due } : { stage: incoming.stage } } : {}),

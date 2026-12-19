@@ -372,6 +372,9 @@ describe('chosen vendor lock and cancellations', () => {
     expect(routeLockReason({ ...fresh, ppc: { ...fresh.ppc, vendorHistory: [archive('Quality reject')] } })).toMatch(/was re-ordered/)
     const cancelled = { ...fresh, ppc: { ...fresh.ppc, vendorHistory: [archive('Cancelled')] } }
     expect(routeLockReason(cancelled)).toBeNull()
+    // A drawing revision made the pieces obsolete and closed the order, so PPC routes the part again.
+    const revised = { ...fresh, quality: { revision: 2, lots: [{ ...lot, supersededAt: '2026-10-09T00:00:00.000Z', supersededByRev: 1 }], reworks: [], issues: [] }, ppc: { ...fresh.ppc, vendorHistory: [{ ...archive('Drawing revision'), closedByRev: 1 }] } }
+    expect(routeLockReason(revised)).toBeNull()
     // After a cancel PPC may start over in-house.
     const withCancel = { ...state, parts: state.parts.map((item) => item.id === 'mfg-03' ? cancelled : item) }
     expect(part(commitPart(withCancel, { ...cancelled, ppc: { route: 'In-house', material: defaultMaterialFlow() } }, demoUsers.ppc, 'Machine it in-house'), 'mfg-03').ppc.route).toBe('In-house')

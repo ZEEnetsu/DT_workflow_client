@@ -54,6 +54,8 @@ export interface InspectionLot {
   voidedAt?: string; voidedBy?: string; voidReason?: string
   /** A later in-house operation replaced this handoff; retained only in inspection history. */
   supersededAt?: string; supersededBy?: string; supersededByStepId?: string
+  /** The drawing revision that made these pieces obsolete. */
+  supersededByRev?: number
 }
 export interface ReworkBatch {
   id: string; lotId: string; qty: number; vendorCode?: string; poNumber?: string
@@ -81,6 +83,8 @@ export interface PartQuality {
   lots: InspectionLot[]; reworks: ReworkBatch[]; issues: AssemblyIssue[]
   /** Rejected pieces waiting for the current replacement order to finish. */
   reorderBacklog?: { qty: number; lotIds: string[] }
+  /** Rework, issues and backlog of the pieces a drawing revision made obsolete; history only. */
+  obsolete?: { rev: number; at: string; by: string; reworks: ReworkBatch[]; issues: AssemblyIssue[]; reorderBacklog?: { qty: number; lotIds: string[] } }[]
   /** Projection only (PPC workspace): computed on read, never stored. */
   ledger?: PieceLedger
 }
@@ -89,7 +93,10 @@ export interface PieceLedger {
   atVendor: number; reordered: number; originalPending: number; shortfall: number
 }
 /** An order replaced by a re-order or cancelled by the Director; kept on the part for history and the vendor profile. */
-export interface ArchivedOrder { flow: VendorFlow; archivedAt: string; archivedBy: string; reason: 'Quality reject' | 'Shortfall' | 'Cancelled'; cancellation?: Cancellation }
+export interface ArchivedOrder { flow: VendorFlow; archivedAt: string; archivedBy: string; reason: 'Quality reject' | 'Shortfall' | 'Cancelled' | 'Drawing revision'; cancellation?: Cancellation
+
+  /** A drawing revision sent the part back for a new route after this order: it no longer locks the route. */
+  closedByRev?: number }
 /**
  * The Director's cancellation of a sent purchase order ('PO'), a chosen vendor before its order went out ('Winner')
  * or one vendor's open RFQ ('RFQ'). `reason` is internal; `note` was added to the vendor's email.
@@ -170,7 +177,7 @@ export const orderQuantity = (part: PartRecord) => vendorFlowOf(part)?.orderQty 
  * Pieces a received order asked the vendor for. An order sent before purchase orders kept their
  * quantity falls back to the lot its delivery handed to Quality.
  */
-function orderedQuantity(part: PartRecord, flow: VendorFlow) {
+export function orderedQuantity(part: PartRecord, flow: VendorFlow) {
   if (flow.orderQty !== undefined) return flow.orderQty
   const orderRef = orderRefOf(flow)
   const lot = orderRef ? [...liveLots(part)].reverse().find((item) => (item.source === 'Delivery' || item.source === 'Replacement') && item.orderRef === orderRef) : undefined

@@ -5,6 +5,7 @@ import { orderLabel } from '../../../shared/domain/orders.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { copyDataLock } from './design.js'
 import { ordersOf } from './models.js'
+import { withoutPartWork } from './part-work.js'
 import { withLockedState, type DesignPart, type WorkflowState } from './state.js'
 
 export function orderRemovalOptions(state: WorkflowState, design: DesignPart) {
@@ -37,13 +38,6 @@ export async function removeOrderPart(pool: pg.Pool, auth: AuthContext, modelCod
         && row.data?.lines?.some((line) => line.partId === copy.id)))
         throw new DomainError('conflict', 'An RFQ or PO for this part is still being sent. Wait for its result before removing it.')
     }
-    const prefix = `${copy.id}/`
-    const machineJobs = Object.fromEntries(Object.entries(state.machineJobs ?? {}).filter(([key]) => !key.startsWith(prefix)))
-    const machinePriorities = Object.fromEntries(Object.entries(state.machinePriorities ?? {}).map(([id, value]) => [id,
-      { ...value, edges: value.edges.filter((edge) => !edge.before.startsWith(prefix) && !edge.after.startsWith(prefix)) }]))
-    const operationQueues = { ...state.operationQueues }
-    const queue = operationQueues[orderCode]
-    if (queue) operationQueues[orderCode] = { ...queue, items: queue.items.filter((item) => item.partId !== copy.id) }
     const omittedDesignParts = { ...state.omittedDesignParts,
       [orderCode]: [...new Set([...(state.omittedDesignParts?.[orderCode] ?? []), designId])] }
     const at = new Date().toISOString()
@@ -53,7 +47,7 @@ export async function removeOrderPart(pool: pg.Pool, auth: AuthContext, modelCod
     await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)',
       [event.id, design.id, auth.userId, auth.displayName, event.role, '', JSON.stringify(changes), at])
     const next: WorkflowState = { ...state, parts: state.parts.filter((part) => part.id !== copy.id), omittedDesignParts,
-      machineJobs, machinePriorities, operationQueues, audit: [event, ...state.audit] }
+      ...withoutPartWork(state, copy), audit: [event, ...state.audit] }
     return { state: next, result: { orderCode, partNo: design.partNo, removed: true } }
   })
 }

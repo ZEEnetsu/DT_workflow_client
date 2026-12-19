@@ -28,7 +28,12 @@ export class GmailMailer implements Mailer {
 
   async send(mail: OutgoingMail) {
     const raw = (await composeMime(mail, fromHeader(this.fromName, this.fromAddress))).toString('base64url')
-    const response = await this.api.users.messages.send({ userId: 'me', requestBody: { raw } })
+    const threadId = mail.thread?.gmailThreadId
+    const send = (requestBody: { raw: string; threadId?: string }) => this.api.users.messages.send({ userId: 'me', requestBody })
+    // A thread that was deleted, or belongs to another account, refuses the message: it then goes out on its own.
+    const response = threadId
+      ? await send({ raw, threadId }).catch((error: unknown) => { if ([400, 404].includes(Number(statusOf(error)))) return send({ raw }); throw error })
+      : await send({ raw })
     return { messageId: response.data.id ?? '' }
   }
 }

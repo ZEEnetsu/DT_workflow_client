@@ -1,0 +1,239 @@
+# Denso Workflow design system
+
+The single source for the redesign and re-theme. Any session that builds a redesigned screen works from this folder.
+
+**Status:** design in progress, started 2026-12-19. The theme, the status system and the 15 components are approved. The user picked the Workbench as the app frame, and its details wait for approval. Machine planning and the Director's Overview are mockups inside it. No page is approved yet. No app code has changed, and nothing may be built until the user says so.
+
+## Files
+
+| File | What it holds |
+| --- | --- |
+| `README.md` | Rules, foundations, safety rules, screens, decision log |
+| `components.md` | Specs of the 15 components |
+| `pages/` | One file per page: what must not break, then its approved design |
+| `tokens.json` | Approved token values only |
+| `baseline.json` | The old theme, for comparison. Never build from it |
+
+## Workflow
+
+Every component and page goes through these steps, one at a time. Pages may be restructured, not only restyled.
+
+1. **Instruction.** The user names the component, page or change.
+2. **Mockup.** Build it as a standalone HTML file in `artifacts/redesign/`, with dummy data only. No app code changes.
+3. **Review.** The user looks at the file and asks for changes. The same file is updated.
+4. **Approved.** The user approves the mockup. Record its tokens, spec and decision here.
+5. **Implemented.** Change the app code only when the user then says to. Match the approved mockup exactly.
+
+Approving a mockup is not permission to change code. Wait for the instruction.
+
+Status words: Not started, Mockup, Approved, Implemented.
+
+Mockup files use kebab-case names, such as `artifacts/redesign/sidebar.html`. They take every value from CSS variables named as in `tokens.json`, and show light and dark themes, phone and desktop widths, and the main states. The `artifacts/` folder is not in git, so the specs in this folder must be complete enough to build from without the mockup.
+
+## How to use this in another session
+
+1. Read this file, `components.md`, `tokens.json` and the page's file in `pages/` in full.
+2. Build only what is marked **Approved** below, and only when the user says to. Open its mockup too.
+3. Use token names, never raw values. If a value is missing, ask the user. Do not invent one.
+4. Change looks, layout and structure as the spec shows. Keep server rules, permissions and data behaviour, unless a screen spec says otherwise.
+5. Check the result against its spec in light and dark themes, at phone and desktop widths.
+
+## How it is kept
+
+- The user's instruction decides. A proposal stays out of `tokens.json` until the user approves it.
+- Each approval updates three things together: the token or spec, its status, and the decision log.
+- A changed decision replaces the old value. The log keeps the history.
+- Tokens have three layers: `primitive` (raw values), `semantic` (meaning, per theme), `component` (one component's use). Components use semantic tokens, never primitives.
+
+## Safety rules
+
+The redesign must not disturb the working app. These rules apply to every session.
+
+**Before designing a page**
+
+1. Write its list in `pages/`: who uses it, every action, rule, shortcut, link and hidden behaviour. Start from the code, not from memory.
+2. Nothing on that list is removed, merged or moved unless the user agrees to that item.
+
+**Before writing redesign code**
+
+3. The user's unfinished work is committed first, when they say so. The redesign goes on its own branch, never straight to the live site.
+4. Run all tests before and after. On 2026-12-19 the client had 555 passing tests. The server tests were not run.
+
+**While building**
+
+5. Looks and layout only. Server rules, permissions, saved data, emails and page addresses stay as they are. If a page needs one of them changed, stop and ask.
+6. One step at a time: the theme first, then one component, then one page. Each step works on its own and can be undone on its own.
+7. Part planning is the first page. The others wait until it is accepted.
+8. Excel must not lose a column because the screen did. Today the download reads the visible table.
+9. Keep the `data-` markers that the keyboard, Excel, jump links and tests use. If a test fails because the layout moved, check that the behaviour still works before changing the test. Never delete a test to make it pass.
+
+**Before it goes live**
+
+10. Go through the page's list item by item, in light and dark, on a phone and a desktop, with a real account of each role that uses it.
+11. Try it on a copy first, not on the live data. Back up before the update, and know how to go back.
+
+## Foundations
+
+| Area | Status |
+| --- | --- |
+| Status and action system | Approved: below, and `artifacts/redesign/status-system.html` |
+| Main theme: Midnight | Approved: `tokens.json`, and `artifacts/redesign/main-theme.html`. It was approved with a dark sidebar. The Workbench shows a light menu, with a dark one to compare. Which one stays is open |
+| Accent | Approved: Midnight. `accent` fills the main button, `accent-ink` is for links, focus and selection |
+| Text | Approved: IBM Plex Sans, six sizes (12, 13, 14, 16, 20, 26). Chakra Petch only in the logo |
+| Fills | Decided: one grey, see below. `fill` and `fill-2` in `tokens.json` |
+| Quiet look: space first, then a light tone, then a thin line, never a box in a box | In all mockups, waiting for approval. See "Quiet look" in `components.md` |
+| Corners and rows | Approved as shown: soft corners (5, 7, 10px), compact 40px rows. Each person can switch to a spacious view with 54px rows |
+| Scrollbars | Slim and blended in, waiting for approval: `pages/app-frame.md` |
+| Borders and shadows | Approved: thin lines divide a page. Only things that float have a shadow |
+| Motion | Approved: see `components.md` |
+| Spacing | No separate scale. Use the sizes in `components.md` |
+| Icons | Line icons, 16px, 1.6px stroke, as in the mockups. The icon set is not decided |
+| Status words | Not decided. Keep today's words and ask page by page |
+
+### One grey
+
+Decided by the user on 2026-12-19. Colour appears only where it means something.
+
+| What | Background |
+| --- | --- |
+| Everything filled, at rest: buttons, fields, pickers, cards, chips, avatar, messages, every status | `fill` |
+| The same thing with the mouse over it | `fill-2` |
+| Selected: a cell, a row, the open order, a chosen option | `selected` or `accent-soft`. Nothing else is light blue |
+| Main buttons | `accent`, or the solid signal colour for Approve and final Delete |
+
+- A status never uses a see-through version of its own colour. Only its shape and words are coloured.
+- `fill` is a solid colour, not a see-through one. Otherwise it turns into a second grey on a grey area.
+- Dark headers and menus keep their own hover tone, because a light grey does not work there.
+
+### Signals
+
+| Signal | Token | Meaning | Look |
+| --- | --- | --- | --- |
+| Not active | `idle` | Nothing to do yet, or closed on purpose. Also cancelled, withdrawn, deleted | Quiet |
+| Needs action | `todo` | Waiting for the person looking at it | Badge |
+| Under way | `active` | Moving, or waiting for someone else | Quiet |
+| On hold | `hold` | Paused on purpose, can resume | Badge |
+| Rework | `rework` | Sent back, being repaired or replaced | Badge |
+| Problem | `problem` | Rejected, blocked, short | Badge |
+| Done | `done` | Approved, received, finished | Quiet |
+
+- Pick by meaning, not by colour. If none fits, ask.
+- A badge is the shape and the word on `fill`. In a sheet most statuses have no background, and only Problem keeps it.
+- Never colour alone: always the shape and a word.
+- The same part can be Needs action for one role and Under way for another.
+- One status in a row, the one that matters now. The rest goes in the drawer.
+- The accent means "you can press it" and is never a status.
+- Route, part type, team and internal orders get no colour.
+
+### Time
+
+Time is separate from status. Late never replaces the status.
+
+| When | Shows |
+| --- | --- |
+| More than 3 days left | The date, no colour |
+| 1 to 3 days left | "Due in 2 days" or "Due tomorrow", `todo-ink` |
+| The due day | "Due today", `todo-ink` |
+| 1 or 2 days late | "1 day late", `todo` badge |
+| More than 2 days late | "3 days late", `problem` badge. The red is bright on purpose, so it is noticed first |
+| Arrived on time | "Received 12 Dec", no colour |
+| Arrived late | "Received 12 Dec, 2 days late", no colour |
+| Reports about lateness | On time as `done`, late as `problem` |
+
+## Components
+
+**Agenda: as few components as possible.** The app has many near-copies of the same control. The redesign replaces them with 15 shared components. Every session that changes app code follows these rules:
+
+1. **Use one of the 15.** A page never builds its own button, field, dropdown, table, dialog, tab or message.
+2. **Add an option, not a component.** If something is missing, add an option to the closest component, and ask the user first. A new component needs the user's approval.
+3. **Remove the copies.** When a component is built, move every use listed under "Replaces" to it and delete the old code and styles in the same change. Old and new must not live side by side.
+4. **Same part inside, same code.** The popup, the calendar, the label with hint and error, and the close button are each written once and shared.
+5. **Page-only pieces stay with the page.** The machine timeline, the operation boxes, the Director's charts, the assembly grid and the job floor blocks are used once, so they are designed with their pages. They still use these components and tokens inside.
+
+Status of all 15: **Approved** 2026-12-19, not implemented. Specs: `components.md`. Mockup: `artifacts/redesign/components.html`.
+
+| # | Component | Options it covers | Replaces in `client/src` |
+| --- | --- | --- | --- |
+| 1 | Button | Main, plain, quiet, approve, rework, reject; with icon, icon only, with menu; busy, saved, disabled; four sizes | `button-*` and `icon-button` recipes, `SaveButton`, `RowButton`, `PartOpenButton`, `q-touch`, `q-step-btn`, `asm-cell-btn`, `mp-btn`, `sf-btn` |
+| 2 | Field | Text, number, price, notes, search, quantity with minus and plus, date, time, password; hint, error, locked | `Field`, `FieldError`, `fieldClass`, `SearchBox`, the six other search inputs, `NumberField`, `TimeField`, `Stepper`, `Qty`, plain browser date and time inputs |
+| 3 | Picker | One choice, many choices, with search, with groups; orders, models, machines, vendors, machinists | Plain browser `select` (30), `DropdownMenu`, `BatchPicker`, `ModelPicker`, `MachineSwitcher`, `OrderSwitcher`, `StdOrderPicker`, vendor search in `StdDirectDialog` |
+| 4 | Choice | Checkbox, radio, switch, choice cards | Plain checkboxes and radios, `ThemeSwitch`, `SoundSwitch`, `SkillChips`, `AccountTicks` |
+| 5 | Menu | Row actions, account menu, button menu | `ActionMenu`, `AccountMenu`, `RowActions`, `sf-menu` |
+| 6 | File | Upload area, file row, sheet cell, photos, viewer | `InlineFileCell`, `FileSlot`, `AttachmentButton`, `PartPreview`, `FilePreviewDialog`, `PdfViewer`, `PhotoThumb`, `DrawingVersions` |
+| 7 | Sheet | Toolbar, search, filter, sort, groups, tick rows, edit in cell, save bar with review, page numbers, loading, empty | Tables in 32 files, `ScrollableTable`, `ListHeader`, `SheetCell`, `SheetHeader`, `SheetSaveActions`, `SaveSheetDialog`, `FiltersButton`, `FilterChips`, `Pagination`, `DownloadSheetButton` |
+| 8 | Status | Seven signals, due and late, tags, counts | `StatusBadge`, `PriorityBadge`, `DueChip`, `DelayBadge`, `StdDelayBadge`, `DueDay`, `DirectOrderBadge`, `ReorderBadge`, `RevBadge`, `ModeBadge`, every `*-chip` and `*-pill` recipe |
+| 9 | Progress | Bar, ring, steps, operations | `ProgressRail`, `PieceBar`, `PieceStack`, `OkRing`, `KitStack`, `StepChip`, `PlanStrip`, `OpStrip`, `RatingGauge` |
+| 10 | App frame | The Workbench: menu open or as icons, header with open pages, right side, status line, notifications, account | Shell in `App.tsx`, `PpcNav`, `DeveloperNav`, `NotificationBell` |
+| 11 | Tabs | Page tabs with counts, view switch | 17 separate tab lists, both `QueueTabs`, `ViewTabs`, `DensityToggle` |
+| 12 | Window | Dialog, side drawer, confirm | 47 dialogs built on `dialogClass`, `Drawer`, every `Confirm*` dialog, `FloorDialog` |
+| 13 | Message | Page message, pop-up with undo, hover hint, empty, loading | `PersistentMessage`, the toasts in `App.tsx`, `MachinePlanning` and `ShopFloorApp`, `ModeNotice`, `PauseBanner`, all `*-empty` recipes, loading blocks |
+| 14 | Page header | Title, back, status, one main button, key figures | `PageHeading`, `StatCard` |
+| 15 | Details | Label and value lists, vendor and person, history | `Section`, `Detail`, `Identity`, `PersonCard`, `HistoryTimeline`, `PartHistory`, `RecordHistory`, `SheetHistoryPanel` |
+
+## Screens
+
+None approved yet.
+
+New pages are added to **`artifacts/redesign/workbench.html`**, the one file with the picked frame.
+
+- **App frame:** `pages/app-frame.md`, status **Mockup**, in `artifacts/redesign/workbench.html`. `app-frames.html` stays as the record of all four frames and gets no new pages.
+- **Director's Overview:** `pages/director-overview.md`, status **Mockup**, in `artifacts/redesign/workbench.html`.
+- **Machine planning:** `pages/machine-planning.md`, status **Mockup**, in `artifacts/redesign/workbench.html`.
+- **Part planning:** `pages/part-planning.md`, status **Mockup**, in `artifacts/redesign/part-planning.html`. It still shows the old frame around the page and moves into the Workbench next.
+
+Each page file records: who uses it, the main job, what must not break, what moves or is removed, then layout, states and mockup file.
+
+| Area | Screens |
+| --- | --- |
+| Shell | App frame, login, notifications |
+| Director | Overview (new), projects, project detail, part journey, STD orders, vendors, machines, revisions, employees |
+| Designer | Part sheet |
+| Electrical | STD import |
+| Purchase | Main, quotations, orders, receiving, vendors, minor purchase |
+| PPC | Planning sheet, operations, machines, quotations, orders, receiving, machining, quality returns, vendors, machinists |
+| Quality | Inspection sheet |
+| Assembly | Assembly |
+| Shared | All batches |
+| Shop floor | Job floor touch screen |
+| Developer | Devices, accounts, matrix, settings, security log |
+
+## Removed clutter
+
+Nothing yet. Every item the user cuts is listed here with the place it was removed from, so it is not added back.
+
+## Starting point
+
+Measured in `client/src` on 2026-12-19, before any change:
+
+- 33 different pixel font sizes. Of 827 uses, 411 are below 12px.
+- 774 shared class recipes in `classes.ts`.
+- Corner sizes are mixed: five common steps plus one-off values.
+- In the light theme, muted text on white has a contrast of 3.35:1. Small text needs 4.5:1. Warning, danger and neutral badges are also below 4.5:1. The dark theme passes on every pair checked.
+- Machine planning and the shop floor have their own stylesheets and extra colours.
+
+## Decision log
+
+| Date | Decision |
+| --- | --- |
+| 2026-12-19 | Redesign and re-theme the whole app, and cut the clutter. Design only in this session, no app code. Keep tokens and the design system up to date alongside, so other sessions can build the exact result. |
+| 2026-12-19 | Every component and page is redesigned and may be restructured. Each one is first an HTML mockup with dummy data in `artifacts/redesign/`. App code changes only after the user approves the mockup and says to implement it. |
+| 2026-12-19 | Under way, including a running machine, is a green-leaning teal. Green stays for finished or approved. |
+| 2026-12-19 | Late is an amber warning for 1 or 2 days and turns red after 2 days. |
+| 2026-12-19 | Merged status words are not decided. Keep today's words when building, and ask the user page by page. |
+| 2026-12-19 | The accent blue is not decided. It is replaced when the base theme is locked, so every accent use must read the accent tokens. |
+| 2026-12-19 | Midnight with a dark sidebar is the theme, in light and dark. This replaces the open question about the accent blue. Approved together with the status system and all 15 components, with soft corners, compact rows and IBM Plex Sans as shown in the mockup. |
+| 2026-12-19 | "Due in 3 days" is already amber, as on the status page. The component mockup started at 2 days and was corrected. |
+| 2026-12-19 | The redesign must not disturb the current workflow. The safety rules above apply, and Part planning is the first page. |
+| 2026-12-19 | Part planning: Delivery due, Received on and Delay stay three columns, and Qty per machine must be in the sheet. |
+| 2026-12-19 | Sheet, everywhere: a press on a heading sorts and a small heading menu selects the column. One press on a cell opens its list, and dragging still selects several. |
+| 2026-12-19 | Keep the number of components as low as possible. The first list of 39 is merged into 15 shared components, and near-copies are deleted when each one is built. See the agenda under Components. |
+| 2026-12-19 | The first app frame was not good enough and the components felt boxy. Four different frames were made, and every mockup got a quieter look with fewer boxes. |
+| 2026-12-19 | Everything filled uses one single grey, just below the hover grey. A status uses that same grey as its background, and only its shape and words are coloured. This replaces the seven status tints. `status-system.html` and `main-theme.html` still show the old tints. |
+| 2026-12-20 | The app frame is the Workbench. It replaces the old sidebar and top bar. The menu opens to show every page under its heading, account and settings are in the header, and Light and Dark are at the bottom of the menu. |
+| 2026-12-20 | The avatar menu has a switch between compact and spacious view. Compact is the normal one. |
+| 2026-12-20 | The right side can always be opened again, with a button in the header or by pressing a part's name. |
+| 2026-12-20 | Scrollbars are slim and blend in, without a track. |
+| 2026-12-20 | The red of Problem is brighter, so late work is noticed sooner. Light: words `#cc0a22`, solid `#d3222f`. Dark: words `#ff8a82`, solid `#ff6f68`. The background stays the one grey, and 1 or 2 days late stays amber. |
+| 2026-12-20 | The Director starts on one Overview page with interactive charts: orders against the plan, where days are lost, vendors, machines and quality. No money for now. |
+| 2026-12-20 | The Overview shows only two charts for now: orders against the plan, and progress over time. Under them are the things that need the Director and the parts due next week. The other four charts are parked in `pages/director-overview.md`. |
+| 2026-12-20 | Machine planning keeps every function of today's page. Its visual parts are rebuilt in the new theme, and everything else uses the shared components. |

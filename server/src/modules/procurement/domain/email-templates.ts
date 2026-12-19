@@ -300,22 +300,26 @@ export function combinedEmail(kind: Kind, machineCode: string, vendorName: strin
 }
 
 /** One part named in a cancellation or withdrawal notice. */
-export interface NoticeLine { partNo: string; partName: string; assemblyName?: string; quantity: number }
-export type NoticeKind = 'CANCEL' | 'WITHDRAW'
+export interface NoticeLine { partNo: string; partName: string; assemblyName?: string; quantity: number; links?: FileLink[] }
+export type NoticeKind = 'CANCEL' | 'WITHDRAW' | 'REVISION'
 const NOTICE_THEME: Record<NoticeKind, { accent: string; label: string }> = {
   CANCEL: { accent: '#b42318', label: 'Order cancellation' },
   WITHDRAW: { accent: '#b45309', label: 'Quotation request withdrawn' },
+  REVISION: { accent: '#6d28d9', label: 'Revised drawing' },
 }
 
 /**
- * The Director's notice to a vendor: a purchase order cancelled ('CANCEL', stop all work) or a quotation request
- * withdrawn ('WITHDRAW', do not quote). It names parts and quantities only: no prices, no drawing links, and never
+ * The Director's notice to a vendor: a purchase order cancelled ('CANCEL', stop all work), a quotation request
+ * withdrawn ('WITHDRAW', do not quote) or a revised drawing ('REVISION') for an order or a quotation request that
+ * stays open; only that one links files, and it says that it is not a new order. Notices never show prices or
  * the internal reason. The Director's optional note is quoted as written. `remaining` counts the purchase order's
  * items that stay on order after a partial cancellation.
  */
-export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender, poNumber = '', note, remaining = 0, date = new Date() }: { kind: NoticeKind; machineCode: string; vendorName: string; lines: NoticeLine[]; sender: Sender; poNumber?: string; note?: string; remaining?: number; date?: Date }): EmailContent {
+export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender, poNumber = '', note, remaining = 0, date = new Date(), rev, cadWithdrawn = false, replyTo }: { kind: NoticeKind; machineCode: string; vendorName: string; lines: NoticeLine[]; sender: Sender; poNumber?: string; note?: string; remaining?: number; date?: Date; rev?: number; /** STEP or DXF files sent earlier have no revised version. */ cadWithdrawn?: boolean; /** Subject of the email this one answers. */ replyTo?: string }): EmailContent {
   const esc = escapeHtml
   const cancel = kind === 'CANCEL'
+  const revision = kind === 'REVISION'
+  const purchase = cancel || (revision && !!poNumber)
   const { accent, label } = NOTICE_THEME[kind]
   const sorted = [...lines].sort((a, b) => a.partNo.localeCompare(b.partNo))
   const single = sorted.length === 1
@@ -323,18 +327,30 @@ export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender
   const totalQuantity = sorted.reduce((sum, line) => sum + line.quantity, 0)
   const model = vendorOrderLabel(machineCode)
   const issued = dateFormat.format(date)
-  const documentNo = cancel ? poNumber : `Model ${model}`
-  const details: [string, string][] = cancel
+  const documentNo = purchase ? poNumber : `Model ${model}`
+  const details: [string, string][] = revision
+    ? [['Date', issued], ...(purchase ? [['Purchase order', poNumber] as [string, string]] : []), ['Model', model], ['Drawing', `Rev ${rev}`]]
+    : cancel
     ? [['Date', issued], ['Purchase order', poNumber], ['Model', model], ['Cancelled', plural(sorted.length, 'item')]]
     : [['Date', issued], ['Model', model], ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
-  const opening = cancel
+  const opening = revision
+    ? purchase
+      ? `The drawing of the ${items} below on purchase order ${poNumber} has been revised. Please work to Rev ${rev} from now on and discard the earlier drawing.`
+      : `The drawing of the ${items} below in our request for quotation has been revised. Please quote to Rev ${rev} and discard the earlier drawing.`
+    : cancel
     ? `We are cancelling the ${items} below from purchase order ${poNumber}. Please stop all work on these items immediately.${remaining > 0 ? ` The remaining ${plural(remaining, 'item')} on ${poNumber} stay on order.` : ''}`
     : `We are withdrawing our request for quotation for the ${items} below. Please do not quote for ${single ? 'it' : 'them'}.`
-  const instructions = cancel
+  const instructions = revision
+    ? [
+        ...(purchase ? [`This is not a new order. Purchase order ${poNumber} stays as it is: same quantity, price and delivery date.`] : []),
+        ...(cadWithdrawn ? ['The STEP and DXF files we sent earlier belong to the old drawing. Please do not use them.'] : []),
+        purchase ? 'Reply to confirm the new drawing and tell us about any work already done to the old one.' : 'If you have already quoted, reply to confirm or update your quotation.',
+      ]
+    : cancel
     ? ['Please stop all work on these items immediately and do not dispatch them.', `Reply to confirm the cancellation on ${poNumber} and tell us about any work already done.`]
     : ['Please do not quote for these items. Any drawings we shared for them are withdrawn as well.']
   const role = sender.role === 'PPC' ? 'Production Planning & Control' : sender.role
-  const subject = cancel ? `Order cancelled · ${poNumber} · stop all work` : `Quotation request withdrawn · Model ${model}`
+  const subject = revision ? replyTo ? `Re: ${replyTo}` : `Revised drawing · ${documentNo}${single ? ` · ${sorted[0].partNo}` : ''}` : cancel ? `Order cancelled · ${poNumber} · stop all work` : `Quotation request withdrawn · Model ${model}`
   const quoted = note?.trim()
 
   const caps = (text: string, color = MUTED) => `<span style="font-family:${FONT};font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${color};">${esc(text.toUpperCase())}</span>`
@@ -344,7 +360,7 @@ export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender
   const headCell = (text: string, align = 'left') => `<th align="${align}" style="padding:0 0 10px;border-bottom:1px solid ${INK};text-align:${align};font-weight:400;">${caps(text)}</th>`
   const rows = sorted.map((line, index) => `<tr>
 <td valign="top" style="${cell}${num}padding:12px 10px 12px 0;border-bottom:1px solid ${LINE};color:${MUTED};">${index + 1}</td>
-<td valign="top" style="${cell}padding:12px 12px 12px 0;border-bottom:1px solid ${LINE};"><div style="font-size:11px;letter-spacing:.03em;color:${MUTED};">${esc(line.partNo)}</div><div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.partName)}</div>${line.assemblyName ? `<div style="color:${MUTED};">${esc(line.assemblyName)}</div>` : ''}</td>
+<td valign="top" style="${cell}padding:12px 12px 12px 0;border-bottom:1px solid ${LINE};"><div style="font-size:11px;letter-spacing:.03em;color:${MUTED};">${esc(line.partNo)}</div><div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.partName)}</div>${line.assemblyName ? `<div style="color:${MUTED};">${esc(line.assemblyName)}</div>` : ''}${line.links?.length ? `<div style="padding-top:4px;font-size:12px;">${line.links.map((file) => `<a href="${esc(file.url)}" style="color:${accent};font-weight:600;text-decoration:none;">${esc(file.label)}</a>`).join(`<span style="color:${LINE};"> &nbsp;|&nbsp; </span>`)}</div>` : ''}</td>
 <td valign="top" align="right" style="${cell}${num}padding:12px 0 12px 8px;border-bottom:1px solid ${LINE};color:${INK};font-weight:600;">${line.quantity}</td>
 </tr>`).join('')
   const detailCells = details.map(([name, value], index) => `<td class="dt-stack" valign="top" width="25%" style="padding:14px ${index === details.length - 1 ? 0 : 12}px 14px ${index ? 14 : 0}px;${index ? `border-left:1px solid ${LINE};` : ''}">${caps(name)}<div style="font-family:${FONT};padding-top:4px;font-size:14px;font-weight:600;color:${INK};${num}">${esc(value)}</div></td>`).join('')
@@ -394,6 +410,7 @@ ${rows}
       `${index + 1}. ${line.partNo} · ${line.partName}`,
       ...(line.assemblyName ? [`   Assembly: ${line.assemblyName} · Model: ${model}`] : []),
       `   Quantity: ${line.quantity}`,
+      ...(line.links ?? []).map((file) => `   - ${file.label}: ${file.url}`),
       '',
     ]),
     ...instructions,

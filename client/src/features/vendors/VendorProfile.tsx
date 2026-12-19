@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { orderLabel } from '../../domain/orders'
 import { Link, useSearchParams } from 'react-router'
 import {
-  ArrowLeft, ArrowUpRight, Award, Ban, Building2, Check, ClipboardList, Copy, Factory, FileSignature, History, IndianRupee, Mail, MapPin, MessageSquareQuote,
+  ArrowLeft, ArrowUpRight, Award, Ban, Building2, Check, ClipboardList, Copy, Factory, FilePenLine, FileSignature, History, IndianRupee, Mail, MapPin, MessageSquareQuote,
   PackageCheck, Pencil, Phone, ReceiptText, Send, Smartphone, Trash2, Trophy, Truck, Undo2, UserRound,
 } from 'lucide-react'
 import type { EmailLog, Vendor } from '../../domain/types'
@@ -64,6 +64,7 @@ const priceNotSet = (part: VendorPartActivity) => part.sourcing === 'Direct' && 
 function emailActivity(email: EmailLog) {
   if (email.kind === 'CANCEL') return { icon: Ban, text: `Order ${email.poNumber ? `${email.poNumber} ` : ''}cancelled`, tone: 'red' }
   if (email.kind === 'WITHDRAW') return { icon: Undo2, text: 'Quotation request withdrawn', tone: 'amber' }
+  if (email.kind === 'REVISION') return { icon: FilePenLine, text: `Revised drawing${email.rev ? ` Rev ${email.rev}` : ''} sent${email.poNumber ? ` for ${email.poNumber}` : ''}`, tone: 'purple' }
   if (email.kind === 'ORDER') return { icon: ReceiptText, text: `Purchase order ${email.poNumber ?? ''} sent`, tone: 'green' }
   const parts = email.partIds?.length ?? 1
   return { icon: Send, text: `RFQ sent for ${parts} part${parts === 1 ? '' : 's'}`, tone: 'purple' }

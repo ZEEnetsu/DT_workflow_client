@@ -52,8 +52,9 @@ function JobRow({ job, index, off, busy, onDone, onTake, onDrawing }: { job: Pla
     <div className="sf-row-main">
       <b className="sf-pn num">{job.partNo}</b>
       <span className="sf-pname">{job.partName}</span>
-      {(job.priority !== 'Normal' || why) && <span className="sf-row-tags">
+      {(job.priority !== 'Normal' || why || !!job.drawingRev) && <span className="sf-row-tags">
         {job.priority !== 'Normal' && <span className={`sf-pri ${job.priority.toLowerCase()}`}>{job.priority}</span>}
+        {!!job.drawingRev && <span className="sf-pri rev">Rev {job.drawingRev}</span>}
         {why && <span className="sf-why">{why}</span>}
       </span>}
     </div>

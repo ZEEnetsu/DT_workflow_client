@@ -8,6 +8,7 @@ import { QualityRequestError, qualityPhotoUrl, saveVerdict } from '../../lib/qua
 import { attachmentUrl } from '../../lib/storage'
 import { Drawer } from '../../shared/components/Drawer'
 import { PdfViewer } from '../../shared/components/PdfViewer'
+import { RevBadge, RevisionPendingTag } from '../../shared/components/Revision'
 import { FilePreviewDialog, PriorityBadge, shortDate, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { PieceStack } from './PieceBar'
@@ -155,6 +156,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
               : <span className="grid justify-items-center gap-2 text-[12px] font-bold text-muted"><ImageOff size={30} aria-hidden="true" />No preview</span>}
           </button>
           <button type="button" className={tw('button button-primary q-touch')} disabled={!part.drawing} onClick={() => setViewing('drawing')}><FileText size={16} aria-hidden="true" />View drawing</button>
+          {(!!part.drawing?.rev || !!part.revisionPending) && <span className="flex flex-wrap items-center justify-center gap-1.5"><RevBadge rev={part.drawing?.rev} /><RevisionPendingTag pending={part.revisionPending ? { rev: part.revisionPending } : undefined} /></span>}
         </div>
         <dl className={tw('q-specs')}>
           <div className={tw('q-spec-hero')}><dt>Quantity</dt><dd>{part.quantity}<small>{part.units > 1 ? `pcs · ${part.quantity / part.units} × ${part.units} machines` : 'pcs'}</small></dd></div>
@@ -211,8 +213,8 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
         <h3 className={tw('q-dsection-title')}><History size={16} aria-hidden="true" />Superseded inspections<span className={tw('count-chip')}>{part.supersededLots.length}</span></h3>
         <ol className={tw('q-lots')}>{part.supersededLots.map((lot) => <li key={lot.id} className={tw('q-lot')}>
           <span className={tw('q-lot-round')} aria-hidden="true">{lot.round}</span>
-          <div className={tw('q-lot-card')}><div className={tw('q-lot-head')}><strong>Round {lot.round}</strong><StatusBadge tone="neutral">Superseded</StatusBadge><span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span></div>
-            <p className="mt-2 text-xs text-muted">A later machining operation requires a new inspection. Earlier results remain here for history.</p>
+          <div className={tw('q-lot-card')}><div className={tw('q-lot-head')}><strong>Round {lot.round}</strong><StatusBadge tone="neutral">{lot.supersededByRev ? 'Obsolete' : 'Superseded'}</StatusBadge><span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span></div>
+            <p className="mt-2 text-xs text-muted">{lot.supersededByRev ? `Drawing Rev ${lot.supersededByRev} made these pieces obsolete.` : 'A later machining operation requires a new inspection. Earlier results remain here for history.'}</p>
             {lot.verdict ? <VerdictStamp verdict={lot.verdict} /> : <p className="mt-2 text-xs text-muted">No verdict was recorded.</p>}
           </div>
         </li>)}</ol>

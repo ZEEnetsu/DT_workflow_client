@@ -41,6 +41,13 @@ const world = (parts: PartRecord[], extra: Partial<WorkflowState> = {}): Workflo
 const steps = (state: WorkflowState, id: string) => partJourney(state, '5069', TODAY)!.parts.find((part) => part.id === id)!.steps
 
 describe('Director part journey', () => {
+  it('keeps the day of the first drawing when a revision replaced it, and shows the number', () => {
+    const revised = { ...pdf, id: 'pdf-2.pdf', attachedAt: '2026-10-20T06:15:00.000Z', rev: 1 }
+    const { ppc: _ppc, machineCode: _code, units: _units, designId: _design, ...fields } = mfg('a', '5069-001-001')
+    const state = world([mfg('a', '5069-001-001', { drawing: revised })], { designParts: [{ ...fields, id: 'd-a', modelCode: '5069', drawing: revised, revision: 2, revisions: [{ rev: 0, drawing: pdf, replacedAt: revised.attachedAt, requestedBy: 'D', approvedBy: 'S', reason: 'Hole moved' }] }] })
+    expect(steps(state, 'a').drawing).toMatchObject({ state: 'done', at: pdf.attachedAt, note: 'Rev 1' })
+  })
+
   it('stamps every step of a vendor part with the time the server recorded it', () => {
     const state = world([approved('a', '5069-001-001')], { audit: [imported('d-a', '2026-10-01T05:00:00.000Z')] })
     const journey = partJourney(state, '5069', TODAY)!

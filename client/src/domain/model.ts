@@ -144,11 +144,11 @@ export const chosenVendor = (part: Part) => part.ppc.route === 'Vendor' ? part.p
 
 /**
  * Why PPC can no longer change the saved part's route, or null; the server's routeLockReason says the same.
- * An order the Director cancelled frees the route, so PPC may start over in-house.
+ * An order the Director cancelled, or sent back with a drawing revision, frees the route, so PPC may start over in-house.
  */
 export function routeLockReason(part: Part): string | null {
-  if (part.quality?.lots.some((lot) => !lot.voidedAt)) return 'Quality has inspection records for this part, so the route can no longer change.'
-  if (part.ppc.vendorHistory?.some((order) => order.reason !== 'Cancelled')) return 'An earlier order of this part was re-ordered, so the route can no longer change.'
+  if (part.quality?.lots.some((lot) => !lot.voidedAt && !lot.supersededAt)) return 'Quality has inspection records for this part, so the route can no longer change.'
+  if (part.ppc.vendorHistory?.some((order) => order.reason !== 'Cancelled' && order.closedByRev === undefined)) return 'An earlier order of this part was re-ordered, so the route can no longer change.'
   return chosenVendor(part) || (part.ppc.route === 'Vendor' && part.ppc.vendor?.orderSentAt) ? CHOSEN_VENDOR_LOCK : null
 }
 

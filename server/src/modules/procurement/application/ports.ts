@@ -12,7 +12,15 @@ export interface OutgoingMail {
   html: string
   text: string
   images?: InlineImage[]
+  thread?: MailThread
 }
+
+/**
+ * Keeps a vendor's mail about one RFQ or purchase order together. Every email of the conversation names the same
+ * `root` in its References header, so the vendor's mailbox groups them; `gmailThreadId` puts a reply into the
+ * thread of the first email in our own mailbox.
+ */
+export interface MailThread { root: string; reply?: boolean; gmailThreadId?: string }
 
 export interface Mailer {
   send(mail: OutgoingMail): Promise<{ messageId: string }>

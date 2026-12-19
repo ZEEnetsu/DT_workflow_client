@@ -1,12 +1,12 @@
 import { tw } from '../../shared/styles/classes'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { FileCheck2, FilePlus2, History, Info, Layers3, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react'
+import { FileCheck2, FilePenLine, FilePlus2, History, Info, Layers3, Pencil, Plus, Trash2, Undo2, UploadCloud, X } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
 import { designerFilterFields, selectDesignerParts, type ListView } from './designer-list'
 import { groupPartsByAssembly } from '../../domain/grouping'
-import { assemblyLabel, modelCodeOf } from '../../domain/orders'
+import { assemblyLabel, modelCodeOf, orderLabel } from '../../domain/orders'
 import { InlineFileCell } from './InlineFileCell'
-import { designerColumns, stdColumns } from './columns'
+import { designerColumns, drawingLockReason, stdColumns } from './columns'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { SelectionHint, SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetSaveActions } from '../../shared/sheet/SheetSave'
@@ -15,7 +15,7 @@ import { useSheet } from '../../shared/sheet/useSheet'
 import { useDemo } from '../../state/store'
 import { commitImport, previewImport, type ImportPreview } from '../../lib/workflow-api'
 import type { Part } from '../../domain/types'
-import { BusyIcon, PageHeading, SearchBox, StatCard } from '../../shared/components/ui'
+import { AttachmentButton, BusyIcon, PageHeading, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 import { PartHistory } from '../../shared/components/HistoryChange'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
@@ -24,6 +24,9 @@ import { ImportReview, type ImportPhase } from './ImportReview'
 import { AddPartDialog } from './AddPartDialog'
 import { DeletePartDialog } from './DeletePartDialog'
 import { designSheetIssues } from './design-sheet-rules'
+import { RevisionRequestDialog } from './RevisionRequestDialog'
+import { withdrawRevision } from '../../lib/revisions-api'
+import { DrawingVersions, REVISION_STAGE_TONE } from '../../shared/components/Revision'
 
 type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
 
@@ -35,6 +38,7 @@ export function DesignerPage() {
   const [jump, setJump] = useState<{ id: string; field: string } | null>(null)
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<Part | null>(null)
+  const [revising, setRevising] = useState<Part | null>(null)
   // The sample menu opens to the right of its button when there is no room to its left (narrow windows).
   const [samplesLeft, setSamplesLeft] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
@@ -158,7 +162,7 @@ export function DesignerPage() {
             <SheetCell sheet={sheet} part={part} column={partNoColumn} className="mfg-pin-no sticky-body" suffix={<RowButton part={part} open={selectedId === part.id} onToggle={toggleRow} mobile />} />
             {[previewColumn, ...dataColumns].map((column, index) => <Fragment key={column.key}>
               <SheetCell sheet={sheet} part={part} column={column} className={column.key === 'preview' ? 'mfg-pin-preview designer-mobile-unpin sticky-body' : column.key === 'partName' ? 'mfg-pin-name designer-mobile-unpin sticky-body' : column.fileColumns ? 'other-files-col' : undefined}>
-                {column.fileType && <div className={column.fileColumns ? tw('other-files-stack') : undefined}>{(column.fileColumns ?? [column]).map((fileColumn) => <InlineFileCell key={fileColumn.key} part={part} type={fileColumn.fileType!} pending={fileValue(sheet.pendingValue(part.id, fileColumn.key))} removed={sheet.pendingValue(part.id, fileColumn.key) === ''} onPick={(file) => sheet.setCell(part.id, fileColumn.key, file)} onRemove={fileColumn.removeBlocked ? () => sheet.setCell(part.id, fileColumn.key, '') : undefined} removeBlocked={fileColumn.removeBlocked?.(part)} uploadBlocked={fileColumn.lockReason?.(sheet.candidateOf(part), part)} />)}</div>}
+                {column.fileType && <div className={column.fileColumns ? tw('other-files-stack') : undefined}>{(column.fileColumns ?? [column]).map((fileColumn) => <InlineFileCell key={fileColumn.key} part={part} type={fileColumn.fileType!} pending={fileValue(sheet.pendingValue(part.id, fileColumn.key))} removed={sheet.pendingValue(part.id, fileColumn.key) === ''} onPick={(file) => sheet.setCell(part.id, fileColumn.key, file)} onRemove={fileColumn.removeBlocked ? () => sheet.setCell(part.id, fileColumn.key, '') : undefined} removeBlocked={fileColumn.removeBlocked?.(part)} uploadBlocked={fileColumn.lockReason?.(sheet.candidateOf(part), part)} onRequestRevision={() => setRevising(part)} />)}</div>}
               </SheetCell>
               {index === 1 && kind === 'MERGED' && <td><span className={tw(`type-badge type-${part.kind.toLowerCase()}`)}>{part.kind}</span></td>}
             </Fragment>)}
@@ -171,9 +175,12 @@ export function DesignerPage() {
     </section>
     <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
     {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}
-    {selected && <PartPanel key={selected.id} part={selected} onClose={() => setPanel(null)} onDelete={() => setDeleting(selected)} deleteBlocked={sheet.summary.cells > 0} />}
+    {selected && <PartPanel key={selected.id} part={selected} onClose={() => setPanel(null)} onDelete={() => setDeleting(selected)} onRevise={() => setRevising(selected)} deleteBlocked={sheet.summary.cells > 0} />}
     {deleting && <DeletePartDialog part={deleting} modelCode={machineCode} onClose={() => setDeleting(null)} onDeleted={(orderCode) => {
       setDeleting(null); setPanel(null); notify('success', `${deleting.partNo} removed from order ${orderCode}.`); void refresh()
+    }} />}
+    {revising && <RevisionRequestDialog part={revising} onClose={() => setRevising(null)} onRequested={(rev) => {
+      setRevising(null); notify('success', `Rev ${rev} of ${revising.partNo} sent to the Director. The current drawing stays in use until it is approved.`); void refresh()
     }} />}
     {adding && <AddPartDialog machineCode={machineCode} kind="MFG" onClose={() => setAdding(false)} onCreated={(part) => {
       setAdding(false)
@@ -193,10 +200,45 @@ function RowButton({ part, open, onToggle, mobile = false }: { part: Part; open:
   return <button className={tw(mobile ? 'mobile-row-action' : 'table-action')} type="button" data-export="skip" aria-label={`${open ? 'Close' : 'Open'} ${part.partNo} row`} title={open ? 'Close part history' : 'Open part history'} aria-expanded={open} onMouseDown={(event) => event.stopPropagation()} onClick={() => onToggle(part.id)}>{open ? <X size={mobile ? 14 : 15} /> : <Pencil size={mobile ? 14 : 15} />}</button>
 }
 
-function PartPanel({ part, onClose, onDelete, deleteBlocked }: { part: Part; onClose: () => void; onDelete: () => void; deleteBlocked: boolean }) {
+/** The drawing while it is locked: what locks it, the request waiting for the Director, and the earlier drawings. */
+function DrawingPanel({ part, onRevise }: { part: Part; onRevise: () => void }) {
+  const { refresh, notify } = useDemo()
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const pending = part.pendingRevision
+  if (!part.drawing || (!pending && !drawingLockReason(part) && !part.revisions?.length)) return null
+  const withdraw = async () => {
+    setBusy(true); setError('')
+    try {
+      await withdrawRevision(pending!.id)
+      notify('success', `Rev ${pending!.rev} of ${part.partNo} withdrawn.`)
+      await refresh()
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not withdraw the request.') }
+    finally { setBusy(false); setAsking(false) }
+  }
+  return <div className="my-4 grid gap-4 rounded-2xl border border-line p-4">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <h3 className="m-0 text-[13px] font-extrabold text-ink">Drawing · Rev {part.drawing.rev ?? 0}</h3>
+      <AttachmentButton attachment={part.drawing} />
+      {!pending && !!part.drawingLock && <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={onRevise}><FilePenLine size={15} aria-hidden="true" />Request revision</button>}
+    </div>
+    {!!part.drawingStages?.length && <ul className="m-0 grid list-none gap-1.5 p-0" aria-label="Orders with this drawing">{part.drawingStages.map((item) => <li key={item.orderCode} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-ink-soft"><b className="text-ink">{orderLabel(item.orderCode)}</b>{item.stage && <StatusBadge tone={REVISION_STAGE_TONE[item.stage]}>{item.stage}</StatusBadge>}<span className="min-w-0 break-words">{item.detail}</span></li>)}</ul>}
+    {pending && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-warning-soft px-3.5 py-3 text-[12.5px] text-warning-ink" role="group" aria-label={`Rev ${pending.rev} request`}>
+      <p className="m-0 min-w-[200px] flex-1 break-words"><b>Rev {pending.rev} is waiting for the Director</b> · {pending.reason}<span className="block text-[11.5px]">{pending.requestedBy}, {shortDate(pending.requestedAt)}</span></p>
+      {asking ? <span className="ml-auto flex flex-wrap items-center gap-2"><button type="button" className={tw('button button-ghost')} disabled={busy} onClick={() => setAsking(false)}>Keep it</button><button type="button" className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} disabled={busy} onClick={() => void withdraw()}><BusyIcon busy={busy} icon={Trash2} size={14} />Withdraw and delete its files</button></span>
+        : <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={() => setAsking(true)}><Undo2 size={15} aria-hidden="true" />Withdraw request</button>}
+    </div>}
+    {error && <p role="alert" className={tw('q-error')}>{error}</p>}
+    <DrawingVersions versions={part.revisions} />
+  </div>
+}
+
+function PartPanel({ part, onClose, onDelete, onRevise, deleteBlocked }: { part: Part; onClose: () => void; onDelete: () => void; onRevise: () => void; deleteBlocked: boolean }) {
   const { state } = useDemo()
   return <section className={tw("surface editor-surface")} data-row-editor aria-label={`Part ${part.partNo}`}>
     <div className={tw("editor-header")}><div><div className={tw("section-kicker")}>DESIGNER / PART HISTORY</div><h2>{part.partNo} <span>· {part.partName}</span></h2><p>{part.assemblyName} · {part.quantity} required · {part.material}</p></div><button className={tw("icon-button")} type="button" onClick={onClose} aria-label="Close part history"><X size={18} /></button></div>
+    <DrawingPanel part={part} onRevise={onRevise} />
     <PartHistory state={state} part={part} />
     <div className="mt-4 flex justify-end border-t border-line pt-4"><button className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} type="button" disabled={deleteBlocked} title={deleteBlocked ? 'Save or discard sheet changes first.' : undefined} onClick={onDelete}><Trash2 size={16} />Delete from an order…</button></div>
   </section>

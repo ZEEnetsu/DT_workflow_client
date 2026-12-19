@@ -5,6 +5,7 @@ import type { QualityBoardPart } from '../../domain/types'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { PartPreview, PriorityBadge, StatusBadge } from '../../shared/components/ui'
+import { RevisionPendingTag } from '../../shared/components/Revision'
 import { tw } from '../../shared/styles/classes'
 import { PieceBar } from './PieceBar'
 import type { Density } from './useQualityView'
@@ -68,7 +69,7 @@ function PartRow({ part, compact, selected, today, onOpen }: { part: QualityBoar
     </td>
     {!compact && <td className={tw('mfg-pin-preview sticky-body')} onClick={stop}><PartPreview part={part} downloadable={false} /></td>}
     <td className={tw(`${compact ? 'mfg-pin-name-compact' : 'mfg-pin-name'} sticky-body`)}><span className={tw('q-part')} data-compact={compact} title={spec ? `${part.partName} · ${spec}` : part.partName}>
-      <span className={tw('q-part-top')}><strong className={tw('q-part-name')}>{part.partName}</strong>{part.priority !== 'Normal' && <PriorityBadge priority={part.priority} />}</span>
+      <span className={tw('q-part-top')}><strong className={tw('q-part-name')}>{part.partName}</strong>{part.priority !== 'Normal' && <PriorityBadge priority={part.priority} />}<RevisionPendingTag pending={part.revisionPending ? { rev: part.revisionPending } : undefined} /></span>
       {spec && <small>{spec}</small>}
     </span></td>
     <td className={tw('number-col quantity-cell')}>{part.quantity / part.units}</td>

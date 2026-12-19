@@ -141,6 +141,38 @@ export const handoffs = {
     ]
   },
 
+  /** The Designer asks to change a locked drawing; open until the Director decides or the Designer withdraws it. */
+  revisionRequested: (model: Machine, request: { id: string; partNo: string; partName: string; rev: number; reason: string; requestedBy: string }): Notice => ({
+    role: 'director', kind: 'update', type: 'revision-requested', severity: 'warning', link: `/director/revisions?request=${request.id}`, machineCode: model.code, dedupeKey: `revision-requested:${request.id}`,
+    title: `Revision requested: ${request.partNo} · Rev ${request.rev}`, body: `${label(model)} · ${request.partName}. ${request.requestedBy}: ${request.reason}`,
+  }),
+
+  revisionApproved: (model: Machine, request: { partNo: string; rev: number; decidedBy?: string }, openSlots: readonly string[]): Notice => ({
+    role: 'designer', kind: 'update', type: 'revision-approved', severity: openSlots.length ? 'warning' : 'info', link: '/designer', machineCode: model.code,
+    title: `Rev ${request.rev} of ${request.partNo} approved`,
+    body: `${label(model)}. ${request.decidedBy} approved the new drawing.${openSlots.length ? ` ${openSlots.join(' and ')} ${openSlots.length === 1 ? 'is' : 'are'} open for upload.` : ''}`,
+  }),
+
+  revisionRejected: (model: Machine, request: { partNo: string; rev: number; decidedBy?: string; decisionReason?: string }): Notice => ({
+    role: 'designer', kind: 'update', type: 'revision-rejected', severity: 'warning', link: '/designer', machineCode: model.code,
+    title: `Rev ${request.rev} of ${request.partNo} rejected`, body: `${label(model)}. ${request.decidedBy}: ${request.decisionReason}. The current drawing stays in use.`,
+  }),
+
+  /** An approved revision on one order: PPC always hears, Quality when pieces were received or made. */
+  drawingRevised: (machine: Machine, revision: { partNo: string; rev: number; outcome: 'record' | 'reorder'; withPieces: boolean; piecesWithdrawn: boolean; reason: string; actor: string }): Notice[] => {
+    const reorder = revision.outcome === 'reorder'
+    const title = `${revision.partNo} revised to Rev ${revision.rev}`
+    const notices: Notice[] = [{
+      role: 'ppc', kind: 'update', type: 'drawing-revised', severity: reorder ? 'warning' : 'info', link: '/ppc', machineCode: machine.code, title: reorder ? `${title}: route it again` : title,
+      body: `${label(machine)}. ${revision.actor} approved the new drawing (${revision.reason}). ${reorder ? 'Its earlier order and pieces are closed; choose In-house or Vendor for the full quantity.' : 'Orders and pieces stay as they are.'}`,
+    }]
+    if (revision.withPieces) notices.push({
+      role: 'quality', kind: 'update', type: 'drawing-revised', severity: revision.piecesWithdrawn ? 'warning' : 'info', link: '/quality', machineCode: machine.code, title: revision.piecesWithdrawn ? `${revision.partNo}: pieces obsolete` : title,
+      body: `${label(machine)}. ${revision.piecesWithdrawn ? `Pieces made to the old drawing are withdrawn; new ones to Rev ${revision.rev} will follow.` : `Inspect to Rev ${revision.rev} from now on.`}`,
+    })
+    return notices
+  },
+
   /** The Director kept the order PPC asked to cancel. */
   cancelRequestDeclined: (machine: Machine, partNo: string, actor: string): Notice => ({
     role: 'ppc', kind: 'update', type: 'cancel-request-declined', severity: 'info', link: '/ppc/orders', machineCode: machine.code,

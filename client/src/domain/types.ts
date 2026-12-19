@@ -47,7 +47,16 @@ export interface Attachment {
   /** Original upload and the one stored version; PDF optimization may leave both equal. */
   originalBytes?: number
   storedBytes?: number
+  /** A PDF drawing's revision number; absent means Rev 0. */
+  rev?: number
 }
+
+/** How far an order took a part, so its drawing only changes through an approved revision. */
+export type RevisionStage = 'RFQ sent' | 'Vendor chosen' | 'PO sent' | 'Partially received' | 'Received' | 'Pieces received' | 'In machining' | 'Machined'
+/** A drawing (and its CAD files) an approved revision replaced. */
+export interface DrawingVersion { rev: number; drawing: Attachment; step?: Attachment; dxf?: Attachment; replacedAt: string; requestedBy: string; approvedBy: string; reason: string }
+/** The Designer's revision waiting for the Director; the current drawing stays in use. */
+export interface PendingRevision { rev: number; requestedAt: string; requestedBy: string; reason: string }
 
 export interface Quote {
   vendorCode: string
@@ -120,8 +129,10 @@ export interface ArchivedOrder {
   flow: VendorFlow
   archivedAt: string
   archivedBy: string
-  reason: 'Quality reject' | 'Shortfall' | 'Cancelled'
+  reason: 'Quality reject' | 'Shortfall' | 'Cancelled' | 'Drawing revision'
   cancellation?: Cancellation
+  /** The drawing revision that closed this order; the part may then take any route again. */
+  closedByRev?: number
 }
 
 /**
@@ -175,6 +186,8 @@ export interface InspectionLot {
   supersededAt?: string
   supersededBy?: string
   supersededByStepId?: string
+  /** The drawing revision that made these pieces obsolete. */
+  supersededByRev?: number
   voidedBy?: string
   voidReason?: string
 }
@@ -268,6 +281,16 @@ export interface Part {
   dataLockReason?: string
   /** Designer view: missing CAD files temporarily unlocked by the production script. */
   lateCadUpload?: ('STEP' | 'DXF')[]
+  /** Designer view, server-owned: the furthest stage an order reached, which locks the drawing and CAD files. */
+  drawingLock?: RevisionStage
+  /** Designer view: where the part is in each open order, while the drawing is locked. */
+  drawingStages?: { orderCode: string; stage?: RevisionStage; detail: string }[]
+  /** Designer view: the revision waiting for the Director. */
+  pendingRevision?: PendingRevision & { id: string }
+  /** Designer view: earlier drawings, oldest first. */
+  revisions?: DrawingVersion[]
+  /** An order's copy, server-owned: this drawing revision sent it back to PPC to be routed again. */
+  rerouteRev?: number
 }
 
 /** A model the Designer works on: its one parts list reaches every open order (GET /api/workspace). */
@@ -371,8 +394,8 @@ export interface EmailLog {
   partIds?: string[]
   poNumber?: string
   vendorCode: string
-  /** CANCEL and WITHDRAW are the Director's cancellation notices: parts and quantities only. */
-  kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW'
+  /** CANCEL and WITHDRAW are the Director's cancellation notices: parts and quantities only. REVISION brings a revised drawing to an open RFQ or order. */
+  kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW' | 'REVISION'
   subject: string
   body: string
   attachmentNames: string[]
@@ -391,6 +414,8 @@ export interface EmailLog {
   orderTotal?: number
   /** Set when a test switch sent the message to another inbox instead of the vendor. */
   redirectedTo?: string
+  /** REVISION only: the drawing's revision number. */
+  rev?: number
 }
 
 /** One part in an RFQ or purchase order email. Prices and dates are only on purchase orders. */
@@ -423,6 +448,8 @@ export interface AppState {
   awaitingDrawings?: Record<string, number>
   /** Current PDF replacement count and this PPC account's review state, by order part. */
   drawingReview?: Record<string, { replaceCount: number; needsReview: boolean }>
+  /** PPC accounts: earlier drawings and a revision waiting for the Director, by order part. */
+  revisions?: Record<string, { past?: DrawingVersion[]; pending?: PendingRevision }>
   /** Designer accounts: published models and their parts lists (parts with machineCode = model code). */
   models?: ModelSummary[]
   designParts?: Part[]
@@ -479,7 +506,7 @@ export interface BatchMailResponse {
 // Quality board (GET /api/quality/board): what Quality may see of a part. No PO, price, quotes, emails or machinist.
 
 /** A stored file as Quality sees it: no Drive id, hash or URL. */
-export type AttachmentRef = Pick<Attachment, 'id' | 'name' | 'type' | 'attachedAt'>
+export type AttachmentRef = Pick<Attachment, 'id' | 'name' | 'type' | 'attachedAt' | 'rev'>
 
 /** Server-derived; the first match wins in this order: To inspect, Awaiting PPC, In rework, Re-ordered, Approved, Locked, Partial. */
 export type QualityPartStatus = 'Locked' | 'To inspect' | 'Awaiting PPC' | 'In rework' | 'Re-ordered' | 'Approved' | 'Partial'
@@ -525,6 +552,8 @@ export interface QualityBoardLot {
   drawingRevised?: boolean
   supersededAt?: string
   supersededBy?: string
+  /** The drawing revision that made these pieces obsolete. */
+  supersededByRev?: number
 }
 
 export interface QualityBoardPart {
@@ -552,6 +581,8 @@ export interface QualityBoardPart {
   ledger: PieceLedger
   lots: QualityBoardLot[]
   supersededLots?: QualityBoardLot[]
+  /** The Rev number of a drawing revision waiting for the Director. */
+  revisionPending?: number
 }
 
 export interface QualityBoard {

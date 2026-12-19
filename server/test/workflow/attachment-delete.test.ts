@@ -69,7 +69,7 @@ describe('deleting a drawing or CAD file', () => {
     try {
       const refused = await sent.remove('a1', 'type=PDF&revision=1&reason=Wrong%20drawing')
       expect(refused.statusCode).toBe(409)
-      expect(refused.json().error).toContain('active vendor RFQ or PO')
+      expect(refused.json().error).toContain('is locked: ')
       expect((await sent.remove('a1', 'type=STEP&revision=1&reason=Wrong%20model')).statusCode).toBe(409)
     } finally { await sent.app.close() }
 
@@ -79,7 +79,7 @@ describe('deleting a drawing or CAD file', () => {
       expect((await a1())?.sentToVendor).toBe('PO')
       const refused = await ordered.remove('a1', 'type=STEP&revision=1&reason=Wrong%20model')
       expect(refused.statusCode).toBe(409)
-      expect(refused.json().error).toContain('active vendor RFQ or PO')
+      expect(refused.json().error).toContain('is locked: ')
       expect((await a1())?.step).toEqual(step)
     } finally { await ordered.app.close() }
   })

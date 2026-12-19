@@ -13,6 +13,7 @@ import { deliveryDelay, effectiveDue } from "../../domain/receiving";
 import type { ArchivedOrder, Part, PieceLedger, VendorFlow } from "../../domain/types";
 import { Drawer } from "../../shared/components/Drawer";
 import { EmailHistory } from "../../shared/components/EmailRecordCard";
+import { DrawingVersions, RevBadge, RevisionPendingTag } from "../../shared/components/Revision";
 import { PartHistory, partHistoryEntries } from "../../shared/components/HistoryChange";
 import { AttachmentButton, DirectOrderBadge, money, PriorityBadge, shortDate, shortDateTime, StatusBadge } from "../../shared/components/ui";
 import { tw } from "../../shared/styles/classes";
@@ -26,12 +27,12 @@ import { getMachinePlan, type MachinePlanView } from "./machine-plan-api";
 import { WorkCountdown } from "./WorkCountdown";
 import { formatWorkMinutes } from "./work-time";
 
-type RecordTab = "earlier" | "emails" | "history";
-const TAB_LABEL: Record<RecordTab, string> = { earlier: "Earlier orders", emails: "Emails", history: "History" };
+type RecordTab = "earlier" | "drawings" | "emails" | "history";
+const TAB_LABEL: Record<RecordTab, string> = { earlier: "Earlier orders", drawings: "Earlier drawings", emails: "Emails", history: "History" };
 
 /**
  * A part's PPC details in a side drawer: where it is on its route as a timeline, its vendor order (or in-house
- * material) and Quality side by side, then earlier orders, emails and change history.
+ * material) and Quality side by side, then earlier orders and drawings, emails and change history.
  */
 export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void }) {
   const { state } = useDemo();
@@ -39,9 +40,11 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
   const status = ppcStatus(part);
   const steps = partTimeline(part, vendorName);
   const earlier = part.ppc.vendorHistory ?? [];
+  const revisions = state.revisions?.[part.id];
+  const drawings = revisions?.past ?? [];
   const emails = state.emails.filter((email) => emailPartIds(email).includes(part.id));
-  const tabs: RecordTab[] = [...(earlier.length ? ["earlier" as const] : []), ...(emails.length ? ["emails" as const] : []), "history"];
-  const counts: Record<RecordTab, number> = { earlier: earlier.length, emails: emails.length, history: partHistoryEntries(state, part).length };
+  const tabs: RecordTab[] = [...(earlier.length ? ["earlier" as const] : []), ...(drawings.length ? ["drawings" as const] : []), ...(emails.length ? ["emails" as const] : []), "history"];
+  const counts: Record<RecordTab, number> = { earlier: earlier.length, drawings: drawings.length, emails: emails.length, history: partHistoryEntries(state, part).length };
   const [tab, setTab] = useState<RecordTab>(earlier.length ? "earlier" : "history");
   const flow = part.ppc.route === "Vendor" ? part.ppc.vendor : undefined;
 
@@ -63,6 +66,8 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
           {part.material && <span>{part.material}</span>}
           <PriorityBadge priority={partPriority(part)} />
           <AttachmentButton attachment={part.drawing} label="View PDF" />
+          {part.rerouteRev && part.ppc.route === "Unassigned" ? <StatusBadge tone="amber">Rev {part.rerouteRev} · route again</StatusBadge> : <RevBadge rev={part.drawing?.rev} />}
+          <RevisionPendingTag pending={revisions?.pending} />
         </div>
 
         {steps.length > 0 && <Timeline steps={steps} />}
@@ -88,6 +93,7 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
             : <h3 className={tw("q-dsection-title")}>Change history <span className={tw("count-chip")}>{counts.history}</span></h3>}
           <div role={tabs.length > 1 ? "tabpanel" : undefined} aria-label={TAB_LABEL[tab]}>
             {tab === "earlier" && <EarlierOrders part={part} vendorName={vendorName} />}
+            {tab === "drawings" && <DrawingVersions versions={drawings} bare />}
             {tab === "emails" && <EmailHistory emails={emails} vendorName={vendorName} />}
             {tab === "history" && <PartHistory state={state} part={part} bare />}
           </div>
@@ -261,7 +267,7 @@ function EarlierOrders({ part, vendorName }: { part: Part; vendorName: (code: st
         <strong>{shortDate(order.archivedAt)}</strong>
         <small>by {order.archivedBy}</small>
       </div>
-      <StatusBadge tone={order.reason === "Shortfall" ? "amber" : "red"}>{order.reason}</StatusBadge>
+      <StatusBadge tone={order.closedByRev !== undefined ? "blue" : order.reason === "Shortfall" ? "amber" : "red"}>{order.closedByRev !== undefined ? `Drawing Rev ${order.closedByRev}` : order.reason}</StatusBadge>
       {order.cancellation && <p className="col-span-full m-0 text-[11.5px] text-muted">Reason: <span className="text-ink-soft">{order.cancellation.reason || "No reason given"}</span></p>}
     </li>)}
   </ol>;

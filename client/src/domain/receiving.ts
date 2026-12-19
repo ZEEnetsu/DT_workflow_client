@@ -10,7 +10,7 @@ export type DeliveryStage = DeliveryStatus | 'Delayed'
 export const arrivalLots = (part: Part): InspectionLot[] => {
   const flow = part.ppc.vendor
   const ref = flow?.poNumber ?? flow?.orderSentAt
-  return ref ? (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt && (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === ref) : []
+  return ref ? (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt && !lot.supersededAt && (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === ref) : []
 }
 export const orderPieces = (part: Part) => part.ppc.vendor?.orderQty ?? part.quantity * (part.units ?? 1)
 export const receivedPieces = (part: Part) => {

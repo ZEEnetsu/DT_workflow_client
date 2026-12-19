@@ -83,6 +83,7 @@ export function PageHeading({ eyebrow, title, description, aside }: { eyebrow: s
     RECEIVE: 'Receive',
     SOURCE: 'Source',
     PLAN: 'Plan',
+    REVISIONS: 'Revisions',
     'ALL ACTIVE ORDERS': 'All active orders',
   }
   const context = eyebrow.split('/').map((segment) => {

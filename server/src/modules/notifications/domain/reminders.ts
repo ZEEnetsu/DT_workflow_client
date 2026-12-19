@@ -31,7 +31,7 @@ interface MaterialFlow { status?: string; expectedDate?: string }
 
 /** A combined RFQ or order email, or a cancellation notice to a vendor, that failed or whose delivery is uncertain. */
 export interface DispatchInfo {
-  id: string; machineCode: string; kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW'; vendorName: string; status: string; parts: number; poNumber?: string
+  id: string; machineCode: string; kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW' | 'REVISION'; vendorName: string; status: string; parts: number; poNumber?: string
 }
 
 /**
@@ -49,6 +49,15 @@ export function dispatchReminder(dispatch: DispatchInfo): Notice[] {
       { ...base, role: 'director', title, link: `/director/projects/${dispatch.machineCode}`, body: `${facts} ${uncertain ? 'Check the Sent folder, then record the result under Vendor orders.' : 'Retry under Vendor orders.'}` },
       { ...base, role: 'ppc', title, link: '/ppc/receiving', body: `${facts} ${uncertain ? 'The Director checks the sending mailbox before it is resent.' : 'Retry from the Cancelled tab.'}` },
     ]
+  }
+  if (dispatch.kind === 'REVISION') {
+    const document = `Revised drawing${dispatch.poNumber ? ` for ${dispatch.poNumber}` : ''}`
+    const title = uncertain ? `Check the mailbox: ${document} to ${dispatch.vendorName} may not have gone out` : `${document} to ${dispatch.vendorName} not sent`
+    const facts = `${orderLabel(dispatch.machineCode)}. The new drawing is in use here; the vendor still has the old one.`
+    return (['director', 'ppc'] as const).map((role) => ({
+      ...base, role, title, link: role === 'director' ? '/director/revisions?tab=decided' : '/ppc/receiving',
+      body: `${facts} ${role === 'ppc' ? 'The Director sends it again from Revisions.' : uncertain ? 'Check the Sent folder, then record the result under Revisions.' : 'Retry under Revisions.'}`,
+    }))
   }
   const document = dispatch.kind === 'RFQ' ? 'RFQ' : `Purchase order${dispatch.poNumber ? ` ${dispatch.poNumber}` : ''}`
   return [{
@@ -198,7 +207,7 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
   // RFQ and order emails of a paused order are not resent until it resumes or is restored, so their reminder waits too.
   // Cancellation notices still go out: the cancellation already took effect.
   const paused = (code: string) => ['On hold', 'Deleted'].includes(state.machines.find((machine) => machine.code === code)?.status ?? '')
-  const resendable = (dispatch: DispatchInfo) => dispatch.kind === 'CANCEL' || dispatch.kind === 'WITHDRAW' || !paused(dispatch.machineCode)
+  const resendable = (dispatch: DispatchInfo) => dispatch.kind === 'CANCEL' || dispatch.kind === 'WITHDRAW' || dispatch.kind === 'REVISION' || !paused(dispatch.machineCode)
   for (const dispatch of dispatches) if (['failed', 'uncertain'].includes(dispatch.status) && resendable(dispatch)) reminders.push(...dispatchReminder(dispatch))
   return reminders
 }

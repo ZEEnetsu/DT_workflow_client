@@ -101,6 +101,7 @@ function qualityStep(part: PartRecord): JourneyStep {
 /** Steps in order, before the first open step is marked as the one the part waits at. */
 function rawSteps(state: WorkflowState, part: PartRecord, order: MachineRecord, imported: string | undefined, today: string, planned: boolean): JourneyStep[] {
   const since = order.createdAt
+  const firstDrawing = part.designId ? state.designParts?.find((design) => design.id === part.designId)?.revisions?.[0]?.drawing.attachedAt : undefined
   const inHouse = part.ppc.route === 'In-house'
   const flow = vendorFlowOf(part)
   const vendorStep = (make: (flow: VendorFlow) => JourneyStep) => inHouse ? step('skip', 'In-house') : flow ? make(flow) : step('todo', 'Route to plan')
@@ -108,7 +109,8 @@ function rawSteps(state: WorkflowState, part: PartRecord, order: MachineRecord, 
   return [
     // A later order of the model gets its copy of the list when it is created.
     imported ? done(later(imported, since)) : done(undefined, 'Time not recorded'),
-    part.drawing ? done(later(part.drawing.attachedAt, since)) : step('todo', 'Awaiting drawing'),
+    // A revision keeps the day the first drawing came, so it never makes the step look late.
+    part.drawing ? done(later(firstDrawing ?? part.drawing.attachedAt, since), part.drawing.rev ? `Rev ${part.drawing.rev}` : undefined) : step('todo', 'Awaiting drawing'),
     vendorStep((flow) => flow.rfqSentAt ? done(flow.rfqSentAt, sentTo(flow) ? `To ${plural(sentTo(flow), 'vendor')}` : undefined)
       : flow.sourcing === 'Direct' ? step('skip', 'Direct order')
         : step('todo', flow.selectedVendorCodes.length ? 'RFQ to send' : 'Vendors to pick')),

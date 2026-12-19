@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { NoticeEmailStatus } from './NoticeEmail'
 import { useLocation } from 'react-router'
-import { Ban, ChevronDown, CircleAlert, Hand, History, MailCheck, MailQuestion, MailX, ReceiptText, RefreshCw, Send, UserCheck, X } from 'lucide-react'
+import { Ban, ChevronDown, CircleAlert, Hand, History, ReceiptText, RefreshCw, Send, UserCheck, X } from 'lucide-react'
 import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { BusyIcon, shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { cleanText, LIMITS, reasonIssue, textIssue } from '../../domain/input-rules'
 import {
-  cancelVendorOrder, dismissCancelRequest, previewCancellation, reconcileCancellationEmail, retryCancellationEmail, vendorOrders,
-  type CancelKind, type CancelledOrder, type EmailPreview, type NoticeResult, type VendorOrderGroup, type VendorOrderLine, type VendorOrders as VendorOrdersData, type VendorOrderStage,
+  cancelVendorOrder, dismissCancelRequest, previewCancellation, vendorOrders,
+  type CancelKind, type EmailPreview, type NoticeResult, type VendorOrderGroup, type VendorOrderLine, type VendorOrders as VendorOrdersData, type VendorOrderStage,
 } from '../../lib/vendor-orders-api'
 
 const STAGE_TONE: Record<VendorOrderStage, 'purple' | 'amber' | 'blue' | 'red' | 'green'> = { 'RFQ sent': 'purple', 'Winner chosen': 'amber', Ordered: 'blue', Delayed: 'red', Received: 'green' }
@@ -114,33 +115,6 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
   </dialog>
 }
 
-function EmailStatus({ entry, onSettled }: { entry: CancelledOrder; onSettled: (message: string) => void }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const email = entry.email
-  if (!email) return null
-  const act = async (run: () => Promise<NoticeResult>, done: (result: NoticeResult) => string) => {
-    setBusy(true); setError('')
-    try { onSettled(done(await run())) } catch (reason) { setError(failure(reason, 'Could not update the email.')) } finally { setBusy(false) }
-  }
-  const retry = () => act(() => retryCancellationEmail(email.dispatchId), (result) => result.status === 'sent' ? `${entry.vendorName} was emailed.` : `The email to ${entry.vendorName} still did not go out${result.error ? `: ${result.error}` : ''}.`)
-  const review = (outcome: 'sent' | 'not-sent') => act(() => reconcileCancellationEmail(email.dispatchId, outcome), () => outcome === 'sent' ? 'Recorded as sent.' : 'Recorded as not sent. Retry when ready.')
-  return <div className={tw('vo-email')}>
-    {email.status === 'sent' && <span className="inline-flex items-center gap-1.5 text-positive-ink"><MailCheck size={14} />Vendor emailed</span>}
-    {email.status === 'pending' && <span className="inline-flex items-center gap-1.5 text-muted"><MailQuestion size={14} />Email being sent</span>}
-    {email.status === 'failed' && <>
-      <span className="inline-flex items-center gap-1.5 text-danger-ink"><MailX size={14} />Email not sent</span>
-      <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => void retry()}><BusyIcon busy={busy} icon={RefreshCw} size={13} />Retry</button>
-    </>}
-    {email.status === 'uncertain' && <>
-      <span className="inline-flex items-center gap-1.5 text-warning-ink"><MailQuestion size={14} />Delivery uncertain · check the sending mailbox</span>
-      <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => void review('sent')}>It was sent</button>
-      <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={() => void review('not-sent')}>Not sent</button>
-    </>}
-    <PersistentMessage scope={`director-vendor-email-${email.dispatchId}-error`} text={error} onDismiss={() => setError('')} className="basis-full text-danger-ink" />
-  </div>
-}
-
 function LineRow({ line, target, onCancel, onDismiss, busy }: { line: VendorOrderLine; target: boolean; onCancel: () => void; onDismiss: () => void; busy: boolean }) {
   return <li id={target ? 'vo-target' : undefined} className={tw('vo-line')} data-request={!!line.cancelRequest} data-highlight={target}>
     <span className={tw('vo-part')}><small>{line.partNo}</small><strong>{line.partName}</strong></span>
@@ -224,7 +198,7 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
               <p className="flex items-start gap-1.5"><CircleAlert size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />{entry.reason || <span className="text-muted">No reason given</span>}</p>
               {entry.note && <p className={tw('vo-quote')}>“{entry.note}”</p>}
               <p className="text-muted">{entry.lines.map((line) => `${line.partNo} (${pcs(line.quantity)})`).join(', ')}</p>
-              <EmailStatus entry={entry} onSettled={settled} />
+              {entry.email && <NoticeEmailStatus dispatchId={entry.email.dispatchId} status={entry.email.status} vendorName={entry.vendorName} onSettled={settled} />}
             </div>)}
           </details>}
         </>}

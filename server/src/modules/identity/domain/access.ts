@@ -43,6 +43,7 @@ export const PERMISSIONS = {
   'drawings:read': 'Open PDF drawings and STEP files',
   'drawings:download': 'Download original PDF drawings',
   'drawings:upload': 'Upload or replace PDF drawings and STEP files',
+  'revisions:decide': 'Approve or reject drawing revisions and choose whether parts are reordered',
   'sheet-history:read': 'View sheet and part change history',
   // planning (PPC)
   'parts.planning:write': 'Set routes, raw material, machine settings (machinist, setup, availability) and delivery status',
@@ -90,7 +91,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   developer: ['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'],
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
   ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
-  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'std:cancel', 'shopmachines:write', 'employees:read', 'employees:write'],
+  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'revisions:decide', 'std:cancel', 'shopmachines:write', 'employees:read', 'employees:write'],
   mechanist: ['shopfloor:read', 'shopfloor:write', 'drawings:read'],
   quality: ['quality:read', 'quality:inspect', 'drawings:read'],
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],

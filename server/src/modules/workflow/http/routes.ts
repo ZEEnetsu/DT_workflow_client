@@ -25,7 +25,8 @@ import { getPrivate, putPrivate } from '../infrastructure/private-files.js'
 import type { PdfPages } from '../infrastructure/pdf-pages.js'
 import { partCorrections } from '../application/reason-policy.js'
 import { addPart, assembliesOf } from '../application/add-part.js'
-import { applyDesignChanges, asPart, changeReason, designChangeNotices, designDataLock, designerParts, designRevision, saveDesignParts, sentToVendor, type DesignWrite } from '../application/design.js'
+import { applyDesignChanges, asPart, changeReason, designChangeNotices, designDataLock, designerParts, designRevision, drawingLock, saveDesignParts, type DesignWrite } from '../application/design.js'
+import { pendingRevisionOf, revisionFile, revOf } from '../application/drawing-revision.js'
 import { orderRemovalOptions, removeOrderPart } from '../application/remove-order-part.js'
 import { activeCadTypes, consumeCadUpload } from '../application/late-cad-upload.js'
 import { DESIGN_TEXT_FIELDS, designFrom, designPartsOf, modelOf, openOrdersOf, ordersOf } from '../application/models.js'
@@ -42,7 +43,7 @@ const machineOf = (value: unknown) => isOrderKey(value) ? value : (() => { throw
 const modelCodeOfParam = (value: unknown) => isOrderKey(value) ? modelCodeOf(value) : (() => { throw new DomainError('invalid', 'Model code must contain four digits.') })()
 /** A model the Designer works on: it has an order that is published (Active, On hold or Completed). */
 const publishedModel = (state: WorkflowState, code: string) => !!modelOf(state, code) && ordersOf(state, code).some(isPublished)
-const legacyAttachment = z.object({ id: z.string().max(120), name: z.string().max(255), type: z.enum(['PDF', 'STEP', 'DXF', 'IMAGE']), attachedAt: z.string().max(40), driveFileId: z.string().max(255).optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), originalBytes: z.number().int().nonnegative().optional(), storedBytes: z.number().int().nonnegative().optional() })
+const legacyAttachment = z.object({ id: z.string().max(120), name: z.string().max(255), type: z.enum(['PDF', 'STEP', 'DXF', 'IMAGE']), attachedAt: z.string().max(40), driveFileId: z.string().max(255).optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), originalBytes: z.number().int().nonnegative().optional(), storedBytes: z.number().int().nonnegative().optional(), rev: z.number().int().nonnegative().optional() })
 const legacyPart = z.object({
   id: z.string().min(1).max(120), machineCode: z.string().regex(ORDER_KEY), kind: z.enum(['MFG', 'STD']),
   partNo: z.string().max(40), partName: z.string().max(250), assemblyName: z.string().max(250),
@@ -76,8 +77,8 @@ const withLedger = ppcPartView
 
 export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPages }> = async (app, { pool, pdfPages }) => {
   app.get('/workspace', { preHandler: requirePermission('parts:read') }, async (request) => {
-    const { state: { models: storedModels, designParts: _designParts, cadUploadGrants: _cadUploadGrants, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches, legacyStdParts: _legacyStdParts, legacyStdDesignParts: _legacyStdDesignParts, ...stored } } = await readState(pool)
-    const full = { ...stored, models: storedModels, designParts: _designParts, cadUploadGrants: _cadUploadGrants, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches }
+    const { state: { models: storedModels, designParts: _designParts, cadUploadGrants: _cadUploadGrants, drawingRevisions: _drawingRevisions, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches, legacyStdParts: _legacyStdParts, legacyStdDesignParts: _legacyStdDesignParts, ...stored } } = await readState(pool)
+    const full = { ...stored, models: storedModels, designParts: _designParts, cadUploadGrants: _cadUploadGrants, drawingRevisions: _drawingRevisions, stdCatalog: _stdCatalog, stdLines: _stdLines, stdDispatches: _stdDispatches }
     // Published orders as batches, newest first. Other teams tell them apart by serials and the client's company
     // (or Internal); no other client details leave the Director.
     const machines = batchesOf(full, isPublished)
@@ -122,7 +123,14 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const reviewed = replacementCounts.size ? await pool.query<{ part_id: string; drawing_id: string }>('select part_id, drawing_id from workflow_drawing_reviews where user_id=$1', [auth.userId]) : { rows: [] }
     const viewed = new Map(reviewed.rows.map((row) => [row.part_id, row.drawing_id]))
     const drawingReview = Object.fromEntries(parts.map((part) => [part.id, { replaceCount: replacementCounts.get(part.designId ?? '') ?? 0, needsReview: (replacementCounts.get(part.designId ?? '') ?? 0) > 0 && viewed.get(part.id) !== part.drawing?.id }]))
-    return { ...state, parts, awaitingDrawings, drawingReview, audit: state.audit.filter((event) => ids.has(String(event.partId)) || (designIds.has(String(event.partId)) && (event.role === 'Designer' || event.role === 'Director'))), emails: state.emails.filter((event) => {
+    // Earlier drawings of each part, and whether the Designer asked for a new one.
+    const designs = new Map((_designParts ?? []).map((design) => [design.id, design]))
+    const waiting = new Map((_drawingRevisions ?? []).filter((item) => item.status === 'Pending').map((item) => [item.designId, item]))
+    const revisions = Object.fromEntries(parts.flatMap((part) => {
+      const past = designs.get(part.designId ?? '')?.revisions, pending = waiting.get(part.designId ?? '')
+      return past?.length || pending ? [[part.id, { ...(past?.length ? { past } : {}), ...(pending ? { pending: { rev: pending.rev, requestedAt: pending.requestedAt, requestedBy: pending.requestedBy, reason: pending.reason } } : {}) }]] : []
+    }))
+    return { ...state, parts, awaitingDrawings, drawingReview, revisions, audit: state.audit.filter((event) => ids.has(String(event.partId)) || (designIds.has(String(event.partId)) && (event.role === 'Designer' || event.role === 'Director'))), emails: state.emails.filter((event) => {
       const partIds = Array.isArray(event.partIds) ? event.partIds.map(String) : [String(event.partId)]
       return partIds.every((id) => ids.has(id))
     }) }
@@ -270,18 +278,19 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       if (!publishedModel(state, before.modelCode)) throw new DomainError('not_found', 'Publish the project before attaching files.')
       if (type !== 'IMAGE' && before.kind !== 'MFG') throw new DomainError('invalid', 'Only MFG parts accept drawings.')
       if (before.revision !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
-      const vendorLocked = type !== 'IMAGE' && !!sentToVendor(state, before)
+      if (type !== 'IMAGE' && pendingRevisionOf(state, before.id)) throw new DomainError('conflict', `A revision of ${before.partNo} is waiting for the Director. Withdraw it before changing files.`)
+      const lock = type !== 'IMAGE' ? drawingLock(state, before) : undefined
       const lateCadAllowed = (type === 'STEP' || type === 'DXF') && activeCadTypes(state, before).includes(type)
-      if (vendorLocked && !lateCadAllowed) {
-        const expired = (type === 'STEP' || type === 'DXF') && state.cadUploadGrants?.[before.id]?.types.includes(type) && Date.parse(state.cadUploadGrants[before.id].expiresAt) <= Date.now()
+      if (lock && !lateCadAllowed) {
+        const expired = (type === 'STEP' || type === 'DXF') && !before[rule.field] && !state.cadUploadGrants?.[before.id]?.open && state.cadUploadGrants?.[before.id]?.types.includes(type) && Date.parse(state.cadUploadGrants[before.id].expiresAt) <= Date.now()
         throw new DomainError('conflict', expired
           ? `The temporary ${type} upload for ${before.partNo} expired. Run the part-specific server script again, then refresh the Designer page.`
-          : `${before.partNo} has an active vendor RFQ or PO. Ask the Director to cancel every open vendor commitment before changing files.`)
+          : `${before.partNo} is locked: ${lock}. Request a revision instead.`)
       }
       if (before[rule.field] && !reason) throw new DomainError('invalid', 'Enter a reason before replacing this file.')
       const key = await putPrivate(prepared.data, 'attachments', storageExtension(filename))
       const at = new Date().toISOString()
-      const attachment: AttachmentRecord = { id: key.split('/')[1], name: filename, type, attachedAt: at, ...(type === 'IMAGE' ? { sha256: sha256(buffer) } : {}), ...(prepared.originalBytes !== undefined ? { originalBytes: prepared.originalBytes, storedBytes: prepared.storedBytes } : {}) }
+      const attachment: AttachmentRecord = { id: key.split('/')[1], name: filename, type, attachedAt: at, ...(type === 'IMAGE' ? { sha256: sha256(buffer) } : {}), ...(prepared.originalBytes !== undefined ? { originalBytes: prepared.originalBytes, storedBytes: prepared.storedBytes } : {}), ...(type === 'PDF' && revOf(before) ? { rev: revOf(before) } : {}) }
       const field = rule.field
       const after = { ...before, [field]: attachment, revision: before.revision + 1 }
       const applied = applyDesignChanges(state, [{ before, after }], at)
@@ -321,7 +330,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       const removed = before[field]
       if (!removed) throw new DomainError('invalid', `${before.partNo} has no ${type} to delete.`)
       if (!reason) throw new DomainError('invalid', 'Enter a reason before deleting this file.')
-      if (sentToVendor(state, before)) throw new DomainError('conflict', `${before.partNo} has an active vendor RFQ or PO. Ask the Director to cancel every open vendor commitment before changing files.`)
+      if (pendingRevisionOf(state, before.id)) throw new DomainError('conflict', `A revision of ${before.partNo} is waiting for the Director. Withdraw it before changing files.`)
+      const lock = drawingLock(state, before)
+      if (lock) throw new DomainError('conflict', `${before.partNo} is locked: ${lock}. Request a revision instead.`)
       const at = new Date().toISOString()
       const { [field]: _removed, ...rest } = before
       const after: DesignPart = { ...rest, revision: before.revision + 1 }
@@ -338,8 +349,9 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const { id } = request.params as { id: string }
     const { state } = await readState(pool)
     const auth = requireAuth(request)
-    const { part, file } = attachmentFor(state, auth.permissions, id)
-    if ((file === part.drawing || file.type === 'PDF') && !auth.permissions.includes('drawings:download')) throw new DomainError('forbidden', 'Original PDF downloads are restricted to Designer. Use the drawing viewer.')
+    const revised = revisionFile(state, auth.permissions, id)
+    const { part, file } = revised ? { part: undefined, file: revised } : attachmentFor(state, auth.permissions, id)
+    if ((file === part?.drawing || file.type === 'PDF') && !auth.permissions.includes('drawings:download')) throw new DomainError('forbidden', 'Original PDF downloads are restricted to Designer. Use the drawing viewer.')
     const buffer = await getPrivate(`attachments/${id}`)
     reply.header('Cache-Control', 'private, no-store')
     const filename = `filename="${file.name.replace(/["\r\n]/g, '')}"`
@@ -361,7 +373,11 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const { state } = await readState(pool)
     const designer = auth.permissions.includes('parts.design:write')
     const holders = [...state.parts, ...(designer ? (state.designParts ?? []).map(asPart) : [])].filter((item) => item.drawing?.id === id && item.drawing.type === 'PDF')
-    if (!holders.length) throw new DomainError('not_found', 'Drawing not found.')
+    if (!holders.length) {
+      const earlier = revisionFile(state, auth.permissions, id)
+      if (earlier?.type === 'PDF') return earlier
+      throw new DomainError('not_found', 'Drawing not found.')
+    }
     // Outside the Designer, a drawing is visible through an MFG part of a published order.
     const part = designer ? holders[0] : holders.find((item) => item.kind === 'MFG' && state.machines.some((machine) => machine.code === item.machineCode && isPublished(machine)))
     if (!part) throw new DomainError('forbidden', 'Drawing is not available.')

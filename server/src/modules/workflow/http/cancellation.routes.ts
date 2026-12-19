@@ -9,7 +9,7 @@ import { handoffs } from '../../notifications/domain/handoffs.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { parsePayload, type MailDeps } from '../../procurement/application/send-mail.js'
 import { hasUncertainDispatch } from '../application/batch-mail.js'
-import { insertNotice, noticeKindOf, prepareNotice, reconcileNoticeDispatch, sendNoticeDispatch } from '../application/cancel-mail.js'
+import { insertNotice, noticeKindOf, prepareNotice, reconcileNoticeDispatch, sendNoticeDispatch, supersedeUnsent } from '../application/cancel-mail.js'
 import { activeOrder, applyCancellation, CANCEL_KINDS, vendorOrdersView, type CancelKind } from '../application/cancellation.js'
 import { deliveryStage, pendingPieces, vendorFlowOf, type ChangeRow } from '../application/quality.js'
 import { readState, withLockedState, withWorkflowLock, type VendorFlow } from '../application/state.js'
@@ -101,14 +101,7 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
         const poReservations = { ...state.poReservations }
         for (const partId of partIds) delete poReservations[partId]
         // Unsent combined emails with these parts are obsolete; their other parts need a fresh send (and PO number).
-        for (const kind of ['RFQ', 'ORDER'] as const) {
-          const { rows } = await transaction.query<{ id: string; status: string; data: { lines: { partId: string }[] } }>("select * from workflow_mail_dispatches where machine_code=$1 and kind=$2 and status in ('prepared','failed','sending','uncertain') order by created_at", [code, kind])
-          for (const row of rows) {
-            if (!['prepared', 'failed'].includes(row.status) || !row.data.lines.some((line) => partIds.includes(line.partId))) continue
-            await transaction.query('update workflow_mail_dispatches set status=$2 where id=$1', [row.id, 'superseded'])
-            await resolveNotices(transaction, `mail:${row.id}`)
-          }
-        }
+        await supersedeUnsent(transaction, code, partIds)
         if (notice && dispatchId) await insertNotice(transaction, dispatchId, code, notice, cancellationId, auth, at)
         await notify(transaction, handoffs.orderCancelled(order, { kind: body.kind, vendorName, poNumber, partNos: body.lines.map((line) => parts.find((item) => item.id === line.partId)!.partNo), reason: body.reason ?? '', actor: auth.displayName }))
         return { state: { ...state, parts, ...(state.poReservations ? { poReservations } : {}), audit: [...events, ...state.audit] }, result: dispatchId }

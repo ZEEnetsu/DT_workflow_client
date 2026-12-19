@@ -70,7 +70,8 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     }}
     onBlur={() => sheet.commitEdit()}
   />
-  else if (lock) content = <span className={tw('cell-locked')}><Lock size={12} aria-hidden="true" />{display}</span>
+  // A locked file cell says so itself: its file still opens, and it may offer a revision.
+  else if (lock && column.kind !== 'file') content = <span className={tw('cell-locked')}><Lock size={12} aria-hidden="true" />{display}</span>
   else if (column.kind === 'file') content = children
   else content = display
 

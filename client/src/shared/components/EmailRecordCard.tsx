@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { orderLabel } from '../../domain/orders'
-import { AlertTriangle, Ban, Check, ChevronDown, Copy, FileText, Lock, MailCheck, MailQuestion, MailX, Package, Paperclip, ReceiptText, Send } from 'lucide-react'
+import { AlertTriangle, Ban, Check, ChevronDown, Copy, FilePenLine, FileText, Lock, MailCheck, MailQuestion, MailX, Package, Paperclip, ReceiptText, Send } from 'lucide-react'
 import { emailFacts, pricedOrder } from '../../domain/mail'
 import type { EmailLog } from '../../domain/types'
 import { tw } from '../styles/classes'
@@ -19,6 +19,7 @@ const KIND_LOOK: Record<EmailLog['kind'], { icon: typeof Send; tone: string }> =
   ORDER: { icon: ReceiptText, tone: 'mail-icon-order' },
   CANCEL: { icon: Ban, tone: 'mail-icon-cancel' },
   WITHDRAW: { icon: MailX, tone: 'mail-icon-withdraw' },
+  REVISION: { icon: FilePenLine, tone: 'mail-icon-rfq' },
 }
 const dateTime = (iso: string) => `${shortDate(iso)} · ${new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso))}`
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -94,7 +95,7 @@ export function EmailHistory({ emails, vendorName }: { emails: EmailLog[]; vendo
       <button type="button" className={tw('mail-summary')} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : email.id)}>
         <span className={`${tw('mail-icon')} ${tw(tone)}`}><Icon size={16} /></span>
         <span className="min-w-0 flex-1">
-          <span className={tw('mail-title')}>{order ? <>Purchase order <b>{email.poNumber ?? ''}</b></> : email.kind === 'CANCEL' ? <>Order cancelled <b>{email.poNumber ?? ''}</b></> : email.kind === 'WITHDRAW' ? 'Quotation request withdrawn' : 'Request for quotation'}</span>
+          <span className={tw('mail-title')}>{order ? <>Purchase order <b>{email.poNumber ?? ''}</b></> : email.kind === 'CANCEL' ? <>Order cancelled <b>{email.poNumber ?? ''}</b></> : email.kind === 'WITHDRAW' ? 'Quotation request withdrawn' : email.kind === 'REVISION' ? <>Revised drawing{email.rev ? ` Rev ${email.rev}` : ''} <b>{email.poNumber ?? ''}</b></> : 'Request for quotation'}</span>
           <span className={tw('mail-sub')}><span className="truncate">{vendorName(email.vendorCode)}</span><span><Package size={12} />{plural(parts, 'part')}</span>{order && facts.orderTotal !== undefined && <span className="font-bold text-ink-soft">{money(facts.orderTotal)}</span>}</span>
         </span>
         <time className={tw('mail-when')} dateTime={email.at}>{shortDate(email.at)}<small>{new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(email.at))}</small></time>

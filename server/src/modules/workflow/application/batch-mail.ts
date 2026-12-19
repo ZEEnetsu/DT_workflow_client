@@ -5,6 +5,7 @@ import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { dayIssue, emailIssue, moneyIssue } from '../../../shared/domain/input-rules.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
+import { COMPANY } from '../../procurement/domain/company.js'
 import { combinedEmail, type EmailContent, type FileLink, type PartDetails } from '../../procurement/domain/email-templates.js'
 import { logMailFailure, MAIL_FAILURE, shareDrawings, storeDrawings, type MailDeps, type SendResult } from '../../procurement/application/send-mail.js'
 import type { InlineImage, StoredFile } from '../../procurement/application/ports.js'
@@ -61,6 +62,9 @@ const details = (part: PartRecord): PartDetails => ({ machineCode: part.machineC
 // The fingerprint covers each line's part details, order quantity included, so a re-order that grows makes old snapshots stale.
 const signature = (recipient: Snapshot['recipient'], lines: Line[], deps: MailDeps, instruction?: string) => createHash('sha256').update(JSON.stringify({ recipient, mode: deps.mode, redirectTo: deps.redirectTo, instruction, lines: lines.map((line) => ({ partId: line.partId, part: line.part, drawing: { id: line.drawing.id, name: line.drawing.name }, step: line.step && { id: line.step.id, name: line.step.name }, dxf: line.dxf && { id: line.dxf.id, name: line.dxf.name }, price: line.price, expectedDate: line.expectedDate, materialTerms: line.materialTerms })) }, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value)).digest('hex')
 const resultOf = (dispatch: Dispatch): BatchResult => dispatch.outcome ?? ({ dispatchId: dispatch.id, vendorCode: dispatch.vendor_code, partIds: dispatch.data.lines.map((line) => line.partId), poNumber: dispatch.po_number, to: dispatch.data.redirectTo ?? dispatch.data.recipient.email, ok: false, status: dispatch.status, sentAt: '', subject: dispatch.data.content?.subject ?? '', text: dispatch.data.content?.text ?? '', error: 'Delivery is uncertain. Check the sending mailbox before resending.' })
+
+/** The fixed References id of one RFQ's or purchase order's emails, so a later revised drawing joins them. */
+export const threadRoot = (dispatchId: string) => `<${dispatchId}@${COMPANY.website.replace(/^https?:\/\//, '')}>`
 
 /** Combined emails of one kind that include the part and are not settled yet. */
 async function pendingDispatches(client: pg.PoolClient, partId: string, kind: Kind) {
@@ -224,9 +228,9 @@ async function previewImages(lines: Line[]): Promise<InlineImage[]> {
   return images
 }
 
-/** Cancellation notices (CANCEL, WITHDRAW) share the dispatch table but settle only through cancel-mail.ts. */
+/** Notices (CANCEL, WITHDRAW, REVISION) share the dispatch table but settle only through cancel-mail.ts. */
 const assertVendorDocument = (dispatch: { kind: string }) => {
-  if (dispatch.kind !== 'RFQ' && dispatch.kind !== 'ORDER') throw new DomainError('conflict', 'This is a cancellation email: retry or check it under Vendor orders.')
+  if (dispatch.kind !== 'RFQ' && dispatch.kind !== 'ORDER') throw new DomainError('conflict', 'This email is a notice to the vendor: the Director retries or checks it.')
 }
 
 // JSONB returns object keys in its own order, so snapshots are compared with sorted keys.
@@ -350,7 +354,7 @@ async function sendDispatch(pool: pg.Pool, deps: MailDeps, id: string, batch: Ba
       if (refused) return refused
       step = 'send'
       const images = referencedImages(dispatch.data.content!.html, [logoImage(), ...await previewImages(dispatch.data.lines)])
-      const { messageId } = await deps.mailer.send({ to, ...dispatch.data.content!, images })
+      const { messageId } = await deps.mailer.send({ to, ...dispatch.data.content!, images, thread: { root: threadRoot(id) } })
       outcome = { ...resultOf(dispatch), ok: true, status: 'sent', sentAt: new Date().toISOString(), subject: dispatch.data.content!.subject, text: dispatch.data.content!.text, messageId, invited, error: undefined }
     } catch (error) {
       const status = step === 'send' && !knownRejection(error) ? 'uncertain' : 'failed'

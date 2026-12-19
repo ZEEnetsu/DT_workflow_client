@@ -44,6 +44,10 @@ export interface PartRecord {
   designId?: string
   /** Server-owned: machines its order builds (normalizeState stamps it); absent means one. */
   units?: number
+  /** Server-owned: the drawing revision that sent this copy back to PPC for a new route; shown while it is Unassigned. */
+  rerouteRev?: number
+  /** Server-owned: operation ids of machine work a drawing revision removed; never handed out again. */
+  retiredStepIds?: string[]
 }
 /**
  * A model: the design that orders are built from. It owns the one live parts list (state.designParts),
@@ -68,6 +72,13 @@ export interface DesignPart {
   drawing?: AttachmentRecord; step?: AttachmentRecord; dxf?: AttachmentRecord; preview?: AttachmentRecord
   /** The Designer's concurrency token. */
   revision: number
+  /** Drawing versions that approved revisions replaced, oldest first; the current drawing is Rev `revisions.length`. */
+  revisions?: DrawingVersion[]
+}
+/** A drawing (with its CAD files) that an approved revision replaced. */
+export interface DrawingVersion {
+  rev: number; drawing: AttachmentRecord; step?: AttachmentRecord; dxf?: AttachmentRecord
+  replacedAt: string; requestedBy: string; approvedBy: string; reason: string
 }
 export interface AttachmentRecord {
   id: string; name: string; type: 'PDF' | 'STEP' | 'DXF' | 'IMAGE'; attachedAt: string; driveFileId?: string
@@ -75,6 +86,8 @@ export interface AttachmentRecord {
   originalBytes?: number; storedBytes?: number
   /** Picture content hash, so re-importing the same workbook leaves the preview unchanged. */
   sha256?: string
+  /** A PDF drawing's revision number; absent means Rev 0. */
+  rev?: number
 }
 /** Fields that hold uploaded files; sheet saves never change them. */
 export const FILE_FIELDS = ['drawing', 'step', 'dxf', 'preview'] as const
@@ -240,6 +253,8 @@ export interface WorkflowState {
   omittedDesignParts?: Record<string, string[]>
   /** Short-lived, one-use grants for missing model STEP and DXF files, keyed by design part id. */
   cadUploadGrants?: Record<string, import('./late-cad-upload.js').CadUploadGrant>
+  /** The Designer's requests to change a locked drawing, newest first (drawing-revision.ts). */
+  drawingRevisions?: import('./drawing-revision.js').DrawingRevision[]
   stdCatalog?: StdCatalogPart[]
   stdExternalVendors?: StdExternalVendor[]
   stdLines?: StdOrderLine[]
@@ -429,11 +444,11 @@ const defaultMaterial = (): MaterialFlow => ({ supplier: '', price: '', orderDat
 export const CHOSEN_VENDOR_LOCK = 'Chosen vendor — only the Director can cancel.'
 /**
  * Why PPC can no longer change the part's route, or null; the client's routeLockReason says the same.
- * An order the Director cancelled frees the route, so PPC may start over in-house.
+ * An order the Director cancelled, or sent back with a drawing revision, frees the route, so PPC may start over in-house.
  */
 export function routeLockReason(part: PartRecord): string | null {
   if (hasLiveLots(part)) return 'Quality has inspection records for this part, so the route can no longer change.'
-  if (vendorHistoryOf(part).some((order) => order.reason !== 'Cancelled')) return 'An earlier order of this part was re-ordered, so the route can no longer change.'
+  if (vendorHistoryOf(part).some((order) => order.reason !== 'Cancelled' && order.closedByRev === undefined)) return 'An earlier order of this part was re-ordered, so the route can no longer change.'
   const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
   return flow?.winningVendorCode || flow?.orderSentAt ? CHOSEN_VENDOR_LOCK : null
 }
@@ -617,7 +632,7 @@ export async function syncDeliveredNotice(client: pg.PoolClient, state: Workflow
   const machine = state.machines.find((item) => item.code === machineCode && item.status === 'Active')
   if (!machine) return
   const today = istDay(now)
-  const partNos = state.parts.filter((part) => part.machineCode === machineCode && part.quality?.lots.some((lot) => !lot.voidedAt && lot.source !== 'Assembly issue' && dayOf(lot.deliveredAt) === today)).map((part) => part.partNo)
+  const partNos = state.parts.filter((part) => part.machineCode === machineCode && part.quality?.lots.some((lot) => !lot.voidedAt && lot.supersededByRev === undefined && lot.source !== 'Assembly issue' && dayOf(lot.deliveredAt) === today)).map((part) => part.partNo)
   const notice = handoffs.partsDelivered(machine, partNos, today)
   if (partNos.length) await notify(client, notice, { refresh: true })
   else await resolveNotices(client, notice.dedupeKey!)
@@ -660,7 +675,7 @@ async function partsBeingSent(client: pg.PoolClient) {
 /** Operation ids this part used before, in machine jobs, PPC's queue priorities or the legacy machinist plan: never handed out again. */
 export function usedStepIds(state: WorkflowState, part: PartRecord): string[] {
   const prefix = `${part.id}/`
-  const ids = new Set(Object.keys(state.machineJobs ?? {}).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)))
+  const ids = new Set([...part.retiredStepIds ?? [], ...Object.keys(state.machineJobs ?? {}).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length))])
   for (const entry of Object.values(state.machinePriorities ?? {})) for (const edge of entry.edges) for (const key of [edge.before, edge.after]) if (key.startsWith(prefix)) ids.add(key.slice(prefix.length))
   for (const item of state.operationQueues?.[part.machineCode]?.items ?? []) if (item.partId === part.id && item.stepId) ids.add(item.stepId)
   return [...ids]

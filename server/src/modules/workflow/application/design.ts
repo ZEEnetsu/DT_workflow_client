@@ -11,6 +11,7 @@ import type { Notice } from '../../notifications/domain/notice.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { DESIGN_FILE_FIELDS, DESIGN_TEXT_FIELDS, designPartsOf, mergeDesign, omittedFromOrder, openOrdersOf, sameDesign } from './models.js'
 import { activeCadTypes } from './late-cad-upload.js'
+import { pendingRevisionOf, revisionRows, stageOf, type RevisionStage } from './drawing-revision.js'
 import { onBoard } from './order-status.js'
 import { assemblyCodeOf, checkAssemblyMove, settleQuantityChange, startedSerials } from './quality.js'
 import { partCorrections } from './reason-policy.js'
@@ -39,7 +40,7 @@ const inOrder = <T>(order: MachineRecord, run: () => T): T => {
 }
 
 function newCopy(order: MachineRecord, design: DesignPart): PartRecord {
-  const { id, modelCode: _model, revision: _revision, ...fields } = design
+  const { id, modelCode: _model, revision: _revision, revisions: _revisions, ...fields } = design
   return { ...fields, id: randomUUID(), machineCode: order.code, designId: id, ppc: { route: 'Unassigned' }, revision: 1 }
 }
 
@@ -110,13 +111,24 @@ export function designDataLock(state: WorkflowState, design: Pick<DesignPart, 'i
 
 /**
  * How far a model part's copies on open orders went with vendors: 'PO' once a purchase order went out, 'RFQ' once
- * only quotation requests did. Drawing files stay locked except for a short grant to fill missing CAD slots.
+ * only quotation requests did.
  */
 export function sentToVendor(state: WorkflowState, design: Pick<DesignPart, 'id' | 'modelCode'>): 'RFQ' | 'PO' | undefined {
   const open = new Set(openOrdersOf(state, design.modelCode).map((order) => order.code))
   const copies = state.parts.filter((part) => part.designId === design.id && open.has(part.machineCode))
   if (copies.some((part) => !!vendorFlow(part)?.orderSentAt)) return 'PO'
   return copies.some(ordered) ? 'RFQ' : undefined
+}
+
+/**
+ * How far the furthest open order of the model part went, when that locks its drawing files: an RFQ or PO is out,
+ * machining started, or pieces were received or made. A locked file changes only through a revision the Director
+ * approves (drawing-revision.ts), apart from grants to fill empty CAD slots. Undefined: the Designer replaces it directly.
+ */
+export function drawingLock(state: WorkflowState, design: Pick<DesignPart, 'id' | 'modelCode'>): RevisionStage | undefined {
+  const open = new Set(openOrdersOf(state, design.modelCode).map((order) => order.code))
+  for (const part of state.parts) if (part.designId === design.id && open.has(part.machineCode)) { const stage = stageOf(state, part); if (stage) return stage }
+  return undefined
 }
 
 /**
@@ -216,15 +228,25 @@ export const copiesForOrder = (state: WorkflowState, order: MachineRecord): Part
 
 /** Another model's parts list for a variant: new ids, part numbers renumbered to the new model, the same files. */
 export const copyModelParts = (state: WorkflowState, from: string, to: string): DesignPart[] =>
-  designPartsOf(state, from).map((design) => ({ ...design, id: randomUUID(), modelCode: to, partNo: `${to}${design.partNo.slice(from.length)}`, revision: 1 }))
+  designPartsOf(state, from).map(({ revisions: _revisions, ...design }) => {
+    // The variant's drawings start again at Rev 0.
+    const { rev: _rev, ...drawing } = design.drawing ?? {} as Partial<NonNullable<DesignPart['drawing']>>
+    return { ...design, ...(design.drawing ? { drawing: drawing as NonNullable<DesignPart['drawing']> } : {}), id: randomUUID(), modelCode: to, partNo: `${to}${design.partNo.slice(from.length)}`, revision: 1 }
+  })
 
-/** A model part as the Designer's sheet shows it, marked once it went out to a vendor. */
-export function designerView(state: WorkflowState, design: DesignPart): PartRecord & { sentToVendor?: 'RFQ' | 'PO' } {
+/** A model part as the Designer's sheet shows it: how far it went, its open revision request and its earlier drawings. */
+export function designerView(state: WorkflowState, design: DesignPart) {
   const sent = sentToVendor(state, design)
   const dataLockReason = designDataLock(state, design)
-  if (!sent) return { ...asPart(design), ...(dataLockReason ? { dataLockReason } : {}) }
-  const lateCadUpload = activeCadTypes(state, design)
-  return { ...asPart(design), sentToVendor: sent, ...(dataLockReason ? { dataLockReason } : {}), ...(lateCadUpload.length ? { lateCadUpload } : {}) }
+  const locked = drawingLock(state, design)
+  const pending = pendingRevisionOf(state, design.id)
+  const lateCadUpload = locked ? activeCadTypes(state, design) : []
+  return {
+    ...asPart(design), ...(sent ? { sentToVendor: sent } : {}), ...(dataLockReason ? { dataLockReason } : {}), ...(lateCadUpload.length ? { lateCadUpload } : {}),
+    ...(locked ? { drawingLock: locked, drawingStages: revisionRows(state, design).map(({ orderCode, stage, detail }) => ({ orderCode, stage, detail })) } : {}),
+    ...(pending ? { pendingRevision: { id: pending.id, rev: pending.rev, reason: pending.reason, requestedAt: pending.requestedAt, requestedBy: pending.requestedBy } } : {}),
+    ...(design.revisions?.length ? { revisions: design.revisions } : {}),
+  }
 }
 
 /** Model parts of models with a published order, as the Designer's sheet shows them. */

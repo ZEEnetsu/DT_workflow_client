@@ -38,6 +38,7 @@ import { qualityStates, QUALITY_STATES, returnProgress } from "../../domain/qual
 import { QualityCell } from "./QualityCell";
 import { PartDrawer } from "./PartDrawer";
 import { DelayBadge } from "./stage-ui";
+import { RevBadge, RevisionPendingTag } from "../../shared/components/Revision";
 import type { Part, VendorFlow } from "../../domain/types";
 import {
   AttachmentButton,
@@ -329,6 +330,7 @@ export function PpcPage() {
                           attention={state.drawingReview?.[part.id]?.needsReview}
                           onViewed={() => { void fetch(`/api/parts/${encodeURIComponent(part.id)}/drawing-review`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ drawingId: part.drawing?.id }) }).then((response) => { if (response.ok) return refresh(); throw new Error('Could not record the drawing review.') }).catch(() => undefined) }}
                         />
+                        {(!!part.drawing?.rev || state.revisions?.[part.id]?.pending) && <span className="mt-1 flex flex-wrap items-center gap-1.5"><RevBadge rev={part.drawing?.rev} /><RevisionPendingTag pending={state.revisions?.[part.id]?.pending} /></span>}
                         <small className="mt-1 block text-[11px] text-muted">Replaced {state.drawingReview?.[part.id]?.replaceCount ?? 0} times</small>
                       </td>
                       <SheetCell
@@ -367,6 +369,8 @@ export function PpcPage() {
                           >
                             <Truck size={14} /><span>{vendorSummary(part.ppc.vendor)}</span>
                           </button>
+                        ) : part.rerouteRev && sheet.candidateOf(part).ppc.route === "Unassigned" ? (
+                          <StatusBadge tone="amber">Rev {part.rerouteRev} · route again</StatusBadge>
                         ) : (
                           <span className={tw("muted-cell")}>
                             {sheet.candidateOf(part).ppc.route !== part.ppc.route

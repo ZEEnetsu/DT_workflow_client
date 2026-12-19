@@ -254,18 +254,18 @@ describe('Designer PDF and separate CAD attachments', () => {
   })
 
   it('locks PDF and CAD changes while a vendor RFQ or PO is active', async () => {
-    await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', 'plate.STP'), sentToVendor: 'RFQ' })
+    await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', 'plate.STP'), drawingLock: 'RFQ sent' })
     expect(button(`Delete PDF for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Replace PDF for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Delete STEP for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Replace STEP for ${basePart.partNo}`)).toBeUndefined()
     await act(async () => root.unmount()); root = createRoot(host)
-    await render({ step: attachment('STEP', 'plate.STP'), sentToVendor: 'PO' })
+    await render({ step: attachment('STEP', 'plate.STP'), drawingLock: 'PO sent' })
     expect(button(`Delete STEP for ${basePart.partNo}`)).toBeUndefined()
   })
 
   it('reviews and saves one-time STEP and DXF additions on a progressed part', async () => {
-    const { state, fetcher } = await render({ drawing: attachment('PDF', 'plate.pdf'), sentToVendor: 'PO', lateCadUpload: ['STEP', 'DXF'] })
+    const { state, fetcher } = await render({ drawing: attachment('PDF', 'plate.pdf'), drawingLock: 'PO sent', lateCadUpload: ['STEP', 'DXF'] })
     expect(button(`Replace PDF for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Upload STEP for ${basePart.partNo}`)).toBeTruthy()
     expect(button(`Upload DXF for ${basePart.partNo}`)).toBeTruthy()
@@ -286,10 +286,10 @@ describe('Designer PDF and separate CAD attachments', () => {
   })
 
   it('unlocks only the empty granted CAD slot in the shared cell', async () => {
-    await render({ step: attachment('STEP', 'plate.STP'), sentToVendor: 'RFQ', lateCadUpload: ['DXF'] })
+    await render({ step: attachment('STEP', 'plate.STP'), drawingLock: 'RFQ sent', lateCadUpload: ['DXF'] })
     expect(cadCell().textContent).toContain('plate.STP')
     expect(button(`Replace STEP for ${basePart.partNo}`)).toBeUndefined()
-    expect(button(`Delete STEP for ${basePart.partNo}`).disabled).toBe(true)
+    expect(button(`Delete STEP for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Upload DXF for ${basePart.partNo}`)).toBeTruthy()
     await drop(stepFile('other.stp'))
     expect(context.notice?.text).toContain('This file is locked')

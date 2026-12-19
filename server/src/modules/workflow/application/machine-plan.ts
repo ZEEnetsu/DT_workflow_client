@@ -80,6 +80,8 @@ export interface PlannedJob {
   holdReason?: string; heldAt?: string
   /** The part's drawing, for the page viewer. */
   drawingId?: string
+  /** Its revision number, when an approved revision replaced the first drawing. */
+  drawingRev?: number
 }
 export interface MachineSummary {
   id: string; code: string; type: string; status: ShopMachineRecord['status']; setupMinutes: number
@@ -218,7 +220,7 @@ export function machinePlan(state: WorkflowState, revision = 0, now = new Date()
         unitMinutes, setupMinutes: status === 'Finished' || active(status) ? 0 : Math.max(0, machine?.setupMinutes ?? 0),
         partRevision: part.revision ?? 0, ...(part.material ? { material: part.material } : {}), ...(work?.queuedAt ? { queuedAt: work.queuedAt } : {}),
         ...(work?.takenBy ? { takenBy: work.takenBy, takenByName: people.get(work.takenBy)?.name ?? 'Former machinist' } : {}),
-        ...(part.drawing ? { drawingId: part.drawing.id } : {}), ...(quick ? { quick } : {}),
+        ...(part.drawing ? { drawingId: part.drawing.id, ...(part.drawing.rev ? { drawingRev: part.drawing.rev } : {}) } : {}), ...(quick ? { quick } : {}),
         ...(work?.doneBy ? { doneBy: work.doneBy, doneByName: people.get(work.doneBy)?.name } : {}),
         ...(work?.workedBy?.length ? { workedBy: work.workedBy.map((id) => people.get(id)?.name ?? 'Former machinist') } : {}),
         ...(work?.holdReason && status === 'Paused' ? { holdReason: work.holdReason } : {}), ...(status === 'Paused' && work?.updatedAt ? { heldAt: work.updatedAt } : {}),

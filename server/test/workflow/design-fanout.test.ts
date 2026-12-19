@@ -156,7 +156,7 @@ describe('one live parts list per model', () => {
       const upload = await multipart({}, [{ field: 'file', name: 'plate-rev-b.pdf', content: pdfFixture(1) }])
       const response = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Revision%20B&revision=1', ...upload, headers: { ...upload.headers, ...designer } })
       expect(response.statusCode, response.body).toBe(409)
-      expect(response.json().error).toContain('cancel every open vendor commitment')
+      expect(response.json().error).toContain('Request a revision')
       const remove = await app.inject({ method: 'DELETE', url: '/api/parts/a1/attachments?type=PDF&reason=Outdated&revision=1', headers: designer })
       expect(remove.statusCode, remove.body).toBe(409)
     } finally { await app.close() }
