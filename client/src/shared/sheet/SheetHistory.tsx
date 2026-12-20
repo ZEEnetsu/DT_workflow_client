@@ -54,7 +54,7 @@ export function SheetHistoryPanel({ sheet, onJump, onClose, fields: showField = 
         <input className={tw("toolbar-select")} type="date" aria-label="Filter by date" value={day} onChange={(event) => setDay(event.target.value)} />
         {filtering && <button className={tw("text-link")} type="button" onClick={() => { setPart(''); setPerson('All people'); setField('All columns'); setDay('') }}>Clear filters</button>}
       </div>
-      {!!visible.length && <div className={tw("tl-summary")}><span><b>{visible.length}</b> {visible.length === 1 ? 'save' : 'saves'}</span><span><b>{changeCount}</b> field {changeCount === 1 ? 'change' : 'changes'}</span><span><b>{new Set(visible.map((batch) => batch.actor)).size}</b> {new Set(visible.map((batch) => batch.actor)).size === 1 ? 'person' : 'people'}</span><small className="text-[11px] text-muted">Select a change to find its cell</small></div>}
+      {!!visible.length && <div className={tw("tl-summary")}><span><b>{visible.length}</b> {visible.length === 1 ? 'save' : 'saves'}</span><span><b>{changeCount}</b> field {changeCount === 1 ? 'change' : 'changes'}</span><span><b>{new Set(visible.map((batch) => batch.actor)).size}</b> {new Set(visible.map((batch) => batch.actor)).size === 1 ? 'person' : 'people'}</span><small className="text-small text-muted">Select a change to find its cell</small></div>}
       {visible.length ? <HistoryTimeline entries={visible.map((batch) => {
         const parts = new Set(batch.cells.map((cell) => cell.partId)).size
         return { id: batch.id, actor: batch.actor, role: batch.role, at: batch.at, reason: batch.reason, context: parts > 1 ? `on ${parts} parts` : undefined,

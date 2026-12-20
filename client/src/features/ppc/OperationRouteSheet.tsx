@@ -21,7 +21,7 @@ import { WorkCountdown } from './WorkCountdown'
 type CardState = 'Idle' | 'Active' | 'On hold' | 'Finished'
 const cardTone: Record<CardState, string> = {
   Idle: 'border-line bg-surface-soft/70 text-ink-soft',
-  Active: 'route-card--active border-positive-ink/50 bg-positive-soft text-ink shadow-[0_12px_30px_-22px_var(--positive-ink)]',
+  Active: 'route-card--active border-positive-ink/50 bg-positive-soft text-ink',
   'On hold': 'border-warning-ink/45 bg-warning-soft/75 text-ink',
   Finished: 'border-[#236348] bg-[#267352] text-white dark:border-[#31775b] dark:bg-[#174935]',
 }
@@ -74,9 +74,9 @@ function stepIssues(plan: MachinePlanView | null, step: RouteStep) {
 }
 const sameStep = (a?: RouteStep, b?: RouteStep) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
-const control = 'h-9 w-full min-w-0 rounded-lg bg-input px-2 text-[12.5px] font-semibold text-ink outline outline-1 outline-line transition-[outline-color,box-shadow] focus:outline-accent focus:shadow-[0_0_0_3px_var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:!outline-danger-ink aria-[invalid=true]:shadow-[0_0_0_2px_var(--danger-soft)]'
-const miniLabel = 'mb-0.5 block text-[9.5px] font-extrabold uppercase tracking-[.12em] text-muted'
-const fieldError = 'mt-1 block text-[10.5px] font-semibold leading-snug text-danger-ink'
+const control = 'h-9 w-full min-w-0 rounded-lg bg-input px-2 text-body font-semibold text-ink outline outline-1 outline-line transition-[outline-color,box-shadow] focus:outline-accent-ink focus:shadow-[0_0_0_3px_var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:!outline-danger-ink aria-[invalid=true]:shadow-[0_0_0_2px_var(--danger-soft)]'
+const miniLabel = 'mb-0.5 block text-small font-extrabold text-muted'
+const fieldError = 'mt-1 block text-small font-semibold leading-snug text-danger-ink'
 
 /** Hours per part, kept locally while typed and written to the sheet when the field is left (or Enter). */
 function TimeField({ id, value, disabled, pieces, invalid, onCommit }: { id: string; value: string; disabled: boolean; pieces: number; invalid?: string; onCommit: (value: string) => void }) {
@@ -93,8 +93,8 @@ function TimeField({ id, value, disabled, pieces, invalid, onCommit }: { id: str
         aria-invalid={!!issue} aria-describedby={issue ? `${id}-error` : undefined}
         onFocus={() => setEditing(true)} onChange={(event) => setText(event.target.value)} onBlur={commit}
         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); (event.target as HTMLInputElement).blur() } else if (event.key === 'Escape') { setText(value); setEditing(false) } }} />
-        <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[10px] font-bold text-muted">hr</span></div>
-      <span className="min-w-0 text-[10.5px] font-semibold leading-tight tabular-nums text-muted">{hours ? <>= <b className="text-ink">{formatDuration(hours * pieces)}</b><br />{pieces} pcs</> : `${pieces} pcs`}</span>
+        <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-small font-bold text-muted">hr</span></div>
+      <span className="min-w-0 text-small font-semibold leading-tight tabular-nums text-muted">{hours ? <>= <b className="text-ink">{formatDuration(hours * pieces)}</b><br />{pieces} pcs</> : `${pieces} pcs`}</span>
     </div>
     {issue && <span id={`${id}-error`} role="alert" className={fieldError}>{issue}</span>}
   </div>
@@ -116,10 +116,10 @@ function MachineField({ id, step, plan, disabled, invalid, onPick }: { id: strin
 /** What a started or finished operation shows: its state, machine, who runs it and its time. */
 function WorkFace({ step, plan, job, state }: { step: RouteStep; plan: MachinePlanView | null; job?: PlannedJob; state: CardState }) {
   return <>
-    <strong className="mt-1 block truncate text-[14px] font-extrabold leading-tight tracking-[-.02em]">{step.type}</strong>
-    <span className="mt-0.5 block truncate text-[12px] font-semibold" aria-label={`Machine ${machineCode(plan, step.machineId) ?? 'unassigned'}`}>{machineLabel(plan, step)}</span>
-    {state === 'Finished' && job?.workedBy?.length ? <span className="mt-0.5 block truncate text-[10.5px] opacity-80">Worked by {job.workedBy.join(', ')}</span> : null}
-    <div className="mt-auto flex min-w-0 items-end justify-between gap-1.5 pt-2 text-[10.5px] tabular-nums"><span className="font-medium opacity-75">{step.hoursPerPiece ? `${normalizeDuration(step.hoursPerPiece)} hr / part` : 'No time'}</span>{job?.status === 'Running' && <WorkCountdown job={job} asOf={plan?.asOf} className="truncate font-bold" />}</div>
+    <strong className="mt-1 block truncate text-read font-extrabold leading-tight tracking-[-.02em]">{step.type}</strong>
+    <span className="mt-0.5 block truncate text-small font-semibold" aria-label={`Machine ${machineCode(plan, step.machineId) ?? 'unassigned'}`}>{machineLabel(plan, step)}</span>
+    {state === 'Finished' && job?.workedBy?.length ? <span className="mt-0.5 block truncate text-small opacity-80">Worked by {job.workedBy.join(', ')}</span> : null}
+    <div className="mt-auto flex min-w-0 items-end justify-between gap-1.5 pt-2 text-small tabular-nums"><span className="font-medium opacity-75">{step.hoursPerPiece ? `${normalizeDuration(step.hoursPerPiece)} hr / part` : 'No time'}</span>{job?.status === 'Running' && <WorkCountdown job={job} asOf={plan?.asOf} className="truncate font-bold" />}</div>
   </>
 }
 
@@ -144,13 +144,13 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
   const drop = useDroppable({ id: `${part.id}:${index}`, disabled: orderLocked || busy || index >= stepCount })
   const setNode = (node: HTMLDivElement | null) => { drop.setNodeRef(node); drag.setNodeRef(node) }
   const op = `OP${index + 1}`
-  const base = 'group relative flex min-h-[156px] min-w-0 flex-col rounded-[13px] border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow,opacity] duration-200 ease-out motion-reduce:transition-none'
-  const over = drop.isOver ? '!border-accent !ring-2 !ring-accent/35' : ''
+  const base = 'group relative flex min-h-[156px] min-w-0 flex-col rounded-xl border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow,opacity] duration-200 ease-out motion-reduce:transition-none'
+  const over = drop.isOver ? '!border-accent-ink !ring-2 !ring-accent-ink/35' : ''
   if (!step) {
     const canAdd = index === stepCount && !orderLocked && stepCount < MAX_OPERATIONS
     if (!canAdd) return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-card-state="Empty" aria-hidden="true" className={`${base} min-h-[156px] border-transparent bg-surface-soft/25 ${over}`} />
-    return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-card-state="Add" role="group" aria-label={`Add ${op} to ${part.partNo}`} className={`${base} items-stretch justify-center border-dashed border-accent/40 bg-accent-soft/25 text-accent focus-within:border-accent ${over}`}>
-      <span className="mb-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold"><span className="grid size-6 place-items-center rounded-full bg-accent text-white"><Plus size={14} aria-hidden="true" /></span>Add operation</span>
+    return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-card-state="Add" role="group" aria-label={`Add ${op} to ${part.partNo}`} className={`${base} items-stretch justify-center border-dashed border-accent-ink/40 bg-accent-soft/25 text-accent-ink focus-within:border-accent-ink ${over}`}>
+      <span className="mb-2 flex items-center justify-center gap-1.5 text-small font-extrabold"><span className="grid size-6 place-items-center rounded-full bg-accent text-accent-on"><Plus size={14} aria-hidden="true" /></span>Add operation</span>
       <label className="sr-only" htmlFor={`${id}-add`}>Add {op} operation to {part.partNo}</label>
       <select id={`${id}-add`} className={control} value="" disabled={waiting} onChange={(event) => { if (event.target.value) onAdd(event.target.value) }}>
         <option value="">Choose operation…</option>
@@ -161,9 +161,9 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
   const word = stateWord(job, state)
   const issues = stepIssues(plan, step)
   const head = <div className="mb-1.5 flex min-w-0 items-center gap-1.5">
-    <span className="rounded-md bg-surface/70 px-1.5 py-0.5 text-[10.5px] font-extrabold tabular-nums text-ink ring-1 ring-line/70">{op}</span>
-    <span className="inline-flex min-w-0 items-center gap-1 text-[10.5px] font-bold" title={job?.blocker}><i className={`size-1.5 shrink-0 rounded-full ${dotTone[word]}`} aria-hidden="true" /><span className="truncate">{word}</span></span>
-    {draft && !frozen && <span className="ml-auto shrink-0 rounded bg-accent px-1 py-px text-[9px] font-extrabold uppercase tracking-wide text-white">{step.id ? 'Edited' : 'New'}</span>}
+    <span className="rounded-md bg-surface/70 px-1.5 py-0.5 text-small font-extrabold tabular-nums text-ink ring-1 ring-line/70">{op}</span>
+    <span className="inline-flex min-w-0 items-center gap-1 text-small font-bold" title={job?.blocker}><i className={`size-1.5 shrink-0 rounded-full ${dotTone[word]}`} aria-hidden="true" /><span className="truncate">{word}</span></span>
+    {draft && !frozen && <span className="ml-auto shrink-0 rounded bg-accent px-1 py-px text-small font-extrabold text-accent-on">{step.id ? 'Edited' : 'New'}</span>}
     <span className={`${draft && !frozen ? '' : 'ml-auto'} flex shrink-0 items-center`}>
       {canMove && <button type="button" ref={drag.setActivatorNodeRef} {...drag.listeners} {...drag.attributes} aria-roledescription="draggable operation" aria-label={`Move ${part.partNo} ${op}. Drag, or Alt+Left and Alt+Right`} title="Drag to move · Alt+← / Alt+→"
         className="grid size-6 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] active:cursor-grabbing"
@@ -175,7 +175,7 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
   if (frozen) return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-step-id={step.id} data-card-state={state} role="group" aria-label={`${part.partNo} ${op}, ${word}`} aria-disabled="true"
     className={`${base} ${cardTone[state]} ${over}`}>{head}<WorkFace step={step} plan={plan} job={job} state={state} /></div>
   return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-step-id={step.id} data-card-state={state} role="group" aria-label={`${part.partNo} ${op}, ${word}`}
-    className={`${base} ${cardTone[state]} gap-1.5 ${draft ? 'ring-2 ring-accent/45' : ''} ${over} ${drag.isDragging ? 'opacity-30' : ''}`}>
+    className={`${base} ${cardTone[state]} gap-1.5 ${draft ? 'ring-2 ring-accent-ink/45' : ''} ${over} ${drag.isDragging ? 'opacity-30' : ''}`}>
     {head}
     <div>
       <label className={miniLabel} htmlFor={`${id}-type`}>Operation</label>
@@ -186,7 +186,7 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
     </div>
     <MachineField id={`${id}-machine`} step={step} plan={plan} disabled={waiting} invalid={issues.machine} onPick={(machineId) => onChange({ ...step, machineId })} />
     <TimeField id={`${id}-time`} value={step.hoursPerPiece} disabled={routeLocked || waiting} pieces={part.quantity * (part.units ?? 1)} invalid={issues.hours} onCommit={(hoursPerPiece) => onChange({ ...step, hoursPerPiece })} />
-    {job?.blocker && job.blocker !== 'Order is on hold' && <span className="flex min-w-0 items-center gap-1 text-[10.5px] font-semibold text-warning-ink" title={job.blocker}><AlertTriangle size={11} className="shrink-0" aria-hidden="true" /><span className="truncate">{job.blocker}</span></span>}
+    {job?.blocker && job.blocker !== 'Order is on hold' && <span className="flex min-w-0 items-center gap-1 text-small font-semibold text-warning-ink" title={job.blocker}><AlertTriangle size={11} className="shrink-0" aria-hidden="true" /><span className="truncate">{job.blocker}</span></span>}
   </div>
 }
 
@@ -195,20 +195,20 @@ function SaveReview({ rows, plan, busy, error, onSave, onClose }: { rows: { part
   const modal = useModal(onClose, busy, confirm)
   const steps = rows.reduce((sum, row) => sum + row.after.filter((step, index) => !sameStep(step, row.before[index])).length + Math.max(0, row.before.length - row.after.length), 0)
   return <dialog {...modal} className={`${dialogClass} max-w-[660px] !overflow-hidden`} aria-label="Review operation changes"><div className="flex max-h-[calc(90dvh-2.5rem)] min-h-0 flex-col">
-    <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line pb-4"><div><p className="text-xs font-bold uppercase tracking-widest text-accent">Operation planning</p><h2 className="mt-1 text-xl font-bold text-ink">Review operation changes</h2><p className="mt-1 text-sm text-muted">{rows.length} {rows.length === 1 ? 'part' : 'parts'} · {steps} {steps === 1 ? 'operation' : 'operations'} changed. Operations, machines and times save together; each machine's machinist runs its work.</p></div><button type="button" className={tw('icon-button')} aria-label="Close review" onClick={onClose} disabled={busy}><X size={18} /></button></header>
+    <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line pb-4"><div><p className="text-small font-bold text-accent-ink">Operation planning</p><h2 className="mt-1 text-head font-bold text-ink">Review operation changes</h2><p className="mt-1 text-body text-muted">{rows.length} {rows.length === 1 ? 'part' : 'parts'} · {steps} {steps === 1 ? 'operation' : 'operations'} changed. Operations, machines and times save together; each machine's machinist runs its work.</p></div><button type="button" className={tw('icon-button')} aria-label="Close review" onClick={onClose} disabled={busy}><X size={18} /></button></header>
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden py-4">{rows.map(({ part, before, after }) => {
       const withdrawal = qualityWithdrawal(part, before, after), removed = before.filter((step) => !after.some((item) => item.id && item.id === step.id))
       return <section key={part.id} className={`rounded-xl p-3 ${withdrawal ? 'border border-warning-ink/40 bg-warning-soft/60' : 'bg-surface-soft'}`}>
-        <h3 className="text-sm font-bold text-ink">{part.partNo} · {part.partName}</h3>
-        {withdrawal && <p role="note" className="mt-2 flex gap-2 text-xs font-semibold text-warning-ink"><AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />{withdrawal.text}</p>}
-        <ol className="mt-2 space-y-1.5">{after.map((step, index) => { const changed = !sameStep(step, before[index]); return <li key={step.id ?? `new-${index}`} className={`flex flex-wrap items-baseline justify-between gap-x-3 text-xs ${changed ? 'text-ink' : 'text-muted'}`}>
+        <h3 className="text-body font-bold text-ink">{part.partNo} · {part.partName}</h3>
+        {withdrawal && <p role="note" className="mt-2 flex gap-2 text-small font-semibold text-warning-ink"><AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />{withdrawal.text}</p>}
+        <ol className="mt-2 space-y-1.5">{after.map((step, index) => { const changed = !sameStep(step, before[index]); return <li key={step.id ?? `new-${index}`} className={`flex flex-wrap items-baseline justify-between gap-x-3 text-small ${changed ? 'text-ink' : 'text-muted'}`}>
           <span className="flex items-baseline gap-1.5"><strong className="tabular-nums">OP{index + 1}</strong><span>{step.type}</span>{changed && <StatusBadge tone="blue">{step.id ? 'Changed' : 'New'}</StatusBadge>}</span>
           <span className="tabular-nums">{machineLabel(plan, step)} · {step.hoursPerPiece ? `${normalizeDuration(step.hoursPerPiece)} hr` : 'No time'} / part</span></li> })}</ol>
-        {removed.map((step) => <p key={step.id} className="mt-1.5 text-xs text-danger-ink line-through">{step.type} · {machineLabel(plan, step)}</p>)}
-        {!after.length && <p className="mt-2 text-xs text-muted">All operations removed.</p>}
+        {removed.map((step) => <p key={step.id} className="mt-1.5 text-small text-danger-ink line-through">{step.type} · {machineLabel(plan, step)}</p>)}
+        {!after.length && <p className="mt-2 text-small text-muted">All operations removed.</p>}
       </section>
     })}</div>
-    {error && <p role="alert" className="mb-3 rounded-lg bg-danger-soft p-3 text-xs text-danger-ink">{error}</p>}
+    {error && <p role="alert" className="mb-3 rounded-lg bg-danger-soft p-3 text-small text-danger-ink">{error}</p>}
     <footer className="flex shrink-0 justify-end gap-2 border-t border-line pt-4"><button type="button" className={tw('button button-secondary')} onClick={onClose} disabled={busy}>Keep editing</button><button ref={confirm} type="button" className={tw('button button-primary')} onClick={onSave} disabled={busy}><BusyIcon busy={busy} icon={Save} />{busy ? 'Saving…' : 'Save changes'}</button></footer>
   </div></dialog>
 }
@@ -333,11 +333,11 @@ export function OperationPlanningPage() {
   const draggedStep = dragged ? routeFor(dragged)[activeDrag.index] : undefined
   return <>
     <PageHeading eyebrow={`PPC / PLAN / ${orderLabel(order)}`} title="Operation planning" aside={<Link to="/ppc/machines" className={tw('button button-secondary')}><ArrowUpRight size={15} /> Machine planning</Link>} />
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
     <section className={`${tw('surface table-surface')} min-w-0`} aria-label="Operation route sheet">
       <header className="border-b border-line bg-surface px-4 py-4 md:px-5">
         <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0"><div className="flex flex-wrap items-baseline gap-2"><h2 className="text-[19px] font-extrabold tracking-[-.03em] text-ink">Operation route sheet</h2><span className="rounded-full bg-surface-soft px-2 py-0.5 text-[11px] font-bold tabular-nums text-ink-soft">{filtered.length} parts</span><span className="rounded-full bg-surface-soft px-2 py-0.5 text-[11px] font-bold text-ink-soft">Up to OP{MAX_OPERATIONS}</span></div></div>
+          <div className="min-w-0"><div className="flex flex-wrap items-baseline gap-2"><h2 className="text-title font-extrabold tracking-[-.03em] text-ink">Operation route sheet</h2><span className="rounded-full bg-surface-soft px-2 py-0.5 text-small font-bold tabular-nums text-ink-soft">{filtered.length} parts</span><span className="rounded-full bg-surface-soft px-2 py-0.5 text-small font-bold text-ink-soft">Up to OP{MAX_OPERATIONS}</span></div></div>
           <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
             <div className="min-w-[180px] flex-1 sm:w-[240px] sm:flex-none"><SearchBox value={search} onChange={setSearch} placeholder="Search part, operation or machine" /></div>
             <FiltersButton filters={filters} />
@@ -351,18 +351,18 @@ export function OperationPlanningPage() {
             </div>}
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 pt-2.5 text-[10px] font-semibold text-muted">
-          <span className="uppercase tracking-[.12em]">Work states</span>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 pt-2.5 text-small font-semibold text-muted">
+          <span className="">Work states</span>
           {(['Waiting', 'Running', 'Paused', 'Blocked', 'Finished'] as const).map((word) => <span key={word} className="inline-flex items-center gap-1.5"><span className={`size-2 rounded-full ${word === 'Finished' ? 'bg-[#267352]' : dotTone[word]}`} />{word}</span>)}
           <span className="ml-auto hidden text-muted/80 md:inline">Edit in the cells · Save (Ctrl+S) reviews every change · drag ⠿ or Alt + ← / → moves a saved operation</span>
         </div>
         {filters.active > 0 && <div className="mt-3"><FilterChips filters={filters} /></div>}
       </header>
-      {lock && <p className="border-b border-line bg-warning-soft px-4 py-2 text-xs font-semibold text-warning-ink"><LockKeyhole size={13} className="mr-1 inline" />{lock.reason}</p>}
+      {lock && <p className="border-b border-line bg-warning-soft px-4 py-2 text-small font-semibold text-warning-ink"><LockKeyhole size={13} className="mr-1 inline" />{lock.reason}</p>}
       <DndContext sensors={sensors} onDragStart={started} onDragCancel={() => setActiveDrag(null)} onDragEnd={dropped}>
-        <ScrollableTable><table className="w-full table-fixed border-separate border-spacing-0 text-left text-xs" style={{ minWidth: `${190 + columns * 214}px` }}>
+        <ScrollableTable><table className="w-full table-fixed border-separate border-spacing-0 text-left text-small" style={{ minWidth: `${190 + columns * 214}px` }}>
           <colgroup><col className="w-[136px] sm:w-[220px]" />{Array.from({ length: columns }, (_, index) => <col key={index} className="w-[214px]" />)}</colgroup>
-          <thead><tr className="bg-surface-soft text-[11px] font-extrabold text-ink-soft"><th className="sticky left-0 z-20 border-b border-r border-line bg-surface-soft px-3 py-3 sm:px-4">Part no. / part name</th>{Array.from({ length: columns }, (_, index) => <th key={index} className="border-b border-r border-line px-2 py-3 text-center">OP{index + 1}</th>)}</tr></thead>
+          <thead><tr className="bg-surface-soft text-small font-extrabold text-ink-soft"><th className="sticky left-0 z-20 border-b border-r border-line bg-surface-soft px-3 py-3 sm:px-4">Part no. / part name</th>{Array.from({ length: columns }, (_, index) => <th key={index} className="border-b border-r border-line px-2 py-3 text-center">OP{index + 1}</th>)}</tr></thead>
           <tbody>{paging.rows.map((part) => {
             const steps = routeFor(part), saved = savedRoute(part, plan), isDraft = !!patches[part.id], worked = hasWorkHistory(part, state.machineJobs)
             const pieces = part.quantity * (part.units ?? 1)
@@ -370,11 +370,11 @@ export function OperationPlanningPage() {
             const change = (index: number, step: RouteStep) => { const next = [...steps]; next[index] = step; updateRoute(part, next) }
             return <tr key={part.id} data-part-row={part.id} className={part.id === focusId ? 'bg-accent-soft/30' : 'bg-surface'}>
               <th scope="row" className="sticky left-0 z-10 border-b border-r border-line bg-inherit px-3 py-2.5 align-top font-normal sm:px-4">
-                <span className="block truncate text-[13px] font-extrabold text-ink" title={part.partNo}>{part.partNo}</span>
-                <span className="mt-1 block whitespace-normal break-words text-xs font-medium text-ink-soft">{part.partName}</span>
-                <span className="mt-2 flex flex-wrap gap-1 text-[10.5px] font-bold tabular-nums text-muted"><span className="rounded bg-surface-soft px-1.5 py-0.5">{pieces} pcs</span><span className="rounded bg-surface-soft px-1.5 py-0.5">{steps.length} {steps.length === 1 ? 'OP' : 'OPs'}</span>{total > 0 && <span className="rounded bg-surface-soft px-1.5 py-0.5" title="Batch time of the operations with a time">{formatDuration(total)}</span>}{missing > 0 && <span className="rounded bg-warning-soft px-1.5 py-0.5 text-warning-ink">{missing} without time</span>}</span>
-                {worked && <span className="mt-2 inline-flex items-start gap-1 text-[10px] font-semibold leading-snug text-warning-ink"><LockKeyhole size={11} className="mt-px shrink-0" />Sequence locked by work history; waiting OPs can change machine or a next OP be added</span>}
-                {isDraft && <span className="mt-2 block text-[10px] font-bold text-accent">Unsaved changes</span>}
+                <span className="block truncate text-body font-extrabold text-ink" title={part.partNo}>{part.partNo}</span>
+                <span className="mt-1 block whitespace-normal break-words text-small font-medium text-ink-soft">{part.partName}</span>
+                <span className="mt-2 flex flex-wrap gap-1 text-small font-bold tabular-nums text-muted"><span className="rounded bg-surface-soft px-1.5 py-0.5">{pieces} pcs</span><span className="rounded bg-surface-soft px-1.5 py-0.5">{steps.length} {steps.length === 1 ? 'OP' : 'OPs'}</span>{total > 0 && <span className="rounded bg-surface-soft px-1.5 py-0.5" title="Batch time of the operations with a time">{formatDuration(total)}</span>}{missing > 0 && <span className="rounded bg-warning-soft px-1.5 py-0.5 text-warning-ink">{missing} without time</span>}</span>
+                {worked && <span className="mt-2 inline-flex items-start gap-1 text-small font-semibold leading-snug text-warning-ink"><LockKeyhole size={11} className="mt-px shrink-0" />Sequence locked by work history; waiting OPs can change machine or a next OP be added</span>}
+                {isDraft && <span className="mt-2 block text-small font-bold text-accent-ink">Unsaved changes</span>}
               </th>
               {Array.from({ length: columns }, (_, index) => {
                 const step = steps[index]
@@ -385,8 +385,8 @@ export function OperationPlanningPage() {
               })}
             </tr>
           })}</tbody>
-        </table>{!paging.rows.length && <div className="p-8 text-center text-sm text-muted">{all.length ? 'No parts match this search or filter.' : 'No in-house parts are ready for operation planning on this order.'}</div>}</ScrollableTable>
-        <DragOverlay dropAnimation={reducedMotion ? null : { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }}>{dragged && draggedStep && <div className={`route-card--lifted flex min-h-[120px] w-[200px] flex-col rounded-[13px] border px-3 py-2.5 shadow-[0_28px_60px_-22px_#06132cbb] ${cardTone[cardState(draggedStep, jobOf(dragged, draggedStep))]}`}><span className="text-[10.5px] font-extrabold">OP{activeDrag.index + 1}</span><WorkFace step={draggedStep} plan={plan} job={jobOf(dragged, draggedStep)} state={cardState(draggedStep, jobOf(dragged, draggedStep))} /></div>}</DragOverlay>
+        </table>{!paging.rows.length && <div className="p-8 text-center text-body text-muted">{all.length ? 'No parts match this search or filter.' : 'No in-house parts are ready for operation planning on this order.'}</div>}</ScrollableTable>
+        <DragOverlay dropAnimation={reducedMotion ? null : { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }}>{dragged && draggedStep && <div className={`route-card--lifted flex min-h-[120px] w-[200px] flex-col rounded-xl border px-3 py-2.5 shadow-[0_28px_60px_-22px_#06132cbb] ${cardTone[cardState(draggedStep, jobOf(dragged, draggedStep))]}`}><span className="text-small font-extrabold">OP{activeDrag.index + 1}</span><WorkFace step={draggedStep} plan={plan} job={jobOf(dragged, draggedStep)} state={cardState(draggedStep, jobOf(dragged, draggedStep))} /></div>}</DragOverlay>
       </DndContext><Pagination {...paging} />
     </section>
     {history && <SheetHistoryPanel sheet="PPC" fields={(field) => /^Operation ([1-9]|10) (machine|operation|hr\/part)$/.test(field)} onJump={(id) => { const part = all.find((item) => item.id === id); if (part) { setSearch(part.partNo); setHistory(false) } }} onClose={() => setHistory(false)} />}

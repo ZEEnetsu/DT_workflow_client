@@ -19,10 +19,10 @@ export function RatingGauge({ label, value, size = 92 }: { label: string; value?
       <circle cx="46" cy="46" r={radius} fill="none" stroke={value ? bandColour(value) : 'transparent'} strokeWidth="8" strokeLinecap="round"
         strokeDasharray={circumference} strokeDashoffset={circumference * (1 - shown / 10)} transform="rotate(-90 46 46)"
         className="transition-[stroke-dashoffset] duration-1000 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none" />
-      <text x="46" y="44" textAnchor="middle" className="fill-ink text-[22px] font-extrabold">{value ?? '–'}</text>
-      <text x="46" y="60" textAnchor="middle" className="fill-muted text-[10px] font-bold">{value ? 'of 10' : 'not rated'}</text>
+      <text x="46" y="44" textAnchor="middle" className="fill-ink text-title font-extrabold">{value ?? '–'}</text>
+      <text x="46" y="60" textAnchor="middle" className="fill-muted text-small font-bold">{value ? 'of 10' : 'not rated'}</text>
     </svg>
-    <figcaption className="text-[11px] font-bold text-ink-soft">{label}</figcaption>
+    <figcaption className="text-small font-bold text-ink-soft">{label}</figcaption>
   </figure>
 }
 

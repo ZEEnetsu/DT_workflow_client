@@ -20,9 +20,9 @@ const viewOf = (employee: Employee): View => employee.removedAt ? 'Deleted' : em
 const labels: Record<string, string> = { ...EMPLOYEE_LABELS, Status: 'Status' }
 const filterFields: FilterField<Employee>[] = [{ key: 'role', label: 'Role', values: (employee) => [employee.role] }]
 const invalidField = 'aria-[invalid=true]:!outline-danger-ink aria-[invalid=true]:shadow-[0_0_0_2px_var(--danger-soft)]'
-const errorText = 'mt-1.5 block text-[11px] font-semibold leading-snug text-danger-ink'
+const errorText = 'mt-1.5 block text-small font-semibold leading-snug text-danger-ink'
 const kicker = `${tw('section-kicker')} mb-3`
-const link = 'font-semibold text-accent underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]'
+const link = 'font-semibold text-accent-ink underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]'
 
 function StatusChip({ employee }: { employee: Employee }) {
   if (employee.removedAt) return <StatusBadge tone="red">Deleted</StatusBadge>
@@ -66,9 +66,9 @@ function EmployeeDialog({ employee, records, onClose, onSaved }: { employee?: Em
     <div className="flex max-h-[calc(90dvh-2.5rem)] min-h-0 flex-col md:max-h-[calc(90dvh-3rem)]">
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line pb-4">
         <div className="min-w-0">
-          <span className="text-xs font-bold uppercase tracking-widest text-accent">Employee records</span>
-          <h2 id={`${id}-title`} className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xl font-bold"><span className="min-w-0 break-words">{title}</span>{editing && <span className="rounded-md bg-surface-soft px-2 py-1 text-xs font-extrabold tracking-wide text-accent ring-1 ring-line">{employee.empId}</span>}</h2>
-          <p className="mt-1.5 text-sm text-muted">{editing ? 'Changes are saved to the record history with your name and the time.' : 'Fields marked * are required. The EMP Id cannot be changed after it is saved.'}</p>
+          <span className="text-small font-bold text-accent-ink">Employee records</span>
+          <h2 id={`${id}-title`} className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-head font-bold"><span className="min-w-0 break-words">{title}</span>{editing && <span className="rounded-md bg-surface-soft px-2 py-1 text-small font-extrabold text-accent-ink ring-1 ring-line">{employee.empId}</span>}</h2>
+          <p className="mt-1.5 text-body text-muted">{editing ? 'Changes are saved to the record history with your name and the time.' : 'Fields marked * are required. The EMP Id cannot be changed after it is saved.'}</p>
         </div>
         <button type="button" className={tw('icon-button')} aria-label={`Close ${title.toLowerCase()}`} disabled={busy} onClick={onClose}><X size={18} /></button>
       </header>
@@ -94,7 +94,7 @@ function EmployeeDialog({ employee, records, onClose, onSaved }: { employee?: Em
                 <datalist id={`${id}-roles`}>{ROLE_SUGGESTIONS.map((role) => <option key={role} value={role} />)}</datalist>
                 {message('role') || <span id={`${id}-role-hint`} className={`${tw('field-hint')} mt-1.5 block`}>Pick a suggestion or write the role in your own words.</span>}
                 <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Common roles">{ROLE_SUGGESTIONS.slice(0, 8).map((role) => <button key={role} type="button" aria-pressed={clean.role.toLowerCase() === role.toLowerCase()} onClick={() => setFields((current) => ({ ...current, role }))}
-                  className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] font-semibold text-ink-soft transition-colors hover:bg-surface-hover aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]">{role}</button>)}</div>
+                  className="rounded-full border border-line bg-surface px-2.5 py-1 text-small font-semibold text-ink-soft transition-colors hover:bg-surface-hover aria-pressed:border-accent-ink aria-pressed:bg-accent-soft aria-pressed:text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]">{role}</button>)}</div>
               </div>
             </section>
             <section aria-labelledby={`${id}-contact`}>
@@ -105,19 +105,19 @@ function EmployeeDialog({ employee, records, onClose, onSaved }: { employee?: Em
               </div>
             </section>
             <section aria-labelledby={`${id}-address`}>
-              <div className="mb-3 flex items-baseline justify-between gap-3"><h3 id={`${id}-address`} className={tw('section-kicker')}>ADDRESS · OPTIONAL</h3><span className="text-[11px] font-semibold tabular-nums text-muted" aria-live="polite">{clean.address.length} / {LIMITS.address}</span></div>
+              <div className="mb-3 flex items-baseline justify-between gap-3"><h3 id={`${id}-address`} className={tw('section-kicker')}>ADDRESS · OPTIONAL</h3><span className="text-small font-semibold tabular-nums text-muted" aria-live="polite">{clean.address.length} / {LIMITS.address}</span></div>
               <textarea aria-labelledby={`${id}-address`} className={`${fieldClass} ${invalidField} min-h-[92px] resize-y`} rows={3} maxLength={LIMITS.address + 40} placeholder="House, street, area, city, PIN" {...invalid('address')} value={fields.address} onChange={set('address')} />
               {message('address')}
             </section>
           </fieldset>
         </div>
         <footer className="shrink-0 border-t border-line pt-4">
-          {editing && <div className="mb-3 rounded-xl bg-surface-soft p-3 text-sm" aria-live="polite">
-            {changes.length ? <><p className="mb-1.5 text-xs font-bold text-ink-soft">{changes.length} {changes.length === 1 ? 'change' : 'changes'} to save</p>
-              <ul className="grid gap-1">{changes.map((change) => <li key={change.field} className="flex min-w-0 flex-wrap items-center gap-x-2 text-[13px]"><b className="text-ink">{change.label}</b><span className="min-w-0 break-words text-muted line-through decoration-muted/60">{change.before || '—'}</span><ArrowRight size={13} className="shrink-0 text-muted" aria-label="to" /><span className="min-w-0 break-words font-semibold text-ink">{change.after || '—'}</span></li>)}</ul></>
+          {editing && <div className="mb-3 rounded-xl bg-surface-soft p-3 text-body" aria-live="polite">
+            {changes.length ? <><p className="mb-1.5 text-small font-bold text-ink-soft">{changes.length} {changes.length === 1 ? 'change' : 'changes'} to save</p>
+              <ul className="grid gap-1">{changes.map((change) => <li key={change.field} className="flex min-w-0 flex-wrap items-center gap-x-2 text-body"><b className="text-ink">{change.label}</b><span className="min-w-0 break-words text-muted line-through decoration-muted/60">{change.before || '—'}</span><ArrowRight size={13} className="shrink-0 text-muted" aria-label="to" /><span className="min-w-0 break-words font-semibold text-ink">{change.after || '—'}</span></li>)}</ul></>
               : <p className="text-muted">No changes yet.</p>}
           </div>}
-          {(count > 0 || error) && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error || (count === 1 ? Object.values(shown)[0] : 'Correct the highlighted fields.')}</p>}
+          {(count > 0 || error) && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error || (count === 1 ? Object.values(shown)[0] : 'Correct the highlighted fields.')}</p>}
           <div className="flex flex-wrap justify-end gap-3">
             <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button>
             {editing && <button type="button" className={tw('button button-secondary')} disabled={busy || !changes.length} onClick={() => { setFields(original); setTried(false); setError('') }}>Reset</button>}
@@ -131,7 +131,7 @@ function EmployeeDialog({ employee, records, onClose, onSaved }: { employee?: Em
 
 /** The person an action works on, so the choice can be checked before confirming. */
 function PersonCard({ employee }: { employee: Employee }) {
-  return <div className="mt-4 grid gap-1.5 rounded-xl bg-surface-soft p-3 text-sm">
+  return <div className="mt-4 grid gap-1.5 rounded-xl bg-surface-soft p-3 text-body">
     <div className="flex flex-wrap items-center gap-2"><span className={tw('part-code')}>{employee.empId}</span><b className="text-ink">{employee.name}</b><StatusChip employee={employee} /></div>
     <span className="text-ink-soft">{employee.role}</span>
     {(employee.phone || employee.email) && <span className="break-words text-muted">{[employee.phone, employee.email].filter(Boolean).join(' · ')}</span>}
@@ -157,10 +157,10 @@ function ConfirmDialog({ employee, act, onClose, onDone }: { employee: Employee;
     finally { setBusy(false) }
   }
   return <dialog {...modal} aria-labelledby={`${id}-title`} className={`${dialogClass} max-w-[480px]`}>
-    <header className="flex items-start justify-between gap-3"><div><span className="text-xs font-bold uppercase tracking-widest text-accent">Employee records</span><h2 id={`${id}-title`} className="mt-1 text-xl font-bold">{spec.title(employee.name)}</h2></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></header>
+    <header className="flex items-start justify-between gap-3"><div><span className="text-small font-bold text-accent-ink">Employee records</span><h2 id={`${id}-title`} className="mt-1 text-head font-bold">{spec.title(employee.name)}</h2></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></header>
     <PersonCard employee={employee} />
-    <p className="mt-4 text-sm leading-relaxed text-muted">{spec.text}</p>
-    {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+    <p className="mt-4 text-body leading-relaxed text-muted">{spec.text}</p>
+    {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
     <footer className="mt-6 flex flex-wrap justify-end gap-3 border-t border-line pt-4"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button>
       <button ref={confirm} type="button" className={spec.tone === 'danger' ? `${tw('button status-red')} border-transparent` : tw('button button-primary')} disabled={busy} onClick={() => void run()}><BusyIcon busy={busy} icon={spec.icon} />{busy ? spec.busy : spec.button}</button></footer>
   </dialog>
@@ -169,11 +169,11 @@ function ConfirmDialog({ employee, act, onClose, onDone }: { employee: Employee;
 /** Every detail of one employee and their record's history. */
 function DetailsDrawer({ employee, history, onClose, onEdit, onAct }: { employee: Employee; history: EmployeeRecords['history']; onClose: () => void; onEdit: () => void; onAct: (act: Act) => void }) {
   const events = history.filter((event) => event.employeeId === employee.id)
-  const row = (icon: ReactNode, label: string, value: ReactNode) => <div className="grid grid-cols-[20px_92px_minmax(0,1fr)] items-start gap-2 py-2 text-sm"><span className="mt-0.5 text-muted" aria-hidden="true">{icon}</span><dt className="text-muted">{label}</dt><dd className="min-w-0 break-words text-ink">{value}</dd></div>
+  const row = (icon: ReactNode, label: string, value: ReactNode) => <div className="grid grid-cols-[20px_92px_minmax(0,1fr)] items-start gap-2 py-2 text-body"><span className="mt-0.5 text-muted" aria-hidden="true">{icon}</span><dt className="text-muted">{label}</dt><dd className="min-w-0 break-words text-ink">{value}</dd></div>
   return <Drawer label={`${employee.name} details`} onClose={onClose} className="!w-[min(460px,100vw)]">
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line p-5">
-        <div className="min-w-0"><span className={tw('part-code')}>{employee.empId}</span><h2 className="mt-1 break-words text-xl font-bold text-ink">{employee.name}</h2><p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-soft">{employee.role}<StatusChip employee={employee} /></p></div>
+        <div className="min-w-0"><span className={tw('part-code')}>{employee.empId}</span><h2 className="mt-1 break-words text-head font-bold text-ink">{employee.name}</h2><p className="mt-1 flex flex-wrap items-center gap-2 text-body text-ink-soft">{employee.role}<StatusChip employee={employee} /></p></div>
         <button type="button" className={tw('icon-button')} aria-label="Close details" onClick={onClose}><X size={18} /></button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
@@ -245,8 +245,8 @@ export function EmployeesPage() {
   const contact = (value: string | undefined, href: string) => value ? <a className={link} href={href}>{value}</a> : <span className={tw('muted-cell')}>—</span>
   return <>
     <PageHeading eyebrow="DIRECTOR / PEOPLE" title="Employee records" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><Plus size={16} />Add employee</button>} />
-    <PersistentMessage scope="employees-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
-    <PersistentMessage scope="employees-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
+    <PersistentMessage scope="employees-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
+    <PersistentMessage scope="employees-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     {loading ? <p role="status" className="p-6 text-muted">Loading employee records…</p> : <>
       <div className={tw('stat-grid')}>
         <StatCard icon={<Users size={18} />} label="Employees" value={counts.Active + counts['On hold']} detail={counts.Deleted ? `${counts.Deleted} deleted, kept on record` : 'On the records now'} />
@@ -268,14 +268,14 @@ export function EmployeesPage() {
         </tr></thead><tbody>{visible.map((employee) => <tr key={employee.id} data-employee={employee.empId}>
           <td className={tw('sticky-col sticky-body')}><button type="button" className={`${tw('part-code')} cursor-pointer border-0 bg-transparent p-0 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]`} title={`View ${employee.name}`} onClick={() => setViewing(employee.id)}>{employee.empId}</button></td>
           <td><strong className="text-ink">{employee.name}</strong></td>
-          <td><span className="rounded-md bg-surface-soft px-2 py-0.5 text-[12px] font-semibold text-ink-soft ring-1 ring-line">{employee.role}</span></td>
+          <td><span className="rounded-md bg-surface-soft px-2 py-0.5 text-small font-semibold text-ink-soft ring-1 ring-line">{employee.role}</span></td>
           <td>{contact(employee.email, `mailto:${employee.email ?? ''}`)}</td>
           <td className="whitespace-nowrap">{contact(employee.phone, telOf(employee.phone ?? ''))}</td>
-          <td className="min-w-[180px] max-w-[260px] whitespace-normal py-2" data-export-value={employee.address ?? ''}>{employee.address ? <span className="line-clamp-2 break-words text-[13px] text-ink-soft" title={employee.address}>{employee.address}</span> : <span className={tw('muted-cell')}>—</span>}</td>
-          <td data-export-value={viewOf(employee)}><StatusChip employee={employee} />{employee.removedAt && <span className="mt-0.5 block text-[11px] text-muted">{shortDate(employee.removedAt)}</span>}</td>
+          <td className="min-w-[180px] max-w-[260px] whitespace-normal py-2" data-export-value={employee.address ?? ''}>{employee.address ? <span className="line-clamp-2 break-words text-body text-ink-soft" title={employee.address}>{employee.address}</span> : <span className={tw('muted-cell')}>—</span>}</td>
+          <td data-export-value={viewOf(employee)}><StatusChip employee={employee} />{employee.removedAt && <span className="mt-0.5 block text-small text-muted">{shortDate(employee.removedAt)}</span>}</td>
           <td className={tw('action-col')} data-export="skip"><ActionMenu label={`Actions for ${employee.name}`} items={actionsFor(employee)} /></td>
         </tr>)}</tbody></table></ScrollableTable>
-        {!visible.length && <p className="p-8 text-center text-sm text-muted">{query || filters.active ? 'No matching employees.' : view === 'Deleted' ? 'No deleted employees.' : view === 'On hold' ? 'Nobody is on hold.' : 'No employees yet. Add the first one.'}</p>}
+        {!visible.length && <p className="p-8 text-center text-body text-muted">{query || filters.active ? 'No matching employees.' : view === 'Deleted' ? 'No deleted employees.' : view === 'On hold' ? 'Nobody is on hold.' : 'No employees yet. Add the first one.'}</p>}
       </section>
       <section className={`${tw('surface')} mt-5 p-5 md:p-6`}><h2 className="mb-4 font-bold">Records history</h2><RecordHistory events={history} labels={labels} empty="Added, edited, held, deleted and restored employees will appear here." /></section>
     </>}

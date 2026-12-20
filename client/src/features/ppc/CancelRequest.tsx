@@ -56,7 +56,7 @@ function CancelRequestDialog({ part, vendorName, onClose }: { part: Part; vendor
       <label className={tw('q-field')}>
         <span>Reason</span>
         <textarea ref={field} className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} required aria-invalid={checked && !!problem} aria-describedby={checked && problem ? 'cancel-request-reason-error' : undefined} value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} />
-        {checked && problem && <span id="cancel-request-reason-error" className="text-[11px] leading-tight text-danger-ink">{problem}</span>}
+        {checked && problem && <span id="cancel-request-reason-error" className="text-small leading-tight text-danger-ink">{problem}</span>}
       </label>
       <PersistentMessage scope="ppc-cancel-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>

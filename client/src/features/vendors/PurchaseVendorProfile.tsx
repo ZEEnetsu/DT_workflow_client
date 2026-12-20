@@ -10,7 +10,7 @@ import { VendorEditor } from '../director/Vendors'
 import { getVendorProfile } from '../director/vendors-api'
 
 function Detail({ label, value }: { label: string; value?: string | number | null }) {
-  return <div className="min-w-0"><dt className={tw('field-label')}>{label}</dt><dd className="mt-1 break-words text-sm font-semibold text-ink">{value || <span className="font-normal text-muted">Not provided</span>}</dd></div>
+  return <div className="min-w-0"><dt className={tw('field-label')}>{label}</dt><dd className="mt-1 break-words text-body font-semibold text-ink">{value || <span className="font-normal text-muted">Not provided</span>}</dd></div>
 }
 
 export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string; backTo: string; vendors: Vendor[] }) {
@@ -25,12 +25,12 @@ export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string;
     return () => { live = false }
   }, [code])
   const back = <Link to={backTo} className={tw('button button-secondary')}><ArrowLeft size={16} />All vendors</Link>
-  if (!vendor) return <><PageHeading eyebrow="PURCHASE / VENDORS" title="Vendor details" aside={back} /><p role={error ? 'alert' : 'status'} className={`${tw('surface')} p-6 text-sm ${error ? 'text-danger-ink' : 'text-muted'}`}>{error || 'Loading vendor…'}</p></>
+  if (!vendor) return <><PageHeading eyebrow="PURCHASE / VENDORS" title="Vendor details" aside={back} /><p role={error ? 'alert' : 'status'} className={`${tw('surface')} p-6 text-body ${error ? 'text-danger-ink' : 'text-muted'}`}>{error || 'Loading vendor…'}</p></>
   const machines = VENDOR_MACHINES.filter((machine) => vendor.machines?.[machine]).map((machine) => `${machine} × ${vendor.machines?.[machine]}`)
   return <>
     <PageHeading eyebrow={`PURCHASE / VENDORS / ${vendor.code}`} title={vendor.name} aside={back} />
     <div className="mb-4 flex flex-wrap items-center gap-2"><StatusBadge tone={vendor.deletedAt ? 'red' : 'green'}>{vendor.deletedAt ? `Deleted ${shortDate(vendor.deletedAt)}` : 'Active vendor'}</StatusBadge>{vendor.canEdit && <StatusBadge tone="blue">Purchase Major can edit</StatusBadge>}</div>
-    <PersistentMessage scope={`purchase-vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
+    <PersistentMessage scope={`purchase-vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={`${tw('surface')} p-5`} aria-label="Company and contact"><h2 className="mb-4 font-bold">Company and contact</h2><dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Vendor code" value={vendor.code} /><Detail label="Company name" value={vendor.name} />
@@ -51,6 +51,6 @@ export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string;
     {vendor.canEdit && !vendor.deletedAt ? <section className="mt-5" aria-label="Edit vendor details">
       {editing ? <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} onSaved={(saved) => { setVendor(saved); setEditing(false); setNotice(`${saved.name} updated.`) }} />
         : <button type="button" className={tw('button button-primary')} onClick={() => setEditing(true)}><Pencil size={16} />Edit vendor details</button>}
-    </section> : <p className="mt-5 text-sm text-muted">Purchase Major can edit only active vendors added by Purchase Major.</p>}
+    </section> : <p className="mt-5 text-body text-muted">Purchase Major can edit only active vendors added by Purchase Major.</p>}
   </>
 }

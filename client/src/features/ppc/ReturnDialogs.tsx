@@ -14,7 +14,7 @@ const message = (failure: unknown, fallback: string) => failure instanceof Error
 const plusDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 /** The calendar offers today to three years ahead, the days the server takes for a return date that is set or changed. */
 const dueBounds = () => { const today = todayIst(); return { min: today, max: plusDays(today, LIMITS.daysAhead) } }
-const Problem = ({ id, text }: { id: string; text?: string }) => text ? <span id={id} className="text-[11px] leading-tight text-danger-ink">{text}</span> : null
+const Problem = ({ id, text }: { id: string; text?: string }) => text ? <span id={id} className="text-small leading-tight text-danger-ink">{text}</span> : null
 
 /**
  * PPC confirms Quality's verdict on a lot. The dialog spells out what happens to the returned pieces and,

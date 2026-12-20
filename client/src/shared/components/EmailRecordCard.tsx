@@ -57,7 +57,7 @@ export function EmailRecordCard({ email, vendor }: { email: EmailLog; vendor?: s
         <thead><tr><th>#</th><th>Part</th><th>Assembly</th><th className="text-right">Qty</th>{priced && <><th className="text-right">Unit price</th><th className="text-right">Amount</th></>}{order && <th>Delivery</th>}</tr></thead>
         <tbody>{facts.lines.map((line, index) => <tr key={`${line.partNo}-${index}`}>
           <td className="text-muted">{index + 1}</td>
-          <td><strong className="block text-accent">{line.partNo}</strong><span className="text-ink-soft">{line.partName}</span></td>
+          <td><strong className="block text-accent-ink">{line.partNo}</strong><span className="text-ink-soft">{line.partName}</span></td>
           <td>{line.assemblyName ?? '—'}</td>
           <td className="text-right tabular-nums">{line.quantity}</td>
           {priced && <><td className="text-right tabular-nums">{line.price ? money(line.price) : '—'}</td><td className="text-right font-bold tabular-nums">{line.price ? money(Number(line.price) * line.quantity) : '—'}</td></>}

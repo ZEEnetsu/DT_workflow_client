@@ -237,7 +237,7 @@ function JourneySheet({ code }: { code: string }) {
     <PageHeading eyebrow={`DIRECTOR / ${orderLabel(code)}`} title={data?.name ?? 'Part journey'}
       aside={<Link className={tw('button button-secondary')} to={`/director/projects/${encodeURIComponent(code)}`}><ArrowLeft size={15} aria-hidden="true" />Project</Link>} />
     <section className={tw('surface')} aria-label="Part journey">
-      <ListHeader title={<><RouteIcon size={17} aria-hidden="true" className="mr-2 inline align-[-3px] text-accent" />Part journey</>} count={parts.length} download={{ name: `Part journey ${orderLabel(code).replace(' · ', ' ')}` }}
+      <ListHeader title={<><RouteIcon size={17} aria-hidden="true" className="mr-2 inline align-[-3px] text-accent-ink" />Part journey</>} count={parts.length} download={{ name: `Part journey ${orderLabel(code).replace(' · ', ' ')}` }}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no. or name" />} filters={filters}
         meta={data && narrowed ? <span><b>{visible.length}</b> of {parts.length} parts</span> : undefined} />
       {data && <PlanStrip plan={data.plan} paused={data.pausedDays} canEdit={has('projects:write')} onEdit={() => setPlanning(true)} />}

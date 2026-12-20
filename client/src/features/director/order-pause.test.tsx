@@ -119,7 +119,7 @@ describe('Director delete and restore', () => {
     expect(host.querySelector('section[aria-label="Order deleted"]')).toBeNull()
   })
 
-  it('keeps deleted orders under their own tab and shows orders on hold in amber', async () => {
+  it('keeps deleted orders under their own tab and marks orders on hold', async () => {
     server({ ...base, status: 'On hold', pauses: [pause('hold', 'Waiting for the client')] }, [
       { ...base, code: '5070', modelCode: '5070', name: 'Rotary Station', serialPrefix: 'RS', status: 'Deleted', pauses: [pause('delete', 'Duplicate')] },
     ])
@@ -127,7 +127,7 @@ describe('Director delete and restore', () => {
     const rows = () => [...host.querySelectorAll('tbody tr')].map((tr) => tr.getAttribute('aria-label') ?? tr.querySelector('td')?.textContent)
     expect(rows()).toEqual(['Model 5069 Bolt Press Machine', '5069 · #1'])
     const badge = [...host.querySelectorAll('tbody span')].find((span) => span.textContent === 'On hold')!
-    expect(badge.className).toContain('warning')
+    expect(badge.className).toContain('todo')
     expect(host.textContent).toContain('1 more on hold')
     const tabs = [...host.querySelectorAll('[role="tab"]')]
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Projects 1', 'Deleted 1'])

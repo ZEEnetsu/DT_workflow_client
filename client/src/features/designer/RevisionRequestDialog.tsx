@@ -25,20 +25,20 @@ function FileSlot({ slot, file, current, error, note, busy, onPick, onClear }: {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   return <div className="grid gap-1.5">
-    <span id={`${id}-label`} className="text-[11px] font-extrabold text-ink-soft">{slot.label}</span>
-    <div data-slot={slot.key} className={`flex min-h-12 min-w-0 items-center gap-2.5 rounded-xl border border-dashed px-3 py-2 transition-colors ${error ? 'border-danger-ink bg-danger-soft/40' : over ? 'border-accent bg-accent-soft' : file ? 'border-solid border-line bg-surface-soft' : 'border-line bg-input'}`}
+    <span id={`${id}-label`} className="text-small font-extrabold text-ink-soft">{slot.label}</span>
+    <div data-slot={slot.key} className={`flex min-h-12 min-w-0 items-center gap-2.5 rounded-xl border border-dashed px-3 py-2 transition-colors ${error ? 'border-danger-ink bg-danger-soft/40' : over ? 'border-accent-ink bg-accent-soft' : file ? 'border-solid border-line bg-surface-soft' : 'border-line bg-input'}`}
       onDragOver={(event) => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
       onDrop={(event) => { event.preventDefault(); setOver(false); const dropped = event.dataTransfer.files[0]; if (dropped && !busy) onPick(dropped) }}>
-      <FileText size={17} className={file ? 'shrink-0 text-accent' : 'shrink-0 text-muted'} aria-hidden="true" />
-      <span className={`min-w-0 flex-1 truncate text-[12.5px] ${file ? 'font-bold text-ink' : 'text-muted'}`} title={file?.name}>{file?.name ?? 'Drop the file here · 1 MB max'}</span>
+      <FileText size={17} className={file ? 'shrink-0 text-accent-ink' : 'shrink-0 text-muted'} aria-hidden="true" />
+      <span className={`min-w-0 flex-1 truncate text-body ${file ? 'font-bold text-ink' : 'text-muted'}`} title={file?.name}>{file?.name ?? 'Drop the file here · 1 MB max'}</span>
       <button type="button" className={tw('file-upload-button')} disabled={busy} aria-label={`${file ? 'Change' : 'Choose'} ${slot.type} file`} aria-describedby={error ? `${id}-error` : note ? `${id}-note` : undefined} onClick={() => input.current?.click()}>
         {file ? <RefreshCw size={13} aria-hidden="true" /> : <Upload size={13} aria-hidden="true" />}{file ? 'Change' : 'Choose'}
       </button>
       {file && <button type="button" className={tw('icon-button')} disabled={busy} aria-label={`Remove ${slot.type} file`} onClick={onClear}><X size={15} /></button>}
       <input ref={input} type="file" className={tw('sr-only')} tabIndex={-1} accept={slot.accept} aria-labelledby={`${id}-label`} disabled={busy} onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ''; if (picked) onPick(picked) }} />
     </div>
-    {error ? <small id={`${id}-error`} role="alert" className="text-[11.5px] font-semibold text-danger-ink">{error}</small>
-      : note && current && <small id={`${id}-note`} className="flex items-start gap-1.5 text-[11.5px] font-semibold text-warning-ink"><CircleAlert size={13} className="mt-px shrink-0" aria-hidden="true" />{note}</small>}
+    {error ? <small id={`${id}-error`} role="alert" className="text-small font-semibold text-danger-ink">{error}</small>
+      : note && current && <small id={`${id}-note`} className="flex items-start gap-1.5 text-small font-semibold text-warning-ink"><CircleAlert size={13} className="mt-px shrink-0" aria-hidden="true" />{note}</small>}
   </div>
 }
 
@@ -104,9 +104,9 @@ export function RevisionRequestDialog({ part, onClose, onRequested }: { part: Pa
     </div>
     <form className={tw('qr-dialog-body')} noValidate onSubmit={(event) => void submit(event)}>
       <section className="grid gap-2 rounded-xl bg-surface-soft p-3.5" aria-label="Where the part is now">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12.5px]"><strong className="text-ink">Current drawing · Rev {rev - 1}</strong><AttachmentButton attachment={part.drawing} /></div>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-body"><strong className="text-ink">Current drawing · Rev {rev - 1}</strong><AttachmentButton attachment={part.drawing} /></div>
         {stages.length > 0 && <ul className="m-0 grid list-none gap-1.5 border-t border-line-soft p-0 pt-2">
-          {stages.map((item) => <li key={item.orderCode} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-ink-soft">
+          {stages.map((item) => <li key={item.orderCode} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-ink-soft">
             <b className="text-ink">{orderLabel(item.orderCode)}</b>
             {item.stage && <StatusBadge tone={REVISION_STAGE_TONE[item.stage]}>{item.stage}</StatusBadge>}
             <span className="min-w-0 break-words">{item.detail}</span>
@@ -121,7 +121,7 @@ export function RevisionRequestDialog({ part, onClose, onRequested }: { part: Pa
       <label className={tw('q-field')}><span>Reason for the revision</span>
         <textarea className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} value={reason} disabled={busy} aria-invalid={checked.reason && !!reasonProblem} aria-describedby={checked.reason && reasonProblem ? `${id}-reason-error` : undefined}
           onChange={(event) => { setReason(event.target.value); setError('') }} onBlur={() => { if (reason.trim()) setChecked((old) => ({ ...old, reason: true })) }} />
-        {checked.reason && reasonProblem && <small id={`${id}-reason-error`} className="text-[11.5px] font-semibold text-danger-ink">{reasonProblem}</small>}
+        {checked.reason && reasonProblem && <small id={`${id}-reason-error`} className="text-small font-semibold text-danger-ink">{reasonProblem}</small>}
       </label>
       {error && <p role="alert" className={tw('q-error')}>{error}</p>}
       <div className={tw('qr-dialog-foot')}>

@@ -15,7 +15,7 @@ import { CategorySort, sortByCategory, type CategoryOrder } from './StdCategory'
 
 type Queue = 'all' | 'open' | 'late' | 'received'
 const queues: { key: Queue; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'open', label: 'Open' }, { key: 'late', label: 'Delayed' }, { key: 'received', label: 'Received' }]
-const editCue = 'rounded border border-accent/40 bg-accent-soft/40 px-1 text-xs hover:border-accent focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]'
+const editCue = 'rounded border border-accent-ink/40 bg-accent-soft/40 px-1 text-small hover:border-accent-ink focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]'
 const poGroupKey = (line: StdLine) => line.poSource === 'manual' ? line.manualPoId ?? line.id : line.poNumber ?? line.id
 
 export function StdReceiving({ data, busy, act }: PurchaseProps) {
@@ -62,7 +62,7 @@ export function StdReceiving({ data, busy, act }: PurchaseProps) {
       actions={<CategorySort value={categoryOrder} onChange={setCategoryOrder} />}
       tabs={<div className={tw('segmented')} role="tablist" aria-label="STD receiving queues">{queues.map(({ key, label }) => <button key={key} role="tab" aria-selected={queue === key} onClick={() => setQueue(key)}>{label}<span>{count(key)}</span></button>)}</div>}
       download={{ name: `STD receiving ${code}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }} meta={<span><b>{visible.length}</b> of {lines.length} parts · {groups.length} purchase orders on this page</span>} />
-      <p className="px-5 py-2 text-xs text-muted">Tinted fields can be edited. Record each arrival separately; save a reason when changing the due date.</p>
+      <p className="px-5 py-2 text-small text-muted">Tinted fields can be edited. Record each arrival separately; save a reason when changing the due date.</p>
       <ScrollableTable><table className={`${tw('data-table')} min-w-[2060px]`}><thead><tr><StdIdentityHead /><th>Category</th><th>Assembly</th><th className={tw('number-col')}>Order qty</th><th className={tw('number-col')}>Received qty</th><th>Order date</th><th>Expected date</th><th>Revised date</th><th>Delay days</th><th>Received date</th><th>Status</th><th data-export="skip">Record receipt</th><th data-export="skip">Revise due date</th></tr></thead><tbody>{paging.rows.map((line, index) => {
         const previous = paging.rows[index - 1]
         const remaining = line.orderQty - line.receivedQty

@@ -17,7 +17,7 @@ const typeRank = (type: string) => (OPERATION_TYPES as readonly string[]).indexO
 function Runner({ machine }: { machine: ShopMachineEntry }) {
   if (machine.quick) return <span className={tw('muted-cell')}>Shared · whoever is free</span>
   if (!machine.machinist) return <StatusBadge tone="amber">No machinist yet</StatusBadge>
-  return <span className="flex min-w-0 flex-col"><strong className="truncate text-ink">{machine.machinist.name}</strong><span className="text-[11px] text-muted">{machine.machinist.code}{machine.machinist.removed ? ' · removed from the directory' : ''}</span></span>
+  return <span className="flex min-w-0 flex-col"><strong className="truncate text-ink">{machine.machinist.name}</strong><span className="text-small text-muted">{machine.machinist.code}{machine.machinist.removed ? ' · removed from the directory' : ''}</span></span>
 }
 
 /**
@@ -51,8 +51,8 @@ export function DirectorMachinesPage() {
   }
   return <>
     <PageHeading eyebrow="DIRECTOR / MACHINES" title="Machine directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><Plus size={16} />Add machine</button>} />
-    <PersistentMessage scope="director-machines-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
-    <PersistentMessage scope="director-machines-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
+    <PersistentMessage scope="director-machines-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
+    <PersistentMessage scope="director-machines-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     {loading ? <p role="status" className="p-6 text-muted">Loading machines…</p> : <>
       <div className={tw('stat-grid')}>
         <StatCard icon={<Cog size={18} />} label="Machines" value={machines.length} detail={`${counts.Active} active · ${machines.filter((machine) => machine.quick).length} quick`} />
@@ -71,7 +71,7 @@ export function DirectorMachinesPage() {
         />
         <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Code</th><th>Type</th><th>Machinist</th><th>Setup</th><th>Open operations</th><th>Status</th><th>Updated</th><th className={tw('action-col')} data-export="skip">Edit</th></tr></thead><tbody>{visible.map((machine) => <tr key={machine.id}>
           <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{machine.code}</span></td>
-          <td><span className="flex flex-wrap items-center gap-1.5"><b className="text-ink">{machine.type}</b>{machine.quick && <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-accent-ink">Quick</span>}</span></td>
+          <td><span className="flex flex-wrap items-center gap-1.5"><b className="text-ink">{machine.type}</b>{machine.quick && <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-small font-extrabold text-accent-ink">Quick</span>}</span></td>
           <td data-export-value={machine.quick ? 'Shared' : machine.machinist?.name ?? 'None'}><Runner machine={machine} /></td>
           <td className="tabular-nums">{machine.setupMinutes} min</td>
           <td className="tabular-nums">{machine.openOperations || <span className={tw('muted-cell')}>0</span>}</td>
@@ -79,7 +79,7 @@ export function DirectorMachinesPage() {
           <td>{shortDate(machine.updatedAt ?? machine.createdAt)} · {machine.updatedBy ?? machine.createdBy}</td>
           <td className={tw('action-col')} data-export="skip"><button type="button" className={tw('table-action')} aria-label={`Edit ${machine.code}`} title={`Edit ${machine.code}`} onClick={() => { setNotice(''); setEditing(machine) }}><Pencil size={15} /></button></td>
         </tr>)}</tbody></table></ScrollableTable>
-        {!visible.length && <p className="p-8 text-center text-sm text-muted">{query || filters.active ? 'No matching machines.' : view === 'Active' ? 'No machines yet. Add the first one.' : 'No machine is out of service.'}</p>}
+        {!visible.length && <p className="p-8 text-center text-body text-muted">{query || filters.active ? 'No matching machines.' : view === 'Active' ? 'No machines yet. Add the first one.' : 'No machine is out of service.'}</p>}
       </section>
     </>}
     {editing && <MachineDialog machine={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={saved} />}

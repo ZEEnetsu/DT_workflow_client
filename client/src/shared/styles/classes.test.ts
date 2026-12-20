@@ -38,6 +38,6 @@ describe('class recipes', () => {
     const classes = tw(`${recipe} sticky-body`).split(' ')
     expect(classes).toEqual(expect.arrayContaining(['sticky', 'z-[3]', 'bg-surface', desktop, mobile]))
     expect(classes).not.toContain('sticky-col')
-    expect(tw(`${recipe} sticky-head`).split(' ')).toEqual(expect.arrayContaining(['sticky', '!z-[4]', '!bg-surface-soft']))
+    expect(tw(`${recipe} sticky-head`).split(' ')).toEqual(expect.arrayContaining(['sticky', '!z-[4]', '!bg-surface']))
   })
 })

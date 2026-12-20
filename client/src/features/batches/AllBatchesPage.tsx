@@ -50,8 +50,8 @@ export function AllBatchesPage() {
       <PersistentMessage scope="batches-error" text={batches.error} className={tw('inline-error')} />
       {!batches.data && !batches.error ? <div role="status" className={tw('empty-table')}>Loading batches…</div>
         : !visible.length ? <div className="grid place-items-center px-3 py-14 text-center">
-          <span className="mb-4 grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent"><Layers3 size={26} aria-hidden="true" /></span>
-          <h2 className="text-lg font-bold text-ink">{all.length ? 'No matching batches' : 'No batches yet'}</h2>
+          <span className="mb-4 grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent-ink"><Layers3 size={26} aria-hidden="true" /></span>
+          <h2 className="text-head font-bold text-ink">{all.length ? 'No matching batches' : 'No batches yet'}</h2>
           {all.length > 0 && <button type="button" className={`${tw('text-link')} mt-3`} onClick={() => { setSearch(''); filters.clear() }}>Clear search and filters</button>}
         </div>
         : <ScrollableTable><table className={tw('data-table')}>
@@ -60,7 +60,7 @@ export function AllBatchesPage() {
             const line = batchLine(batch)
             return <tr key={batch.code} className={`${tw('part-row')} cursor-pointer`} onClick={() => pick(batch.code)}>
               <td className={tw('sticky-col sticky-body')}><span className={tw('batch-serial')}>{line.serial}</span></td>
-              <td><span className={tw('part-code')}>{line.model}</span><span className="ml-1.5 text-xs font-semibold text-muted">#{line.orderNo}</span></td>
+              <td><span className={tw('part-code')}>{line.model}</span><span className="ml-1.5 text-small font-semibold text-muted">#{line.orderNo}</span></td>
               <td><strong className="text-ink">{batch.name}</strong></td>
               <td className={tw('number-col quantity-cell')}>{line.count}</td>
               <td>{batch.internal ? <StatusBadge tone="purple">Internal</StatusBadge> : batch.company ? <span className="text-ink">{batch.company}</span> : <span className={tw('muted-cell')}>—</span>}</td>

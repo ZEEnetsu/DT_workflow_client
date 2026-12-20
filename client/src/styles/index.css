@@ -2,25 +2,65 @@
 @import "./machine-planning.css";
 @import "./shop-floor.css";
 
+/*
+ * The theme of docs/design-system/tokens.json. Change a value there first, then here.
+ * Names: --accent-ink is semantic.<mode>.color.accent-ink, --todo-soft is signal.todo.soft, --t-body is size.body.
+ */
 @theme inline {
-  --font-sans: Manrope, ui-sans-serif, system-ui, sans-serif;
-  --font-brand: "Chakra Petch", Manrope, ui-sans-serif, system-ui, sans-serif;
-  --color-brand-electric: var(--brand-electric);
-  --color-brand-deep: var(--brand-deep);
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-brand: "Chakra Petch", "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  /* Six sizes: text-small, text-body, text-read, text-head, text-title, text-figure. */
+  --text-small: var(--t-small);
+  --text-body: var(--t-body);
+  --text-read: var(--t-read);
+  --text-head: var(--t-head);
+  --text-title: var(--t-title);
+  --text-figure: var(--t-page);
+  /* Four weights. The font has nothing heavier than 700. */
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 600;
+  --font-weight-black: 700;
+  /* Three corners: badge, control, panel. */
+  --radius-sm: var(--r-badge);
+  --radius-md: var(--r-badge);
+  --radius-lg: var(--r-control);
+  --radius-xl: var(--r-panel);
+  --radius-2xl: var(--r-panel);
+  --radius-3xl: var(--r-panel);
   --color-page: var(--page);
   --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-hover: var(--hover);
+  --color-fill: var(--fill);
+  --color-fill-2: var(--fill-2);
+  --color-line: var(--line);
+  --color-hair: var(--hair);
+  --color-field: var(--field);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-on: var(--accent-on);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-selected: var(--selected);
+  --color-idle-ink: var(--idle-ink); --color-idle-soft: var(--idle-soft); --color-idle-line: var(--idle-line); --color-idle-solid: var(--idle-solid); --color-idle-on: var(--idle-on);
+  --color-todo-ink: var(--todo-ink); --color-todo-soft: var(--todo-soft); --color-todo-line: var(--todo-line); --color-todo-solid: var(--todo-solid); --color-todo-on: var(--todo-on);
+  --color-active-ink: var(--active-ink); --color-active-soft: var(--active-soft); --color-active-line: var(--active-line); --color-active-solid: var(--active-solid); --color-active-on: var(--active-on);
+  --color-hold-ink: var(--hold-ink); --color-hold-soft: var(--hold-soft); --color-hold-line: var(--hold-line); --color-hold-solid: var(--hold-solid); --color-hold-on: var(--hold-on);
+  --color-rework-ink: var(--rework-ink); --color-rework-soft: var(--rework-soft); --color-rework-line: var(--rework-line); --color-rework-solid: var(--rework-solid); --color-rework-on: var(--rework-on);
+  --color-problem-ink: var(--problem-ink); --color-problem-soft: var(--problem-soft); --color-problem-line: var(--problem-line); --color-problem-solid: var(--problem-solid); --color-problem-on: var(--problem-on);
+  --color-done-ink: var(--done-ink); --color-done-soft: var(--done-soft); --color-done-line: var(--done-line); --color-done-solid: var(--done-solid); --color-done-on: var(--done-on);
+  /* Old names, still used by pages that are not rebuilt yet. They go at the end of the redesign. */
+  --color-brand-electric: var(--brand-electric);
+  --color-brand-deep: var(--brand-deep);
   --color-surface-soft: var(--surface-soft);
   --color-surface-hover: var(--surface-hover);
   --color-surface-selected: var(--surface-selected);
-  --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
-  --color-muted: var(--muted);
-  --color-line: var(--line);
   --color-line-soft: var(--line-soft);
   --color-table-grid: var(--table-grid);
-  --color-accent: var(--accent);
-  --color-accent-soft: var(--accent-soft);
-  --color-accent-ink: var(--accent-ink);
   --color-input: var(--input);
   --color-neutral-soft: var(--neutral-soft);
   --color-neutral-ink: var(--neutral-ink);
@@ -44,140 +84,161 @@
   --color-cleared-muted: var(--cleared-muted);
   --color-cleared-icon: var(--cleared-icon);
   --color-cleared-icon-ink: var(--cleared-icon-ink);
-  --animate-particle-float: particle-float 8s ease-in-out infinite alternate;
-  --animate-particle-cross: particle-cross 8s linear infinite;
-  --animate-liquid-a: liquid-a 16s ease-in-out infinite alternate;
-  --animate-liquid-b: liquid-b 21s ease-in-out infinite alternate;
-  --animate-liquid-c: liquid-c 13s ease-in-out infinite alternate;
+  --animate-rise: rise var(--med) var(--ease);
   --animate-progress-sweep: progress-sweep 1.25s cubic-bezier(.65, 0, .35, 1) infinite;
   --animate-success-pop: success-pop 520ms cubic-bezier(.34, 1.56, .64, 1) both;
-  --animate-drawer-in: drawer-in 340ms cubic-bezier(.22, 1, .36, 1) both;
-  --animate-fade-in: fade-in 220ms ease-out both;
+  --animate-drawer-in: drawer-in var(--slow) var(--ease) both;
+  --animate-fade-in: fade-in 160ms ease-out both;
   --animate-bar-in: bar-in 900ms cubic-bezier(.22, 1, .36, 1) both;
   --animate-shimmer: shimmer 2.6s linear infinite;
   --animate-device-ping: device-ping 2.6s cubic-bezier(0, 0, .2, 1) infinite;
 }
 
 :root {
-  font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
+  --t-small: 12px; --t-body: 13px; --t-read: 14px; --t-head: 16px; --t-title: 20px; --t-page: 26px;
+  --r-badge: 5px; --r-control: 7px; --r-panel: 10px;
+  --fast: 120ms; --med: 220ms; --slow: 280ms; --ease: cubic-bezier(.2, .8, .2, 1);
+  --row: 44px;
+  --seg-on: var(--surface); --photo: var(--fill);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 24%, transparent);
+  --hair: color-mix(in srgb, var(--line) 62%, transparent);
+  /* Scrollbars: a thin line in the page's own grey, stronger when the mouse is near. */
+  --bar: color-mix(in srgb, var(--ink) 14%, transparent);
+  --bar-2: color-mix(in srgb, var(--ink) 24%, transparent);
+  --bar-3: color-mix(in srgb, var(--ink) 42%, transparent);
+  font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   color-scheme: light;
-  --scrollbar-thumb: #bdc5d4;
-  --scrollbar-hover: #8996b3;
-  --scrollbar-track: transparent;
-  --page: #f4f4f6;
+  --page: #f3f5f8;
   --surface: #ffffff;
-  --surface-soft: #f7f8fa;
-  --surface-hover: #f7f8fc;
-  --surface-selected: #f0f2fc;
-  --ink: #171a22;
-  --ink-soft: #586173;
-  --muted: #848d9d;
-  --line: #edf0f3;
-  --line-soft: #f2f3f6;
-  --table-grid: #e8ebf0;
-  --login-backdrop: #f0f2f9;
-  --login-glow-a: #9cb0ff33;
-  --login-glow-b: #b8a3ff33;
-  --login-shadow: 0 26px 80px #12225b1c;
-  --brand-electric: #4f6bff;
-  --brand-deep: #0a21c0;
-  --brand-glow: #4f6bff59;
-  --accent: #0a21c0;
-  --accent-soft: #ecefff;
-  --accent-ink: #0a21a9;
-  --focus-line: #a9b4d9;
-  --input: #ffffff;
-  --shadow-card: 0 1px 2px #161c2b08, 0 10px 26px #161c2b0a;
-  --shadow-panel: 0 1px 2px #161c2b08, 0 16px 38px #161c2b0c;
-  --pending-bg: #f9d9aa;
-  --pending-ink: #663807;
-  --pending-muted: #855921;
-  --pending-icon: #a86214;
-  --pending-icon-ink: #fff9ee;
-  --cleared-bg: #c9efd3;
-  --cleared-ink: #164936;
-  --cleared-muted: #386c50;
-  --cleared-icon: #18734e;
-  --cleared-icon-ink: #f4fff8;
-  --neutral-soft: #f0f2f6;
-  --neutral-ink: #717d8c;
-  --positive-soft: #e6f4eb;
-  --positive-ink: #287454;
-  --warning-soft: #fff2de;
-  --warning-ink: #a8711f;
-  --danger-soft: #fff0f0;
-  --danger-ink: #bc5964;
-  --purple-soft: #f0ebfb;
-  --purple-ink: #735ba6;
-  --danger: #b9515c;
-  --warning: #b5822b;
+  --sunken: #f8f9fb;
+  --hover: #f1f4f7;
+  --fill: #eceff3;
+  --fill-2: #e3e8ee;
+  --line: #dee1e5;
+  --field: #868b92;
+  --ink: #161a1f;
+  --soft: #434850;
+  --muted: #5d626a;
+  --sidebar: #0f1d38;
+  --accent: #162a50;
+  --accent-hover: #244174;
+  --accent-on: #ffffff;
+  --accent-ink: #1059ac;
+  --accent-soft: #d9e8fc;
+  --selected: #e8f0fc;
+  --idle-ink: #505560; --idle-soft: var(--fill); --idle-line: #bec4d2; --idle-solid: #6f757f; --idle-on: #fff;
+  --todo-ink: #774a00; --todo-soft: var(--fill); --todo-line: #e8bf7d; --todo-solid: #f2ae36; --todo-on: #2e1c00;
+  --active-ink: #045c59; --active-soft: var(--fill); --active-line: #8ed3ce; --active-solid: #087c77; --active-on: #fff;
+  --hold-ink: #2e3545; --hold-soft: var(--fill); --hold-line: #9ea5b2; --hold-solid: #404858; --hold-on: #fff;
+  --rework-ink: #742e97; --rework-soft: var(--fill); --rework-line: #dab1f4; --rework-solid: #8944ae; --rework-on: #fff;
+  --problem-ink: #cc0a22; --problem-soft: var(--fill); --problem-line: #ffaba3; --problem-solid: #d3222f; --problem-on: #fff;
+  --done-ink: #036639; --done-soft: var(--fill); --done-line: #9fd2b0; --done-solid: #187c49; --done-on: #fff;
+  --float: 0 16px 40px #10162429, 0 2px 6px #10162414;
+  --lift: 0 1px 2px #1016241f;
+  --shine: inset 0 1px 0 #ffffff26;
+  --scrim: #0c101966;
+  --toast: #1b2028; --toast-ink: #ffffff;
+
+  /* Old names. Each points to the new value with the same meaning; both themes follow by themselves. */
+  --surface-soft: var(--sunken);
+  --surface-hover: var(--hover);
+  --surface-selected: var(--selected);
+  --ink-soft: var(--soft);
+  --line-soft: var(--hair);
+  --table-grid: var(--hair);
+  --input: var(--fill);
+  --focus-line: var(--accent-ink);
+  --neutral-soft: var(--fill);
+  --neutral-ink: var(--idle-ink);
+  --positive-soft: var(--fill);
+  --positive-ink: var(--done-ink);
+  --warning-soft: var(--fill);
+  --warning-ink: var(--todo-ink);
+  --warning: var(--todo-solid);
+  --danger-soft: var(--fill);
+  --danger-ink: var(--problem-ink);
+  --danger: var(--problem-solid);
+  --purple-soft: var(--fill);
+  --purple-ink: var(--rework-ink);
+  --pending-bg: var(--surface);
+  --pending-ink: var(--ink);
+  --pending-muted: var(--muted);
+  --pending-icon: var(--fill);
+  --pending-icon-ink: var(--todo-ink);
+  --cleared-bg: var(--surface);
+  --cleared-ink: var(--ink);
+  --cleared-muted: var(--muted);
+  --cleared-icon: var(--fill);
+  --cleared-icon-ink: var(--done-ink);
+  --stat-red: var(--problem-solid);
+  --locked-hatch: color-mix(in srgb, var(--muted) 16%, transparent);
   --pin-fade: var(--surface);
-  /* Quality: the side drawer, the hatch over locked parts, the drawer scrim, the red KPI icon, the machine band's deepest blue. */
-  --shadow-drawer: -1px 0 0 #161c2b0f, -28px 0 70px #161c2b29;
-  --locked-hatch: #848d9d2e;
-  --scrim: #0c10196b;
-  --stat-red: #c2414f;
-  --brand-night: #071740;
+  --shadow-card: 0 0 #0000;
+  --shadow-panel: var(--float);
+  --shadow-drawer: var(--float);
+  --scrollbar-thumb: var(--bar-2);
+  --scrollbar-hover: var(--bar-3);
+  --scrollbar-track: transparent;
+  --login-backdrop: var(--page);
+  --login-glow-a: transparent;
+  --login-glow-b: transparent;
+  --login-shadow: var(--float);
+  /* The navy of the menu, the header and the few dark areas that carry white text. */
+  --brand-electric: #244174;
+  --brand-deep: #162a50;
+  --brand-night: #0f1d38;
+  --brand-glow: transparent;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --scrollbar-thumb: #485775;
-  --scrollbar-hover: #7384b0;
-  --scrollbar-track: transparent;
-  --page: #12151e;
-  --surface: #1d2330;
-  --surface-soft: #252d3b;
-  --surface-hover: #293348;
-  --surface-selected: #303b58;
-  --ink: #f0f3fa;
-  --ink-soft: #c4cdda;
-  --muted: #a4aec0;
-  --line: #303746;
-  --line-soft: #2a3140;
-  --table-grid: #394356;
-  --login-backdrop: #12151e;
-  --login-glow-a: #a3b1ff1a;
-  --login-glow-b: #a3b1ff14;
-  --login-shadow: 0 26px 80px #05070c55;
-  --brand-electric: #4f6bff;
-  --brand-deep: #0a21c0;
-  --brand-glow: #4f6bff73;
-  --accent: #a3b1ff;
-  --accent-soft: #303b70;
-  --accent-ink: #bbc6ff;
-  --focus-line: #6877ab;
-  --input: #252d3b;
-  --shadow-card: 0 2px 8px #05070c28, 0 12px 28px #05070c1c;
-  --shadow-panel: 0 2px 8px #05070c28, 0 18px 38px #05070c24;
-  --pending-bg: #754419;
-  --pending-ink: #fff1dc;
-  --pending-muted: #f3d3a9;
-  --pending-icon: #efb85e;
-  --pending-icon-ink: #5b360e;
-  --cleared-bg: #1c5940;
-  --cleared-ink: #e5ffec;
-  --cleared-muted: #bee9ce;
-  --cleared-icon: #b3eabf;
-  --cleared-icon-ink: #17462e;
-  --neutral-soft: #343d4d;
-  --neutral-ink: #d1d9e7;
-  --positive-soft: #1b4c40;
-  --positive-ink: #abedce;
-  --warning-soft: #5a4123;
-  --warning-ink: #f4d3a1;
-  --danger-soft: #5b3039;
-  --danger-ink: #f3b8c4;
-  --purple-soft: #48365c;
-  --purple-ink: #dec8f8;
-  --danger: #ee929d;
-  --warning: #edc178;
-  --pin-fade: var(--surface);
-  --shadow-drawer: -1px 0 0 #ffffff12, -28px 0 70px #05070c8c;
-  --locked-hatch: #a4aec026;
-  --scrim: #03050aa6;
-  --stat-red: #c2414f;
-  --brand-night: #071740;
+  --page: #101317;
+  --surface: #1a1e22;
+  --sunken: #15181c;
+  --hover: #23272c;
+  --fill: #313539;
+  --fill-2: #3c3f43;
+  --line: #30343a;
+  --field: #797e85;
+  --ink: #edeef1;
+  --soft: #c1c4c9;
+  --muted: #a1a5ab;
+  --sidebar: #060e1d;
+  --accent: #8cc3fc;
+  --accent-hover: #aed5ff;
+  --accent-on: #09152c;
+  --accent-ink: #97c9fd;
+  --accent-soft: #20385c;
+  --selected: #1e2d43;
+  --idle-ink: #cbd1df; --idle-soft: var(--fill); --idle-line: #555e6f; --idle-solid: #9298a5; --idle-on: #10131b;
+  --todo-ink: #f8cc8c; --todo-soft: var(--fill); --todo-line: #7d5c28; --todo-solid: #f5b84a; --todo-on: #2e1c00;
+  --active-ink: #94e6e0; --active-soft: var(--fill); --active-line: #226a66; --active-solid: #51cec7; --active-on: #10131b;
+  --hold-ink: #e1e8f6; --hold-soft: var(--fill); --hold-line: #778093; --hold-solid: #cbd1df; --hold-on: #10131b;
+  --rework-ink: #e6c0fe; --rework-soft: var(--fill); --rework-line: #714b87; --rework-solid: #d095f3; --rework-on: #10131b;
+  --problem-ink: #ff8a82; --problem-soft: var(--fill); --problem-line: #91423e; --problem-solid: #ff6f68; --problem-on: #10131b;
+  --done-ink: #a9e1bb; --done-soft: var(--fill); --done-line: #3a6a4c; --done-solid: #7ac595; --done-on: #10131b;
+  --float: 0 18px 44px #000000a6, 0 0 0 1px var(--line);
+  --lift: 0 1px 2px #00000066;
+  --shine: inset 0 1px 0 #ffffff40;
+  --scrim: #000000a6;
+  --seg-on: color-mix(in srgb, var(--ink) 17%, var(--surface));
+  --toast: #f0f2f5; --toast-ink: #14181d;
 }
+@media (prefers-contrast: more) {
+  :root { --hair: var(--field); --line: var(--field); }
+}
+
+@layer base {
+  body { background: var(--page); color: var(--ink); font-size: var(--t-read); line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+}
+
+/* Scrollbars, everywhere. */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-thumb { min-width: 44px; min-height: 44px; border: 3px solid transparent; border-radius: 5px; background: var(--bar) padding-box; }
+:hover::-webkit-scrollbar-thumb { background-color: var(--bar-2); }
+::-webkit-scrollbar-thumb:is(:hover, :active) { border-width: 2px; background-color: var(--bar-3); }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-color: var(--bar-2) transparent; scrollbar-width: thin; } }
 
 /* Theme switch: the new theme spreads in a circle from the switch (--theme-x/--theme-y). */
 ::view-transition-old(root),
@@ -193,39 +254,7 @@
   to { clip-path: circle(150vmax at var(--theme-x, 50%) var(--theme-y, 50%)); }
 }
 
-/*
- * Stat card highlights: soft blobs that drift and turn like liquid. Infinite animations here move only
- * transform, so the GPU runs them; animating border-radius, left or background-position would repaint
- * (and re-blur) every frame on every open page.
- */
-@keyframes liquid-a {
-  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
-  50% { transform: translate3d(22%, 18%, 0) rotate(45deg) scale(1.12); }
-  100% { transform: translate3d(48%, -4%, 0) rotate(95deg) scale(.92); }
-}
-@keyframes liquid-b {
-  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1.05); }
-  50% { transform: translate3d(-26%, -16%, 0) rotate(-50deg) scale(.9); }
-  100% { transform: translate3d(-44%, 10%, 0) rotate(-110deg) scale(1.1); }
-}
-@keyframes liquid-c {
-  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(.85); }
-  50% { transform: translate3d(30%, -28%, 0) rotate(40deg) scale(1.15); }
-  100% { transform: translate3d(-24%, 20%, 0) rotate(-35deg) scale(.95); }
-}
-
-@keyframes particle-float {
-  0% { transform: translate3d(0, 0, 0); }
-  47% { transform: translate3d(var(--mid-x), var(--mid-y), 0); }
-  100% { transform: translate3d(var(--drift-x), var(--drift-y), 0); }
-}
-
-/* Crosses the card from just off its left edge to just off its right (cqw: the particle layer's width). */
-@keyframes particle-cross {
-  0% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(calc(50cqw + 8px), var(--mid-y), 0); }
-  100% { transform: translate3d(calc(100cqw + 16px), var(--drift-y), 0); }
-}
+@keyframes rise { from { opacity: 0; transform: translateY(6px) scale(.985); } }
 
 /* A row's action menu opening (ActionMenu): transform and opacity only. */
 @keyframes menu-in {

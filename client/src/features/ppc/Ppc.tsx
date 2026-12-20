@@ -331,7 +331,7 @@ export function PpcPage() {
                           onViewed={() => { void fetch(`/api/parts/${encodeURIComponent(part.id)}/drawing-review`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ drawingId: part.drawing?.id }) }).then((response) => { if (response.ok) return refresh(); throw new Error('Could not record the drawing review.') }).catch(() => undefined) }}
                         />
                         {(!!part.drawing?.rev || state.revisions?.[part.id]?.pending) && <span className="mt-1 flex flex-wrap items-center gap-1.5"><RevBadge rev={part.drawing?.rev} /><RevisionPendingTag pending={state.revisions?.[part.id]?.pending} /></span>}
-                        <small className="mt-1 block text-[11px] text-muted">Replaced {state.drawingReview?.[part.id]?.replaceCount ?? 0} times</small>
+                        <small className="mt-1 block text-small text-muted">Replaced {state.drawingReview?.[part.id]?.replaceCount ?? 0} times</small>
                       </td>
                       <SheetCell
                         sheet={sheet}
@@ -348,7 +348,7 @@ export function PpcPage() {
                             >
                               <Cog size={14} /><span>{machiningStep(part)}</span>
                             </Link>
-                            <Link className="inline-flex items-center gap-1 text-[11px] font-bold text-accent hover:underline" to={`/ppc/operations?part=${encodeURIComponent(part.id)}`}><RouteIcon size={12} /> Plan operations</Link>
+                            <Link className="inline-flex items-center gap-1 text-small font-bold text-accent-ink hover:underline" to={`/ppc/operations?part=${encodeURIComponent(part.id)}`}><RouteIcon size={12} /> Plan operations</Link>
                           </div>
                         ) : returnProgress(part) ? (
                           <ReturnStep part={part} />

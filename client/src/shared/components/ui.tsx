@@ -91,43 +91,23 @@ export function PageHeading({ eyebrow, title, description, aside }: { eyebrow: s
     return contextLabels[label] ?? label.replace(/^MODEL\s+/, 'Model ')
   }).join(' / ')
 
-  return <div className="mb-6 flex items-start justify-between gap-x-6 gap-y-3 max-[760px]:flex-col">
+  return <div className="mb-4 flex items-start justify-between gap-x-6 gap-y-3 px-5 max-[760px]:flex-col max-[640px]:px-3">
     <div className="min-w-0 flex-1">
-      <h1 className="m-0 text-[28px] leading-tight font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">{title}</h1>
-      <div className="mt-1 text-[13px] leading-5 font-normal tracking-normal text-muted [overflow-wrap:anywhere]">{context}</div>
-      {description && <p className="mt-2 mb-0 text-[13px] leading-relaxed text-muted [overflow-wrap:anywhere]">{description}</p>}
+      <h1 className="m-0 text-title leading-tight font-semibold text-ink [overflow-wrap:anywhere]">{title}</h1>
+      <div className="sr-only">{context}</div>
+      {description && <p className="mt-1 mb-0 text-body text-muted [overflow-wrap:anywhere]">{description}</p>}
     </div>
     {aside && <div className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 max-[760px]:justify-start">{aside}</div>}
   </div>
 }
 
-const floatingDots = Array.from({ length: 18 }, (_, index) => {
-  const seed = (index * 47 + 23) % 101
-  const driftX = (seed % 23) - 11
-  const driftY = -6 - seed % 13
-  return {
-    left: `${6 + (index * 37 + 11) % 88}%`,
-    top: `${9 + (index * 59 + 7) % 80}%`,
-    size: `${2 + seed % 4}px`,
-    duration: `${7 + seed % 36 / 10}s`,
-    delay: `-${(index * 19 % 75) / 10}s`,
-    driftX: `${driftX}px`,
-    driftY: `${driftY}px`,
-    midX: `${driftX * .6}px`,
-    midY: `${driftY * .55}px`,
-  }
-})
-
-export function StatCard({ icon, label, value, detail, tone = 'blue', animatedPending = false }: { icon: React.ReactNode; label: string; value: string | number; detail: string; tone?: 'blue' | 'amber' | 'green' | 'purple' | 'red'; animatedPending?: boolean }) {
-  const isPending = animatedPending && Number(value) > 0
-  return <div className={tw(`stat-card${animatedPending ? ` stat-card-attention ${isPending ? 'stat-card-pending' : 'stat-card-cleared'}` : ''}`)} data-attention={animatedPending ? (isPending ? 'pending' : 'cleared') : undefined}>
-    {animatedPending && <span className={tw("stat-liquid")} aria-hidden="true"><span className={tw("liquid-blob-a")} /><span className={tw("liquid-blob-b")} /><span className={tw("liquid-blob-c")} /></span>}
-    {animatedPending && <span className={tw("stat-particles")} aria-hidden="true">{floatingDots.map((dot, index) => <i key={index} className={`${tw('stat-particle')} ${isPending ? 'left-[-8px] animate-particle-cross even:[animation-direction:reverse] motion-reduce:left-[var(--rest-left)]' : 'left-[var(--rest-left)] animate-particle-float'} ${index % 3 === 2 ? 'opacity-[.52]' : index % 4 === 3 ? 'opacity-75' : ''}`} style={{ top: dot.top, width: dot.size, height: dot.size, animationDuration: dot.duration, animationDelay: dot.delay, '--rest-left': dot.left, '--drift-x': dot.driftX, '--drift-y': dot.driftY, '--mid-x': dot.midX, '--mid-y': dot.midY } as React.CSSProperties} />)}</span>}
-    <div className={tw("stat-card-content")}>
-      <div className={tw("stat-card-header")}><span className={tw(`stat-label ${animatedPending ? isPending ? 'pending-label' : 'cleared-label' : ''}`)}>{label}</span><span className={tw(`stat-icon stat-${tone} ${animatedPending ? isPending ? 'pending-icon' : 'cleared-icon' : ''}`)}>{icon}</span></div>
-      <div className={tw(`stat-value ${animatedPending ? isPending ? 'pending-label' : 'cleared-label' : ''}`)}>{value}</div>
-      <div className={tw(`stat-detail ${animatedPending ? isPending ? 'pending-detail' : 'cleared-detail' : ''}`)}>{detail}</div>
-    </div>
+/** One number of the page with its name and a short explanation. `animatedPending` marks work that is waiting. */
+export function StatCard({ label, value, detail, animatedPending = false }: { icon?: React.ReactNode; label: string; value: string | number; detail: string; tone?: 'blue' | 'amber' | 'green' | 'purple' | 'red'; animatedPending?: boolean }) {
+  const pending = animatedPending && Number(value) > 0
+  return <div className="min-w-0" data-attention={animatedPending ? (pending ? 'pending' : 'cleared') : undefined}>
+    <div className="text-body text-soft"><span>{label}</span></div>
+    <div className="flex items-baseline gap-2 text-figure leading-tight font-semibold tabular-nums text-ink">{value}{pending && <i aria-hidden="true" className="size-2 self-center rounded-full bg-todo-solid" />}</div>
+    <div className="text-small text-muted">{detail}</div>
   </div>
 }
 
@@ -188,7 +168,7 @@ export function AttachmentButton({ attachment, label, onViewed, attention }: { a
     return () => URL.revokeObjectURL(previewUrl)
   }, [previewUrl])
   if (!attachment) return <span className={tw("muted-cell")}>Not attached</span>
-  return <><button className={`${tw("attachment-link")} ${attention ? 'font-extrabold !text-[#147bff] dark:!text-[#68b6ff]' : ''}`} type="button" disabled={loading} onClick={async () => {
+  return <><button className={`${tw("attachment-link")} ${attention ? 'font-bold' : ''}`} type="button" disabled={loading} onClick={async () => {
     if (attachment.type === 'PDF' && !has('drawings:download')) { setViewOnlyOpen(true); return }
     try {
       setLoading(true)

@@ -129,7 +129,7 @@ export function RecordHistory({ events, labels, empty, format }: { events: Recor
     const text = format ? format(field, value) : value === null || value === undefined ? '' : String(value)
     return text.trim() ? text : '—'
   }
-  if (!events.length) return <p className="text-sm text-muted">{empty}</p>
+  if (!events.length) return <p className="text-body text-muted">{empty}</p>
   return <HistoryTimeline scroll={false} entries={events.map((event) => ({
     id: event.id, actor: event.actor, role: event.role, at: event.at, reason: event.reason, noReason: '',
     rows: event.changes.map((change) => ({ key: change.field, change: { field: change.field, label: labels[change.field] ?? change.field, kind: 'text' as const, before: change.before === null || change.before === undefined ? '—' : shown(change.field, change.before), after: shown(change.field, change.after) } })),

@@ -71,7 +71,7 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
       {part.pendingRevision ? <RevisionPendingTag pending={part.pendingRevision} />
         : uploadBlocked && onRequestRevision && <button type="button" className={tw('file-upload-button')} title={uploadBlocked} aria-label={`Request revision of ${part.partNo}`} onClick={onRequestRevision}><FilePenLine size={13} aria-hidden="true" />Request revision</button>}
     </div>}
-    {type !== 'IMAGE' && !hasFile && !uploadBlocked && <span data-export="skip" className="mt-1 block max-w-[240px] whitespace-normal text-[10px] leading-tight text-muted">{type === 'DXF' ? 'Optional · ' : ''}1 MB max</span>}
+    {type !== 'IMAGE' && !hasFile && !uploadBlocked && <span data-export="skip" className="mt-1 block max-w-[240px] whitespace-normal text-small leading-tight text-muted">{type === 'DXF' ? 'Optional · ' : ''}1 MB max</span>}
     {error && <span role="alert" data-export="skip" className={tw("file-cell-error")}>{error}</span>}
   </div>
 }

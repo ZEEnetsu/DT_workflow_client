@@ -90,7 +90,7 @@ export function SaveSheetDialog({ sheet, onClose }: { sheet: SheetController; on
         ? <label className={tw('q-field')}>
           <span>Reason for the overwritten values</span>
           <textarea ref={field} className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} aria-label="Reason for changes" aria-invalid={checked && !!problem} aria-describedby={checked && problem ? 'save-sheet-reason-error' : undefined} value={sheet.reason} onChange={(event) => sheet.setReason(event.target.value)} />
-          {checked && problem && <span id="save-sheet-reason-error" role="alert" className="text-[11px] leading-tight text-danger-ink">{problem}</span>}
+          {checked && problem && <span id="save-sheet-reason-error" role="alert" className="text-small leading-tight text-danger-ink">{problem}</span>}
         </label>
         : <p className={tw('save-note')}><Check size={15} aria-hidden="true" />{sheet.sheet === 'Operations' ? 'No reason needed for operation planning edits.' : 'No reason needed: first entries and normal workflow steps.'}</p>}
       <div className={tw('qr-dialog-foot')}>

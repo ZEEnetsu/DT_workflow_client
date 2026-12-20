@@ -207,8 +207,8 @@ export function MachinePlanningPage() {
   const viewProps = { rows, code, asOf: view?.asOf, codeOf, focusKey, enter, rootRef: canvasView, skipFlip, canDrag, onOpen: setOpenKey, onFocusRow: setFocusKey,
     onEmergency: (job: PlannedJob, action: 'Start' | 'Stop') => setEmergency({ job, action }) }
   return <>
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
-    {view?.issue && <p role="alert" className="mb-4 rounded-xl bg-warning-soft p-3 text-sm text-warning-ink">{view.issue}</p>}
+    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
+    {view?.issue && <p role="alert" className="mb-4 rounded-xl bg-warning-soft p-3 text-body text-warning-ink">{view.issue}</p>}
     <div ref={page} className="mp-page">
       <section className="mp mp-head" aria-label="Machine planning">
         <header className="mp-top">

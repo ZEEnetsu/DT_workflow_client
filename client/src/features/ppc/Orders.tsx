@@ -134,7 +134,7 @@ export function OrderPage() {
         </>}
         meta={<><span><b>{visible.length}</b> of {vendorParts.length} parts · {groups.length} assemblies{picked.length ? <> · <b>{picked.length}</b> ticked</> : null}</span><span className="inline-flex flex-wrap items-center gap-2">{notice && <StatusBadge tone={notice.tone}>{notice.text}</StatusBadge>}{pending.length > 0 && <span>{ready.length} ready of {pending.length} pending</span>}</span></>}
       />
-      {!!blocked.length && <div className="border-t border-line-soft px-5 py-3 text-xs text-muted" role="status"><strong className="text-ink-soft">Orders needing attention:</strong><ul className="mt-1 list-disc pl-5">{blocked.map((item) => <li key={item.partNo}><b>{item.partNo}</b>: {item.reason}</li>)}</ul></div>}
+      {!!blocked.length && <div className="border-t border-line-soft px-5 py-3 text-small text-muted" role="status"><strong className="text-ink-soft">Orders needing attention:</strong><ul className="mt-1 list-disc pl-5">{blocked.map((item) => <li key={item.partNo}><b>{item.partNo}</b>: {item.reason}</li>)}</ul></div>}
       <BatchMailProgress kind="order" vendors={new Set(ready.map((part) => part.ppc.vendor?.winningVendorCode)).size} />
       <BatchMailSummary kind="order" />
       <ScrollableTable>

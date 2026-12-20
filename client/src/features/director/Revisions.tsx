@@ -25,8 +25,8 @@ function OrderChoice({ order, choice, missing, onChange }: { order: RevisionOrde
   const id = useId()
   const vendors = order.openWith.map((work) => work.poNumber ? `${work.vendorName} (${work.poNumber})` : work.vendorName).join(', ')
   return <li className={`grid gap-3 rounded-xl border p-3.5 ${missing ? 'border-danger-ink' : 'border-line'}`}>
-    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12.5px] text-ink-soft">
-      <strong id={`${id}-order`} className="text-[13px] font-extrabold text-ink">{order.label}</strong>
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-body text-ink-soft">
+      <strong id={`${id}-order`} className="text-body font-extrabold text-ink">{order.label}</strong>
       {order.stage && <StatusBadge tone={REVISION_STAGE_TONE[order.stage]}>{order.stage}</StatusBadge>}
       {order.orderStatus === 'On hold' && <StatusBadge tone="amber">On hold</StatusBadge>}
       <span className="min-w-0 break-words">{order.detail}</span>
@@ -36,13 +36,13 @@ function OrderChoice({ order, choice, missing, onChange }: { order: RevisionOrde
       {OUTCOMES.map(({ value, icon: Icon }) => {
         const blocked = value === 'reorder' ? order.reorderBlocked : undefined
         const on = choice?.outcome === value
-        return <label key={value} className={`flex min-w-0 items-start gap-2.5 rounded-xl p-3 ring-1 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus-line)] ${on ? 'bg-accent-soft ring-accent' : 'ring-line'} ${blocked ? 'cursor-not-allowed bg-surface-soft' : on ? 'cursor-pointer' : 'cursor-pointer bg-surface hover:bg-surface-hover'}`}>
+        return <label key={value} className={`flex min-w-0 items-start gap-2.5 rounded-xl p-3 ring-1 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus-line)] ${on ? 'bg-accent-soft ring-accent-ink' : 'ring-line'} ${blocked ? 'cursor-not-allowed bg-surface-soft' : on ? 'cursor-pointer' : 'cursor-pointer bg-surface hover:bg-surface-hover'}`}>
           <input type="radio" name={`${id}-outcome`} className="mt-0.5 size-4 shrink-0 accent-[var(--accent)] outline-none" checked={on} disabled={!!blocked} onChange={() => onChange({ emailVendors: true, note: '', ...choice, outcome: value })} />
-          <span className="min-w-0 text-[12px] leading-snug text-ink-soft"><b className={`mb-0.5 flex items-center gap-1.5 text-[13px] font-extrabold ${blocked ? 'text-muted' : 'text-ink'}`}><Icon size={14} aria-hidden="true" />{OUTCOME_LABEL[value]}</b>{blocked ?? effectOf(order, value)}</span>
+          <span className="min-w-0 text-small leading-snug text-ink-soft"><b className={`mb-0.5 flex items-center gap-1.5 text-body font-extrabold ${blocked ? 'text-muted' : 'text-ink'}`}><Icon size={14} aria-hidden="true" />{OUTCOME_LABEL[value]}</b>{blocked ?? effectOf(order, value)}</span>
         </label>
       })}
     </div>}
-    {missing && <small id={`${id}-error`} className="text-[11.5px] font-semibold text-danger-ink">Choose Record only or Reorder.</small>}
+    {missing && <small id={`${id}-error`} className="text-small font-semibold text-danger-ink">Choose Record only or Reorder.</small>}
     {choice?.outcome === 'record' && vendors && <label className={tw('vo-check')}>
       <input type="checkbox" checked={choice.emailVendors} onChange={(event) => onChange({ ...choice, emailVendors: event.target.checked })} />
       <span>Email the revised drawing to <b className="text-ink">{vendors}</b> in the same thread</span>
@@ -55,16 +55,16 @@ function OrderChoice({ order, choice, missing, onChange }: { order: RevisionOrde
 function FileCompare({ request }: { request: RevisionRequest }) {
   const cad = droppedCad(request)
   return <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 max-[640px]:grid-cols-1 max-[640px]:gap-2">
-    <div className="grid content-start gap-1 self-stretch rounded-xl bg-surface-soft px-3.5 py-3"><b className="text-[12px] font-extrabold text-ink-soft">Current · Rev {request.rev - 1}</b><RevisionFileLinks files={request.current} /></div>
+    <div className="grid content-start gap-1 self-stretch rounded-xl bg-surface-soft px-3.5 py-3"><b className="text-small font-extrabold text-ink-soft">Current · Rev {request.rev - 1}</b><RevisionFileLinks files={request.current} /></div>
     <ArrowRight size={18} className="text-muted max-[640px]:rotate-90 max-[640px]:justify-self-center" aria-hidden="true" />
-    <div className="grid content-start gap-1 self-stretch rounded-xl bg-accent-soft px-3.5 py-3"><b className="text-[12px] font-extrabold text-ink">Revised · Rev {request.rev}</b><RevisionFileLinks files={request.files} />{cad.length > 0 && <small className="text-[11.5px] font-semibold text-warning-ink">No new {cad.join(' or ')}</small>}</div>
+    <div className="grid content-start gap-1 self-stretch rounded-xl bg-accent-soft px-3.5 py-3"><b className="text-small font-extrabold text-ink">Revised · Rev {request.rev}</b><RevisionFileLinks files={request.files} />{cad.length > 0 && <small className="text-small font-semibold text-warning-ink">No new {cad.join(' or ')}</small>}</div>
   </div>
 }
 
 function Identity({ request }: { request: RevisionRequest }) {
   return <span className="min-w-0 flex-1 basis-48">
-    <small className="block truncate text-[11px] font-bold text-muted">Model {request.modelCode}{request.modelName ? ` · ${request.modelName}` : ''}</small>
-    <strong className="block text-[14px] font-extrabold break-words text-ink">{request.partNo} · {request.partName}</strong>
+    <small className="block truncate text-small font-bold text-muted">Model {request.modelCode}{request.modelName ? ` · ${request.modelName}` : ''}</small>
+    <strong className="block text-read font-extrabold break-words text-ink">{request.partNo} · {request.partName}</strong>
   </span>
 }
 
@@ -92,13 +92,13 @@ function PendingCard({ request, open, onToggle, onDecided, onDialog }: { request
         <Identity request={request} />
         <span className="flex shrink-0 items-center gap-3">
           <StatusBadge tone="amber">Rev {request.rev}</StatusBadge>
-          {!open && <span className="text-[12px] font-semibold text-muted">{request.requestedBy} · {shortDate(request.requestedAt)}</span>}
+          {!open && <span className="text-small font-semibold text-muted">{request.requestedBy} · {shortDate(request.requestedAt)}</span>}
           <ChevronDown size={18} className={`text-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
         </span>
       </button>
     </div>
     {open && <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-line-soft p-5 max-[640px]:p-3.5">
-      <p className="m-0 text-[13px] leading-relaxed break-words text-ink">{request.reason}<span className="mt-0.5 block text-[11.5px] font-semibold text-muted">{request.requestedBy} · {shortDateTime(request.requestedAt)}</span></p>
+      <p className="m-0 text-body leading-relaxed break-words text-ink">{request.reason}<span className="mt-0.5 block text-small font-semibold text-muted">{request.requestedBy} · {shortDateTime(request.requestedAt)}</span></p>
       <FileCompare request={request} />
       {request.blocked ? <p role="alert" className={tw('q-error')}>{request.blocked}</p>
         : orders.length ? <ul className="m-0 grid list-none gap-3 p-0" aria-label="Open orders">{orders.map((order) => <OrderChoice key={choiceKey(order)} order={order} choice={choices[choiceKey(order)]} missing={checked && waiting.includes(order)} onChange={(choice) => setChoices((old) => ({ ...old, [choiceKey(order)]: choice }))} />)}</ul>
@@ -118,10 +118,10 @@ function DecidedCard({ request, emails, highlight, onSettled }: { request: Revis
   const Icon = look.icon
   return <article id={`revision-${request.id}`} className={`${tw('surface')} grid scroll-mt-6 grid-cols-[minmax(0,1fr)] gap-3 px-5 py-4 max-[640px]:px-3.5 ${highlight ? 'ring-2 ring-[var(--accent)]' : ''}`} aria-label={`Rev ${request.rev} of ${request.partNo}`}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><Identity request={request} /><StatusBadge tone="neutral">Rev {request.rev}</StatusBadge><StatusBadge tone={look.tone}>{request.status}</StatusBadge></div>
-    <p className="m-0 text-[12.5px] leading-relaxed break-words text-ink-soft">{request.reason} <span className="text-muted">· {request.requestedBy}, {shortDate(request.requestedAt)}</span></p>
-    {request.decidedAt && <p className="m-0 flex items-start gap-1.5 text-[12.5px] text-ink-soft"><Icon size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 break-words">{request.decisionReason && <>{request.decisionReason} </>}<span className="text-muted">{request.decisionReason && '· '}{request.decidedBy}, {shortDateTime(request.decidedAt)}</span></span></p>}
+    <p className="m-0 text-body leading-relaxed break-words text-ink-soft">{request.reason} <span className="text-muted">· {request.requestedBy}, {shortDate(request.requestedAt)}</span></p>
+    {request.decidedAt && <p className="m-0 flex items-start gap-1.5 text-body text-ink-soft"><Icon size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 break-words">{request.decisionReason && <>{request.decisionReason} </>}<span className="text-muted">{request.decisionReason && '· '}{request.decidedBy}, {shortDateTime(request.decidedAt)}</span></span></p>}
     {request.filesKept && <FileCompare request={request} />}
-    {!!request.outcomes?.length && <ul className="m-0 grid list-none gap-2 p-0" aria-label="Decision per order">{request.outcomes.map((outcome) => <li key={outcome.orderCode} className="grid gap-2 rounded-xl bg-surface-soft px-3.5 py-2.5 text-[12.5px] text-ink-soft">
+    {!!request.outcomes?.length && <ul className="m-0 grid list-none gap-2 p-0" aria-label="Decision per order">{request.outcomes.map((outcome) => <li key={outcome.orderCode} className="grid gap-2 rounded-xl bg-surface-soft px-3.5 py-2.5 text-body text-ink-soft">
       <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><b className="font-extrabold text-ink">{orderLabel(outcome.orderCode)}</b><StatusBadge tone={outcome.outcome === 'reorder' ? 'amber' : 'green'}>{outcome.outcome === 'auto' ? 'Took the new drawing' : OUTCOME_LABEL[outcome.outcome]}</StatusBadge>{outcome.stage && <span>was {outcome.stage}</span>}</span>
       {outcome.emails?.map((email) => {
         const state = emails[email.dispatchId]

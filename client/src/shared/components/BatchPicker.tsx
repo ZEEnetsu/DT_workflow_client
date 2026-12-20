@@ -85,7 +85,7 @@ export function BatchPicker({ batches, selected, onSelect, variant = 'top', pinn
     </button>
     {open && <div className={tw('batch-menu')} role="dialog" aria-label="Choose a batch" onKeyDown={onMenuKey}>
       <label className={tw('machine-search')}><Search size={15} aria-hidden="true" /><input ref={search} autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search serial, model or name" aria-label="Search batches" /></label>
-      {!text && <p className="px-2 pt-1 text-[10px] font-bold uppercase tracking-[0.12em] text-muted">Recent orders</p>}
+      {!text && <p className="px-2 pt-1 text-small font-bold text-muted">Recent orders</p>}
       <div className={tw('batch-list')}>
         {pinned && pinnedShown && <button type="button" data-option className={tw('batch-option')} aria-current={selected === pinned.code ? 'true' : undefined} onClick={() => pick(pinned.code)}>
           <span className={tw('batch-current')}><span className={tw('batch-line')}><b className={tw('batch-all')}>ALL</b><strong className={tw('batch-name')}>{pinned.label}</strong></span><small className={tw('batch-meta')}><span>{pinned.detail}</span></small></span>

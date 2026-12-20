@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Search, SlidersHorizontal, X } from 'lucide-react'
-import { scrollbar, tw } from '../styles/classes'
+import { tw } from '../styles/classes'
 
 /** One filterable field. A row may carry several values (vendor slots, vendor types, machines). */
 export interface FilterField<T> {
@@ -124,9 +124,9 @@ export function FiltersButton<T>({ filters }: { filters: ListFilters<T> }) {
       <SlidersHorizontal size={15} aria-hidden="true" />Filters{filters.active > 0 && <span className={tw('count-chip')}>{filters.active}</span>}
     </button>
     {open && place && createPortal(<div ref={panel} role="dialog" aria-label="Filters" className={tw('filter-panel')} style={{ left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight }}>
-      <div className="flex items-center justify-between gap-3 px-2.5 pt-1.5 pb-2"><strong className="text-xs">Filters</strong>{filters.active > 0 && <button type="button" className={tw('text-link')} onClick={() => filters.clear()}>Clear all</button>}</div>
+      <div className="flex items-center justify-between gap-3 px-2.5 pt-1.5 pb-2"><strong className="text-small">Filters</strong>{filters.active > 0 && <button type="button" className={tw('text-link')} onClick={() => filters.clear()}>Clear all</button>}</div>
       <div className="my-1 h-px shrink-0 bg-line-soft" />
-      <div className={`min-h-0 overflow-y-auto ${scrollbar}`}>{filters.groups.map(({ field, options }) => {
+      <div className="min-h-0 overflow-y-auto">{filters.groups.map(({ field, options }) => {
         const search = query[field.key] ?? ''
         const shown = options.filter((option) => option.label.toLowerCase().includes(search.trim().toLowerCase()))
         return <section key={field.key} aria-label={field.label} className="pb-1">
@@ -136,7 +136,7 @@ export function FiltersButton<T>({ filters }: { filters: ListFilters<T> }) {
             const on = !!filters.selected[field.key]?.includes(option.value)
             return <button key={option.value} type="button" aria-pressed={on} className={`${tw(`dropdown-option ${on ? 'dropdown-option-selected' : ''}`)} w-full border-0 bg-transparent text-left hover:bg-surface-hover`} onClick={() => filters.toggle(field.key, option.value)}>
               <span className="min-w-0 truncate">{option.label}</span>
-              <span className="flex shrink-0 items-center gap-2"><small className="text-[11px] font-semibold text-muted">{option.count}</small>{on ? <Check size={14} aria-hidden="true" /> : <span className="size-3.5" aria-hidden="true" />}</span>
+              <span className="flex shrink-0 items-center gap-2"><small className="text-small font-semibold text-muted">{option.count}</small>{on ? <Check size={14} aria-hidden="true" /> : <span className="size-3.5" aria-hidden="true" />}</span>
             </button>
           })}
         </section>

@@ -153,7 +153,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
           <button type="button" className={tw('q-dpreview')} disabled={!part.preview || previewFailed} aria-label={`Enlarge preview of ${part.partNo}`} onClick={() => setViewing('preview')}>
             {part.preview && !previewFailed
               ? <><img src={attachmentUrl(part.preview)} alt="" decoding="async" draggable={false} onError={() => setPreviewFailed(true)} /><span className={tw('q-dpreview-zoom')} aria-hidden="true"><Maximize2 size={16} /></span></>
-              : <span className="grid justify-items-center gap-2 text-[12px] font-bold text-muted"><ImageOff size={30} aria-hidden="true" />No preview</span>}
+              : <span className="grid justify-items-center gap-2 text-small font-bold text-muted"><ImageOff size={30} aria-hidden="true" />No preview</span>}
           </button>
           <button type="button" className={tw('button button-primary q-touch')} disabled={!part.drawing} onClick={() => setViewing('drawing')}><FileText size={16} aria-hidden="true" />View drawing</button>
           {(!!part.drawing?.rev || !!part.revisionPending) && <span className="flex flex-wrap items-center justify-center gap-1.5"><RevBadge rev={part.drawing?.rev} /><RevisionPendingTag pending={part.revisionPending ? { rev: part.revisionPending } : undefined} /></span>}
@@ -214,8 +214,8 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
         <ol className={tw('q-lots')}>{part.supersededLots.map((lot) => <li key={lot.id} className={tw('q-lot')}>
           <span className={tw('q-lot-round')} aria-hidden="true">{lot.round}</span>
           <div className={tw('q-lot-card')}><div className={tw('q-lot-head')}><strong>Round {lot.round}</strong><StatusBadge tone="neutral">{lot.supersededByRev ? 'Obsolete' : 'Superseded'}</StatusBadge><span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span></div>
-            <p className="mt-2 text-xs text-muted">{lot.supersededByRev ? `Drawing Rev ${lot.supersededByRev} made these pieces obsolete.` : 'A later machining operation requires a new inspection. Earlier results remain here for history.'}</p>
-            {lot.verdict ? <VerdictStamp verdict={lot.verdict} /> : <p className="mt-2 text-xs text-muted">No verdict was recorded.</p>}
+            <p className="mt-2 text-small text-muted">{lot.supersededByRev ? `Drawing Rev ${lot.supersededByRev} made these pieces obsolete.` : 'A later machining operation requires a new inspection. Earlier results remain here for history.'}</p>
+            {lot.verdict ? <VerdictStamp verdict={lot.verdict} /> : <p className="mt-2 text-small text-muted">No verdict was recorded.</p>}
           </div>
         </li>)}</ol>
       </section>}

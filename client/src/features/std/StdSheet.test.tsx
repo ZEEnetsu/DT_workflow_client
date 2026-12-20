@@ -71,7 +71,7 @@ it('orders the Electrical identity and quantity columns, then saves a double-cli
   expect(cells[3].querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('R1')
   expect([cells[4].textContent, cells[5].textContent, cells[6].textContent, cells[7].textContent, cells[8].textContent]).toEqual(['3', 'Maker', '1', '5', 'Electrical'])
   expect(cells[9].querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('Internal note')
-  expect(cells[10].querySelector('.bg-accent-soft')?.textContent).toBe('ELEC')
+  expect(cells[10].textContent).toBe('ELEC')
   expect(cells[0].className).not.toContain('sticky')
   expect(cells[1].className).toContain('left-0')
   expect(cells[2].className).toContain('left-[120px]')
@@ -182,14 +182,14 @@ it('saves a stock-only sheet correction without requiring a reason', async () =>
   expect(JSON.parse(saved[1].body)).toMatchObject({ reason: '', rows: [{ changes: { inStock: 2 } }] })
 })
 
-it('uses a distinct theme chip for each STD category', async () => {
+it('names each STD category in plain words: a type is not a warning', async () => {
   const lines = (['ELEC', 'PNEU', 'MECH'] as const).map((category, index) => ({ ...data.lines[0], id: `line-${index}`, part: { ...data.lines[0].part, id: `catalog-${index}`, partNo: `5069-001-00${index + 1}`, category } }))
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
   const chips = [...document.querySelectorAll('tbody td:nth-child(11) .inline-flex')]
   expect(chips.map((chip) => [chip.textContent, chip.className])).toEqual([
-    ['ELEC', expect.stringContaining('bg-accent-soft')],
-    ['PNEU', expect.stringContaining('bg-purple-soft')],
-    ['MECH', expect.stringContaining('bg-warning-soft')],
+    ['ELEC', expect.not.stringContaining('bg-')],
+    ['PNEU', expect.not.stringContaining('bg-')],
+    ['MECH', expect.not.stringContaining('bg-')],
   ])
 })
 

@@ -13,7 +13,7 @@ export function ModeBadge({ mode }: { mode: LockMode }) {
   const Icon = mode === 'enforce' ? ShieldCheck : mode === 'watch' ? Eye : ShieldOff
   const tone = mode === 'enforce' ? 'bg-positive-soft text-positive-ink' : mode === 'watch' ? 'bg-warning-soft text-warning-ink' : 'bg-danger-soft text-danger-ink'
   const title = mode === 'enforce' ? 'Every account signs in only on its approved devices.' : mode === 'watch' ? 'Devices are recorded; nobody is blocked yet.' : 'The device lock is off.'
-  return <Link to="/developer/settings" title={title} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-extrabold ${tone} focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]`}>
+  return <Link to="/developer/settings" title={title} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-small font-extrabold ${tone} focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]`}>
     <Icon size={14} aria-hidden="true" />Device lock: {MODE_LABEL[mode]}
   </Link>
 }
@@ -21,7 +21,7 @@ export function ModeBadge({ mode }: { mode: LockMode }) {
 /** The Watch / Off reminder above device and account lists. */
 export function ModeNotice({ mode }: { mode: LockMode }) {
   if (mode === 'enforce') return null
-  return <p role="note" className={`mb-4 rounded-xl p-4 text-[13px] leading-relaxed ${mode === 'watch' ? 'bg-warning-soft text-warning-ink' : 'bg-danger-soft text-danger-ink'}`}>
+  return <p role="note" className={`mb-4 rounded-xl p-4 text-body leading-relaxed ${mode === 'watch' ? 'bg-warning-soft text-warning-ink' : 'bg-danger-soft text-danger-ink'}`}>
     {mode === 'watch'
       ? <>Watch mode: devices are recorded and nobody is blocked. Approve each account's devices, then switch to Enforce in <Link to="/developer/settings" className="font-bold underline">Security settings</Link>.</>
       : <>The device lock is off: any browser can sign in. Turn it on in <Link to="/developer/settings" className="font-bold underline">Security settings</Link>.</>}
@@ -58,15 +58,15 @@ export function AccountTicks({ accounts, selected, onChange, selfId, seen = [], 
         const locked = account.roles.includes('developer') && account.id !== selfId
         const on = selected.includes(account.id)
         return <li key={account.id}>
-          <label className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-[13px] transition-colors ${on ? 'border-accent/40 bg-accent-soft' : 'border-line bg-surface hover:bg-surface-hover'} ${locked || disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+          <label className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-body transition-colors ${on ? 'border-accent-ink/40 bg-accent-soft' : 'border-line bg-surface hover:bg-surface-hover'} ${locked || disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
             <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={on} disabled={locked || disabled} onChange={() => toggle(account.id)} />
-            <span className="min-w-0 flex-1"><strong className="block truncate text-ink">{account.displayName}</strong><span className="block truncate text-[11px] text-muted">{account.loginId} · {roleList(account.roles)}{account.status === 'disabled' ? ' · disabled' : ''}</span></span>
-            {seen.includes(account.id) && <span className="rounded-md bg-purple-soft px-1.5 py-0.5 text-[10px] font-extrabold text-purple-ink" title="Signed in on this device">SEEN</span>}
+            <span className="min-w-0 flex-1"><strong className="block truncate text-ink">{account.displayName}</strong><span className="block truncate text-small text-muted">{account.loginId} · {roleList(account.roles)}{account.status === 'disabled' ? ' · disabled' : ''}</span></span>
+            {seen.includes(account.id) && <span className="rounded-md bg-purple-soft px-1.5 py-0.5 text-small font-extrabold text-purple-ink" title="Signed in on this device">SEEN</span>}
             {locked && <Lock size={14} className="text-muted" aria-label="Managed on the server" />}
           </label>
         </li>
       })}
-      {!shown.length && <li className="p-3 text-center text-[12px] text-muted">No matching accounts.</li>}
+      {!shown.length && <li className="p-3 text-center text-small text-muted">No matching accounts.</li>}
     </ul>
   </div>
 }

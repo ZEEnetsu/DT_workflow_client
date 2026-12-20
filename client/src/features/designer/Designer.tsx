@@ -138,7 +138,7 @@ export function DesignerPage() {
           }}>
             <summary className={`${tw('button button-secondary')} list-none select-none [&::-webkit-details-marker]:hidden`}>Sample workbooks <span aria-hidden="true">⌄</span></summary>
             <div className={`absolute z-30 mt-2 min-w-60 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl bg-surface p-1.5 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft ${samplesLeft ? 'left-0' : 'right-0'}`}>
-              {([['5069', 'Bolt Press Machine'], ['5070', 'Rotary Indexing Station']] as const).map(([code, name]) => <a key={code} className="block rounded-lg px-3 py-2.5 text-xs font-semibold text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent focus-visible:outline-none" href={`/api/imports/samples/${code}/${kind}`} onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Download {code} {kind} · {name}</a>)}
+              {([['5069', 'Bolt Press Machine'], ['5070', 'Rotary Indexing Station']] as const).map(([code, name]) => <a key={code} className="block rounded-lg px-3 py-2.5 text-small font-semibold text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent-ink focus-visible:bg-accent-soft focus-visible:text-accent-ink focus-visible:outline-none" href={`/api/imports/samples/${code}/${kind}`} onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Download {code} {kind} · {name}</a>)}
             </div>
           </details>}
           <button className={tw("button button-secondary toolbar-button")} type="button" onClick={() => setAdding(true)}><Plus size={16} /> Add part</button>
@@ -219,13 +219,13 @@ function DrawingPanel({ part, onRevise }: { part: Part; onRevise: () => void }) 
   }
   return <div className="my-4 grid gap-4 rounded-2xl border border-line p-4">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <h3 className="m-0 text-[13px] font-extrabold text-ink">Drawing · Rev {part.drawing.rev ?? 0}</h3>
+      <h3 className="m-0 text-body font-extrabold text-ink">Drawing · Rev {part.drawing.rev ?? 0}</h3>
       <AttachmentButton attachment={part.drawing} />
       {!pending && !!part.drawingLock && <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={onRevise}><FilePenLine size={15} aria-hidden="true" />Request revision</button>}
     </div>
-    {!!part.drawingStages?.length && <ul className="m-0 grid list-none gap-1.5 p-0" aria-label="Orders with this drawing">{part.drawingStages.map((item) => <li key={item.orderCode} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-ink-soft"><b className="text-ink">{orderLabel(item.orderCode)}</b>{item.stage && <StatusBadge tone={REVISION_STAGE_TONE[item.stage]}>{item.stage}</StatusBadge>}<span className="min-w-0 break-words">{item.detail}</span></li>)}</ul>}
-    {pending && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-warning-soft px-3.5 py-3 text-[12.5px] text-warning-ink" role="group" aria-label={`Rev ${pending.rev} request`}>
-      <p className="m-0 min-w-[200px] flex-1 break-words"><b>Rev {pending.rev} is waiting for the Director</b> · {pending.reason}<span className="block text-[11.5px]">{pending.requestedBy}, {shortDate(pending.requestedAt)}</span></p>
+    {!!part.drawingStages?.length && <ul className="m-0 grid list-none gap-1.5 p-0" aria-label="Orders with this drawing">{part.drawingStages.map((item) => <li key={item.orderCode} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-ink-soft"><b className="text-ink">{orderLabel(item.orderCode)}</b>{item.stage && <StatusBadge tone={REVISION_STAGE_TONE[item.stage]}>{item.stage}</StatusBadge>}<span className="min-w-0 break-words">{item.detail}</span></li>)}</ul>}
+    {pending && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-warning-soft px-3.5 py-3 text-body text-warning-ink" role="group" aria-label={`Rev ${pending.rev} request`}>
+      <p className="m-0 min-w-[200px] flex-1 break-words"><b>Rev {pending.rev} is waiting for the Director</b> · {pending.reason}<span className="block text-small">{pending.requestedBy}, {shortDate(pending.requestedAt)}</span></p>
       {asking ? <span className="ml-auto flex flex-wrap items-center gap-2"><button type="button" className={tw('button button-ghost')} disabled={busy} onClick={() => setAsking(false)}>Keep it</button><button type="button" className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} disabled={busy} onClick={() => void withdraw()}><BusyIcon busy={busy} icon={Trash2} size={14} />Withdraw and delete its files</button></span>
         : <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={() => setAsking(true)}><Undo2 size={15} aria-hidden="true" />Withdraw request</button>}
     </div>}

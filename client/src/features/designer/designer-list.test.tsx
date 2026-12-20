@@ -35,13 +35,13 @@ describe('Designer list views', () => {
 })
 
 describe('pending stat presentation', () => {
-  it('switches from orange pending to green cleared while retaining floating dots', () => {
+  it('marks a number as waiting only while something waits, without moving decoration', () => {
     const render = (value: number) => renderToStaticMarkup(<StatCard icon="!" label="Pending drawings" value={value} detail="Designer action needed" animatedPending />)
     expect(render(2)).toContain('data-attention="pending"')
-    expect(render(2)).toContain('animate-particle-cross')
     expect(render(0)).toContain('data-attention="cleared"')
-    expect(render(0)).toContain('animate-particle-float')
-    expect(render(2).match(/<i class="/g)).toHaveLength(18)
-    expect(render(0).match(/<i class="/g)).toHaveLength(18)
+    expect(render(2)).toContain('<span>Pending drawings</span>')
+    expect(render(2).match(/<i /g)).toHaveLength(1)
+    expect(render(0)).not.toContain('<i ')
+    expect(render(2)).not.toContain('animate-')
   })
 })

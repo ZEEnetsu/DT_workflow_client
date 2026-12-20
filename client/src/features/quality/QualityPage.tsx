@@ -145,7 +145,7 @@ export function QualityPage() {
   if (!data) return <>
     {heading}
     {board.error
-      ? <section className={`${tw('surface')} p-8 text-center`}><p role="alert" className="text-sm text-danger-ink">{board.error}</p><button type="button" className={`${tw('button button-secondary q-touch')} mt-4`} onClick={() => void board.refresh()}><RefreshCw size={15} aria-hidden="true" />Try again</button></section>
+      ? <section className={`${tw('surface')} p-8 text-center`}><p role="alert" className="text-body text-danger-ink">{board.error}</p><button type="button" className={`${tw('button button-secondary q-touch')} mt-4`} onClick={() => void board.refresh()}><RefreshCw size={15} aria-hidden="true" />Try again</button></section>
       : <div className="grid gap-4" role="status" aria-label="Loading quality board">
         <div className="h-18 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />
         <div className="h-96 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />

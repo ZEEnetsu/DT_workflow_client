@@ -50,7 +50,7 @@ function MachineChangeDialog({ project, count, onClose, onSaved }: { project: Pr
       <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
     </div>
     <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      {!impact && !error && <p role="status" className="text-sm text-muted">Working out the change…</p>}
+      {!impact && !error && <p role="status" className="text-body text-muted">Working out the change…</p>}
       {impact && <ul className={tw('qr-outcomes')} aria-label="What happens">
         {impact.added.length > 0 && <li className={tw('qr-outcome')}><span className={tw('status-blue')} aria-hidden="true"><Plus size={16} /></span><p>Adds <b>{impact.added.join(', ')}</b>. Every part's required pieces grow with them; orders not sent yet follow.</p></li>}
         {impact.removed.length > 0 && <li className={tw('qr-outcome')}><span className={tw('status-amber')} aria-hidden="true"><Minus size={16} /></span><p>Removes <b>{impact.removed.join(', ')}</b>, which have not started building. Their numbers are not used again.</p></li>}
@@ -61,7 +61,7 @@ function MachineChangeDialog({ project, count, onClose, onSaved }: { project: Pr
       {asksReason && impact && !impact.blocked && <label className={tw('q-field')}><span>{REASON}</span>
         <textarea className={tw('q-textarea')} rows={2} maxLength={LIMITS.reason} value={reason} disabled={busy} aria-invalid={!!reasonError} aria-describedby={reasonError ? 'machines-reason-error' : undefined}
           onChange={(event) => { setReason(event.target.value); if (reasonError) setReasonError(reasonIssue(event.target.value, REASON) ?? '') }} />
-        {reasonError && <small id="machines-reason-error" className="text-[11.5px] font-semibold text-danger-ink">{reasonError}</small>}
+        {reasonError && <small id="machines-reason-error" className="text-small font-semibold text-danger-ink">{reasonError}</small>}
       </label>}
       <PersistentMessage scope="director-machines-action-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>
@@ -97,7 +97,7 @@ export function MachinesPanel({ project, canEdit, onChanged }: { project: Projec
   return <section className={`${tw('surface')} mt-6 p-5`} aria-labelledby="machines-title">
     <div className="mb-4 flex flex-wrap items-center gap-3">
       <h2 id="machines-title" className="m-0 flex items-center gap-2 font-bold">Machines<span className={tw('count-chip')}>{current}</span></h2>
-      {machines.data && <span className="text-xs font-semibold text-muted">Serials n-{machines.data.serialPrefix}{project.modelCode ?? modelCodeOf(project.code)}</span>}
+      {machines.data && <span className="text-small font-semibold text-muted">Serials n-{machines.data.serialPrefix}{project.modelCode ?? modelCodeOf(project.code)}</span>}
       {editable && <div className="ml-auto flex items-center gap-2" role="group" aria-label="Number of machines">
         <button type="button" className={tw('q-step-btn')} aria-label="One machine less" disabled={count <= 1} onClick={() => setCount((value) => Math.max(1, value - 1))}><Minus size={18} /></button>
         <input className={`${tw('q-step-input')} !w-20`} type="number" inputMode="numeric" min={1} max={MAX_MACHINES} step={1} value={count} aria-label="Machines to build"
@@ -110,8 +110,8 @@ export function MachinesPanel({ project, canEdit, onChanged }: { project: Projec
     {list.length > 0 && <ul className="m-0 grid list-none gap-2.5 p-0 sm:grid-cols-2 xl:grid-cols-4">{list.map((machine) => {
       const Icon = PROGRESS_ICON[machine.status]
       return <li key={machine.serial} className="flex items-center gap-3 rounded-xl bg-surface-soft p-3 ring-1 ring-line">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-accent ring-1 ring-line" aria-hidden="true"><Icon size={18} /></span>
-        <span className="min-w-0 flex-1"><strong className="block text-sm font-extrabold tracking-wide text-ink">{machine.name}</strong><small className="text-[11.5px] font-semibold text-muted">{machine.assemblies ? `${machine.assembled}/${machine.assemblies} assemblies built` : 'No assemblies yet'}</small></span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-accent-ink ring-1 ring-line" aria-hidden="true"><Icon size={18} /></span>
+        <span className="min-w-0 flex-1"><strong className="block text-body font-extrabold text-ink">{machine.name}</strong><small className="text-small font-semibold text-muted">{machine.assemblies ? `${machine.assembled}/${machine.assemblies} assemblies built` : 'No assemblies yet'}</small></span>
         <StatusBadge tone={PROGRESS_TONE[machine.status]}>{machine.status}</StatusBadge>
       </li>
     })}</ul>}

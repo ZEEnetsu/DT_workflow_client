@@ -8,7 +8,7 @@ import { tw } from '../../shared/styles/classes'
 import { choiceKey, decisionsOf, droppedCad, effectOf, OUTCOME_LABEL, type RevisionChoices } from './revision-effects'
 
 const EMAIL_TITLE = { REVISION: 'Revised drawing', CANCEL: 'Order cancellation', WITHDRAW: 'RFQ withdrawal' } as const
-const FIELD_ERROR = 'text-[11.5px] font-semibold text-danger-ink'
+const FIELD_ERROR = 'text-small font-semibold text-danger-ink'
 const failure = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 const noteIssue = (note: string) => textIssue('Note to the vendor', note, { max: LIMITS.note })
 
@@ -49,16 +49,16 @@ export function ApproveDialog({ request, choices: initial, onClose, onDone }: { 
     </div>
     <form className={tw('qr-dialog-body')} noValidate onSubmit={(event) => void submit(event)}>
       <ul className={tw('qr-outcomes')} aria-label="What happens">
-        <li className={tw('qr-outcome')}><span className="bg-accent-soft text-accent"><FileStack size={16} aria-hidden="true" /></span><p className="min-w-0 break-words">Rev {request.rev} replaces Rev {request.rev - 1}.{cad.length > 0 && ` The old ${cad.join(' and ')} ${cad.length > 1 ? 'are' : 'is'} removed and the Designer uploads ${cad.length > 1 ? 'new ones' : 'a new one'}.`}</p></li>
+        <li className={tw('qr-outcome')}><span className="bg-accent-soft text-accent-ink"><FileStack size={16} aria-hidden="true" /></span><p className="min-w-0 break-words">Rev {request.rev} replaces Rev {request.rev - 1}.{cad.length > 0 && ` The old ${cad.join(' and ')} ${cad.length > 1 ? 'are' : 'is'} removed and the Designer uploads ${cad.length > 1 ? 'new ones' : 'a new one'}.`}</p></li>
         {orders.map((order) => {
           const choice = choices[choiceKey(order)]
           const reorder = choice?.outcome === 'reorder'
           return <li key={order.orderCode} className={tw('qr-outcome')}><span className={reorder ? 'bg-warning-soft text-warning-ink' : 'bg-positive-soft text-positive-ink'}>{reorder ? <Repeat2 size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}</span>
-            <p className="min-w-0 break-words"><b className="font-extrabold">{order.label} · {OUTCOME_LABEL[choice?.outcome ?? 'auto']}</b><br /><span className="text-[12.5px] text-ink-soft">{choice ? effectOf(order, choice.outcome) : order.detail}</span></p></li>
+            <p className="min-w-0 break-words"><b className="font-extrabold">{order.label} · {OUTCOME_LABEL[choice?.outcome ?? 'auto']}</b><br /><span className="text-body text-ink-soft">{choice ? effectOf(order, choice.outcome) : order.detail}</span></p></li>
         })}
       </ul>
       {previewError ? <p role="alert" className={tw('q-error')}>{previewError}</p>
-        : !emails ? <p role="status" className="m-0 text-[12.5px] font-semibold text-muted">Preparing the email previews…</p>
+        : !emails ? <p role="status" className="m-0 text-body font-semibold text-muted">Preparing the email previews…</p>
         : emails.length === 0 ? <p className={tw('qr-lock-note')}><Mail size={15} aria-hidden="true" />No vendor is emailed.</p>
         : null}
       {emails && orders.filter((order) => emails.some((email) => email.orderCode === order.orderCode)).map((order) => {

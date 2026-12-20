@@ -95,12 +95,12 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
       <label className={tw('q-field')}><span>Reason (optional, kept internal)</span>
         <textarea className={tw('q-textarea')} maxLength={LIMITS.reason} value={reason} disabled={busy} aria-invalid={checked.reason && !!reasonProblem} aria-describedby={checked.reason && reasonProblem ? 'vo-reason-error' : undefined}
           onChange={(event) => setReason(event.target.value)} onBlur={() => { if (reason.trim()) setChecked((old) => ({ ...old, reason: true })) }} />
-        {checked.reason && reasonProblem && <small id="vo-reason-error" className="text-[11.5px] font-semibold text-danger-ink">{reasonProblem}</small>}
+        {checked.reason && reasonProblem && <small id="vo-reason-error" className="text-small font-semibold text-danger-ink">{reasonProblem}</small>}
       </label>
       {emails && <label className={tw('q-field')}><span>Note to {group.vendorName} (optional)</span>
         <textarea className={tw('q-textarea')} maxLength={LIMITS.note} value={note} disabled={busy} aria-invalid={checked.note && !!noteProblem} aria-describedby={checked.note && noteProblem ? 'vo-note-error' : undefined}
           onChange={(event) => setNote(event.target.value)} onBlur={() => setChecked((old) => ({ ...old, note: true }))} />
-        {checked.note && noteProblem && <small id="vo-note-error" className="text-[11.5px] font-semibold text-danger-ink">{noteProblem}</small>}
+        {checked.note && noteProblem && <small id="vo-note-error" className="text-small font-semibold text-danger-ink">{noteProblem}</small>}
       </label>}
       {emails && partIds.length > 0 && <div className={tw('vo-preview')}>
         {noteProblem ? <p role="status" className="!font-semibold !text-muted">The email preview follows once the note can be sent.</p>

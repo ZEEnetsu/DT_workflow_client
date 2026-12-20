@@ -102,7 +102,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
     ...parts.filter((part) => part.winner && part.winnerChosenAt).map((part) => ({ at: part.winnerChosenAt!, icon: Trophy, text: `Chosen for ${part.partNo}`, tone: 'blue' })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6), [data, parts])
 
-  if (error && !data) return <section className={`${tw('surface')} p-8 text-center`}><p className="text-sm text-danger-ink">{error}</p><Link className={`${tw('button button-secondary')} mt-4`} to={backTo}><ArrowLeft size={16} /> All vendors</Link></section>
+  if (error && !data) return <section className={`${tw('surface')} p-8 text-center`}><p className="text-body text-danger-ink">{error}</p><Link className={`${tw('button button-secondary')} mt-4`} to={backTo}><ArrowLeft size={16} /> All vendors</Link></section>
   if (!data) return <div className="grid gap-4" role="status" aria-label="Loading vendor"><div className="h-56 animate-pulse rounded-3xl bg-surface-soft motion-reduce:animate-none" /><div className="grid grid-cols-2 gap-3 md:grid-cols-6">{Array.from({ length: 6 }, (_, index) => <div key={index} className="h-24 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />)}</div></div>
 
   const vendor = data.vendor
@@ -129,7 +129,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
       <span className={tw('eyebrow')}>{director ? 'DIRECTOR' : 'PPC'} / VENDORS / {vendor.code}</span>
       <Link className={tw('button button-secondary')} to={backTo}><ArrowLeft size={16} /> All vendors</Link>
     </div>
-    <PersistentMessage scope={`vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="rounded-xl bg-positive-soft p-3.5 text-sm text-positive-ink" />
+    <PersistentMessage scope={`vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="rounded-xl bg-positive-soft p-3.5 text-body text-positive-ink" />
 
     <section className={tw('vp-hero')} aria-label="Vendor profile">
       <div aria-hidden="true" className={tw('vp-hero-grid')} />
@@ -144,7 +144,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
             {vendor.preferenceRank ? <span className={`${tw('vp-hero-chip')} !bg-[#ffd27a]/25`}><Award size={13} /> Rank #{vendor.preferenceRank}{vendor.preferenceRank === 1 ? ' · most preferred' : ''}</span> : null}
           </div>
           <h1 className="mt-3 text-[clamp(26px,3.4vw,38px)] leading-tight font-extrabold tracking-tight break-words">{vendor.name}</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-white/75">
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body text-white/75">
             {vendor.categories?.length ? <span className="flex flex-wrap gap-1.5">{vendor.categories.map((category) => <span key={category} className={tw('vp-hero-tag')}>{category}</span>)}</span> : null}
             {vendor.city && <span className="inline-flex items-center gap-1.5"><MapPin size={14} />{vendor.city}</span>}
             {vendor.contactPerson && <span className="inline-flex items-center gap-1.5"><UserRound size={14} />{vendor.contactPerson}</span>}
@@ -153,7 +153,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
         <div className="flex flex-wrap gap-2 max-[640px]:w-full">
           {vendor.email && <a className={tw('vp-hero-action')} href={`mailto:${vendor.email}`}><Mail size={15} /> Email</a>}
           {vendor.phone && <a className={tw('vp-hero-action')} href={`tel:${vendor.phone.replace(/\s/g, '')}`}><Phone size={15} /> Call</a>}
-          {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} !bg-white !text-[#0a21c0]`} onClick={() => setTab('edit')}><Pencil size={15} /> Edit details</button>}
+          {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} !bg-white !text-accent-ink`} onClick={() => setTab('edit')}><Pencil size={15} /> Edit details</button>}
           {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} hover:!bg-[#ff8b9c]/30`} aria-label={`Delete ${vendor.name}`} onClick={() => { setNotice(''); setDeleting(true) }}><Trash2 size={15} /> Delete</button>}
         </div>
       </div>
@@ -167,7 +167,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
       </div>)}
       <div className={`${tw('vp-kpi')} ${tw('vp-kpi-green')}`}>
         <span className={tw('vp-kpi-icon')}><Truck size={17} /></span>
-        <strong>{totals.delivery.Received}<em className="text-[13px] font-bold not-italic text-muted"> / {deliveryTotal}</em></strong><span>Received</span>
+        <strong>{totals.delivery.Received}<em className="text-body font-bold not-italic text-muted"> / {deliveryTotal}</em></strong><span>Received</span>
         <small>{deliveryTotal ? `${totals.delivery.Ordered} on order · ${totals.delivery.Delayed} delayed` : 'No orders yet'}</small>
         {deliveryTotal > 0 && <span className={tw('vp-stack')} aria-label="Receiving mix">{(['Received', 'Ordered', 'Delayed'] as const).map((key) => totals.delivery[key] ? <span key={key} title={`${key}: ${totals.delivery[key]}`} className={tw(`vp-stack-${key.toLowerCase()}`)} style={{ flexGrow: totals.delivery[key] }} /> : null)}</span>}
       </div>
@@ -188,12 +188,12 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
           <div className="flex flex-wrap items-center justify-around gap-4">
             <RatingGauge label="Quality" value={vendor.qualityRating} />
             <RatingGauge label="On-time delivery" value={vendor.deliveryRating} />
-            <div className="grid justify-items-center gap-1 text-center"><span className={tw('vp-rank')}>{vendor.preferenceRank ? `#${vendor.preferenceRank}` : '—'}</span><span className="text-[11px] font-bold text-ink-soft">Preference rank</span><small className="text-[10.5px] text-muted">1 = most preferred</small></div>
+            <div className="grid justify-items-center gap-1 text-center"><span className={tw('vp-rank')}>{vendor.preferenceRank ? `#${vendor.preferenceRank}` : '—'}</span><span className="text-small font-bold text-ink-soft">Preference rank</span><small className="text-small text-muted">1 = most preferred</small></div>
           </div>
         </section>
         <section className={tw('vp-card')} aria-label="Work">
           <h2 className={tw('vp-card-title')}><ClipboardList size={16} /> Work</h2>
-          <dl className="m-0 grid gap-3 text-[13px]">
+          <dl className="m-0 grid gap-3 text-body">
             <div><dt className={tw('field-label')}>Vendor type</dt><dd className="m-0 mt-1.5 flex flex-wrap gap-1.5">{vendor.categories?.length ? vendor.categories.map((category) => <StatusBadge key={category} tone={category === 'Job work' ? 'blue' : category === 'Other job work' ? 'purple' : category === 'Hardware' ? 'green' : 'neutral'}>{category}</StatusBadge>) : <em className="text-muted">Not set</em>}</dd></div>
             <div><dt className={tw('field-label')}>Area of work</dt><dd className="m-0 mt-1 text-ink">{vendor.areaOfWork || <em className="text-muted">Not recorded</em>}</dd></div>
             {vendor.remarks && <div><dt className={tw('field-label')}>Remarks</dt><dd className={tw('vp-quote')}>{vendor.remarks}</dd></div>}
@@ -202,15 +202,15 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
       </div>
       <div className="grid gap-5">
         <section className={tw('vp-card')} aria-label="Machines">
-          <h2 className={tw('vp-card-title')}><Factory size={16} /> Machines <span className="ml-auto text-[12px] font-bold text-muted">{machineTotal ? `${machineTotal} in total · ${VENDOR_MACHINES.filter((item) => vendor.machines?.[item]).length} of ${VENDOR_MACHINES.length} kinds` : 'None recorded'}</span></h2>
+          <h2 className={tw('vp-card-title')}><Factory size={16} /> Machines <span className="ml-auto text-small font-bold text-muted">{machineTotal ? `${machineTotal} in total · ${VENDOR_MACHINES.filter((item) => vendor.machines?.[item]).length} of ${VENDOR_MACHINES.length} kinds` : 'None recorded'}</span></h2>
           <MachineTiles vendor={vendor} />
         </section>
         <section className={tw('vp-card')} aria-label="Recent activity">
           <h2 className={tw('vp-card-title')}><History size={16} /> Recent activity</h2>
           {activity.length ? <ol className={tw('vp-activity')}>{activity.map((item, index) => <li key={`${item.at}-${index}`}>
             <span className={`${tw('vp-activity-icon')} ${tw(`vp-activity-${item.tone}`)}`}><item.icon size={14} /></span>
-            <span className="min-w-0 flex-1 truncate font-semibold text-ink">{item.text}</span><time className="text-[11px] text-muted">{shortDate(item.at)}</time>
-          </li>)}</ol> : <p className="m-0 text-[13px] text-muted">No RFQs or orders yet. They appear here as soon as one is sent.</p>}
+            <span className="min-w-0 flex-1 truncate font-semibold text-ink">{item.text}</span><time className="text-small text-muted">{shortDate(item.at)}</time>
+          </li>)}</ol> : <p className="m-0 text-body text-muted">No RFQs or orders yet. They appear here as soon as one is sent.</p>}
         </section>
       </div>
     </div>
@@ -232,17 +232,17 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
             const stageName = stageOf(part)
             return <li key={part.key} className={tw('vp-part')} data-archived={!!part.archived}>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2"><strong className="text-[13px] text-accent">{part.partNo}</strong><StatusBadge tone={STAGE_TONE[stageName]}>{stageName}</StatusBadge>{part.sourcing === 'Direct' && <StatusBadge tone="purple">Direct order</StatusBadge>}{part.archived && <span className="inline-flex" title={part.archivedAt ? `Archived ${shortDate(part.archivedAt)}` : undefined}><StatusBadge>{part.archiveReason === 'Cancelled' ? 'Archived' : `Archived · ${part.archiveReason ?? 'Re-ordered'}`}</StatusBadge></span>}</div>
-                <p className="m-0 mt-1 truncate text-[13px] font-semibold text-ink">{part.partName}</p>
-                <p className="m-0 mt-0.5 text-[11.5px] text-muted">{orderLabel(part.machineCode)} · {part.machineName} · {part.assemblyName} · Qty {part.quantity}</p>
+                <div className="flex flex-wrap items-center gap-2"><strong className="text-body text-accent-ink">{part.partNo}</strong><StatusBadge tone={STAGE_TONE[stageName]}>{stageName}</StatusBadge>{part.sourcing === 'Direct' && <StatusBadge tone="purple">Direct order</StatusBadge>}{part.archived && <span className="inline-flex" title={part.archivedAt ? `Archived ${shortDate(part.archivedAt)}` : undefined}><StatusBadge>{part.archiveReason === 'Cancelled' ? 'Archived' : `Archived · ${part.archiveReason ?? 'Re-ordered'}`}</StatusBadge></span>}</div>
+                <p className="m-0 mt-1 truncate text-body font-semibold text-ink">{part.partName}</p>
+                <p className="m-0 mt-0.5 text-small text-muted">{orderLabel(part.machineCode)} · {part.machineName} · {part.assemblyName} · Qty {part.quantity}</p>
               </div>
-              <div className="text-right max-[760px]:text-left"><strong className="block text-[15px] text-ink tabular-nums">{part.quote?.price ? money(part.quote.price) : '—'}</strong><small className="text-[11px] text-muted">{priceNotSet(part) ? <>price not set{(part.receivedDate || part.dueDate || part.quote?.expectedDate) && <> · <OrderDay part={part} /></>}</> : <OrderDay part={part} />}</small></div>
+              <div className="text-right max-[760px]:text-left"><strong className="block text-head text-ink tabular-nums">{part.quote?.price ? money(part.quote.price) : '—'}</strong><small className="text-small text-muted">{priceNotSet(part) ? <>price not set{(part.receivedDate || part.dueDate || part.quote?.expectedDate) && <> · <OrderDay part={part} /></>}</> : <OrderDay part={part} />}</small></div>
               <PartPipeline part={part} />
               <Link className={tw('table-action')} to={director ? `/director/projects/${part.machineCode}` : `/ppc?part=${part.partId}`} aria-label={`Open ${part.partNo}`} title={director ? 'Open the project' : 'Open the part in PPC'}><ArrowUpRight size={15} /></Link>
             </li>
-          })}</ul> : <p className="m-0 rounded-xl bg-surface-soft p-6 text-center text-[13px] text-muted">{parts.length ? 'No parts match these filters.' : 'No part has been sent to this vendor yet. Choose them on a quotation sheet and send an RFQ.'}</p>}
+          })}</ul> : <p className="m-0 rounded-xl bg-surface-soft p-6 text-center text-body text-muted">{parts.length ? 'No parts match these filters.' : 'No part has been sent to this vendor yet. Choose them on a quotation sheet and send an RFQ.'}</p>}
         </>}
-        {tab === 'mail' && (data.emails.length ? <EmailHistory emails={data.emails} vendorName={() => vendor.name} /> : <p className="m-0 rounded-xl bg-surface-soft p-6 text-center text-[13px] text-muted">No emails to this vendor yet.</p>)}
+        {tab === 'mail' && (data.emails.length ? <EmailHistory emails={data.emails} vendorName={() => vendor.name} /> : <p className="m-0 rounded-xl bg-surface-soft p-6 text-center text-body text-muted">No emails to this vendor yet.</p>)}
         {tab === 'history' && director && <RecordHistory events={data.history} labels={fieldLabels} format={historyValue} empty="Changes to this vendor will appear here." />}
         {tab === 'edit' && director && !vendor.deletedAt && <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} onSaved={(saved) => { setNotice(`${saved.name} saved. PPC sees the change when its workspace refreshes.`); onChanged?.(saved); setTab('parts'); void load() }} onDelete={() => { setNotice(''); setDeleting(true) }} />}
       </div>

@@ -165,7 +165,7 @@ function DeviceGate() {
   return <LoginPage />;
 }
 
-function NoPublishedMachine() { return <section className={tw('surface') + ' p-10 text-center'}><Factory size={32} className="mx-auto mb-4 text-accent" /><h1 className="text-xl font-bold">Waiting for a published project</h1><p className="mt-3 text-sm text-muted">The Director creates and publishes the machine first. Designer then imports MFG; Electrical Head imports STD.</p></section> }
+function NoPublishedMachine() { return <section className={tw('surface') + ' p-10 text-center'}><Factory size={32} className="mx-auto mb-4 text-accent-ink" /><h1 className="text-head font-bold">Waiting for a published project</h1><p className="mt-3 text-body text-muted">The Director creates and publishes the machine first. Designer then imports MFG; Electrical Head imports STD.</p></section> }
 
 function BlankWorkspace() { return <div className="min-h-full" aria-label="Empty workspace" /> }
 /** A renamed page: old links (and saved notices) land on the new path with their query and hash intact. */
@@ -275,7 +275,7 @@ function WorkspaceApp() {
     || blankRoles.some(({ role }) => profile?.activeRole ? profile.activeRole === role : profile?.user.roles.includes(role));
   const ppcFlat = canPpc && !otherWorkspaces;
 
-  if ((canDesigner || canPpc) && !ready) return <main className="grid min-h-dvh place-items-center bg-page p-5 text-ink" role="status">{loadError ? <div className="max-w-lg rounded-2xl bg-surface p-6 shadow-sm"><h1 className="text-xl font-semibold">Workspace unavailable</h1><p className="mt-2 text-sm text-danger-ink">{loadError}</p><button className="mt-4 rounded-xl bg-accent px-4 py-2 text-white" onClick={() => void refresh().catch(() => undefined)}>Retry</button></div> : 'Loading workspace…'}</main>;
+  if ((canDesigner || canPpc) && !ready) return <main className="grid min-h-dvh place-items-center bg-page p-5 text-ink" role="status">{loadError ? <div className="max-w-lg rounded-2xl bg-surface p-6 shadow-sm"><h1 className="text-head font-semibold">Workspace unavailable</h1><p className="mt-2 text-body text-danger-ink">{loadError}</p><button className="mt-4 rounded-xl bg-accent px-4 py-2 text-accent-on" onClick={() => void refresh().catch(() => undefined)}>Retry</button></div> : 'Loading workspace…'}</main>;
   return (
     <div
       className={`${tw("app-shell")} ${inMinor ? '!grid-cols-[minmax(0,1fr)]' : ''}`}
@@ -395,7 +395,7 @@ function WorkspaceApp() {
       <div className={tw("main-frame")}>
         <header className={tw("topbar")} data-scrolled={scrolled}>
           <div className={tw("topbar-leading")}>
-            {inMinor ? <><Link to="/purchase-minor" className="shrink-0 text-sm font-extrabold text-ink">Denso Tech</Link><span className="truncate text-sm font-semibold text-muted">Purchase Minor</span>{has('std:purchase') && <Link to="/purchase/main" className="shrink-0 text-xs font-semibold text-accent">Major</Link>}</> : showStdPicker ? <StdOrderPicker /> : showPicker && <MachinePicker />}
+            {inMinor ? <><Link to="/purchase-minor" className="shrink-0 text-body font-extrabold text-ink">Denso Tech</Link><span className="truncate text-body font-semibold text-muted">Purchase Minor</span>{has('std:purchase') && <Link to="/purchase/main" className="shrink-0 text-small font-semibold text-accent-ink">Major</Link>}</> : showStdPicker ? <StdOrderPicker /> : showPicker && <MachinePicker />}
             {!inMinor && <>
             <nav className={tw("topbar-breadcrumb")} aria-label="Breadcrumb" data-picker={showPicker}>
               <span className={tw("crumb-icon")} aria-hidden="true"><SectionIcon size={15} /></span>
@@ -500,4 +500,4 @@ function WorkspaceApp() {
   );
 }
 
-function AccessDenied() { return <div className="rounded-2xl bg-surface p-8 text-ink"><h1 className="text-2xl font-semibold">Access denied</h1><p className="mt-2 text-muted">Your account cannot open this workspace.</p></div> }
+function AccessDenied() { return <div className="rounded-2xl bg-surface p-8 text-ink"><h1 className="text-title font-semibold">Access denied</h1><p className="mt-2 text-muted">Your account cannot open this workspace.</p></div> }

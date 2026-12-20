@@ -10,8 +10,8 @@ import { formatWorkMinutes } from './work-time'
 
 const duration = formatWorkMinutes
 
-const errorText = 'mt-1.5 block text-[11px] font-semibold leading-snug text-danger-ink'
-const labelText = 'mb-1.5 block text-xs font-bold text-ink'
+const errorText = 'mt-1.5 block text-small font-semibold leading-snug text-danger-ink'
+const labelText = 'mb-1.5 block text-small font-bold text-ink'
 const kicker = `${tw('section-kicker')} mb-3`
 const active = (status: string) => status === 'Running' || status === 'Paused'
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -64,16 +64,16 @@ export function MachineSettingsDialog({ machine, view, people, onClose, onSaved 
   return <dialog {...modal} className={`${dialogClass} max-w-[560px] !overflow-hidden`} aria-labelledby={`${id}-title`}>
     <div className="flex max-h-[calc(90dvh-2.5rem)] min-h-0 flex-col md:max-h-[calc(90dvh-3rem)]">
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line pb-4">
-        <div className="min-w-0"><p className="text-xs font-bold uppercase tracking-widest text-accent">PPC / Machine settings</p>
-          <h2 id={`${id}-title`} className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xl font-bold"><span>{machine.code}</span><span className="rounded-md bg-surface-soft px-2 py-1 text-xs font-extrabold tracking-wide text-ink-soft ring-1 ring-line">{machine.type}</span></h2>
-          <p className="mt-1 text-sm text-muted">The Director sets the code and type. {own.length ? `${plural(own.length, 'open operation')} on it now.` : 'No open operations on it yet.'}</p></div>
+        <div className="min-w-0"><p className="text-small font-bold text-accent-ink">PPC / Machine settings</p>
+          <h2 id={`${id}-title`} className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-head font-bold"><span>{machine.code}</span><span className="rounded-md bg-surface-soft px-2 py-1 text-small font-extrabold text-ink-soft ring-1 ring-line">{machine.type}</span></h2>
+          <p className="mt-1 text-body text-muted">The Director sets the code and type. {own.length ? `${plural(own.length, 'open operation')} on it now.` : 'No open operations on it yet.'}</p></div>
         <button type="button" className={tw('icon-button')} aria-label="Close machine settings" onClick={onClose} disabled={busy}><X size={18} /></button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-5 pr-1">
         <fieldset disabled={busy} className="grid min-w-0 gap-6">
           <section aria-labelledby={`${id}-who`}>
             <h3 id={`${id}-who`} className={kicker}>WHO RUNS IT</h3>
-            {quick ? <p className="flex gap-2 rounded-xl bg-surface-soft p-3 text-sm text-ink-soft"><Users size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />{handover}</p> : <>
+            {quick ? <p className="flex gap-2 rounded-xl bg-surface-soft p-3 text-body text-ink-soft"><Users size={16} className="mt-0.5 shrink-0 text-accent-ink" aria-hidden="true" />{handover}</p> : <>
               <label className={labelText} htmlFor={`${id}-machinist`}>Machinist</label>
               <select ref={first} id={`${id}-machinist`} className={`${fieldClass} aria-[invalid=true]:!outline-danger-ink`} value={machinistId} aria-invalid={!!issues.machinist} aria-describedby={`${id}-machinist-note`} onChange={(event) => setMachinistId(event.target.value)}>
                 <option value="">No machinist</option>
@@ -81,31 +81,31 @@ export function MachineSettingsDialog({ machine, view, people, onClose, onSaved 
                 {skilled.map((person) => { const also = runsAlso(person.id); return <option key={person.id} value={person.id}>{person.name} ({person.code}){also.length ? ` · also on ${also.join(', ')}` : ''}</option> })}
               </select>
               {issues.machinist ? <span id={`${id}-machinist-note`} role="alert" className={errorText}>{issues.machinist}</span>
-                : <p id={`${id}-machinist-note`} className="mt-2 flex gap-2 rounded-xl bg-accent-soft/60 p-3 text-xs font-semibold text-ink-soft" aria-live="polite"><UserCheck size={14} className="mt-px shrink-0 text-accent" aria-hidden="true" />{handover}</p>}
+                : <p id={`${id}-machinist-note`} className="mt-2 flex gap-2 rounded-xl bg-accent-soft/60 p-3 text-small font-semibold text-ink-soft" aria-live="polite"><UserCheck size={14} className="mt-px shrink-0 text-accent-ink" aria-hidden="true" />{handover}</p>}
               {!skilled.length && <span className={`${tw('field-hint')} mt-1.5 block`}>Nobody in the machinist directory has the {machine.type} skill yet.</span>}
             </>}
           </section>
           <section aria-labelledby={`${id}-setup-title`}>
             <h3 id={`${id}-setup-title`} className={kicker}>CHANGEOVER</h3>
             <label className={labelText} htmlFor={`${id}-setup`}>Setup time per job</label>
-            <div className="relative max-w-[240px]"><input id={`${id}-setup`} className={`${fieldClass} pr-14 aria-[invalid=true]:!outline-danger-ink`} type="number" min={0} max={600} step={1} inputMode="numeric" value={setup} aria-invalid={!!issues.setup} aria-describedby={`${id}-setup-hint`} onChange={(event) => setSetup(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-muted">min</span></div>
+            <div className="relative max-w-[240px]"><input id={`${id}-setup`} className={`${fieldClass} pr-14 aria-[invalid=true]:!outline-danger-ink`} type="number" min={0} max={600} step={1} inputMode="numeric" value={setup} aria-invalid={!!issues.setup} aria-describedby={`${id}-setup-hint`} onChange={(event) => setSetup(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-small font-semibold text-muted">min</span></div>
             <span id={`${id}-setup-hint`} className={issues.setup ? errorText : `${tw('field-hint')} mt-1.5 block`}>{issues.setup || 'The plan adds it before every waiting job on this machine.'}</span>
           </section>
           <fieldset className="min-w-0" aria-describedby={`${id}-status-hint`}>
             <legend className={kicker}>AVAILABILITY</legend>
-            <div className="grid grid-cols-2 gap-2">{(['Active', 'Out of service'] as const).map((value) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-[13px] font-semibold text-ink-soft transition-colors hover:bg-surface-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:text-accent-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus-line)]">
+            <div className="grid grid-cols-2 gap-2">{(['Active', 'Out of service'] as const).map((value) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-body font-semibold text-ink-soft transition-colors hover:bg-surface-hover has-[:checked]:border-accent-ink has-[:checked]:bg-accent-soft has-[:checked]:text-accent-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus-line)]">
               <input type="radio" name={`${id}-status`} className="size-4 accent-accent" checked={status === value} onChange={() => setStatus(value)} />{value}</label>)}</div>
             <span id={`${id}-status-hint`} className={issues.status ? errorText : `${tw('field-hint')} mt-1.5 block`}>{issues.status || (status === 'Active' ? 'Its queue is planned and the shop floor marks its work done.' : 'Its waiting operations show “Machine is out of service” until it is back.')}</span>
           </fieldset>
         </fieldset>
       </div>
       <footer className="shrink-0 border-t border-line pt-4">
-        <div className="mb-3 rounded-xl bg-surface-soft p-3 text-sm" aria-live="polite">
-          {changes.length ? <><p className="mb-1.5 text-xs font-bold text-ink-soft">{plural(changes.length, 'change')} to save</p>
-            <ul className="grid gap-1">{changes.map(([field, before, after]) => <li key={field} className="flex min-w-0 flex-wrap items-center gap-x-2 text-[13px]"><b className="text-ink">{field}</b><span className="min-w-0 break-words text-muted line-through decoration-muted/60">{before}</span><ArrowRight size={13} className="shrink-0 text-muted" aria-label="to" /><span className="min-w-0 break-words font-semibold text-ink">{after}</span></li>)}</ul></>
+        <div className="mb-3 rounded-xl bg-surface-soft p-3 text-body" aria-live="polite">
+          {changes.length ? <><p className="mb-1.5 text-small font-bold text-ink-soft">{plural(changes.length, 'change')} to save</p>
+            <ul className="grid gap-1">{changes.map(([field, before, after]) => <li key={field} className="flex min-w-0 flex-wrap items-center gap-x-2 text-body"><b className="text-ink">{field}</b><span className="min-w-0 break-words text-muted line-through decoration-muted/60">{before}</span><ArrowRight size={13} className="shrink-0 text-muted" aria-label="to" /><span className="min-w-0 break-words font-semibold text-ink">{after}</span></li>)}</ul></>
             : <p className="text-muted">No changes yet.</p>}
         </div>
-        {error && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+        {error && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2"><button type="button" className={tw('button button-secondary')} onClick={onClose} disabled={busy}>Cancel</button><button type="button" className={tw('button button-primary')} onClick={() => void save()} disabled={busy || !changes.length || Object.values(issues).some(Boolean)}><BusyIcon busy={busy} icon={Check} />{busy ? 'Saving…' : 'Save settings'}</button></div>
       </footer>
     </div>
@@ -127,14 +127,14 @@ export function CalendarDialog({ calendar, onClose, onSaved }: { calendar: WorkC
     try { onSaved(await saveWorkCalendar({ start, end, days })) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save working hours.') } finally { setBusy(false) }
   }
   return <dialog {...modal} className={`${dialogClass} max-w-[520px]`} aria-labelledby={`${id}-title`}>
-    <header className="flex items-start justify-between gap-4 border-b border-line pb-4"><div><p className="text-xs font-bold uppercase tracking-widest text-accent">PPC / SHOP FLOOR</p><h2 id={`${id}-title`} className="mt-1 text-xl font-bold">Working hours</h2><p className="mt-1 text-sm text-muted">Planned start and finish dates count only these hours, in India time.</p></div><button className={tw('icon-button')} aria-label="Close" onClick={onClose} disabled={busy}><X size={18} /></button></header>
+    <header className="flex items-start justify-between gap-4 border-b border-line pb-4"><div><p className="text-small font-bold text-accent-ink">PPC / SHOP FLOOR</p><h2 id={`${id}-title`} className="mt-1 text-head font-bold">Working hours</h2><p className="mt-1 text-body text-muted">Planned start and finish dates count only these hours, in India time.</p></div><button className={tw('icon-button')} aria-label="Close" onClick={onClose} disabled={busy}><X size={18} /></button></header>
     <div className="grid gap-4 py-5 sm:grid-cols-2">
-      <label className="text-sm font-semibold">Shift starts<input className={`${fieldClass} mt-1.5`} type="time" value={start} onChange={(event) => setStart(event.target.value)} /></label>
-      <label className="text-sm font-semibold">Shift ends<input className={`${fieldClass} mt-1.5`} type="time" value={end} onChange={(event) => setEnd(event.target.value)} /></label>
-      <fieldset className="sm:col-span-2"><legend className="text-sm font-semibold">Working days</legend><div className="mt-1.5 flex flex-wrap gap-1.5">{DAYS.map((label, day) => { const on = days.includes(day); return <button key={label} type="button" aria-pressed={on} className={`min-h-10 min-w-12 rounded-lg border px-3 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] ${on ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface text-muted hover:bg-surface-hover'}`} onClick={() => setDays(on ? days.filter((item) => item !== day) : [...days, day].sort())}>{label}</button> })}</div></fieldset>
-      <p className={`rounded-xl p-3 text-xs sm:col-span-2 ${issue ? 'bg-danger-soft font-semibold text-danger-ink' : 'bg-surface-soft text-ink-soft'}`} role={issue ? 'alert' : undefined}>{issue || `Review: ${duration(perWeek)} of machine time a week · ${days.map((day) => DAYS[day]).join(', ')} · ${start}–${end}`}</p>
+      <label className="text-body font-semibold">Shift starts<input className={`${fieldClass} mt-1.5`} type="time" value={start} onChange={(event) => setStart(event.target.value)} /></label>
+      <label className="text-body font-semibold">Shift ends<input className={`${fieldClass} mt-1.5`} type="time" value={end} onChange={(event) => setEnd(event.target.value)} /></label>
+      <fieldset className="sm:col-span-2"><legend className="text-body font-semibold">Working days</legend><div className="mt-1.5 flex flex-wrap gap-1.5">{DAYS.map((label, day) => { const on = days.includes(day); return <button key={label} type="button" aria-pressed={on} className={`min-h-10 min-w-12 rounded-lg border px-3 text-small font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] ${on ? 'border-accent-ink bg-accent-soft text-accent-ink' : 'border-line bg-surface text-muted hover:bg-surface-hover'}`} onClick={() => setDays(on ? days.filter((item) => item !== day) : [...days, day].sort())}>{label}</button> })}</div></fieldset>
+      <p className={`rounded-xl p-3 text-small sm:col-span-2 ${issue ? 'bg-danger-soft font-semibold text-danger-ink' : 'bg-surface-soft text-ink-soft'}`} role={issue ? 'alert' : undefined}>{issue || `Review: ${duration(perWeek)} of machine time a week · ${days.map((day) => DAYS[day]).join(', ')} · ${start}–${end}`}</p>
     </div>
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
     <footer className="flex flex-wrap justify-end gap-2 border-t border-line pt-4"><button type="button" className={tw('button button-secondary')} onClick={onClose} disabled={busy}>Cancel</button><button type="button" className={tw('button button-primary')} onClick={() => void save()} disabled={busy || !!issue}>{busy ? 'Saving…' : 'Save working hours'}</button></footer>
   </dialog>
 }

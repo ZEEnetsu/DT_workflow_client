@@ -26,7 +26,7 @@ export function PauseBanner({ project, busy, canResume, canRestore, onAct }: {
   if (!held && project.status !== 'Deleted') return null
   const pause = openPause(project, held ? 'hold' : 'delete')
   const Icon = held ? CirclePause : Trash2
-  return <section aria-label={held ? 'Order on hold' : 'Order deleted'} className={`mb-5 flex flex-wrap items-center gap-3 rounded-xl p-4 text-sm ${held ? 'bg-warning-soft text-warning-ink' : 'bg-danger-soft text-danger-ink'}`}>
+  return <section aria-label={held ? 'Order on hold' : 'Order deleted'} className={`mb-5 flex flex-wrap items-center gap-3 rounded-xl p-4 text-body ${held ? 'bg-warning-soft text-warning-ink' : 'bg-danger-soft text-danger-ink'}`}>
     <Icon size={18} aria-hidden="true" className="shrink-0" />
     <p className="min-w-[220px] flex-1 leading-relaxed">
       <b>{held ? 'On hold' : 'Deleted'}</b>{pause && <> {held ? 'since' : 'on'} {when(pause.at)} by {pause.by}: {pause.reason}</>}.{' '}
@@ -87,7 +87,7 @@ export function PauseDialog({ project, action, onClose, onDone }: { project: Pro
       <label className={tw('q-field')}><span>{label}</span>
         <textarea className={tw('q-textarea')} rows={2} maxLength={LIMITS.reason} value={reason} disabled={busy} aria-invalid={!!reasonError} aria-describedby={reasonError ? 'order-pause-reason-error' : undefined}
           onChange={(event) => { setReason(event.target.value); if (reasonError) setReasonError(reasonIssue(event.target.value, 'Reason') ?? '') }} />
-        {reasonError && <small id="order-pause-reason-error" className="text-[11.5px] font-semibold text-danger-ink">{reasonError}</small>}
+        {reasonError && <small id="order-pause-reason-error" className="text-small font-semibold text-danger-ink">{reasonError}</small>}
       </label>
       <PersistentMessage scope="director-order-pause-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
       <div className={tw('qr-dialog-foot')}>

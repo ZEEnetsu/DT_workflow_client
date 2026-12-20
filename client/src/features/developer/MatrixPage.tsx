@@ -51,11 +51,11 @@ export function MatrixPage() {
       {draft.size > 0 && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setDraft(new Map())}><RotateCcw size={15} />Discard</button>}
       <button type="button" className={tw('button button-primary')} disabled={busy || !draft.size} onClick={() => void save()}><BusyIcon busy={busy} icon={Save} />{busy ? 'Saving…' : `Save (${draft.size})`}</button></>} />
     {data && <ModeNotice mode={data.mode} />}
-    <PersistentMessage scope="developer-matrix-error" text={error || query.error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
-    <PersistentMessage scope="developer-matrix-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
+    <PersistentMessage scope="developer-matrix-error" text={error || query.error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
+    <PersistentMessage scope="developer-matrix-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     <section className={tw('surface table-surface')}>
       <ListHeader title="Who may sign in where" count={devices.length} download={data && devices.length ? { name: 'Sign-in matrix', blocked: draft.size ? 'Save or discard your changes first' : undefined } : undefined} search={<SearchBox value={search} onChange={setSearch} placeholder="Search account or role" />} />
-      {!data ? <p role="status" className="p-8 text-center text-sm text-muted">Loading…</p> : !devices.length ? <p className="p-8 text-center text-sm text-muted">No approved devices yet. Approve one on the Devices page first.</p> : <ScrollableTable><table className={tw('data-table')}>
+      {!data ? <p role="status" className="p-8 text-center text-body text-muted">Loading…</p> : !devices.length ? <p className="p-8 text-center text-body text-muted">No approved devices yet. Approve one on the Devices page first.</p> : <ScrollableTable><table className={tw('data-table')}>
         <thead><tr>
           <th className={tw('sticky-col sticky-head')}>Account</th>
           {devices.map((device) => <th key={device.id} className="min-w-32 text-center align-bottom"><span className="block truncate font-bold text-ink" title={`${deviceName(device)} · ${device.summary}`}>{deviceName(device)}</span><span className="mt-1 inline-block"><DeviceStatusBadge status={device.status} /></span></th>)}
@@ -63,7 +63,7 @@ export function MatrixPage() {
         <tbody>{accounts.map((account) => {
           const locked = account.roles.includes('developer') && account.id !== profile?.user.id
           return <tr key={account.id}>
-            <td className={tw('sticky-col sticky-body')}><strong className="block">{account.displayName}</strong><span className="text-[11px] text-muted">{account.loginId} · {roleList(account.roles)}</span></td>
+            <td className={tw('sticky-col sticky-body')}><strong className="block">{account.displayName}</strong><span className="text-small text-muted">{account.loginId} · {roleList(account.roles)}</span></td>
             {devices.map((device) => {
               const on = ticked(device.id, account.id)
               const changed = draft.has(key(device.id, account.id))

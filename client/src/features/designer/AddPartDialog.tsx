@@ -73,7 +73,7 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
   const mfg = fields.kind === 'MFG'
   const problem = (key: DesignKey) => {
     const message = issueOf(key)
-    return message ? <span id={`add-part-${key}-error`} role="alert" className="mt-1.5 block text-xs font-medium text-danger-ink">{message}</span> : null
+    return message ? <span id={`add-part-${key}-error`} role="alert" className="mt-1.5 block text-small font-medium text-danger-ink">{message}</span> : null
   }
   const invalid = (key: DesignKey) => ({ 'aria-invalid': !!issueOf(key), 'aria-describedby': issueOf(key) ? `add-part-${key}-error` : undefined })
   const text = (key: 'partNo' | 'partName' | 'material' | 'hardening' | 'surfaceTreatment' | 'drawnBy', label: string, required = true, hint?: string) => <div>
@@ -81,7 +81,7 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
     {problem(key)}
   </div>
   return <dialog {...modal} aria-labelledby="add-part-title" className={`${dialogClass} max-w-[640px]`}>
-    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-xs font-bold uppercase tracking-widest text-accent">Model {modelCodeOf(machineCode)}</span><h2 id="add-part-title" className="mt-2 text-xl font-bold">Add part</h2></div><button type="button" className={tw('icon-button')} aria-label="Close add part" disabled={busy} onClick={onClose}><X size={18} /></button></div>
+    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-small font-bold text-accent-ink">Model {modelCodeOf(machineCode)}</span><h2 id="add-part-title" className="mt-2 text-head font-bold">Add part</h2></div><button type="button" className={tw('icon-button')} aria-label="Close add part" disabled={busy} onClick={onClose}><X size={18} /></button></div>
     <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
       <fieldset disabled={busy || !choices} className="grid gap-4 sm:grid-cols-2">
         {!fixedKind && <Field label="List"><select className={fieldClass} value={fields.kind} onChange={(event) => set('kind', event.target.value as PartKind)}><option value="MFG">MFG · manufactured</option><option value="STD">STD · standard</option></select></Field>}
@@ -98,7 +98,7 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
           {text('drawnBy', 'Drawn by · optional', false)}
         </>}
       </fieldset>
-      <PersistentMessage scope="designer-add-part-error" text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
+      <PersistentMessage scope="designer-add-part-error" text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
       <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={tw('button button-primary')} disabled={busy || !choices}><BusyIcon busy={busy} icon={Plus} />{busy ? 'Adding…' : 'Add part'}</button></div>
     </form>
   </dialog>

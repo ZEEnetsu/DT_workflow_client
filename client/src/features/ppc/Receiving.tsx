@@ -170,7 +170,7 @@ export function ReceivingPage() {
                 <td>{day(part.ppc.vendor?.orderDate)}</td>
                 <SheetCell sheet={sheet} part={part} column={dueColumn} />
                 <SheetCell sheet={sheet} part={part} column={statusColumn} />
-                <td><span className="block whitespace-nowrap text-sm font-bold tabular-nums">{receivedPieces(part)} / {orderPieces(part)} <span className="font-normal text-muted">({pendingPieces(part)} pending)</span></span><button type="button" className={tw('text-link')} disabled={((!!closed && !lock?.held) && pendingPieces(part) > 0) || !!drafts.PPC.patches[part.id]} title={drafts.PPC.patches[part.id] ? 'Save or discard this row’s pending changes first.' : undefined} onClick={() => setArrivalId(part.id)}>{pendingPieces(part) ? 'Add arrival' : 'Arrival history'}</button></td>
+                <td><span className="block whitespace-nowrap text-body font-bold tabular-nums">{receivedPieces(part)} / {orderPieces(part)} <span className="font-normal text-muted">({pendingPieces(part)} pending)</span></span><button type="button" className={tw('text-link')} disabled={((!!closed && !lock?.held) && pendingPieces(part) > 0) || !!drafts.PPC.patches[part.id]} title={drafts.PPC.patches[part.id] ? 'Save or discard this row’s pending changes first.' : undefined} onClick={() => setArrivalId(part.id)}>{pendingPieces(part) ? 'Add arrival' : 'Arrival history'}</button></td>
                 <SheetCell sheet={sheet} part={part} column={materialReturnColumn} />
                 <td>{day(arrivalLots(part).at(-1)?.deliveredAt ?? part.ppc.vendor?.receivedDate)}</td>
                 <td><QualityCell part={part} /></td>
@@ -226,7 +226,7 @@ function CancelledOrders({ lines, total, vendorName }: { lines: CancelledOrder[]
         const email = cancellation.email;
         return <tr className={tw("part-row")} data-cancelled-row={key} key={key}>
           <td className={tw("sticky-col sticky-body")}><span className={tw("part-code")}>{order.flow.poNumber ?? "No PO number"}</span></td>
-          <td><span className="grid"><span className={tw("part-code")}>{part.partNo}</span><span className="text-[11.5px] text-muted">{part.partName}</span></span></td>
+          <td><span className="grid"><span className={tw("part-code")}>{part.partNo}</span><span className="text-small text-muted">{part.partName}</span></span></td>
           <td>{vendorName(cancellation.vendorCode)}</td>
           <td className={tw("number-col quantity-cell")}>{cancellation.pendingQty ?? order.flow.orderQty ?? requiredPieces(part)}</td>
           <td>{day(order.archivedAt)}</td>

@@ -57,8 +57,8 @@ export function StdMajorMain({ code }: { code: string }) {
   const visible = sortByCategory(filters.apply(searched), categoryOrder)
   const paging = usePagination(visible, `${code}|${search}|${categoryOrder}|${JSON.stringify(filters.selected)}`)
 
-  if (error) return <p role="alert" className={`${tw('mail-banner')} p-4 text-sm text-danger-ink`}>{error}</p>
-  if (!data) return <p role="status" className="text-sm text-muted">Loading STD main sheet…</p>
+  if (error) return <p role="alert" className={`${tw('mail-banner')} p-4 text-body text-danger-ink`}>{error}</p>
+  if (!data) return <p role="status" className="text-body text-muted">Loading STD main sheet…</p>
   return <section className={tw('surface table-surface')} aria-label="Purchase Major main sheet">
     <ListHeader title="STD main sheet" count={lines.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, vendor or Purchase Person" />} filters={filters}
       actions={<CategorySort value={categoryOrder} onChange={setCategoryOrder} />}

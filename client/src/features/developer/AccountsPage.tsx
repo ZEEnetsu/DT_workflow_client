@@ -40,8 +40,8 @@ export function AccountsPage() {
   return <>
     <PageHeading eyebrow="DEVELOPER / ACCESS" title="Accounts" aside={<>{query.data && <ModeBadge mode={query.data.overview.mode} />}<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setCreating(true) }}><Plus size={16} />New account</button></>} />
     {query.data && <ModeNotice mode={query.data.overview.mode} />}
-    <PersistentMessage scope="developer-accounts-query" text={query.error} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
-    <PersistentMessage scope="developer-accounts-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
+    <PersistentMessage scope="developer-accounts-query" text={query.error} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
+    <PersistentMessage scope="developer-accounts-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     <section className={tw('surface table-surface')}>
       <ListHeader
         title="Accounts"
@@ -50,15 +50,15 @@ export function AccountsPage() {
         tabs={<div className={tw('segmented')} role="tablist" aria-label="Account status">{(['active', 'disabled'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Disabled'} <span>{counts[item]}</span></button>)}</div>}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search login ID, name or role" />}
       />
-      {query.loading && !query.data ? <p role="status" className="p-8 text-center text-sm text-muted">Loading accounts…</p> : <ScrollableTable><table className={tw('data-table')}>
+      {query.loading && !query.data ? <p role="status" className="p-8 text-center text-body text-muted">Loading accounts…</p> : <ScrollableTable><table className={tw('data-table')}>
         <thead><tr><th className={tw('sticky-col sticky-head')}>Account</th><th>Roles</th><th>Approved devices</th><th>Sign-in rules</th><th>State</th><th className={tw('action-col')} data-export="skip">Open</th></tr></thead>
         <tbody>{rows.map((account) => {
           const ready = approvedDevices(account)
           return <tr key={account.id} className="cursor-pointer" onClick={() => setOpenId(account.id)}>
-            <td className={tw('sticky-col sticky-body')}><strong className="block">{account.displayName}</strong><span className="text-[11px] text-muted">{account.loginId}</span></td>
+            <td className={tw('sticky-col sticky-body')}><strong className="block">{account.displayName}</strong><span className="text-small text-muted">{account.loginId}</span></td>
             <td>{roleList(account.roles)}</td>
             <td>{ready.length ? ready.map((device) => deviceName(device!)).join(', ') : <span className="font-bold text-danger-ink">None: can't sign in under Enforce</span>}</td>
-            <td className="text-[12px]">{[account.allowedIps.length ? `${account.allowedIps.length} network${account.allowedIps.length === 1 ? '' : 's'}` : '', account.allowedHours ? describeHours(account.allowedHours) : ''].filter(Boolean).join(' · ') || <span className="text-muted">Any network, any time</span>}</td>
+            <td className="text-small">{[account.allowedIps.length ? `${account.allowedIps.length} network${account.allowedIps.length === 1 ? '' : 's'}` : '', account.allowedHours ? describeHours(account.allowedHours) : ''].filter(Boolean).join(' · ') || <span className="text-muted">Any network, any time</span>}</td>
             <td><div className="flex flex-wrap gap-1">
               {account.lockedUntil && <StatusBadge tone="red">Locked</StatusBadge>}
               {account.mustChangePassword && <StatusBadge tone="amber">New password due</StatusBadge>}
@@ -68,7 +68,7 @@ export function AccountsPage() {
           </tr>
         })}</tbody>
       </table></ScrollableTable>}
-      {query.data && !rows.length && <p className="p-8 text-center text-sm text-muted">{search ? 'No matching accounts.' : view === 'disabled' ? 'No disabled accounts.' : 'No accounts yet.'}</p>}
+      {query.data && !rows.length && <p className="p-8 text-center text-body text-muted">{search ? 'No matching accounts.' : view === 'disabled' ? 'No disabled accounts.' : 'No accounts yet.'}</p>}
     </section>
     {open && query.data && <AccountDrawer key={open.id} account={open} overview={query.data.overview} onBusy={setBusy} onClose={() => setOpenId(null)} onSaved={() => void query.refresh()} onDeleted={() => { setOpenId(null); setNotice(`${open.loginId} deleted.`); void query.refresh() }} />}
     {creating && <NewAccountDialog onClose={() => setCreating(false)} onCreated={(account) => { setCreating(false); setNotice(`${account.loginId} created. ${account.mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Assign a device so they can sign in under Enforce.`); void query.refresh(); setOpenId(account.id) }} />}
@@ -128,9 +128,9 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
         <button type="button" className={tw('close-danger')} aria-label="Close account" title="Close (Esc)" onClick={onClose}><X size={20} /></button>
       </header>
       <div className={tw('q-dbody')}>
-        <PersistentMessage scope={`developer-account-${account.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
-        <PersistentMessage scope={`developer-account-${account.id}-notice`} text={message} kind="success" onDismiss={() => setMessage('')} className="rounded-xl bg-positive-soft p-3 text-sm text-positive-ink" />
-        {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-[12px] text-muted"><Lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your profile, roles, password reset, status and deletion are managed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
+        <PersistentMessage scope={`developer-account-${account.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
+        <PersistentMessage scope={`developer-account-${account.id}-notice`} text={message} kind="success" onDismiss={() => setMessage('')} className="rounded-xl bg-positive-soft p-3 text-body text-positive-ink" />
+        {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-small text-muted"><Lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your profile, roles, password reset, status and deletion are managed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
 
         {!developer && <Section title="Profile" icon={<UserCog size={16} />}>
           <Field label="Name"><input className={fieldClass} maxLength={80} value={displayName} disabled={!!busy} onChange={(event) => setDisplayName(event.target.value)} /></Field>
@@ -144,7 +144,7 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
         {!developer && <Section title="Roles" icon={<UserRound size={16} />}>
           <div className="flex flex-wrap gap-2">{BUSINESS_ROLES.map(({ role, label }) => {
             const on = roles.includes(role)
-            return <label key={role} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-bold ${on ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line text-ink-soft'}`}>
+            return <label key={role} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-small font-bold ${on ? 'border-accent-ink/40 bg-accent-soft text-accent-ink' : 'border-line text-ink-soft'}`}>
               <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={on} onChange={() => setRoleDraft((list) => on ? list.filter((item) => item !== role) : [...list, role])} />{label}
             </label>
           })}</div>
@@ -154,33 +154,33 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
         <Section title="Devices" icon={<MonitorSmartphone size={16} />} aside={<span className={tw('count-chip')}>{deviceIds.length}</span>}>
           {devices.length ? <ul className="m-0 grid max-h-72 list-none gap-1 overflow-y-auto p-0">{devices.map((device) => {
             const on = deviceIds.includes(device.id)
-            return <li key={device.id}><label className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-[13px] ${on ? 'border-accent/40 bg-accent-soft' : 'border-line bg-surface hover:bg-surface-hover'} ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+            return <li key={device.id}><label className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-body ${on ? 'border-accent-ink/40 bg-accent-soft' : 'border-line bg-surface hover:bg-surface-hover'} ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
               <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={on} disabled={locked} onChange={() => setDeviceIds((list) => on ? list.filter((id) => id !== device.id) : [...list, device.id])} />
-              <span className="min-w-0 flex-1"><strong className="block truncate">{deviceName(device)}</strong><span className="block truncate text-[11px] text-muted">{device.summary} · {device.lastIp ?? 'no IP'}</span></span>
+              <span className="min-w-0 flex-1"><strong className="block truncate">{deviceName(device)}</strong><span className="block truncate text-small text-muted">{device.summary} · {device.lastIp ?? 'no IP'}</span></span>
               <DeviceStatusBadge status={device.status} />
             </label></li>
-          })}</ul> : <p className="m-0 text-[12px] text-muted">No devices yet. They appear when a browser asks for approval or signs in during Watch mode.</p>}
+          })}</ul> : <p className="m-0 text-small text-muted">No devices yet. They appear when a browser asks for approval or signs in during Watch mode.</p>}
           {!locked && <div className="flex justify-end"><SaveButton busy={busy === 'devices'} saved={saved === 'devices'} disabled={sameList(deviceIds, account.deviceIds)} onClick={() => void run('devices', () => setUserDevices(account.id, deviceIds))} /></div>}
-          <p className="m-0 text-[12px] text-muted">Only approved devices let the account sign in. Taking a device away signs the account out there.</p>
+          <p className="m-0 text-small text-muted">Only approved devices let the account sign in. Taking a device away signs the account out there.</p>
         </Section>
 
         <Section title="Sign-in rules" icon={<Network size={16} />}>
           <Field label="Allowed networks" hint="One IP or range per line, e.g. 203.0.113.7 or 203.0.113.0/24. Empty: any network.">
             <textarea className={`${fieldClass} min-h-24 font-mono`} disabled={locked} value={ips} onChange={(event) => setIps(event.target.value)} spellCheck={false} />
           </Field>
-          <label className="flex items-center gap-2 text-[12px] font-bold text-ink-soft"><input type="checkbox" className="size-4 accent-[var(--accent)]" disabled={locked} checked={hoursOn} onChange={(event) => setHoursOn(event.target.checked)} /><Clock size={14} />Limit sign-in hours (IST)</label>
+          <label className="flex items-center gap-2 text-small font-bold text-ink-soft"><input type="checkbox" className="size-4 accent-[var(--accent)]" disabled={locked} checked={hoursOn} onChange={(event) => setHoursOn(event.target.checked)} /><Clock size={14} />Limit sign-in hours (IST)</label>
           {hoursOn && <div className="grid gap-3 rounded-xl bg-surface-soft p-3">
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">{DAY_NAMES.map((day, index) => {
               const on = hours.days.includes(index + 1)
               return <button key={day} type="button" aria-pressed={on} disabled={locked} onClick={() => setHours((value) => ({ ...value, days: on ? value.days.filter((item) => item !== index + 1) : [...value.days, index + 1].sort() }))}
-                className={`min-w-11 cursor-pointer rounded-lg px-2.5 py-1.5 text-[12px] font-bold ${on ? 'bg-accent text-white' : 'bg-surface text-muted ring-1 ring-line'}`}>{day}</button>
+                className={`min-w-11 cursor-pointer rounded-lg px-2.5 py-1.5 text-small font-bold ${on ? 'bg-accent text-accent-on' : 'bg-surface text-muted ring-1 ring-line'}`}>{day}</button>
             })}</div>
             <div className="flex flex-wrap items-end gap-3">
               <label className="grid gap-1"><span className={tw('field-label')}>From</span><input type="time" className={fieldClass} disabled={locked} value={hours.from} onChange={(event) => setHours((value) => ({ ...value, from: event.target.value }))} /></label>
               <label className="grid gap-1"><span className={tw('field-label')}>To</span><input type="time" className={fieldClass} disabled={locked} value={hours.to} onChange={(event) => setHours((value) => ({ ...value, to: event.target.value }))} /></label>
-              {hours.to < hours.from && <span className="pb-2.5 text-[12px] text-muted">Runs past midnight into the next day.</span>}
+              {hours.to < hours.from && <span className="pb-2.5 text-small text-muted">Runs past midnight into the next day.</span>}
             </div>
-            <p className="m-0 text-[12px] text-muted">When the window closes, the account is signed out.</p>
+            <p className="m-0 text-small text-muted">When the window closes, the account is signed out.</p>
           </div>}
           {!locked && <div className="flex justify-end"><SaveButton busy={busy === 'rules'} saved={saved === 'rules'} disabled={!rulesDirty || (hoursOn && !hours.days.length)} onClick={() => void run('rules', () => setRules(account.id, { allowedIps: ipList, allowedHours: hoursOn ? hours : null }))} /></div>}
         </Section>
@@ -191,7 +191,7 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
         </Section>}
 
         {!developer && <Section title="Password and access" icon={<KeyRound size={16} />}>
-          {account.lockedUntil && <p className="m-0 rounded-xl bg-danger-soft p-3 text-[12px] text-danger-ink">Locked after wrong passwords until {istDateTime(account.lockedUntil)}. A reset unlocks it.</p>}
+          {account.lockedUntil && <p className="m-0 rounded-xl bg-danger-soft p-3 text-small text-danger-ink">Locked after wrong passwords until {istDateTime(account.lockedUntil)}. A reset unlocks it.</p>}
           <Field label="Password" hint="Leave empty to use the shared development password (not available in production).">
             <input className={fieldClass} type="text" autoComplete="off" spellCheck={false} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} />
           </Field>
@@ -204,18 +204,18 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
         </Section>}
 
         <Section title="Recent activity" icon={<History size={16} />}>
-          {activity === null ? <p className="m-0 text-[12px] text-muted">Loading…</p> : activity.length ? <ul className="m-0 grid list-none gap-1.5 p-0">{activity.map((row) => <li key={row.id} className="flex flex-wrap items-baseline gap-x-2 text-[12px]">
+          {activity === null ? <p className="m-0 text-small text-muted">Loading…</p> : activity.length ? <ul className="m-0 grid list-none gap-1.5 p-0">{activity.map((row) => <li key={row.id} className="flex flex-wrap items-baseline gap-x-2 text-small">
             <StatusBadge tone={EVENT_LABEL[row.type]?.tone ?? 'neutral'}>{EVENT_LABEL[row.type]?.label ?? row.type}</StatusBadge>
             <span className="text-muted">{eventSummary(row)}</span>{row.device && <span className="text-ink">{row.device.name ?? 'device'}</span>}<span className="ml-auto text-muted">{istDateTime(row.at)}</span>
-          </li>)}</ul> : <p className="m-0 text-[12px] text-muted">Nothing recorded yet.</p>}
+          </li>)}</ul> : <p className="m-0 text-small text-muted">Nothing recorded yet.</p>}
         </Section>
 
         {!developer && <Section title="Danger zone" icon={<Trash2 size={16} />}>
           {account.status === 'active' ? <>
-            <p className="m-0 text-[12px] text-muted">Disable the account first to delete it.</p>
+            <p className="m-0 text-small text-muted">Disable the account first to delete it.</p>
             <div className="flex justify-end"><button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('status', () => setStatus(account.id, 'disabled'), 'Account disabled and signed out.')}><BusyIcon busy={busy === 'status'} icon={ShieldCheck} />Disable account</button></div>
           </> : <>
-            <p className="m-0 text-[12px] text-muted">Permanently remove this account. Business history and the security log stay.</p>
+            <p className="m-0 text-small text-muted">Permanently remove this account. Business history and the security log stay.</p>
             <div className="flex justify-end"><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={!!busy} onClick={() => setDeleting(true)}><Trash2 size={15} />Delete account</button></div>
           </>}
         </Section>}
@@ -234,7 +234,7 @@ function NewAccountDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   const modal = useModal(onClose, busy)
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) => setForm((value) => ({ ...value, [key]: event.target.value }))
   return <dialog {...modal} aria-labelledby="new-account-title" className={`${dialogClass} max-w-[560px]`}>
-    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-xs font-bold text-accent">Accounts</span><h2 id="new-account-title" className="mt-2 text-xl font-bold">New account</h2><p className="mt-2 text-sm text-muted">{mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Developer accounts are created on the server.</p></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></div>
+    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-small font-bold text-accent-ink">Accounts</span><h2 id="new-account-title" className="mt-2 text-head font-bold">New account</h2><p className="mt-2 text-body text-muted">{mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Developer accounts are created on the server.</p></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></div>
     <form onSubmit={async (event) => {
       event.preventDefault()
       setBusy(true); setError('')
@@ -248,19 +248,19 @@ function NewAccountDialog({ onClose, onCreated }: { onClose: () => void; onCreat
         <Field label="Email (optional)"><input className={fieldClass} type="email" maxLength={254} value={form.email} onChange={set('email')} /></Field>
         <div className="grid gap-2"><span className={tw('field-label')}>Roles</span><div className="flex flex-wrap gap-2">{BUSINESS_ROLES.map(({ role, label }) => {
           const on = roles.includes(role)
-          return <label key={role} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-bold ${on ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line text-ink-soft'}`}><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={on} onChange={() => setRoleDraft((list) => on ? list.filter((item) => item !== role) : [...list, role])} />{label}</label>
+          return <label key={role} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-small font-bold ${on ? 'border-accent-ink/40 bg-accent-soft text-accent-ink' : 'border-line text-ink-soft'}`}><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={on} onChange={() => setRoleDraft((list) => on ? list.filter((item) => item !== role) : [...list, role])} />{label}</label>
         })}</div></div>
         <Field label="Password" hint="Give this password to the account holder."><input className={fieldClass} type="text" autoComplete="off" spellCheck={false} maxLength={128} value={form.password} onChange={set('password')} /></Field>
         <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} />
       </fieldset>
-      <PersistentMessage scope={"developer-account-create-error"} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
+      <PersistentMessage scope={"developer-account-create-error"} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
       <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={tw('button button-primary')} disabled={busy || !roles.length}><BusyIcon busy={busy} icon={Plus} />{busy ? 'Creating…' : 'Create account'}</button></div>
     </form>
   </dialog>
 }
 
 function PasswordChangeChoice({ checked, onChange, disabled }: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
-  return <label className="flex items-start gap-2 text-[12px] leading-relaxed text-ink-soft"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />Must choose a new password at next sign-in</label>
+  return <label className="flex items-start gap-2 text-small leading-relaxed text-ink-soft"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />Must choose a new password at next sign-in</label>
 }
 
 function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account; onClose: () => void; onDeleted: () => void }) {
@@ -270,8 +270,8 @@ function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account
   const modal = useModal(onClose, busy)
   const confirmed = confirmation === account.loginId
   return <dialog {...modal} aria-labelledby="delete-account-title" aria-describedby="delete-account-description" className={`${dialogClass} max-w-[480px]`}>
-    <h2 id="delete-account-title" className="m-0 text-xl font-bold">Delete account</h2>
-    <p id="delete-account-description" className="my-4 text-sm leading-relaxed text-muted">Permanently delete <strong className="break-all text-ink">{account.loginId}</strong> ({account.displayName})? Sessions, device links and password history will be removed. Business history and the security log stay. This cannot be undone.</p>
+    <h2 id="delete-account-title" className="m-0 text-head font-bold">Delete account</h2>
+    <p id="delete-account-description" className="my-4 text-body leading-relaxed text-muted">Permanently delete <strong className="break-all text-ink">{account.loginId}</strong> ({account.displayName})? Sessions, device links and password history will be removed. Business history and the security log stay. This cannot be undone.</p>
     <form onSubmit={async (event) => {
       event.preventDefault()
       if (!confirmed || busy) return
@@ -279,7 +279,7 @@ function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account
       try { await deleteAccount(account.id); onDeleted() } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete the account.') } finally { setBusy(false) }
     }}>
       <Field label={`Type ${account.loginId} to confirm`}><input className={fieldClass} autoComplete="off" spellCheck={false} value={confirmation} disabled={busy} onChange={(event) => setConfirmation(event.target.value)} /></Field>
-      <PersistentMessage scope={`developer-account-${account.id}-delete-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink" />
+      <PersistentMessage scope={`developer-account-${account.id}-delete-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
       <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={`${tw('button status-red')} border-transparent`} disabled={!confirmed || busy}><BusyIcon busy={busy} icon={Trash2} />{busy ? 'Deleting…' : 'Delete account'}</button></div>
     </form>
   </dialog>

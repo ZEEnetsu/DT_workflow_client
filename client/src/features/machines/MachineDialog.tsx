@@ -8,8 +8,8 @@ import { tw } from '../../shared/styles/classes'
 import { addShopMachine, editShopMachine, machineIssues, type ShopMachineEntry } from './machines-api'
 
 const invalidField = 'aria-[invalid=true]:!outline-danger-ink aria-[invalid=true]:shadow-[0_0_0_2px_var(--danger-soft)]'
-const errorText = 'mt-1.5 block text-[11px] font-semibold leading-snug text-danger-ink'
-const labelText = 'mb-1.5 block text-xs font-bold text-ink'
+const errorText = 'mt-1.5 block text-small font-semibold leading-snug text-danger-ink'
+const labelText = 'mb-1.5 block text-small font-bold text-ink'
 const kicker = `${tw('section-kicker')} mb-3`
 const PLANNED = OPERATION_TYPES.filter((type) => !isQuickType(type)), QUICK = OPERATION_TYPES.filter(isQuickType)
 
@@ -49,9 +49,9 @@ export function MachineDialog({ machine, onClose, onSaved }: { machine?: ShopMac
     <div className="flex max-h-[calc(90dvh-2.5rem)] min-h-0 flex-col md:max-h-[calc(90dvh-3rem)]">
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line pb-4">
         <div className="min-w-0">
-          <span className="text-xs font-bold uppercase tracking-widest text-accent">Machine directory</span>
-          <h2 id={`${id}-title`} className="mt-1.5 break-words text-xl font-bold">{title}</h2>
-          <p className="mt-1.5 text-sm text-muted">{machine ? 'Changes are saved to the history with your name and the time.' : 'The machine gets its own queue on Machine planning. PPC then picks who runs it.'}</p>
+          <span className="text-small font-bold text-accent-ink">Machine directory</span>
+          <h2 id={`${id}-title`} className="mt-1.5 break-words text-head font-bold">{title}</h2>
+          <p className="mt-1.5 text-body text-muted">{machine ? 'Changes are saved to the history with your name and the time.' : 'The machine gets its own queue on Machine planning. PPC then picks who runs it.'}</p>
         </div>
         <button type="button" className={tw('icon-button')} aria-label={`Close ${title.toLowerCase()}`} disabled={busy} onClick={onClose}><X size={18} /></button>
       </header>
@@ -77,19 +77,19 @@ export function MachineDialog({ machine, onClose, onSaved }: { machine?: ShopMac
             <section aria-labelledby={`${id}-time`}>
               <h3 id={`${id}-time`} className={kicker}>CHANGEOVER</h3>
               <label className={labelText} htmlFor={`${id}-setup`}>Setup time per job</label>
-              <div className="relative max-w-[240px]"><input id={`${id}-setup`} className={`${fieldClass} ${invalidField} pr-14`} type="number" min={0} max={600} step={1} inputMode="numeric" value={setup} {...invalid('setup')} onChange={(event) => setSetup(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-muted">min</span></div>
+              <div className="relative max-w-[240px]"><input id={`${id}-setup`} className={`${fieldClass} ${invalidField} pr-14`} type="number" min={0} max={600} step={1} inputMode="numeric" value={setup} {...invalid('setup')} onChange={(event) => setSetup(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-small font-semibold text-muted">min</span></div>
               {shown.setup ? <span id={`${id}-setup-error`} className={errorText}>{shown.setup}</span> : <span id={`${id}-setup-hint`} className={`${tw('field-hint')} mt-1.5 block`}>Added before each waiting job on this machine. PPC can adjust it later.</span>}
             </section>
-            {typeNote && <p role="note" className="flex gap-2 rounded-xl bg-warning-soft p-3 text-xs font-semibold text-warning-ink"><Info size={14} className="mt-px shrink-0" aria-hidden="true" />{typeNote}</p>}
+            {typeNote && <p role="note" className="flex gap-2 rounded-xl bg-warning-soft p-3 text-small font-semibold text-warning-ink"><Info size={14} className="mt-px shrink-0" aria-hidden="true" />{typeNote}</p>}
           </fieldset>
         </div>
         <footer className="shrink-0 border-t border-line pt-4">
-          {machine && <div className="mb-3 rounded-xl bg-surface-soft p-3 text-sm" aria-live="polite">
-            {changes.length ? <><p className="mb-1.5 text-xs font-bold text-ink-soft">{changes.length} {changes.length === 1 ? 'change' : 'changes'} to save</p>
-              <ul className="grid gap-1">{changes.map(([field, before, after]) => <li key={field} className="flex min-w-0 flex-wrap items-center gap-x-2 text-[13px]"><b className="text-ink">{field}</b><span className="min-w-0 break-words text-muted line-through decoration-muted/60">{before}</span><ArrowRight size={13} className="shrink-0 text-muted" aria-label="to" /><span className="min-w-0 break-words font-semibold text-ink">{after}</span></li>)}</ul></>
+          {machine && <div className="mb-3 rounded-xl bg-surface-soft p-3 text-body" aria-live="polite">
+            {changes.length ? <><p className="mb-1.5 text-small font-bold text-ink-soft">{changes.length} {changes.length === 1 ? 'change' : 'changes'} to save</p>
+              <ul className="grid gap-1">{changes.map(([field, before, after]) => <li key={field} className="flex min-w-0 flex-wrap items-center gap-x-2 text-body"><b className="text-ink">{field}</b><span className="min-w-0 break-words text-muted line-through decoration-muted/60">{before}</span><ArrowRight size={13} className="shrink-0 text-muted" aria-label="to" /><span className="min-w-0 break-words font-semibold text-ink">{after}</span></li>)}</ul></>
               : <p className="text-muted">No changes yet.</p>}
           </div>}
-          {error && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-sm text-danger-ink">{error}</p>}
+          {error && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
           <div className="flex flex-wrap justify-end gap-3">
             <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button>
             <button type="submit" className={tw('button button-primary')} disabled={busy || (!!machine && !changes.length)}><BusyIcon busy={busy} icon={machine ? Check : Plus} />{busy ? 'Saving…' : machine ? 'Save changes' : 'Add machine'}</button>

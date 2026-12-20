@@ -58,28 +58,28 @@ export function LegalPage({ doc }: { doc: LegalDoc }) {
   return <main className="relative grid min-h-dvh overflow-hidden bg-[var(--login-backdrop)] px-4 py-8 font-sans text-ink sm:px-6 lg:px-10">
     <div aria-hidden="true" className="pointer-events-none absolute -top-28 -left-32 size-96 rounded-full bg-[var(--login-glow-a)] blur-3xl" />
     <div aria-hidden="true" className="pointer-events-none absolute -right-28 -bottom-40 size-[32rem] rounded-full bg-[var(--login-glow-b)] blur-3xl" />
-    <article className="relative mx-auto w-full max-w-[820px] self-start rounded-[30px] bg-surface px-5 py-10 shadow-[var(--login-shadow)] sm:px-10 lg:px-16 lg:py-14">
+    <article className="relative mx-auto w-full max-w-[820px] self-start rounded-xl bg-surface px-5 py-10 shadow-[var(--login-shadow)] sm:px-10 lg:px-16 lg:py-14">
       <div className="mb-9 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-[10px] font-extrabold tracking-[.18em] text-accent">DENSO TECH / LEGAL</span>
+        <span className="text-small font-extrabold text-accent-ink">DENSO TECH / LEGAL</span>
         <nav aria-label="Legal documents" className="flex gap-1">
-          {(Object.keys(documents) as LegalDoc[]).map((key) => <Link key={key} to={`/${key}`} aria-current={key === doc ? 'page' : undefined} className={`rounded-full px-3 py-1.5 text-[10px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] ${key === doc ? 'bg-accent-soft text-accent' : 'text-muted hover:text-accent'}`}>{documents[key].title.toUpperCase()}</Link>)}
+          {(Object.keys(documents) as LegalDoc[]).map((key) => <Link key={key} to={`/${key}`} aria-current={key === doc ? 'page' : undefined} className={`rounded-full px-3 py-1.5 text-small font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] ${key === doc ? 'bg-accent-soft text-accent-ink' : 'text-muted hover:text-accent-ink'}`}>{documents[key].title.toUpperCase()}</Link>)}
         </nav>
       </div>
-      <h1 className="text-[34px] leading-tight font-extrabold tracking-[-.055em] text-ink sm:text-[40px]">{title}</h1>
-      <p className="mt-2 text-[11px] font-bold text-ink-soft">Effective {EFFECTIVE}</p>
-      <p className="mt-4 text-[13px] leading-6 text-muted">{intro}</p>
+      <h1 className="text-figure leading-tight font-extrabold tracking-[-.055em] text-ink sm:text-figure">{title}</h1>
+      <p className="mt-2 text-small font-bold text-ink-soft">Effective {EFFECTIVE}</p>
+      <p className="mt-4 text-body leading-6 text-muted">{intro}</p>
       <ol className="mt-9 space-y-7">
         {sections.map(({ title: heading, body }, index) => <li key={heading} className="grid gap-x-4 sm:grid-cols-[28px_1fr]">
-          <span aria-hidden="true" className="pt-0.5 text-[10px] font-extrabold tracking-[.18em] text-accent">{String(index + 1).padStart(2, '0')}</span>
+          <span aria-hidden="true" className="pt-0.5 text-small font-extrabold text-accent-ink">{String(index + 1).padStart(2, '0')}</span>
           <section>
-            <h2 className="text-[15px] font-extrabold tracking-[-.02em] text-ink">{heading}</h2>
-            <div className="mt-2 text-[13px] leading-6 text-muted [&_b]:font-bold [&_b]:text-ink-soft [&_li]:relative [&_li]:pl-4 [&_li]:before:absolute [&_li]:before:top-[.7em] [&_li]:before:left-0 [&_li]:before:size-1 [&_li]:before:rounded-full [&_li]:before:bg-accent [&_ul]:space-y-1.5">{body}</div>
+            <h2 className="text-head font-extrabold tracking-[-.02em] text-ink">{heading}</h2>
+            <div className="mt-2 text-body leading-6 text-muted [&_b]:font-bold [&_b]:text-ink-soft [&_li]:relative [&_li]:pl-4 [&_li]:before:absolute [&_li]:before:top-[.7em] [&_li]:before:left-0 [&_li]:before:size-1 [&_li]:before:rounded-full [&_li]:before:bg-accent [&_ul]:space-y-1.5">{body}</div>
           </section>
         </li>)}
       </ol>
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-5 text-[11px] leading-5 text-muted">
+      <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-5 text-small leading-5 text-muted">
         <span>Questions? Contact the administrator who issued your account.</span>
-        <Link to="/" className="group inline-flex items-center gap-1.5 font-bold text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]"><ArrowLeft size={14} className="transition-transform group-hover:-translate-x-0.5 motion-reduce:transition-none" />{status === 'signed-in' ? 'Back to workspace' : 'Back to sign in'}</Link>
+        <Link to="/" className="group inline-flex items-center gap-1.5 font-bold text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]"><ArrowLeft size={14} className="transition-transform group-hover:-translate-x-0.5 motion-reduce:transition-none" />{status === 'signed-in' ? 'Back to workspace' : 'Back to sign in'}</Link>
       </div>
     </article>
   </main>

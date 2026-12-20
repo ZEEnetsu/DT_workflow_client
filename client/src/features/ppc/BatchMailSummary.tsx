@@ -4,7 +4,7 @@ import { useDemo } from '../../state/store'
 import { tw } from '../../shared/styles/classes'
 import { ProgressRail } from '../../shared/components/ui'
 
-const region = 'flex flex-col items-start gap-2 border-t border-line-soft px-5 py-3 text-[12px] text-muted max-[640px]:px-3 max-[640px]:py-2.5 break-words'
+const region = 'flex flex-col items-start gap-2 border-t border-line-soft px-5 py-3 text-small text-muted max-[640px]:px-3 max-[640px]:py-2.5 break-words'
 
 /** Shown in the summary's place while a combined send runs; the server reports no progress, so the rail is indeterminate. */
 export function BatchMailProgress({ kind, vendors }: { kind: 'rfq' | 'order'; vendors: number }) {

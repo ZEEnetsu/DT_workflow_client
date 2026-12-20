@@ -51,8 +51,8 @@ export function SecurityLogPage() {
 
   return <>
     <PageHeading eyebrow="DEVELOPER / SECURITY" title="Security log" />
-    <PersistentMessage scope="developer-log-error" text={error || query.error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-sm text-danger-ink" />
-    <PersistentMessage scope="developer-log-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-sm text-positive-ink" />
+    <PersistentMessage scope="developer-log-error" text={error || query.error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
+    <PersistentMessage scope="developer-log-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     <section className={tw('surface table-surface')}>
       <ListHeader
         title="Events"
@@ -64,7 +64,7 @@ export function SecurityLogPage() {
           {accounts.map((account) => <option key={account.id} value={account.id}>{account.loginId} · {account.displayName}</option>)}
         </select>}
       />
-      {!page ? <p role="status" className="p-8 text-center text-sm text-muted">Loading the log…</p> : <ScrollableTable><table className={tw('data-table')}>
+      {!page ? <p role="status" className="p-8 text-center text-body text-muted">Loading the log…</p> : <ScrollableTable><table className={tw('data-table')}>
         <thead><tr><th className={tw('sticky-col sticky-head')}>Time (IST)</th><th>Event</th><th>Account</th><th>Device</th><th>IP</th><th>Details</th></tr></thead>
         <tbody>{page.rows.map((row) => {
           const account = accounts.find((item) => item.id === row.user?.id)
@@ -73,18 +73,18 @@ export function SecurityLogPage() {
           return <tr key={row.id}>
             <td className={`${tw('sticky-col sticky-body')} whitespace-nowrap`}>{istDateTime(row.at)}</td>
             <td><StatusBadge tone={EVENT_LABEL[row.type]?.tone ?? 'neutral'}>{EVENT_LABEL[row.type]?.label ?? row.type}</StatusBadge></td>
-            <td>{row.user ? <><strong>{row.user.loginId}</strong>{row.actor && row.actor.id !== row.user.id && <span className="block text-[11px] text-muted">by {row.actor.loginId}</span>}</> : row.loginId ? <span>{row.loginId}</span> : row.actor ? <span className="text-muted">by {row.actor.loginId}</span> : <span className="text-muted">—</span>}</td>
+            <td>{row.user ? <><strong>{row.user.loginId}</strong>{row.actor && row.actor.id !== row.user.id && <span className="block text-small text-muted">by {row.actor.loginId}</span>}</> : row.loginId ? <span>{row.loginId}</span> : row.actor ? <span className="text-muted">by {row.actor.loginId}</span> : <span className="text-muted">—</span>}</td>
             <td>{row.device ? row.device.name ?? <span className="text-muted">Unnamed</span> : <span className="text-muted">—</span>}</td>
-            <td className="font-mono text-[12px]">{row.ip ?? '—'}</td>
-            <td className="min-w-64 text-[12px]">
+            <td className="font-mono text-small">{row.ip ?? '—'}</td>
+            <td className="min-w-64 text-small">
               {eventSummary(row)}
               {canAllow && <button type="button" className={`${tw('text-link')} ml-2 inline-flex items-center gap-1`} disabled={!!allowing} onClick={() => void allowIp(row, account!, ip!)}><BusyIcon busy={allowing === row.id} icon={Plus} size={13} />Allow this IP</button>}
             </td>
           </tr>
         })}</tbody>
       </table></ScrollableTable>}
-      {page && !page.rows.length && <p className="p-8 text-center text-sm text-muted">No events.</p>}
-      {page && page.total > PAGE && <div className="flex items-center justify-end gap-2 border-t border-line-soft px-5 py-3 text-[12px] text-muted">
+      {page && !page.rows.length && <p className="p-8 text-center text-body text-muted">No events.</p>}
+      {page && page.total > PAGE && <div className="flex items-center justify-end gap-2 border-t border-line-soft px-5 py-3 text-small text-muted">
         <span>{offset + 1}–{Math.min(offset + PAGE, page.total)} of {page.total}</span>
         <button type="button" className={tw('icon-button')} aria-label="Newer" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}><ChevronLeft size={16} /></button>
         <button type="button" className={tw('icon-button')} aria-label="Older" disabled={offset + PAGE >= page.total} onClick={() => setOffset(offset + PAGE)}><ChevronRight size={16} /></button>

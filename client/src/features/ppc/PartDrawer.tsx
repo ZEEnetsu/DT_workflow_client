@@ -268,7 +268,7 @@ function EarlierOrders({ part, vendorName }: { part: Part; vendorName: (code: st
         <small>by {order.archivedBy}</small>
       </div>
       <StatusBadge tone={order.closedByRev !== undefined ? "blue" : order.reason === "Shortfall" ? "amber" : "red"}>{order.closedByRev !== undefined ? `Drawing Rev ${order.closedByRev}` : order.reason}</StatusBadge>
-      {order.cancellation && <p className="col-span-full m-0 text-[11.5px] text-muted">Reason: <span className="text-ink-soft">{order.cancellation.reason || "No reason given"}</span></p>}
+      {order.cancellation && <p className="col-span-full m-0 text-small text-muted">Reason: <span className="text-ink-soft">{order.cancellation.reason || "No reason given"}</span></p>}
     </li>)}
   </ol>;
 }
