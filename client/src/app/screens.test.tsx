@@ -187,7 +187,7 @@ describe('role routes and visible controls', () => {
     // Planning has one Part column; Excel still gets the number, the picture and the name on their own.
     expect(renderRoute('/ppc')).toContain('data-export-columns="Part no.|Preview|Part name|Assembly"')
     expect(renderRoute('/ppc/quotations')).toContain('data-export-columns="Part no.|Preview|Part name"')
-    expect(renderRoute('/ppc/orders')).toMatch(/Part no\.<\/th><th[^>]*>Preview<\/th>/)
+    expect(renderRoute('/ppc/orders')).toContain('data-export-columns="Part no.|Preview|Part name"')
   })
 
   it('tells PPC how many imported parts still wait for a drawing', () => {

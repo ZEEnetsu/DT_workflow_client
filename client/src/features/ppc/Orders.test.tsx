@@ -176,7 +176,8 @@ describe('Order page', () => {
     expect(row('5069-002-002').textContent).toContain('Not ordered')
     expect(button('Direct order for 5069-002-002', row('5069-002-002'))).toBeDefined()
     expect(row('5069-003-001').querySelector('input[type=checkbox]')).not.toBeNull()
-    expect(button('Direct order')!.disabled).toBe(true)
+    // The batch Direct order appears with the first tick.
+    expect(button('Direct order (')).toBeUndefined()
   })
 
   it('orders ticked parts directly from one vendor: saves them as direct orders, then sends one PO batch for just those parts', async () => {
@@ -238,17 +239,20 @@ describe('Order page', () => {
       : part) }))
     const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent)
     const cell = (partNo: string, head: string) => row(partNo).querySelectorAll('td')[heads.indexOf(head)]
-    expect(cell('5069-003-001', 'Order status').textContent).toBe('Delayed')
+    // Nothing is left to send, so the page opens on All. The Order cell says where each order stands.
+    const status = (partNo: string) => cell(partNo, 'Order').querySelector('.ui-status')?.textContent
+    expect(status('5069-003-001')).toBe('Delayed')
     expect(cell('5069-003-001', 'Delivery date').textContent).toMatch(/^5 Oct\d+d late$/)
     // Judged against the revised day, not the passed agreed one.
-    expect(cell('5069-002-002', 'Order status').textContent).toBe('Ordered')
+    expect(status('5069-002-002')).toBe('Ordered')
     expect(cell('5069-002-002', 'Delivery date').querySelector('s')?.textContent).toBe('8 Oct')
     expect(cell('5069-002-002', 'Delivery date').textContent).toMatch(/^8 Oct20 Janin \d+d$/)
-    expect(cell('5069-003-002', 'Order status').textContent).toBe('Received')
+    expect(status('5069-003-002')).toBe('Received')
+    expect(cell('5069-003-002', 'Order').textContent).toContain('Sent 01 Oct 2026 · PO-26-00011')
     expect(cell('5069-003-002', 'Delivery date').textContent).toBe('2 Oct')
-    // Orders sent counts Ordered and Delayed; Received has its own card.
-    const stat = (label: string) => [...host.querySelectorAll('span')].find((item) => item.textContent === label)?.parentElement?.nextElementSibling?.textContent
-    expect([stat('Vendor parts'), stat('Orders to send'), stat('Orders sent'), stat('Received')]).toEqual(['3', '0', '2', '1'])
+    // The tabs count what is still to send and what has gone out.
+    expect([...host.querySelectorAll('[role=tab]')].map((tab) => tab.textContent)).toEqual(['To send0', 'Sent3', 'All3'])
+    expect(host.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('All3')
   })
 
   it('places a direct order without prices once PPC confirms it goes as quantities only', async () => {
@@ -297,19 +301,21 @@ describe('Order page', () => {
   it('shows the quantity per machine and for the whole batch of machines', async () => {
     await render((state) => ({ ...state, parts: state.parts.map((part) => part.partNo === '5069-003-002' ? { ...part, units: 3 } : part) }))
     const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent)
-    expect(heads.slice(heads.indexOf('Qty'), heads.indexOf('Qty') + 2)).toEqual(['Qty', 'Batch qty'])
-    expect([...row('5069-003-002').querySelectorAll('td')].slice(5, 7).map((cell) => cell.textContent)).toEqual(['8', '24'])
+    const qty = heads.indexOf('Qty')
+    expect(heads.slice(qty, qty + 2)).toEqual(['Qty', 'Batch qty'])
+    expect([...row('5069-003-002').querySelectorAll('td')].slice(qty, qty + 2).map((cell) => cell.textContent)).toEqual(['8', '24'])
   })
 
   it('orders only the replaced pieces on a re-order, marked with its quantity', async () => {
     // 5069-003-001 needs 2; Quality rejected 1, so its new order cycle covers 1 piece.
     await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor!, orderQty: 1, reorder: { lotIds: ['l1'], startedAt: '2026-10-14T06:30:00.000Z', startedBy: 'Rahul Mehta' } } } } : part) }))
     const reorder = row('5069-003-001')
+    const qty = [...host.querySelectorAll('thead th')].map((th) => th.textContent).indexOf('Qty')
     // Qty and Batch qty stay the part's own; the badge carries the pieces this cycle buys.
-    expect([...reorder.querySelectorAll('td')].slice(5, 7).map((cell) => cell.textContent)).toEqual(['2', '2'])
+    expect([...reorder.querySelectorAll('td')].slice(qty, qty + 2).map((cell) => cell.textContent)).toEqual(['2', '2'])
     expect(reorder.querySelector('[title="Replaces 1 of 2 required"]')?.textContent).toBe('Re-order · 1 pc')
     // Other parts order their full quantity, without the badge.
-    expect([...row('5069-003-002').querySelectorAll('td')].slice(5, 7).map((cell) => cell.textContent)).toEqual(['8', '8'])
+    expect([...row('5069-003-002').querySelectorAll('td')].slice(qty, qty + 2).map((cell) => cell.textContent)).toEqual(['8', '8'])
     expect(row('5069-003-002').textContent).not.toContain('Re-order')
 
     // The direct order prices the replaced piece only.

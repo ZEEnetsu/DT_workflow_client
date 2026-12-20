@@ -5,7 +5,7 @@ import { cancellable } from '../../domain/model'
 import { LIMITS, reasonIssue } from '../../domain/input-rules'
 import type { Part } from '../../domain/types'
 import { requestCancellation } from '../../lib/workflow-api'
-import { shortDate, StatusBadge } from '../../shared/components/ui'
+import { shortDate } from '../../shared/components/ui'
 import { useAuth } from '../../state/auth'
 import { useDemo } from '../../state/store'
 import { Window } from '../../shared/ui/Window'
@@ -20,11 +20,6 @@ const requestOf = (part: Part) => part.ppc.route === 'Vendor' ? part.ppc.vendor?
 export function cancelRequestFlag(part: Part): PartFlag | null {
   const request = requestOf(part)
   return request ? { label: 'Cancellation requested', signal: 'todo', title: `${request.by} · ${shortDate(request.at)}: ${request.reason}` } : null
-}
-export function CancelRequestBadge({ part }: { part: Part }) {
-  const request = requestOf(part)
-  if (!request) return null
-  return <span className="inline-flex" title={`${request.by} · ${shortDate(request.at)}: ${request.reason}`}><StatusBadge tone="amber">Cancellation requested</StatusBadge></span>
 }
 
 function CancelRequestDialog({ part, vendorName, onClose }: { part: Part; vendorName: string; onClose: () => void }) {

@@ -143,6 +143,17 @@ th.ui-part-col { z-index: 4 !important; }
 .ui-part-text small { display: block; overflow: hidden; color: var(--muted); font-size: var(--text-small); font-variant-numeric: tabular-nums; text-overflow: ellipsis; }
 @media (max-width: 640px) { :is(th, td).ui-part-col { width: 148px; min-width: 148px; max-width: 148px; } .ui-part-photo { display: none; } .ui-sheet td { height: 48px; } }
 
+/* Tick boxes in a pinned first column; the Part column is pinned right after them */
+:is(th, td).ui-tick-col { position: sticky; left: 0; z-index: 3; width: 42px; min-width: 42px; max-width: 42px; padding: 0 0 0 12px !important; }
+th.ui-tick-col { z-index: 4 !important; }
+.ui-tick-col + .ui-part-col { left: 42px; }
+@media (max-width: 640px) { :is(th, td).ui-tick-col { width: 38px; min-width: 38px; max-width: 38px; } .ui-tick-col + .ui-part-col { left: 38px; } }
+
+/* One cell for an order: where it stands, then when it went or what to do now */
+.ui-order-status { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.ui-order-next { display: block; margin-top: 1px; font-size: var(--text-small); white-space: nowrap; }
+.ui-order-next .ui-link { font-size: var(--text-small); }
+
 /* The first column of a list that isn't about parts: a name, and one quiet line */
 :is(th, td).ui-name-col { position: sticky; left: 0; width: 212px; min-width: 212px; }
 td.ui-name-col { z-index: 3; }
