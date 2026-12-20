@@ -2,13 +2,13 @@
  * Shared components of the redesign (client/src/shared/ui). Quiet by rule: space first, then a light tone, then a
  * thin line. Only `fill` fills, light blue only means selected, and colour only where somebody has to look.
  */
-[data-s='idle'] { --s: var(--idle-solid); --s-ink: var(--idle-ink); }
-[data-s='todo'] { --s: var(--todo-solid); --s-ink: var(--todo-ink); }
-[data-s='active'] { --s: var(--active-solid); --s-ink: var(--active-ink); }
-[data-s='hold'] { --s: var(--hold-solid); --s-ink: var(--hold-ink); }
-[data-s='rework'] { --s: var(--rework-solid); --s-ink: var(--rework-ink); }
-[data-s='problem'] { --s: var(--problem-solid); --s-ink: var(--problem-ink); }
-[data-s='done'] { --s: var(--done-solid); --s-ink: var(--done-ink); }
+[data-s='idle'] { --s: var(--idle-solid); --s-ink: var(--idle-ink); --s-line: var(--idle-line); }
+[data-s='todo'] { --s: var(--todo-solid); --s-ink: var(--todo-ink); --s-line: var(--todo-line); }
+[data-s='active'] { --s: var(--active-solid); --s-ink: var(--active-ink); --s-line: var(--active-line); }
+[data-s='hold'] { --s: var(--hold-solid); --s-ink: var(--hold-ink); --s-line: var(--hold-line); }
+[data-s='rework'] { --s: var(--rework-solid); --s-ink: var(--rework-ink); --s-line: var(--rework-line); }
+[data-s='problem'] { --s: var(--problem-solid); --s-ink: var(--problem-ink); --s-line: var(--problem-line); }
+[data-s='done'] { --s: var(--done-solid); --s-ink: var(--done-ink); --s-line: var(--done-line); }
 
 /* Status: shape and word */
 .ui-mark { display: inline-block; width: 15px; height: 15px; flex: none; color: var(--s); }
@@ -290,6 +290,65 @@ tr:hover .ui-pick > svg, td:focus-visible .ui-pick > svg, td[aria-selected='true
 .pp-again { color: var(--todo-ink); font-weight: 600; }
 .pp-due { display: inline-block; font-variant-numeric: tabular-nums; }
 .pp-due small { display: block; color: var(--muted); font-size: var(--text-small); }
+
+/* Operation planning: one box per operation in the colour of its work, edited where it stands */
+.ui-ops tr:not(.ui-group-row) > td { vertical-align: top; }
+.ui-ops td.ui-part-col { padding-top: 12px; }
+.ui-ops td.ui-op-cell { padding: 6px 3px; }
+.ui-ops :is(th, td).ui-op-cell:last-child { padding-right: 12px; }
+.ui-ops th.ui-op-cell { padding-left: 13px; }
+.ui-ops-facts { display: block; margin-top: 8px; color: var(--muted); font-size: var(--text-small); font-variant-numeric: tabular-nums; white-space: normal; }
+.ui-ops-facts > b { color: var(--todo-ink); font-weight: 600; }
+.ui-ops-lock { display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; color: var(--soft); font-size: var(--text-small); line-height: 1.35; white-space: normal; }
+.ui-ops-lock > svg { margin-top: 2px; color: var(--muted); }
+.ui-ops-draft { display: block; margin-top: 6px; color: var(--accent-ink); font-size: var(--text-small); font-weight: 600; }
+.ui-op { position: relative; display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 96px; padding: 7px 9px 9px; border: 1px solid var(--s-line, var(--line)); border-radius: var(--r-panel); background: var(--fill); color: var(--ink); font-size: var(--text-small); line-height: 1.3; white-space: normal; transition: border-color var(--fast), background-color var(--fast), opacity var(--fast), box-shadow var(--fast); }
+.ui-op[data-s='idle'] { --s-line: var(--line); background: var(--surface); }
+.ui-op-top { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.ui-op-top > .ui-mark { width: 13px; height: 13px; }
+.ui-op-top > b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ui-op-state { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.ui-op:not([data-s='idle']) .ui-op-state { color: var(--s-ink); font-weight: 600; }
+.ui-op-new { margin-left: auto; color: var(--accent-ink); font-weight: 600; }
+.ui-op-tools { display: flex; flex: none; align-items: center; margin: -3px -5px -3px auto; }
+.ui-op-new + .ui-op-tools { margin-left: 0; }
+.ui-op-tools > button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; transition: background-color var(--fast), color var(--fast); }
+.ui-op-tools > button:hover:enabled { background: var(--fill-2); color: var(--ink); }
+.ui-op-tools > button[data-remove]:hover:enabled { color: var(--problem-ink); }
+.ui-op-tools > button[aria-roledescription] { cursor: grab; touch-action: none; }
+.ui-op-tools > button[aria-roledescription]:active { cursor: grabbing; }
+.ui-op-tools > svg { margin: 0 6px; color: var(--muted); }
+.ui-op label { display: block; margin-bottom: 2px; color: var(--muted); font-weight: 600; }
+.ui-op:not([data-s='idle']) .ui-op-control:enabled { background-color: var(--surface); }
+@media (min-width: 641px) { .ui-op .ui-op-control { min-height: 30px; } }
+.ui-op-timerow { display: flex; align-items: center; gap: 8px; }
+.ui-op-hr { position: relative; display: block; flex: none; width: 80px; }
+.ui-op-hr > input { padding-right: 26px; font-variant-numeric: tabular-nums; }
+.ui-op-hr > i { position: absolute; inset: 0 9px 0 auto; display: flex; align-items: center; color: var(--muted); font-style: normal; pointer-events: none; }
+.ui-op-note { min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.25; }
+.ui-op-note b { color: var(--ink); font-weight: 600; }
+.ui-op-warn { display: flex; align-items: center; gap: 5px; color: var(--s-ink, var(--problem-ink)); font-weight: 600; }
+.ui-op-warn > svg { flex: none; }
+.ui-op-warn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Edited and not saved yet: the corner of a changed sheet cell */
+.ui-op[data-draft] { background-image: linear-gradient(135deg, var(--accent-ink) 11px, transparent 11.5px); background-repeat: no-repeat; }
+.ui-op[data-over] { border-color: var(--accent-ink); box-shadow: var(--ring); }
+.ui-op[data-dragging] { opacity: .35; }
+/* Work that began is shown, not edited */
+.ui-op[data-face] { gap: 2px; }
+.ui-op-name { overflow: hidden; margin-top: 2px; color: var(--ink); font-size: var(--text-body); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ui-op-line { overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
+.ui-op-line[data-quiet] { color: var(--muted); }
+.ui-op-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ui-op-foot > :last-child:not(:first-child) { color: var(--s-ink); font-weight: 600; }
+.ui-op[data-s='active']::after { content: ''; position: absolute; inset: 12px auto 12px -1px; width: 3px; border-radius: 0 3px 3px 0; background: var(--s); }
+@media (prefers-reduced-motion: no-preference) { .ui-op[data-s='active']::after { animation: route-activity 2.5s ease-in-out infinite; } }
+/* The next free place, and the places after it */
+.ui-op[data-add] { display: flex; flex-direction: column; justify-content: center; gap: 8px; border-style: dashed; border-color: var(--line); background: none; }
+.ui-op[data-add]:focus-within { border-color: var(--accent-ink); }
+.ui-op-add { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--accent-ink); font-size: var(--text-body); font-weight: 600; }
+.ui-op[data-empty] { border-color: transparent; background: none; }
+.ui-op.route-card--lifted { width: 206px; min-height: 118px; box-shadow: var(--float); }
 
 /* History: days, then who saved what */
 .hs { display: grid; gap: 22px; min-width: 0; container: history / inline-size; font-size: var(--text-body); }

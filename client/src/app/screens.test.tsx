@@ -73,7 +73,7 @@ describe('role routes and visible controls', () => {
     const page = renderRoute('/ppc/operations')
     expect(page).toContain('Operation planning')
     expect(page).toContain('Operation route sheet')
-    expect(page).toContain('Part no. / part name')
+    expect(page).toContain('>Part</th>')
     expect(page).toContain('>OP1</th>')
     expect(page).toContain('>OP5</th>')
     expect(page).toContain('Add operation')

@@ -64,7 +64,7 @@ const headers = () => [...host.querySelectorAll('thead th')].map((node) => node.
 
 it('edits a time in the cell, keeps it as a draft and reviews it before one save', async () => {
   await render()
-  expect(headers()).toEqual(['Part no. / part name', 'OP1', 'OP2', 'OP3', 'OP4', 'OP5'])
+  expect(headers()).toEqual(['Part', 'OP1', 'OP2', 'OP3', 'OP4', 'OP5'])
   expect(host.querySelectorAll('[data-part-row="mfg-01"]')).toHaveLength(1)
   // Each cell shows its fields directly: no dialog opens on a click.
   await act(async () => cell(0).click())
@@ -211,13 +211,30 @@ it('shows work-state colors and filters by operation without saving', async () =
   expect(saveRequest()).toBeUndefined()
 })
 
-it('maps paused and finished machine work to distinct card backgrounds', async () => {
+it('lists parts by their saved route, so a draft never moves its row', async () => {
+  const noTime = withOps([{ id: 'op-1', type: 'VMC', hoursPerPiece: '' }])
+  serve(noTime, { ...plan, jobs: [plan.jobs[0]] })
+  await render(noTime)
+  const tabs = () => [...host.querySelectorAll('[role=tab]')].map((tab) => tab.textContent)
+  const pick = async (label: string) => act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role=tab]')].find((tab) => tab.textContent?.startsWith(label))!.click())
+  expect(tabs()).toEqual(['All3', 'To plan3', 'Planned0', 'In work0', 'Finished0'])
+  await pick('To plan')
+  await type(field<HTMLInputElement>(0, 'Time / part'), '1:00')
+  expect(host.querySelectorAll('[data-part-row="mfg-01"]')).toHaveLength(1)
+  expect(tabs()).toEqual(['All3', 'To plan3', 'Planned0', 'In work0', 'Finished0'])
+  await pick('Finished')
+  expect(host.querySelector('[data-part-row="mfg-01"]')).toBeNull()
+  expect(host.textContent).toContain('No parts match')
+})
+
+it('maps paused and finished machine work to distinct box signals', async () => {
   serve(planned, { ...plan, jobs: [{ ...plan.jobs[0], status: 'Paused' as const }, { ...plan.jobs[1], status: 'Finished' as const, workedBy: ['Rohan', 'Kavya'] }] })
   await render()
   expect(cell(0).dataset.cardState).toBe('On hold')
-  expect(cell(0).className).toContain('bg-warning-soft')
+  expect(cell(0).dataset.s).toBe('hold')
+  expect(cell(0).textContent).toContain('Paused')
   expect(cell(1).dataset.cardState).toBe('Finished')
-  expect(cell(1).className).toContain('bg-[#267352]')
+  expect(cell(1).dataset.s).toBe('done')
   expect(cell(1).textContent).toContain('Worked by Rohan, Kavya')
 })
 

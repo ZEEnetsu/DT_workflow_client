@@ -1,33 +1,36 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { I } from '../../shared/ui/icons'
 import { durationHours, formatDuration, hoursIssue, isQuickType, MAX_OPERATIONS, normalizeDuration, OPERATION_TYPES } from '../../domain/operations'
+import { groupPartsByAssembly } from '../../domain/grouping'
 import { orderLock } from '../../domain/model'
-import { orderLabel } from '../../domain/orders'
-import type { Part } from '../../domain/types'
+import { assemblyLabel } from '../../domain/orders'
+import type { MachineJob, Part } from '../../domain/types'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
-import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { FilterChips, FiltersButton, useListFilters, type FilterField } from '../../shared/components/Filters'
-import { BusyIcon, PageHeading, SearchBox, StatusBadge } from '../../shared/components/ui'
+import { useListFilters, type FilterField } from '../../shared/components/Filters'
+import { StatusBadge } from '../../shared/components/ui'
+import { StatusLine } from '../../shared/frame/page-frame'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
 import { tw } from '../../shared/styles/classes'
+import { Button } from '../../shared/ui/Button'
+import { CountTabs } from '../../shared/ui/CountTabs'
+import { Message } from '../../shared/ui/Message'
+import { PartCell } from '../../shared/ui/PartCell'
+import { Select } from '../../shared/ui/Select'
+import { SheetPage } from '../../shared/ui/SheetPage'
+import { GroupRow, SheetState, SheetTable, useFolds } from '../../shared/ui/SheetTable'
+import { useDetailsBeside, useSideButton } from '../../shared/ui/SidePanel'
+import { Mark, Note, type Signal } from '../../shared/ui/Status'
+import { Window } from '../../shared/ui/Window'
 import { useDemo, type PatchMap } from '../../state/store'
 import { getMachinePlan, saveOperationSheet, type MachinePlanView, type PlannedJob } from './machine-plan-api'
 import { batchHours, moveRouteStep, routeIssues, savedRoute, suggestMachine, type RouteStep } from './operation-route'
+import { PartDrawer } from './PartDrawer'
 import { WorkCountdown } from './WorkCountdown'
-import { Select } from '../../shared/ui/Select'
-import { Window } from '../../shared/ui/Window'
-import { Button } from '../../shared/ui/Button'
-import { Message } from '../../shared/ui/Message'
 
 type CardState = 'Idle' | 'Active' | 'On hold' | 'Finished'
-const cardTone: Record<CardState, string> = {
-  Idle: 'border-line bg-surface-soft/70 text-ink-soft',
-  Active: 'route-card--active border-positive-ink/50 bg-positive-soft text-ink',
-  'On hold': 'border-warning-ink/45 bg-warning-soft/75 text-ink',
-  Finished: 'border-[#236348] bg-[#267352] text-white dark:border-[#31775b] dark:bg-[#174935]',
-}
 const cardState = (step: RouteStep | undefined, job: PlannedJob | undefined): CardState => {
   if (!step) return 'Idle'
   if (job?.status === 'Finished') return 'Finished'
@@ -38,7 +41,26 @@ const cardState = (step: RouteStep | undefined, job: PlannedJob | undefined): Ca
 }
 const stateWord = (job: PlannedJob | undefined, state: CardState) => job?.blocker === 'Order is on hold' ? 'On hold' : job?.status === 'Running' ? 'Running' : job?.status === 'Paused' ? 'Paused'
   : job?.status === 'Stopped' ? 'Stopped' : state === 'Finished' ? 'Finished' : job?.blocker ? 'Blocked' : 'Waiting'
-const dotTone: Record<string, string> = { Running: 'bg-positive-ink', Paused: 'bg-warning-ink', 'On hold': 'bg-warning-ink', Stopped: 'bg-warning-ink', Finished: 'bg-white', Blocked: 'bg-danger-ink', Waiting: 'bg-muted/60' }
+/** Each work state's shape and colour: a box is only coloured once work began or something waits for PPC. */
+const WORD_SIGNAL: Record<string, Signal> = { Waiting: 'idle', Running: 'active', Paused: 'hold', 'On hold': 'hold', Stopped: 'hold', Finished: 'done', Blocked: 'todo' }
+/** A blocked operation is PPC's next step (a machine, a time, material) unless its machine or machinist is gone: then it is a problem. */
+const FAULT = /out of service|unavailable|no longer matches/
+const signalOf = (word: string, job: PlannedJob | undefined): Signal => word === 'Blocked' && FAULT.test(job?.blocker ?? '') ? 'problem' : WORD_SIGNAL[word]
+/** The operations as the lists show them: a quick operation says so on a second line, so the field keeps the name only. */
+const operationOptions = OPERATION_TYPES.map((type) => <option key={type} value={type} data-note={isQuickType(type) ? 'Quick operation, any machine' : undefined}>{type}</option>)
+
+/** The lists of the sheet, from each part's saved route: drafts never move a row while it is edited. */
+type OpsTab = 'all' | 'plan' | 'ready' | 'work' | 'done'
+const OPS_TABS: OpsTab[] = ['all', 'plan', 'ready', 'work', 'done']
+const TAB_LABEL: Record<OpsTab, string> = { all: 'All', plan: 'To plan', ready: 'Planned', work: 'In work', done: 'Finished' }
+/** To plan counts as the menu does: no operation yet, or one without a time. */
+function routeStage(part: Part, jobs: Record<string, MachineJob> | undefined): Exclude<OpsTab, 'all'> {
+  const steps = part.ppc.operations ?? []
+  if (!steps.length || steps.some((step) => !step.hoursPerPiece)) return 'plan'
+  const statuses = steps.map((step) => jobs?.[`${part.id}/${step.id}`]?.status ?? 'Queued')
+  if (statuses.every((status) => status === 'Finished')) return 'done'
+  return statuses.some((status) => status !== 'Queued') ? 'work' : 'ready'
+}
 
 const patchRoute = (part: Part, plan: MachinePlanView | null, raw: unknown): RouteStep[] => {
   if (typeof raw !== 'string') return savedRoute(part, plan)
@@ -76,12 +98,9 @@ function stepIssues(plan: MachinePlanView | null, step: RouteStep) {
   }
 }
 const sameStep = (a?: RouteStep, b?: RouteStep) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+const control = `${tw('field-control')} ui-op-control`
 
-const control = 'h-9 w-full min-w-0 rounded-lg bg-input px-2 text-body font-semibold text-ink outline outline-1 outline-line transition-[outline-color,box-shadow] focus:outline-accent-ink focus:shadow-[0_0_0_3px_var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:!outline-danger-ink aria-[invalid=true]:shadow-[0_0_0_2px_var(--danger-soft)]'
-const miniLabel = 'mb-0.5 block text-small font-extrabold text-muted'
-const fieldError = 'mt-1 block text-small font-semibold leading-snug text-danger-ink'
-
-/** Hours per part, kept locally while typed and written to the sheet when the field is left (or Enter). */
+/** Hours per part, kept locally while typed and written to the sheet when the field is left (or Enter). Below it, the batch time it makes. */
 function TimeField({ id, value, disabled, pieces, invalid, onCommit }: { id: string; value: string; disabled: boolean; pieces: number; invalid?: string; onCommit: (value: string) => void }) {
   const [text, setText] = useState(value)
   const [editing, setEditing] = useState(false)
@@ -90,16 +109,15 @@ function TimeField({ id, value, disabled, pieces, invalid, onCommit }: { id: str
   const hours = text && !hoursIssue(text) ? durationHours(text.trim()) : undefined
   const commit = () => { setEditing(false); const next = text.trim(); if (next !== value) onCommit(next && !hoursIssue(next) ? normalizeDuration(next) : next) }
   return <div>
-    <label className={miniLabel} htmlFor={id}>Time / part</label>
-    <div className="flex items-center gap-2">
-      <div className="relative w-[84px] shrink-0"><input id={id} className={`${control} pr-7 tabular-nums`} value={text} disabled={disabled} inputMode="text" placeholder="1:30" autoComplete="off"
-        aria-invalid={!!issue} aria-describedby={issue ? `${id}-error` : undefined}
+    <label htmlFor={id}>Time / part</label>
+    <div className="ui-op-timerow">
+      <span className="ui-op-hr"><input id={id} className={control} value={text} disabled={disabled} inputMode="text" placeholder="1:30" autoComplete="off"
+        aria-invalid={!!issue} aria-describedby={issue ? `${id}-error` : `${id}-note`}
         onFocus={() => setEditing(true)} onChange={(event) => setText(event.target.value)} onBlur={commit}
-        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); (event.target as HTMLInputElement).blur() } else if (event.key === 'Escape') { setText(value); setEditing(false) } }} />
-        <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-small font-bold text-muted">hr</span></div>
-      <span className="min-w-0 text-small font-semibold leading-tight tabular-nums text-muted">{hours ? <>= <b className="text-ink">{formatDuration(hours * pieces)}</b><br />{pieces} pcs</> : `${pieces} pcs`}</span>
+        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); (event.target as HTMLInputElement).blur() } else if (event.key === 'Escape') { setText(value); setEditing(false) } }} /><i aria-hidden="true">hr</i></span>
+      <span id={`${id}-note`} className="ui-op-note">{hours ? <>= <b>{formatDuration(hours * pieces)}</b><br /></> : null}{pieces} pcs</span>
     </div>
-    {issue && <span id={`${id}-error`} role="alert" className={fieldError}>{issue}</span>}
+    {issue && <span id={`${id}-error`} role="alert" className="ui-field-error mt-1">{issue}</span>}
   </div>
 }
 
@@ -107,22 +125,22 @@ function TimeField({ id, value, disabled, pieces, invalid, onCommit }: { id: str
 function MachineField({ id, step, plan, disabled, invalid, onPick }: { id: string; step: RouteStep; plan: MachinePlanView | null; disabled: boolean; invalid?: string; onPick: (machineId: string | null) => void }) {
   const options = (plan?.shopMachines ?? []).filter((machine) => machine.type === step.type && (machine.status === 'Active' || machine.id === step.machineId))
   return <div>
-    <label className={miniLabel} htmlFor={id}>Machine</label>
+    <label htmlFor={id}>Machine</label>
     <Select id={id} className={control} value={step.machineId ?? ''} disabled={disabled} aria-invalid={!!invalid} aria-describedby={invalid ? `${id}-error` : undefined} onChange={(event) => onPick(event.target.value || null)}>
       <option value="">{isQuickType(step.type) ? 'Any machine (optional)' : options.length ? 'Choose a machine' : `No ${step.type} machine yet`}</option>
       {options.map((machine) => <option key={machine.id} value={machine.id}>{machineLabel(plan, { type: step.type, machineId: machine.id })}{machine.status !== 'Active' ? ' · out of service' : ''}</option>)}
     </Select>
-    {invalid && <span id={`${id}-error`} role="alert" className={fieldError}>{invalid}</span>}
+    {invalid && <span id={`${id}-error`} role="alert" className="ui-field-error mt-1">{invalid}</span>}
   </div>
 }
 
-/** What a started or finished operation shows: its state, machine, who runs it and its time. */
+/** What a started or finished operation shows: its operation, machine, who ran it and its time. */
 function WorkFace({ step, plan, job, state }: { step: RouteStep; plan: MachinePlanView | null; job?: PlannedJob; state: CardState }) {
   return <>
-    <strong className="mt-1 block truncate text-read font-extrabold leading-tight tracking-[-.02em]">{step.type}</strong>
-    <span className="mt-0.5 block truncate text-small font-semibold" aria-label={`Machine ${machineCode(plan, step.machineId) ?? 'unassigned'}`}>{machineLabel(plan, step)}</span>
-    {state === 'Finished' && job?.workedBy?.length ? <span className="mt-0.5 block truncate text-small opacity-80">Worked by {job.workedBy.join(', ')}</span> : null}
-    <div className="mt-auto flex min-w-0 items-end justify-between gap-1.5 pt-2 text-small tabular-nums"><span className="font-medium opacity-75">{step.hoursPerPiece ? `${normalizeDuration(step.hoursPerPiece)} hr / part` : 'No time'}</span>{job?.status === 'Running' && <WorkCountdown job={job} asOf={plan?.asOf} className="truncate font-bold" />}</div>
+    <strong className="ui-op-name">{step.type}</strong>
+    <span className="ui-op-line">{machineLabel(plan, step)}</span>
+    {state === 'Finished' && job?.workedBy?.length ? <span className="ui-op-line" data-quiet="">Worked by {job.workedBy.join(', ')}</span> : null}
+    <span className="ui-op-foot"><span>{step.hoursPerPiece ? `${normalizeDuration(step.hoursPerPiece)} hr / part` : 'No time'}</span>{job?.status === 'Running' && <WorkCountdown job={job} asOf={plan?.asOf} />}</span>
   </>
 }
 
@@ -133,7 +151,7 @@ interface CellProps {
   onChange: (step: RouteStep) => void; onRemove: () => void; onAdd: (type: string) => void; onMove: (to: number) => void
 }
 
-/** One OP cell, edited in place: operation, machine and time per part. Started work is shown, not edited. */
+/** One OP box, edited in place: operation, time per part and machine. Started work is shown, not edited. */
 function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, orderLocked, history, busy, onChange, onRemove, onAdd, onMove }: CellProps) {
   const id = useId()
   // Edits wait for the machine plan: a route drafted without it would lose its saved machines.
@@ -147,49 +165,50 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
   const drop = useDroppable({ id: `${part.id}:${index}`, disabled: orderLocked || busy || index >= stepCount })
   const setNode = (node: HTMLDivElement | null) => { drop.setNodeRef(node); drag.setNodeRef(node) }
   const op = `OP${index + 1}`
-  const base = 'group relative flex min-h-[156px] min-w-0 flex-col rounded-xl border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow,opacity] duration-200 ease-out motion-reduce:transition-none'
-  const over = drop.isOver ? '!border-accent-ink !ring-2 !ring-accent-ink/35' : ''
+  const over = drop.isOver ? '' : undefined
+  const cellId = `${part.id}:${index}`
   if (!step) {
     const canAdd = index === stepCount && !orderLocked && stepCount < MAX_OPERATIONS
-    if (!canAdd) return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-card-state="Empty" aria-hidden="true" className={`${base} min-h-[156px] border-transparent bg-surface-soft/25 ${over}`} />
-    return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-card-state="Add" role="group" aria-label={`Add ${op} to ${part.partNo}`} className={`${base} items-stretch justify-center border-dashed border-accent-ink/40 bg-accent-soft/25 text-accent-ink focus-within:border-accent-ink ${over}`}>
-      <span className="mb-2 flex items-center justify-center gap-1.5 text-small font-extrabold"><span className="grid size-6 place-items-center rounded-full bg-accent text-accent-on"><I.plus size={14} aria-hidden="true" /></span>Add operation</span>
+    if (!canAdd) return <div ref={setNode} className="ui-op" data-empty="" data-operation-cell={cellId} data-card-state="Empty" aria-hidden="true" />
+    return <div ref={setNode} className="ui-op" data-add="" data-over={over} data-operation-cell={cellId} data-card-state="Add" role="group" aria-label={`Add ${op} to ${part.partNo}`}>
+      <span className="ui-op-add" aria-hidden="true"><I.plus size={15} />Add operation</span>
       <label className="sr-only" htmlFor={`${id}-add`}>Add {op} operation to {part.partNo}</label>
       <Select id={`${id}-add`} className={control} value="" disabled={waiting} onChange={(event) => { if (event.target.value) onAdd(event.target.value) }}>
         <option value="">Choose operation…</option>
-        {OPERATION_TYPES.map((type) => <option key={type} value={type}>{type}{isQuickType(type) ? ' (quick)' : ''}</option>)}
+        {operationOptions}
       </Select>
     </div>
   }
   const word = stateWord(job, state)
+  const signal = signalOf(word, job)
   const issues = stepIssues(plan, step)
-  const head = <div className="mb-1.5 flex min-w-0 items-center gap-1.5">
-    <span className="rounded-md bg-surface/70 px-1.5 py-0.5 text-small font-extrabold tabular-nums text-ink ring-1 ring-line/70">{op}</span>
-    <span className="inline-flex min-w-0 items-center gap-1 text-small font-bold" title={job?.blocker}><i className={`size-1.5 shrink-0 rounded-full ${dotTone[word]}`} aria-hidden="true" /><span className="truncate">{word}</span></span>
-    {draft && !frozen && <span className="ml-auto shrink-0 rounded bg-accent px-1 py-px text-small font-extrabold text-accent-on">{step.id ? 'Edited' : 'New'}</span>}
-    <span className={`${draft && !frozen ? '' : 'ml-auto'} flex shrink-0 items-center`}>
+  const head = <div className="ui-op-top">
+    <Mark signal={signal} /><b>{op}</b><span className="ui-op-state" title={job?.blocker}>{word}</span>
+    {draft && !frozen && <span className="ui-op-new">{step.id ? 'Edited' : 'New'}</span>}
+    <span className="ui-op-tools">
       {canMove && <button type="button" ref={drag.setActivatorNodeRef} {...drag.listeners} {...drag.attributes} aria-roledescription="draggable operation" aria-label={`Move ${part.partNo} ${op}. Drag, or Alt+Left and Alt+Right`} title="Drag to move · Alt+← / Alt+→"
-        className="grid size-6 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] active:cursor-grabbing"
-        onKeyDown={(event) => { if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); event.stopPropagation(); const target = index + (event.key === 'ArrowRight' ? 1 : -1); if (target >= 0 && target < stepCount) onMove(target) } }}><I.grip size={14} aria-hidden="true" /></button>}
-      {!frozen && !routeLocked && <button type="button" className="grid size-6 place-items-center rounded-md text-muted hover:bg-danger-soft hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]" aria-label={`Remove ${op} from ${part.partNo}`} title="Remove operation" disabled={waiting} onClick={onRemove}><I.x size={14} aria-hidden="true" /></button>}
-      {(frozen || routeLocked) && <I.lock size={12} className="mx-1 opacity-60" aria-label="Locked by machine work" />}
+        onKeyDown={(event) => { if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); event.stopPropagation(); const target = index + (event.key === 'ArrowRight' ? 1 : -1); if (target >= 0 && target < stepCount) onMove(target) } }}><I.grip size={15} aria-hidden="true" /></button>}
+      {!frozen && !routeLocked && <button type="button" data-remove="" aria-label={`Remove ${op} from ${part.partNo}`} title="Remove operation" disabled={waiting} onClick={onRemove}><I.x size={15} aria-hidden="true" /></button>}
+      {(frozen || routeLocked) && <I.lock size={13} role="img" aria-label="Locked by machine work" />}
     </span>
   </div>
-  if (frozen) return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-step-id={step.id} data-card-state={state} role="group" aria-label={`${part.partNo} ${op}, ${word}`} aria-disabled="true"
-    className={`${base} ${cardTone[state]} ${over}`}>{head}<WorkFace step={step} plan={plan} job={job} state={state} /></div>
-  return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-step-id={step.id} data-card-state={state} role="group" aria-label={`${part.partNo} ${op}, ${word}`}
-    className={`${base} ${cardTone[state]} gap-1.5 ${draft ? 'ring-2 ring-accent-ink/45' : ''} ${over} ${drag.isDragging ? 'opacity-30' : ''}`}>
+  const label = `${part.partNo} ${op}, ${word}`
+  if (frozen) return <div ref={setNode} className="ui-op" data-s={signal} data-face="" data-over={over} data-operation-cell={cellId} data-step-id={step.id} data-card-state={state} role="group" aria-label={label} aria-disabled="true">
+    {head}<WorkFace step={step} plan={plan} job={job} state={state} />
+  </div>
+  return <div ref={setNode} className="ui-op" data-s={signal} data-draft={draft ? '' : undefined} data-over={over} data-dragging={drag.isDragging ? '' : undefined}
+    data-operation-cell={cellId} data-step-id={step.id} data-card-state={state} role="group" aria-label={label}>
     {head}
     <div>
-      <label className={miniLabel} htmlFor={`${id}-type`}>Operation</label>
+      <label htmlFor={`${id}-type`}>Operation</label>
       <Select id={`${id}-type`} className={control} value={step.type} disabled={routeLocked || waiting} title={routeLocked ? 'Locked by machine work history' : undefined}
         onChange={(event) => { const type = event.target.value; if (type !== step.type) onChange({ ...(step.id ? { id: step.id } : {}), type, hoursPerPiece: '', machineId: suggestMachine(plan, type) }) }}>
-        {OPERATION_TYPES.map((type) => <option key={type} value={type}>{type}{isQuickType(type) ? ' (quick)' : ''}</option>)}
+        {operationOptions}
       </Select>
     </div>
     <MachineField id={`${id}-machine`} step={step} plan={plan} disabled={waiting} invalid={issues.machine} onPick={(machineId) => onChange({ ...step, machineId })} />
     <TimeField id={`${id}-time`} value={step.hoursPerPiece} disabled={routeLocked || waiting} pieces={part.quantity * (part.units ?? 1)} invalid={issues.hours} onCommit={(hoursPerPiece) => onChange({ ...step, hoursPerPiece })} />
-    {job?.blocker && job.blocker !== 'Order is on hold' && <span className="flex min-w-0 items-center gap-1 text-small font-semibold text-warning-ink" title={job.blocker}><I.warn size={11} className="shrink-0" aria-hidden="true" /><span className="truncate">{job.blocker}</span></span>}
+    {job?.blocker && job.blocker !== 'Order is on hold' && <span className="ui-op-warn" title={job.blocker}><I.warn size={13} aria-hidden="true" /><span>{job.blocker}</span></span>}
   </div>
 }
 
@@ -220,21 +239,25 @@ function SaveReview({ rows, plan, busy, error, onSave, onClose }: { rows: { part
 
 /**
  * PPC's operation planning: every in-house part of the order with its route of up to ten operations, edited in place.
- * Each operation is one cell (operation, machine and time per part); the machine's machinist runs it. Edits stay in
+ * Each operation is one box (operation, time per part and machine); the machine's machinist runs it. Edits stay in
  * the sheet until Save, which shows one review; a saved operation can be dragged to another position at once.
  */
 export function OperationPlanningPage() {
-  const { state, drafts, setPatches, clearPatches, refresh, notify } = useDemo()
+  const { state, drafts, setPatches, clearPatches, refresh, notify, loadedAt } = useDemo()
+  const navigate = useNavigate()
   const [plan, setPlan] = useState<MachinePlanView | null>(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [tab, setTab] = useState<OpsTab>('all')
   const [review, setReview] = useState(false)
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState(false)
+  const [openPart, setOpenPart] = useState<string | null>(null)
   const [moving, setMoving] = useState<Record<string, RouteStep[]>>({})
   const [activeDrag, setActiveDrag] = useState<{ partId: string; index: number } | null>(null)
   const [undo, setUndo] = useState<PatchMap[]>([])
   const previousPositions = useRef(new Map<string, DOMRect>())
+  const beside = useDetailsBeside()
   const [params] = useSearchParams()
   const reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   const focusId = params.get('part')
@@ -254,8 +277,24 @@ export function OperationPlanningPage() {
     { key: 'status', label: 'Work status', order: ['Active', 'On hold', 'Idle', 'Finished'], values: (part) => routeFor(part).map((step) => cardState(step, jobOf(part, step))) },
   ]
   const filters = useListFilters(filterFields, searched)
-  const filtered = filters.apply(searched)
-  const paging = usePagination(filtered, `${order}:${search}:${JSON.stringify(filters.selected)}`)
+  const base = filters.apply(searched)
+  const stageOf = (part: Part) => routeStage(part, state.machineJobs)
+  const counts = Object.fromEntries(OPS_TABS.map((key) => [key, key === 'all' ? base.length : base.filter((part) => stageOf(part) === key).length])) as Record<OpsTab, number>
+  const visible = tab === 'all' ? base : base.filter((part) => stageOf(part) === tab)
+  const paging = usePagination(visible, `${order}:${tab}:${search}:${JSON.stringify(filters.selected)}`)
+  const folds = useFolds()
+  useOnChange([order], () => { filters.clear(); setOpenPart(null) })
+  const groups = groupPartsByAssembly(paging.rows)
+  const sizeOf = new Map(groupPartsByAssembly(visible).map((group) => [group.key, group.parts.length]))
+  const showAll = () => { setSearch(''); filters.clear(); setTab('all') }
+
+  // The part's details: a press on its name opens them; beside the sheet they follow the row in use.
+  const shown = all.find((part) => part.id === openPart)
+  const lastOpen = useRef(openPart)
+  if (openPart) lastOpen.current = openPart
+  const follow = (id: string) => { if (beside && openPart && openPart !== id) setOpenPart(id) }
+  useSideButton('part details', visible.length ? () => setOpenPart((visible.find((part) => part.id === lastOpen.current) ?? visible[0]).id) : undefined)
+
   const rememberPositions = () => {
     previousPositions.current = new Map([...document.querySelectorAll<HTMLElement>('[data-step-id]')].filter((node) => node.dataset.stepId).map((node) => [node.dataset.stepId!, node.getBoundingClientRect()]))
   }
@@ -336,65 +375,79 @@ export function OperationPlanningPage() {
   }
   const dragged = activeDrag && all.find((item) => item.id === activeDrag.partId)
   const draggedStep = dragged ? routeFor(dragged)[activeDrag.index] : undefined
+  const draggedJob = dragged && draggedStep ? jobOf(dragged, draggedStep) : undefined
+  const draggedState = cardState(draggedStep, draggedJob)
+
   return <>
-    <PageHeading eyebrow={`PPC / PLAN / ${orderLabel(order)}`} title="Operation planning" aside={<Link to="/ppc/machines" className={tw('button button-secondary')}><I.open size={15} /> Machine planning</Link>} />
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
-    <section className={`${tw('surface table-surface')} min-w-0`} aria-label="Operation route sheet">
-      <header className="border-b border-line bg-surface px-4 py-4 md:px-5">
-        <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0"><div className="flex flex-wrap items-baseline gap-2"><h2 className="text-title font-extrabold tracking-[-.03em] text-ink">Operation route sheet</h2><span className="rounded-full bg-surface-soft px-2 py-0.5 text-small font-bold tabular-nums text-ink-soft">{filtered.length} parts</span><span className="rounded-full bg-surface-soft px-2 py-0.5 text-small font-bold text-ink-soft">Up to OP{MAX_OPERATIONS}</span></div></div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
-            <div className="min-w-[180px] flex-1 sm:w-[240px] sm:flex-none"><SearchBox value={search} onChange={setSearch} placeholder="Search part, operation or machine" /></div>
-            <FiltersButton filters={filters} />
-            <button type="button" className={tw('button button-secondary')} aria-pressed={history} onClick={() => setHistory((value) => !value)}><I.history size={15} /> History</button>
-            {pending.length > 0 && <div className={tw('sheet-save')} role="group" aria-label="Unsaved operation changes">
-              <span className={tw('sheet-save-count')}><i aria-hidden="true" />{pending.length} {pending.length === 1 ? 'part' : 'parts'} unsaved</span>
-              {issueCount > 0 && <StatusBadge tone="red">{issueCount} to fix</StatusBadge>}
-              <button className={tw('sheet-save-ghost')} type="button" disabled={!undo.length || busy} onClick={undoLast} title="Undo the last edit"><I.back size={15} aria-hidden="true" /><span>Undo</span></button>
-              <button className={tw('sheet-save-ghost')} type="button" disabled={busy} onClick={discard}><I.back size={15} aria-hidden="true" /><span>Discard</span></button>
-              <button className={tw('button button-primary')} type="button" disabled={busy || !plan || issueCount > 0} title={issueCount ? 'Fix the highlighted cells first' : 'Review and save (Ctrl+S)'} onClick={openReview}><BusyIcon busy={busy} icon={I.save} />{`Save (${pending.length})`}</button>
-            </div>}
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 pt-2.5 text-small font-semibold text-muted">
-          <span className="">Work states</span>
-          {(['Waiting', 'Running', 'Paused', 'Blocked', 'Finished'] as const).map((word) => <span key={word} className="inline-flex items-center gap-1.5"><span className={`size-2 rounded-full ${word === 'Finished' ? 'bg-[#267352]' : dotTone[word]}`} />{word}</span>)}
-          <span className="ml-auto hidden text-muted/80 md:inline">Edit in the cells · Save (Ctrl+S) reviews every change · drag ⠿ or Alt + ← / → moves a saved operation</span>
-        </div>
-        {filters.active > 0 && <div className="mt-3"><FilterChips filters={filters} /></div>}
-      </header>
-      {lock && <p className="border-b border-line bg-warning-soft px-4 py-2 text-small font-semibold text-warning-ink"><I.lock size={13} className="mr-1 inline" />{lock.reason}</p>}
+    <SheetPage
+      title="Operation planning"
+      line={!lock && <span className="max-[640px]:hidden">Edit in the boxes, then Save (Ctrl+S) to review · drag ⠿ or Alt+← / → moves a saved operation at once</span>}
+      notices={<>
+        {lock && <Note signal={lock.held ? 'hold' : 'done'}>{lock.reason}</Note>}
+        {error && <Message closeLabel="Dismiss error" onClose={() => setError('')}>{error}</Message>}
+      </>}
+      tabs={<CountTabs label="Operation lists" value={tab} onChange={setTab} tabs={OPS_TABS.map((key) => ({ key, label: TAB_LABEL[key], count: counts[key], signal: key === 'plan' && !lock && counts.plan > 0 ? 'todo' as const : undefined }))} />}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search part or machine' }}
+      filters={filters}
+      more={[
+        { label: 'Sheet history', icon: I.history, onSelect: () => { setOpenPart(null); setHistory(true) } },
+        { label: 'Machine planning', icon: I.cog, onSelect: () => navigate('/ppc/machines') },
+      ]}
+      loadedAt={loadedAt}
+    >
       <DndContext sensors={sensors} onDragStart={started} onDragCancel={() => setActiveDrag(null)} onDragEnd={dropped}>
-        <ScrollableTable><table className="w-full table-fixed border-separate border-spacing-0 text-left text-small" style={{ minWidth: `${190 + columns * 214}px` }}>
-          <colgroup><col className="w-[136px] sm:w-[220px]" />{Array.from({ length: columns }, (_, index) => <col key={index} className="w-[214px]" />)}</colgroup>
-          <thead><tr className="bg-surface-soft text-small font-extrabold text-ink-soft"><th className="sticky left-0 z-20 border-b border-r border-line bg-surface-soft px-3 py-3 sm:px-4">Part no. / part name</th>{Array.from({ length: columns }, (_, index) => <th key={index} className="border-b border-r border-line px-2 py-3 text-center">OP{index + 1}</th>)}</tr></thead>
-          <tbody>{paging.rows.map((part) => {
-            const steps = routeFor(part), saved = savedRoute(part, plan), isDraft = !!patches[part.id], worked = hasWorkHistory(part, state.machineJobs)
-            const pieces = part.quantity * (part.units ?? 1)
-            const total = steps.reduce((sum, step) => sum + (batchHours(part, step) ?? 0), 0), missing = steps.filter((step) => !step.hoursPerPiece).length
-            const change = (index: number, step: RouteStep) => { const next = [...steps]; next[index] = step; updateRoute(part, next) }
-            return <tr key={part.id} data-part-row={part.id} className={part.id === focusId ? 'bg-accent-soft/30' : 'bg-surface'}>
-              <th scope="row" className="sticky left-0 z-10 border-b border-r border-line bg-inherit px-3 py-2.5 align-top font-normal sm:px-4">
-                <span className="block truncate text-body font-extrabold text-ink" title={part.partNo}>{part.partNo}</span>
-                <span className="mt-1 block whitespace-normal break-words text-small font-medium text-ink-soft">{part.partName}</span>
-                <span className="mt-2 flex flex-wrap gap-1 text-small font-bold tabular-nums text-muted"><span className="rounded bg-surface-soft px-1.5 py-0.5">{pieces} pcs</span><span className="rounded bg-surface-soft px-1.5 py-0.5">{steps.length} {steps.length === 1 ? 'OP' : 'OPs'}</span>{total > 0 && <span className="rounded bg-surface-soft px-1.5 py-0.5" title="Batch time of the operations with a time">{formatDuration(total)}</span>}{missing > 0 && <span className="rounded bg-warning-soft px-1.5 py-0.5 text-warning-ink">{missing} without time</span>}</span>
-                {worked && <span className="mt-2 inline-flex items-start gap-1 text-small font-semibold leading-snug text-warning-ink"><I.lock size={11} className="mt-px shrink-0" />Sequence locked by work history; waiting OPs can change machine or a next OP be added</span>}
-                {isDraft && <span className="mt-2 block text-small font-bold text-accent-ink">Unsaved changes</span>}
-              </th>
-              {Array.from({ length: columns }, (_, index) => {
-                const step = steps[index]
-                return <td key={index} className="border-b border-r border-line p-1.5 align-top"><OpCell part={part} index={index} step={step} stepCount={steps.length} plan={plan} job={jobOf(part, step)}
-                  draft={!!step && !sameStep(step, saved[index])} rowPending={isDraft} orderLocked={!!lock} history={worked} busy={busy}
-                  onChange={(next) => change(index, next)} onRemove={() => updateRoute(part, steps.filter((_, position) => position !== index))}
-                  onAdd={(type) => updateRoute(part, [...steps, { type, hoursPerPiece: '', machineId: suggestMachine(plan, type) }])} onMove={(to) => void move(part, index, to)} /></td>
-              })}
-            </tr>
-          })}</tbody>
-        </table>{!paging.rows.length && <div className="p-8 text-center text-body text-muted">{all.length ? 'No parts match this search or filter.' : 'No in-house parts are ready for operation planning on this order.'}</div>}</ScrollableTable>
-        <DragOverlay dropAnimation={reducedMotion ? null : { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }}>{dragged && draggedStep && <div className={`route-card--lifted flex min-h-[120px] w-[200px] flex-col rounded-xl border px-3 py-2.5 shadow-[0_28px_60px_-22px_#06132cbb] ${cardTone[cardState(draggedStep, jobOf(dragged, draggedStep))]}`}><span className="text-small font-extrabold">OP{activeDrag.index + 1}</span><WorkFace step={draggedStep} plan={plan} job={jobOf(dragged, draggedStep)} state={cardState(draggedStep, jobOf(dragged, draggedStep))} /></div>}</DragOverlay>
-      </DndContext><Pagination {...paging} noun="parts" />
-    </section>
-    {history && <SheetHistoryPanel sheet="PPC" fields={(field) => /^Operation ([1-9]|10) (machine|operation|hr\/part)$/.test(field)} onJump={(id) => { const part = all.find((item) => item.id === id); if (part) { setSearch(part.partNo); setHistory(false) } }} onClose={() => setHistory(false)} />}
+        <SheetTable className="ui-ops" aria-label="Operation route sheet" width={216 + columns * 212} style={{ tableLayout: 'fixed' }}
+          state={!visible.length && <SheetState noun="parts" filtered={all.length > 0} onShowAll={showAll} title="No in-house parts yet">
+            No in-house parts are ready for operation planning on this order.
+          </SheetState>}>
+          <colgroup><col />{Array.from({ length: columns }, (_, index) => <col key={index} style={{ width: 212 }} />)}</colgroup>
+          <thead><tr>
+            <th className="ui-part-col">Part</th>
+            {Array.from({ length: columns }, (_, index) => <th key={index} className="ui-op-cell">OP{index + 1}</th>)}
+          </tr></thead>
+          <tbody>{groups.flatMap((group) => [
+            <GroupRow key={`assembly-${group.key}`} columns={columns + 1} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
+              note={`${assemblyLabel(order, group.code)}, ${sizeOf.get(group.key)} ${sizeOf.get(group.key) === 1 ? 'part' : 'parts'}`} />,
+            ...(folds.isOpen(group.key) ? group.parts : []).map((part) => {
+              const steps = routeFor(part), saved = savedRoute(part, plan), isDraft = !!patches[part.id], worked = hasWorkHistory(part, state.machineJobs)
+              const pieces = part.quantity * (part.units ?? 1)
+              const total = steps.reduce((sum, step) => sum + (batchHours(part, step) ?? 0), 0), missing = steps.filter((step) => !step.hoursPerPiece).length
+              const change = (index: number, step: RouteStep) => { const next = [...steps]; next[index] = step; updateRoute(part, next) }
+              const open = part.id === openPart || (!openPart && part.id === focusId)
+              return <tr key={part.id} className={tw(`part-row ${open ? 'selected-row' : ''}`)} data-selected={open ? 'true' : 'false'} data-part-row={part.id} onClick={() => follow(part.id)}>
+                <td className="ui-part-col">
+                  <PartCell part={part} onOpen={() => setOpenPart(part.id)} />
+                  <span className="ui-ops-facts">{pieces} pcs · {steps.length} {steps.length === 1 ? 'OP' : 'OPs'}{total > 0 && <span title="Batch time of the operations with a time"> · {formatDuration(total)}</span>}{missing > 0 && <> · <b>{missing} without time</b></>}</span>
+                  {worked && <span className="ui-ops-lock"><I.lock size={12} aria-hidden="true" />Sequence locked by work history; waiting OPs can change machine or a next OP be added</span>}
+                  {isDraft && <span className="ui-ops-draft">Unsaved changes</span>}
+                </td>
+                {Array.from({ length: columns }, (_, index) => {
+                  const step = steps[index]
+                  return <td key={index} className="ui-op-cell"><OpCell part={part} index={index} step={step} stepCount={steps.length} plan={plan} job={jobOf(part, step)}
+                    draft={!!step && !sameStep(step, saved[index])} rowPending={isDraft} orderLocked={!!lock} history={worked} busy={busy}
+                    onChange={(next) => change(index, next)} onRemove={() => updateRoute(part, steps.filter((_, position) => position !== index))}
+                    onAdd={(type) => updateRoute(part, [...steps, { type, hoursPerPiece: '', machineId: suggestMachine(plan, type) }])} onMove={(to) => void move(part, index, to)} /></td>
+                })}
+              </tr>
+            }),
+          ])}</tbody>
+        </SheetTable>
+        <DragOverlay dropAnimation={reducedMotion ? null : { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }}>{dragged && draggedStep && <div className="ui-op route-card--lifted" data-s={signalOf(stateWord(draggedJob, draggedState), draggedJob)} data-face="">
+          <div className="ui-op-top"><Mark signal={signalOf(stateWord(draggedJob, draggedState), draggedJob)} /><b>OP{activeDrag.index + 1}</b></div>
+          <WorkFace step={draggedStep} plan={plan} job={draggedJob} state={draggedState} />
+        </div>}</DragOverlay>
+      </DndContext>
+    </SheetPage>
+    <Pagination {...paging} noun="parts" />
+    {pending.length > 0 && <StatusLine side="end"><div className={tw('sheet-save')} role="group" aria-label="Unsaved operation changes">
+      <span className={tw('sheet-save-count')}><i aria-hidden="true" />{pending.length} {pending.length === 1 ? 'part' : 'parts'} unsaved</span>
+      {issueCount > 0 && <StatusBadge tone="red">{issueCount} to fix</StatusBadge>}
+      <button className={tw('sheet-save-ghost')} type="button" disabled={!undo.length || busy} onClick={undoLast} title="Undo the last edit"><I.back size={15} aria-hidden="true" /><span>Undo</span></button>
+      <button className={tw('sheet-save-ghost')} type="button" disabled={busy} onClick={discard}><I.back size={15} aria-hidden="true" /><span>Discard</span></button>
+      <Button kind="main" icon={I.save} busy={busy} busyLabel="Saving…" disabled={!plan || issueCount > 0} title={issueCount ? 'Fix the highlighted cells first' : 'Review and save (Ctrl+S)'} onClick={openReview}>{`Save (${pending.length})`}</Button>
+    </div></StatusLine>}
+    {shown && <PartDrawer key={shown.id} part={shown} onClose={() => setOpenPart(null)} />}
+    {history && <SheetHistoryPanel sheet="PPC" fields={(field) => /^Operation ([1-9]|10) (machine|operation|hr\/part)$/.test(field)} onJump={(id) => { const part = all.find((item) => item.id === id); if (part) { setSearch(part.partNo); setTab('all'); setHistory(false) } }} onClose={() => setHistory(false)} />}
     {review && <SaveReview rows={changed} plan={plan} busy={busy} error={error} onSave={() => void save()} onClose={() => setReview(false)} />}
   </>
 }

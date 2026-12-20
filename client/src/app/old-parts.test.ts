@@ -12,8 +12,6 @@ const OLD: Record<string, RegExp> = {
 }
 /** Pages that are not rebuilt yet, by the step that rebuilds them. A rebuilt page leaves this list for good. */
 const WAITING = new Set([
-  // Step 6 PPC
-  'ppc/OperationRouteSheet.tsx',
   // Step 7 Director
   'director/Director.tsx',
   'director/Employees.tsx',
