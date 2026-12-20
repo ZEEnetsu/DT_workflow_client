@@ -1,21 +1,26 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { I } from '../../shared/ui/icons'
-import { dayLabel, istToday } from '../../domain/days'
-import { confirmOutcome, DEFECTS, isBackward, pcs, pieces, RETURN_TAB_LABEL, RETURN_TABS, REORDER_STEPS, reorderProgress, returnBoard, type ReturnItem, type ReturnTab, type ReworkItem } from '../../domain/quality'
-import { reworkStage } from '../../domain/receiving'
-import type { Machine, ReturnStatus } from '../../domain/types'
+import { dayLabel, daysBetween, istToday, validDay } from '../../domain/days'
+import { confirmOutcome, DEFECTS, isBackward, pcs, pieces, RETURN_TAB_LABEL, RETURN_TABS, REORDER_STEPS, reorderProgress, returnBoard, VERDICT_KEYS, VERDICT_LABEL, type ClosedItem, type ConfirmItem, type ReorderItem, type ReturnItem, type ReturnTab, type ReworkItem } from '../../domain/quality'
+import { reworkDue, reworkStage } from '../../domain/receiving'
+import type { InspectionLot, Machine, ReturnStatus } from '../../domain/types'
 import { orderLabel } from '../../domain/orders'
 import { confirmReturn, QualityRequestError, setReworkDates, setReworkStatus, startReorder } from '../../lib/quality-api'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
-import { ListHeader } from '../../shared/components/ListHeader'
-import { FilePreviewDialog, PageHeading, SearchBox, StatCard } from '../../shared/components/ui'
-import { tw } from '../../shared/styles/classes'
+import { FilePreviewDialog, shortDate } from '../../shared/components/ui'
+import { StatusLine } from '../../shared/frame/page-frame'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 import { useDemo } from '../../state/store'
-import { ClosedCard, ConfirmCard, ReorderCard, ReworkCard, type CardContext, type Photo } from './ReturnCard'
+import { followUp, reorderState, ReturnDetails, reworkState, type CardContext, type Photo } from './ReturnDetails'
 import { ConfirmReturnDialog, ReworkDatesDialog, ReworkReasonDialog } from './ReturnDialogs'
+import { DueChip } from './stage-ui'
 import { CountTabs } from '../../shared/ui/CountTabs'
-import type { Signal } from '../../shared/ui/Status'
+import { PartCell } from '../../shared/ui/PartCell'
+import { SheetPage } from '../../shared/ui/SheetPage'
+import { SheetState, SheetTable } from '../../shared/ui/SheetTable'
+import { useSideButton } from '../../shared/ui/SidePanel'
+import { Nil, Status, type Signal } from '../../shared/ui/Status'
 
 /** The number is loud where PPC has to act. */
 const TAB_SIGNAL: Partial<Record<ReturnTab, Signal>> = { confirm: 'todo', reorder: 'todo' }
@@ -24,6 +29,9 @@ const EMPTY: Record<ReturnTab, string> = {
   rework: 'No pieces at a vendor for rework',
   reorder: 'No re-orders open',
   closed: 'No closed returns yet',
+}
+const EMPTY_TEXT: Partial<Record<ReturnTab, string>> = {
+  confirm: 'When Quality sends pieces back, they wait here for you.',
 }
 
 /** The vendor a card names: a re-order has none until its new vendor is chosen. */
@@ -51,18 +59,75 @@ const returnFilterFields = (tab: ReturnTab, machines: Machine[], vendorName: (co
   { key: 'status', label: 'Status', values: (item) => statusOf(item, today), order: tab === 'rework' ? ['At vendor', 'Delayed', 'Received'] : REORDER_STATES, hidden: tab === 'confirm' || tab === 'closed' },
 ]
 
+/** Quality's counts in a few words, e.g. "1 OK, 1 rework, 1 reject"; counts of 0 are left out. */
+const verdictWords = (lot: InspectionLot) => lot.verdict ? VERDICT_KEYS.filter((key) => lot.verdict!.counts[key] > 0).map((key) => `${lot.verdict!.counts[key]} ${key === 'ok' ? 'OK' : VERDICT_LABEL[key].toLowerCase()}`).join(', ') : ''
+const lines = (top: ReactNode, below?: ReactNode) => <>{top || <Nil />}{below && <small>{below}</small>}</>
+
+/** The columns of a tab after Part and Order: what the row says about this kind of return. */
+interface Column { head: string; num?: boolean; wrap?: boolean; cell: (item: ReturnItem) => ReactNode }
+const columnsFor = (tab: ReturnTab, vendorName: (code?: string) => string, today: string): Column[] => {
+  const vendor = (code: string | undefined, po: string | undefined, none = 'Not chosen yet') => lines(code ? vendorName(code) : <span className="text-muted">{none}</span>, po)
+  if (tab === 'confirm') {
+    const of = (item: ReturnItem) => item as ConfirmItem
+    return [
+      { head: 'Vendor', cell: (item) => vendor(of(item).lot.vendorCode, of(item).lot.poNumber) },
+      { head: 'Round', cell: (item) => lines(`Round ${of(item).lot.round}`, of(item).lot.source) },
+      { head: 'Pieces', num: true, cell: (item) => of(item).lot.qty },
+      { head: 'Quality found', cell: (item) => lines(verdictWords(of(item).lot), of(item).lot.verdict && `by ${of(item).lot.verdict!.by}, ${shortDate(of(item).lot.verdict!.at)}`) },
+      { head: 'Defects', wrap: true, cell: (item) => defectsOf(item).join(', ') || <Nil /> },
+      { head: 'Received', cell: (item) => <span className="tabular-nums">{shortDate(of(item).lot.deliveredAt)}</span> },
+    ]
+  }
+  if (tab === 'rework') {
+    const of = (item: ReturnItem) => item as ReworkItem
+    return [
+      { head: 'Vendor', cell: (item) => of(item).batch.inHouse ? lines('In-house', of(item).batch.remake ? 'Machine again' : 'Shop floor') : vendor(of(item).batch.vendorCode, of(item).batch.poNumber) },
+      { head: 'Return', cell: (item) => lines(of(item).batch.remake ? 'Remake' : 'Rework', of(item).lot && `from round ${of(item).lot!.round}`) },
+      { head: 'Pieces', num: true, cell: (item) => of(item).batch.qty },
+      { head: 'Status', cell: (item) => { const { batch, returnLot } = of(item); const state = reworkState(batch, today); return <Status signal={state.signal} note={batch.status === 'Received' && returnLot ? `With Quality as round ${returnLot.round}` : undefined}>{state.label}</Status> } },
+      { head: 'Expected back', cell: (item) => {
+        const { batch } = of(item)
+        const expected = validDay(batch.expectedDate), revised = validDay(batch.revisedDate), due = reworkDue(batch)
+        if (!expected) return batch.status === 'Received' ? <Nil /> : <span className="ui-ask">Not set</span>
+        return <span className="inline-flex flex-wrap items-center gap-x-2"><span className="tabular-nums">{dayLabel(revised ?? expected)}</span>{due && batch.status !== 'Received' && <DueChip days={daysBetween(today, due)} />}{revised && <small>was {dayLabel(expected)}</small>}</span>
+      } },
+      { head: 'Since', cell: (item) => lines(<span className="tabular-nums">{shortDate(of(item).batch.statusAt)}</span>, `by ${of(item).batch.confirmedBy}`) },
+    ]
+  }
+  if (tab === 'reorder') {
+    const of = (item: ReturnItem) => item as ReorderItem
+    return [
+      { head: 'Vendor', cell: (item) => vendor(of(item).flow?.winningVendorCode, of(item).flow?.poNumber) },
+      { head: 'Status', cell: (item) => { const state = reorderState(of(item), today); return <Status signal={state.signal}>{state.label}</Status> } },
+      { head: 'Pieces', num: true, cell: (item) => of(item).qty },
+      { head: 'Waiting', cell: (item) => { const { backlog, startable } = of(item); const short = startable - backlog; return [backlog > 0 && `${pieces(backlog)} to re-order`, short > 0 && `${pieces(short)} short`].filter(Boolean).join(', ') || <Nil /> } },
+      { head: 'Rejected', wrap: true, cell: (item) => of(item).lots.map((lot) => `Round ${lot.round}${lot.poNumber ? ` on ${lot.poNumber}` : ''}`).join(', ') || <Nil /> },
+    ]
+  }
+  const of = (item: ReturnItem) => item as ClosedItem
+  return [
+    { head: 'Vendor', cell: (item) => vendor(of(item).lot.vendorCode, of(item).lot.poNumber) },
+    { head: 'Round', cell: (item) => lines(`Round ${of(item).lot.round}`, of(item).lot.source) },
+    { head: 'Pieces', num: true, cell: (item) => of(item).lot.qty },
+    { head: 'Quality found', cell: (item) => verdictWords(of(item).lot) || <Nil /> },
+    { head: 'Follow-up', wrap: true, cell: (item) => followUp(of(item), vendorName).map((line) => line.text).join('; ') || <Nil /> },
+    { head: 'Confirmed', cell: (item) => lines(<span className="tabular-nums">{shortDate(of(item).lot.finalizedAt)}</span>, `by ${of(item).lot.finalizedBy ?? 'PPC'}`) },
+  ]
+}
+
 /**
- * PPC's follow-up on Quality's returns across every active machine: confirm verdicts (rework goes back to
- * its vendor and PO, rejects are re-ordered), track rework at the vendor, and see re-orders through.
+ * PPC's follow-up on Quality's returns across every active order: confirm verdicts (rework goes back to its vendor
+ * and PO, rejects are re-ordered), track rework at the vendor, and see re-orders through. One row for each return; a
+ * press on it shows everything about it on the right.
  */
 export function QualityReturnsPage() {
-  const { state, refresh, notify, selectMachine } = useDemo()
+  const { state, refresh, notify, selectMachine, loadedAt } = useDemo()
   const [params, setParams] = useSearchParams()
   const requested = params.get('tab') as ReturnTab | null
   const tab: ReturnTab = requested && RETURN_TABS.includes(requested) ? requested : 'confirm'
   const [search, setSearch] = useState(() => params.get('q') ?? '')
   const [busyKey, setBusyKey] = useState<string | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
+  const [opened, setOpened] = useState<string | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{ key: string; partNo: string } | null>(null)
   const [moving, setMoving] = useState<{ key: string; partNo: string; status: ReturnStatus } | null>(null)
   const [dating, setDating] = useState<{ key: string; partNo: string } | null>(null)
@@ -86,13 +151,21 @@ export function QualityReturnsPage() {
     notify('error', `${changed} changed in the meantime, so the dialog closed. The page shows where it stands now.`)
   }, [changed])
   const vendorName = (code?: string) => code ? state.vendors.find((vendor) => vendor.code === code)?.name ?? code : 'the vendor'
+  const machineName = (code: string) => state.machines.find((machine) => machine.code === code)?.name ?? code
   const items: ReturnItem[] = board[tab]
   const query = search.trim().toLowerCase()
-  const searched = useMemo(() => items.filter((item) => !query || `${item.part.partNo} ${item.part.partName} ${item.part.machineCode} ${item.part.assemblyName} ${vendorOf(item) ? vendorName(vendorOf(item)) : ''} ${posOf(item).filter(Boolean).join(' ')}`.toLowerCase().includes(query)), [items, query, state.vendors])
+  const searched = useMemo(() => items.filter((item) => !query || `${item.part.partNo} ${item.part.partName} ${item.part.machineCode} ${orderLabel(item.part.machineCode)} ${item.part.assemblyName} ${vendorOf(item) ? vendorName(vendorOf(item)) : ''} ${posOf(item).filter(Boolean).join(' ')}`.toLowerCase().includes(query)), [items, query, state.vendors])
   const fields = useMemo(() => returnFilterFields(tab, machines, vendorName, today), [tab, machines, state.vendors, today])
   const filters = useListFilters(fields, searched)
   const visible = filters.apply(searched)
   const shownMachines = new Set(visible.map((item) => item.part.machineCode)).size
+  const columns = columnsFor(tab, vendorName, today)
+  // The details follow the board, so they show the return as it is now; one that left this tab closes them.
+  const openItem = items.find((item) => item.key === opened)
+  const lastOpen = useRef(opened)
+  if (opened) lastOpen.current = opened
+  useOnChange([tab], () => setOpened(null))
+  useSideButton('return details', visible.length ? () => setOpened((visible.find((item) => item.key === lastOpen.current) ?? visible[0]).key) : undefined)
 
   const returned = board.confirm.reduce((sum, item) => sum + (item.lot.verdict ? item.lot.verdict.counts.rework + item.lot.verdict.counts.reject : 0), 0)
   const reworkPieces = (received: boolean) => board.rework.filter((item) => (item.batch.status === 'Received') === received).reduce((sum, item) => sum + item.batch.qty, 0)
@@ -120,51 +193,55 @@ export function QualityReturnsPage() {
     } finally { setBusyKey(null) }
   }
 
-  const ctx: CardContext = {
-    vendorName,
-    machineName: (code) => state.machines.find((machine) => machine.code === code)?.name ?? code,
-    busyKey,
-    onPhoto: setPhoto,
-    onOpen: selectMachine,
-    today,
-  }
+  const ctx: CardContext = { vendorName, machineName, busyKey, onPhoto: setPhoto, onOpen: selectMachine, today }
   const move = (item: ReworkItem, status: ReturnStatus) => {
     if (isBackward(item.batch.status, status)) { setMoving({ key: item.key, partNo: item.part.partNo, status }); return }
     void run(item.key, () => setReworkStatus(item.part.id, item.batch.id, { qualityRevision: item.part.quality!.revision, status }), `${pcs(item.batch.qty)} of ${item.part.partNo} marked ${status}.`)
   }
+  const confirm = (item: ConfirmItem) => setConfirmTarget({ key: item.key, partNo: item.part.partNo })
+  const date = (item: ReworkItem) => setDating({ key: item.key, partNo: item.part.partNo })
+  const start = (item: ReorderItem) => void run(item.key, () => startReorder(item.part.id, { qualityRevision: item.part.quality!.revision, revision: item.part.revision ?? 0 }), `Re-order started for ${pieces(item.startable)} of ${item.part.partNo}.`)
+  /** The one thing to do now, in the row; everything else is in the details. */
+  const rowAction = (item: ReturnItem) => {
+    const stop = (action: () => void) => (event: { stopPropagation: () => void }) => { event.stopPropagation(); action() }
+    if (item.kind === 'confirm') return <button type="button" className="ui-link" disabled={!!busyKey} aria-label={`Confirm verdict of ${item.part.partNo} round ${item.lot.round}`} onClick={stop(() => confirm(item))}>Confirm</button>
+    if (item.kind === 'rework' && item.batch.status !== 'Received' && !validDay(item.batch.expectedDate)) return <button type="button" className="ui-link" disabled={!!busyKey} aria-label={`Set expected return date of ${item.part.partNo}`} onClick={stop(() => date(item))}>Set date</button>
+    if (item.kind === 'reorder' && item.startable > 0) return <button type="button" className="ui-link" disabled={!!busyKey} aria-busy={busyKey === item.key || undefined} aria-label={`Start re-order of ${item.part.partNo} (${item.startable})`} onClick={stop(() => start(item))}>{busyKey === item.key ? 'Starting…' : `Start re-order (${item.startable})`}</button>
+    return <button type="button" className="ui-link" aria-label={`Open ${item.part.partNo} return`} onClick={stop(() => setOpened(item.key))}>Open</button>
+  }
 
   return <>
-    <PageHeading eyebrow="PPC / QUALITY / ALL ACTIVE ORDERS" title="Quality returns" aside={<button type="button" className={tw('button button-secondary')} disabled={refreshing} onClick={() => { setRefreshing(true); void reload().finally(() => setRefreshing(false)) }}>
-      <I.turn size={15} aria-hidden="true" className={refreshing ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
-    </button>} />
-    <div className={tw('stat-grid')}>
-      <StatCard icon={<I.stamp size={19} />} label="To confirm" value={board.confirm.length} detail={`${pieces(returned)} returned by Quality`} tone="purple" animatedPending />
-      <StatCard icon={<I.tool size={19} />} label="Rework" value={board.rework.length} detail={backWithQuality ? `${atVendor} out for rework · ${backWithQuality} with Quality` : `${pieces(atVendor)} out for rework`} tone="amber" />
-      <StatCard icon={<I.back size={19} />} label="Re-orders open" value={board.reorder.length} detail={`${pieces(toReplace)} to replace`} tone="red" />
-      <StatCard icon={<I.okCircle size={19} />} label="Closed" value={board.closed.length} detail="Returns fully followed up" tone="green" />
-    </div>
-
-    <section className={tw('surface qr-list')}>
-      <ListHeader
-        title="Returns"
-        count={items.length}
-        tabs={<CountTabs label="Return stages" value={tab} onChange={choose} tabs={RETURN_TABS.map((key) => ({ key, label: RETURN_TAB_LABEL[key], count: board[key].length, signal: TAB_SIGNAL[key] }))} />}
-        search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, vendor or PO" />}
-        filters={filters}
-        meta={<span><b>{visible.length}</b> of {items.length} · {shownMachines} {shownMachines === 1 ? 'order' : 'orders'}</span>}
-      />
-    </section>
-
-    {visible.length
-      ? <div id="qr-panel" role="tabpanel" aria-label={RETURN_TAB_LABEL[tab]} className={tw('qr-grid')}>{visible.map((item) =>
-        item.kind === 'confirm' ? <ConfirmCard key={item.key} item={item} ctx={ctx} onConfirm={() => setConfirmTarget({ key: item.key, partNo: item.part.partNo })} />
-          : item.kind === 'rework' ? <ReworkCard key={item.key} item={item} ctx={ctx} onMove={(status) => move(item, status)} onDates={() => setDating({ key: item.key, partNo: item.part.partNo })} />
-          : item.kind === 'reorder' ? <ReorderCard key={item.key} item={item} ctx={ctx} onStart={() => void run(item.key, () => startReorder(item.part.id, { qualityRevision: item.part.quality!.revision, revision: item.part.revision ?? 0 }), `Re-order started for ${pieces(item.startable)} of ${item.part.partNo}.`)} />
-          : <ClosedCard key={item.key} item={item} ctx={ctx} />)}
-      </div>
-      : <div id="qr-panel" role="tabpanel" aria-label={RETURN_TAB_LABEL[tab]} className={tw('qr-empty')}>{items.length
-        ? <span>No returns match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></span>
-        : <><I.okCircle size={30} aria-hidden="true" /><strong>{EMPTY[tab]}</strong></>}</div>}
+    <SheetPage
+      title="Quality returns"
+      line={`${pieces(returned)} returned by Quality · ${pieces(atVendor)} out for rework${backWithQuality ? `, ${backWithQuality} with Quality` : ''} · ${pieces(toReplace)} to replace`}
+      tabs={<CountTabs label="Return stages" value={tab} onChange={choose} tabs={RETURN_TABS.map((key) => ({ key, label: RETURN_TAB_LABEL[key], count: board[key].length, signal: TAB_SIGNAL[key] }))} />}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search part, vendor or PO' }}
+      filters={filters}
+      download={{ name: `Quality returns ${RETURN_TAB_LABEL[tab]}` }}
+      more={[{ label: 'Refresh', icon: I.turn, onSelect: () => void reload() }]}
+      loadedAt={loadedAt}
+    >
+      <SheetTable list width={1180} aria-label={RETURN_TAB_LABEL[tab]} state={!visible.length && <SheetState noun="returns" filtered={items.length > 0} onShowAll={() => { setSearch(''); filters.clear() }} title={EMPTY[tab]}>{EMPTY_TEXT[tab]}</SheetState>}>
+        <thead><tr>
+          <th className="ui-part-col" data-export-columns="Part no.|Preview|Part name">Part</th>
+          <th data-export-columns="Order|Assembly">Order</th>
+          {columns.map((column) => <th key={column.head} className={column.num ? 'ui-num' : undefined}>{column.head}</th>)}
+          <th className="ui-go" data-export="skip"><span className="sr-only">Action</span></th>
+        </tr></thead>
+        <tbody>{visible.map((item) => <tr key={item.key} data-open="" data-selected={opened === item.key || undefined} onClick={() => setOpened(item.key)}>
+          <td className="ui-part-col"><PartCell part={item.part} onOpen={() => setOpened(item.key)} /></td>
+          <td title={machineName(item.part.machineCode)}><span data-export-part="Order">{orderLabel(item.part.machineCode)}</span><small data-export-part="Assembly">{item.part.assemblyName}</small></td>
+          {columns.map((column) => <td key={column.head} className={column.num ? 'ui-num' : column.wrap ? 'min-w-[180px] max-w-[320px] whitespace-normal' : undefined}>{column.cell(item)}</td>)}
+          <td className="ui-go" data-export="skip">{rowAction(item)}</td>
+        </tr>)}</tbody>
+      </SheetTable>
+    </SheetPage>
+    <StatusLine><p className="ui-foot" role="status">{visible.length === items.length ? '' : `${visible.length} of `}{items.length} {items.length === 1 ? 'return' : 'returns'}{visible.length > 0 && ` · ${shownMachines} ${shownMachines === 1 ? 'order' : 'orders'}`}</p></StatusLine>
+    {openItem && <ReturnDetails key={openItem.key} item={openItem} ctx={ctx} onClose={() => setOpened(null)}
+      onConfirm={() => openItem.kind === 'confirm' && confirm(openItem)}
+      onMove={(status) => openItem.kind === 'rework' && move(openItem, status)}
+      onDates={() => openItem.kind === 'rework' && date(openItem)}
+      onStart={() => openItem.kind === 'reorder' && start(openItem)} />}
 
     {confirming && <ConfirmReturnDialog item={confirming} outcome={confirmOutcome(confirming.part, confirming.lot, vendorName)} onClose={() => setConfirmTarget(null)} onConfirm={async (expectedDate) => {
       const { part, lot } = confirming

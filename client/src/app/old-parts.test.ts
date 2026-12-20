@@ -14,13 +14,10 @@ const OLD: Record<string, RegExp> = {
 const WAITING = new Set([
   // Step 6 PPC
   'ppc/Machining.tsx',
-  'ppc/Machinists.tsx',
   'ppc/OperationRouteSheet.tsx',
   'ppc/Orders.tsx',
-  'ppc/QualityReturns.tsx',
   'ppc/Quotations.tsx',
   'ppc/Receiving.tsx',
-  'ppc/Vendors.tsx',
   // Step 7 Director
   'director/Director.tsx',
   'director/Employees.tsx',

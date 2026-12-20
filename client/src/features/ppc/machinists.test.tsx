@@ -32,6 +32,9 @@ const type = async (input: HTMLInputElement, value: string) => { await act(async
 const submit = async (dialog: Element) => { await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
 const field = (dialog: Element, label: string) => [...dialog.querySelectorAll('label')].find((item) => item.textContent?.startsWith(label))!.querySelector('input')!
 const table = () => host.querySelector('table')!.textContent!
+/** Row actions sit in the row's menu; the menu opens over the page. */
+const menuItems = async (name: string) => { await click(button(`Actions for ${name}`)); return [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')] }
+const action = async (name: string, label: string) => click((await menuItems(name)).find((item) => item.textContent === label))
 
 async function renderPage(reply: (url: string, init?: RequestInit) => Response | undefined) {
   // A fresh Response per call: background workspace requests must not consume the directory body.
@@ -51,11 +54,16 @@ describe('PPC machinist directory', () => {
     expect(host.querySelector('a[href="tel:+919811120001"]')?.textContent).toBe('+91 98111 20001')
     expect(host.querySelector('a[href="mailto:arvind@example.com"]')).not.toBeNull()
     expect(table()).not.toContain('Imran Shaikh')
-    expect(host.textContent).toContain('Machinist deleted · Imran Shaikh (MCH-002)')
+    expect((await menuItems('Sanjay Kumar')).map((item) => item.textContent)).toEqual(['Edit', 'Delete'])
+    await act(async () => document.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    // The history is one press away, beside Download.
+    await click(button('More for Machinists'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === 'Directory history'))
+    expect(document.body.textContent).toContain('Machinist deleted · Imran Shaikh (MCH-002)')
+    await click(button('Close directory history', document.body))
     await click(button('Deleted'))
     expect(table()).toContain('Imran Shaikh')
-    expect(button('Restore Imran Shaikh')).toBeTruthy()
-    expect(button('Edit Imran Shaikh')).toBeUndefined()
+    expect((await menuItems('Imran Shaikh')).map((item) => item.textContent)).toEqual(['Restore'])
   })
 
   it('searches by ID, phone or name and filters by skill', async () => {
@@ -98,7 +106,7 @@ describe('PPC machinist directory', () => {
 
   it('edits a machinist with a live review of the changes and the record revision', async () => {
     const fetcher = await renderPage((_url, init) => init?.method === 'PUT' ? response({ ...roster[0], skills: ['VMC', 'CNC', 'Lathe'], email: 'sanjay@example.com', revision: 3 }) : undefined)
-    await click(button('Edit Sanjay Kumar'))
+    await action('Sanjay Kumar', 'Edit')
     const dialog = host.querySelector('dialog[open]')!
     expect(dialog.textContent).toContain('MCH-001')
     expect(field(dialog, 'Full name').value).toBe('Sanjay Kumar')
@@ -118,14 +126,14 @@ describe('PPC machinist directory', () => {
 
   it('deletes after a confirmation and restores from the Deleted tab', async () => {
     const fetcher = await renderPage((_url, init) => init?.method === 'DELETE' ? response({ ...roster[0], removedAt: '2026-11-01' }) : init?.method === 'POST' ? response({ ...roster[1], removedAt: undefined }) : undefined)
-    await click(button('Delete Sanjay Kumar'))
+    await action('Sanjay Kumar', 'Delete')
     let dialog = host.querySelector('dialog[open]')!
     expect(dialog.textContent).toContain('can be restored later')
     await click(button('Delete machinist', dialog)); await flush()
     expect(sent(fetcher, 'DELETE').url).toBe('/api/machinists/m1')
     expect(host.textContent).toContain('Sanjay Kumar deleted.')
     await click(button('Deleted'))
-    await click(button('Restore Imran Shaikh'))
+    await action('Imran Shaikh', 'Restore')
     dialog = host.querySelector('dialog[open]')!
     await click(button('Restore machinist', dialog)); await flush()
     expect(sent(fetcher, 'POST').url).toBe('/api/machinists/m2/restore')

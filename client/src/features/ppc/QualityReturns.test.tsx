@@ -93,8 +93,16 @@ async function render(path = '/ppc/quality-returns', answer: (url: string, body:
 const click = async (element: Element | null | undefined) => { expect(element).toBeTruthy(); await act(async () => (element as HTMLElement).click()); await flush() }
 const button = (label: string, scope: ParentNode = document.body) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim() === label || item.getAttribute('aria-label') === label)
 const tab = (label: string) => [...host.querySelectorAll('[role="tab"]')].find((item) => item.textContent?.startsWith(label)) as HTMLButtonElement
-const card = (label: string) => host.querySelector(`article[aria-label^="${label}"]`)
-const kpi = (label: string) => [...host.querySelectorAll('span')].find((item) => item.textContent === label)?.parentElement?.nextElementSibling?.textContent
+/** The details of a return, open beside the list (over it here: the tests have no room beside). */
+const card = (label: string) => document.querySelector(`article[aria-label^="${label}"]`)
+/** Opens a return's details from its row by pressing the part's name, as a user would. */
+const details = async (label: string) => {
+  if (!card(label)) await click(host.querySelector(`button[aria-label="Open ${label.split(' ')[0]} details"]`))
+  return card(label)!
+}
+const rows = () => [...host.querySelectorAll('tbody tr')]
+const rowOf = (partNo: string) => rows().find((row) => row.textContent?.includes(partNo))!
+const partNos = () => rows().map((row) => row.querySelector('[data-export-part="Part no."]')?.textContent)
 /** Types into a controlled input as a user would. */
 const type = async (field: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value)
@@ -144,17 +152,22 @@ describe('Quality returns domain', () => {
 describe('Quality returns page', () => {
   it('counts each stage across every active machine and shows what Quality found, with vendor and PO', async () => {
     await render()
-    expect([kpi('To confirm'), kpi('Rework'), kpi('Re-orders open'), kpi('Closed')]).toEqual(['1', '1', '2', '1'])
+    // The pieces stand in the bottom line, the returns in the tabs.
+    expect(host.textContent).toContain('2 pieces returned by Quality · 2 pieces out for rework · 3 pieces to replace')
     expect(['To confirm', 'Rework', 'Re-orders', 'Closed'].map((label) => tab(label).textContent)).toEqual(['To confirm1', 'Rework1', 'Re-orders2', 'Closed1'])
     expect(tab('To confirm').getAttribute('aria-selected')).toBe('true')
-    const p1 = card('5069-001-001')!
+    const row = rowOf('5069-001-001')
+    expect(row.textContent).toContain('Apex Precision Works')
+    expect(row.textContent).toContain('1 OK, 1 rework, 1 reject')
+    expect(row.textContent).toContain('Surface finish, Dimension')
+    const p1 = await details('5069-001-001')
     expect(p1.textContent).toContain('Apex Precision Works')
     expect(p1.textContent).toContain('PO-26-00002')
     expect(p1.textContent).toContain('Inspected by Quality Lead')
     expect(p1.textContent).toContain('Burr on the bore edge')
     expect(p1.textContent).toContain('Bore 0.4 mm oversize')
     // The completed project's return is left out.
-    expect(card('5071-001-001')).toBeNull()
+    expect(partNos()).toEqual(['5069-001-001'])
     // Photos open in the viewer from the quality photo route.
     await click(button('Open photo burr.jpg', p1))
     expect(document.querySelector('[role="dialog"][aria-label="Inspection photo preview: burr.jpg"] img')?.getAttribute('src')).toBe('/api/quality/photos/ph1')
@@ -165,7 +178,8 @@ describe('Quality returns page', () => {
     // PPC confirms; nothing on the page edits counts or findings.
     expect(host.querySelector('input[type="number"], textarea')).toBeNull()
     expect(button('Edit verdict')).toBeUndefined()
-    await click(button('Confirm verdict', card('5069-001-001')!))
+    // The row's own action opens the same window as the details.
+    await click(button('Confirm verdict of 5069-001-001 round 1'))
     const dialog = document.querySelector('dialog[aria-labelledby="confirm-return-title"]')!
     expect(dialog.textContent).toContain('1 piece goes back to Apex Precision Works for rework on PO-26-00002.')
     expect(dialog.textContent).toContain('1 piece is re-ordered: the part returns to Get quotation for a new RFQ or direct order with a new PO.')
@@ -190,13 +204,13 @@ describe('Quality returns page', () => {
     // The page reloads the workspace: the lot has left To confirm and the dialog is closed.
     expect(fetcher.mock.calls.filter(([url]) => url === '/api/workspace').length).toBeGreaterThan(1)
     expect(document.querySelector('dialog[aria-labelledby="confirm-return-title"]')).toBeNull()
-    expect(card('5069-001-001')).toBeNull()
+    expect(rows()).toEqual([])
     expect(tab('To confirm').textContent).toBe('To confirm0')
   })
 
   it('keeps the dialog open with the reason when the server refuses a confirmation', async () => {
     const { fetcher } = await render(undefined, () => response({ error: '5069-001-001 changed after you opened it. Refresh and try again.' }, 409))
-    await click(button('Confirm verdict', card('5069-001-001')!))
+    await click(button('Confirm verdict', await details('5069-001-001')))
     const dialog = document.querySelector('dialog[aria-labelledby="confirm-return-title"]')!
     await type(dialog.querySelector('input[type="date"]')!, RETURN_DAY)
     await submitForm(dialog)
@@ -212,7 +226,7 @@ describe('Quality returns page', () => {
     const update = (quality: (current: NonNullable<Part['quality']>) => Partial<NonNullable<Part['quality']>>) => {
       state.current = { ...state.current, parts: state.current.parts.map((item) => item.id === 'p1' ? { ...item, quality: { ...item.quality!, ...quality(item.quality!) } } : item) }
     }
-    await click(button('Confirm verdict', card('5069-001-001')!))
+    await click(button('Confirm verdict', await details('5069-001-001')))
     await type(dialog()!.querySelector('input[type="date"]')!, RETURN_DAY)
     // Quality changed the part meanwhile: the refusal reloads it behind the open dialog, which keeps the date.
     update(() => ({ revision: 6 }))
@@ -225,7 +239,7 @@ describe('Quality returns page', () => {
 
     // Another PPC user confirmed it first: once reloaded, the return has left To confirm and its dialog closes.
     refuse = true
-    await click(button('Confirm verdict', card('5069-001-001')!))
+    await click(button('Confirm verdict', await details('5069-001-001')))
     await type(dialog()!.querySelector('input[type="date"]')!, NEXT_DAY)
     update((quality) => ({ revision: 7, lots: quality.lots.map((entry) => ({ ...entry, finalizedAt: at, finalizedBy: 'Asha PPC' })) }))
     await submit()
@@ -236,7 +250,8 @@ describe('Quality returns page', () => {
 
   it('marks rework Received at once, shows its return days, and asks for a reason to move it back', async () => {
     const { fetcher, state } = await render('/ppc/quality-returns?tab=rework')
-    const rework = card('5070-001-001')!
+    expect(rowOf('5070-001-001').querySelector('.ui-status')?.textContent).toBe('Delayed')
+    const rework = await details('5070-001-001')
     expect(rework.textContent).toContain('Meridian Toolcraft')
     // Due back 10 Oct and still at the vendor: Delayed, worked out on today's India day.
     expect(rework.getAttribute('aria-label')).toBe('5070-001-001 rework Delayed')
@@ -277,7 +292,7 @@ describe('Quality returns page', () => {
     // Days set or changed may not be in the past and at most three years ahead.
     const revisedDay = inDays(40), laterDay = inDays(45)
     const { fetcher, state } = await render('/ppc/quality-returns?tab=rework')
-    await click(button('Revise date', card('5070-001-001')!))
+    await click(button('Revise date', await details('5070-001-001')))
     const dialog = document.querySelector('dialog[aria-labelledby="rework-dates-title"]')!
     expect(dialog.textContent).toContain('Expected back 10 Oct')
     expect(dialog.querySelector('textarea')).toBeNull()
@@ -322,7 +337,9 @@ describe('Quality returns page', () => {
 
   it('asks for the expected return day on rework confirmed before return dates, without a reason', async () => {
     const { fetcher } = await render('/ppc/quality-returns?tab=rework', undefined, (state) => withRework(state, (quality) => ({ reworks: quality.reworks.map(({ expectedDate: _expected, ...batch }) => batch) })))
-    const rework = card('5070-001-001')!
+    // The row asks for the day; so do the details.
+    expect(button('Set expected return date of 5070-001-001')).toBeTruthy()
+    const rework = await details('5070-001-001')
     // Without a due day it cannot be Delayed.
     expect(rework.getAttribute('aria-label')).toBe('5070-001-001 rework At vendor')
     expect(rework.querySelector('dl[aria-label="Return dates"]')?.textContent).toBe('Expected backNot set')
@@ -345,19 +362,23 @@ describe('Quality returns page', () => {
         quality.reworks[0],
       ],
     })))
-    const labels = () => [...host.querySelectorAll('article')].map((item) => item.getAttribute('aria-label'))
+    const labels = () => rows().map((row) => row.querySelector('.ui-status > span')?.firstChild?.textContent)
     // The delayed rework leads, the rest oldest first.
-    expect(labels()).toEqual(['5070-001-001 rework Delayed', '5070-001-001 rework At vendor', '5070-001-001 rework Received'])
+    expect(labels()).toEqual(['Delayed', 'At vendor', 'Received'])
+    expect(rows()[2].textContent).toContain('With Quality as round 2')
     await click(button('Filter'))
     const status = document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Status"]')!
     expect([...status.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['At vendor', 'Delayed', 'Received'])
     await click([...status.querySelectorAll('button')].find((item) => item.textContent?.startsWith('Delayed')))
-    expect(labels()).toEqual(['5070-001-001 rework Delayed'])
+    expect(labels()).toEqual(['Delayed'])
   })
 
   it('shows each re-order with its progress and links, and starts a waiting re-order', async () => {
     const { fetcher } = await render('/ppc/quality-returns?tab=reorder')
-    const replacement = card('5069-002-001 re-order')!
+    expect(rowOf('5069-002-001').textContent).toContain('Delayed · PO-26-00007')
+    // The re-order that can start offers it in its row.
+    expect(button('Start re-order of 5069-002-002 (2)')).toBeTruthy()
+    const replacement = await details('5069-002-001 re-order')
     expect(replacement.querySelector('[aria-current="step"]')?.textContent).toBe('PO sent')
     // Due 10 Oct and not received: the replacement is Delayed.
     expect(replacement.textContent).toContain('Delayed · PO-26-00007 · 1 pc')
@@ -368,7 +389,7 @@ describe('Quality returns page', () => {
     expect(replacement.querySelector('a[data-next="true"]')?.getAttribute('href')).toBe('/ppc/receiving?part=p3')
     expect(button('Start re-order (1)', replacement)).toBeUndefined()
 
-    const waiting = card('5069-002-002 re-order')!
+    const waiting = await details('5069-002-002 re-order')
     expect(waiting.textContent).toContain('2 pieces waiting to be re-ordered')
     await click(button('Start re-order (2)', waiting))
     expect(posts(fetcher)).toEqual([['/api/quality/parts/p4/reorder', { qualityRevision: 7, revision: 3 }]])
@@ -382,23 +403,23 @@ describe('Quality returns page', () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, value)
         search.dispatchEvent(new Event('input', { bubbles: true }))
       })
-      return [...host.querySelectorAll('article')].map((item) => item.getAttribute('aria-label'))
+      return partNos()
     }
     // 5069-002-002 waits for a new order and names no vendor yet, so the vendor that rejected it does not find it.
-    expect(card('5069-002-002 re-order')!.textContent).not.toContain('Apex Precision Works')
+    expect((await details('5069-002-002 re-order')).textContent).not.toContain('Apex Precision Works')
     expect(await find('Apex')).toEqual([])
     // 5069-002-001's piece was rejected on PO-26-00003 and is re-ordered on PO-26-00007; the card shows both.
-    expect(await find('PO-26-00003')).toEqual(['5069-002-001 re-order'])
-    expect(await find('PO-26-00007')).toEqual(['5069-002-001 re-order'])
+    expect(await find('PO-26-00003')).toEqual(['5069-002-001'])
+    expect(await find('PO-26-00007')).toEqual(['5069-002-001'])
   })
 
   it('keeps confirmed returns whose follow-up is done as history, with no actions', async () => {
     await render('/ppc/quality-returns?tab=closed')
-    const closed = card('5069-003-001 round 1 closed')!
+    const closed = await details('5069-003-001 round 1 closed')
     expect(closed.textContent).toContain('Apex Precision Works')
     expect(closed.textContent).toContain('1 pc reworked by Apex Precision Works')
     expect(closed.textContent).toContain('as round 2 · 1 OK')
     expect(closed.textContent).toContain('Confirmed by Rahul Mehta')
-    expect(closed.querySelector('button:not([aria-label^="Open photo"])')).toBeNull()
+    expect(closed.querySelector('button:not([aria-label^="Open photo"]):not([aria-label="Close return details"])')).toBeNull()
   })
 })

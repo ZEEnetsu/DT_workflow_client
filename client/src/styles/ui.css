@@ -102,6 +102,7 @@
 .ui-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: var(--text-body); font-weight: 600; text-align: left; cursor: pointer; }
 .ui-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ui-link[data-quiet] { color: var(--ink); }
+.ui-link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 
 /* Headings of groups: more air above than below */
 .ui-group-row td { height: var(--row-group) !important; padding: 0 0 8px 16px; background: var(--surface) !important; vertical-align: bottom; }

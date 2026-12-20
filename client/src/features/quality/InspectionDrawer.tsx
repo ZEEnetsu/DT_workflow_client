@@ -14,7 +14,7 @@ import { tw } from '../../shared/styles/classes'
 import { PieceStack } from './PieceBar'
 import { VerdictForm } from './VerdictForm'
 import { useUnsaved } from '../../shared/frame/page-frame'
-import { Tag } from '../../shared/ui/Status'
+import { Mark, Tag } from '../../shared/ui/Status'
 
 type Photo = { name: string; url: string }
 
@@ -28,10 +28,10 @@ function VerdictStamp({ verdict }: { verdict: QualityVerdictView }) {
 }
 
 export function FindingView({ kind, finding, onPhoto }: { kind: 'rework' | 'reject'; finding: QualityFindingView; onPhoto: (photo: Photo) => void }) {
-  return <div className={tw(`q-finding-view q-finding-${kind}`)}>
-    <div className="flex flex-wrap items-center gap-1.5"><strong className={tw(`q-count-${kind}`)}>{VERDICT_LABEL[kind]}</strong>{finding.defects.map((defect) => <span key={defect} className={tw('q-defect-tag')}>{defect}</span>)}</div>
-    <p className={tw('q-remark')}>{finding.remark}</p>
-    {finding.photos.length > 0 && <div className={tw('q-photo-strip')}>{finding.photos.map((photo) => <button key={photo.id} type="button" className={tw('q-photo-thumb')} aria-label={`Open photo ${photo.name}`} onClick={() => onPhoto({ name: photo.name, url: qualityPhotoUrl(photo) })}>
+  return <div className="grid gap-2" data-finding={kind}>
+    <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-body"><Mark signal={kind === 'rework' ? 'rework' : 'problem'} /><b className="font-semibold text-ink">{VERDICT_LABEL[kind]}</b>{finding.defects.length > 0 && <span className="text-soft">{finding.defects.join(', ')}</span>}</p>
+    {finding.remark && <p className="m-0 whitespace-pre-wrap break-words text-body text-ink">{finding.remark}</p>}
+    {finding.photos.length > 0 && <div className="flex flex-wrap gap-2">{finding.photos.map((photo) => <button key={photo.id} type="button" className={tw('q-photo-thumb')} aria-label={`Open photo ${photo.name}`} onClick={() => onPhoto({ name: photo.name, url: qualityPhotoUrl(photo) })}>
       <img src={qualityPhotoUrl(photo)} alt="" loading="lazy" decoding="async" draggable={false} />
     </button>)}</div>}
   </div>

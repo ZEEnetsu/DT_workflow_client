@@ -2,12 +2,12 @@ import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { I } from '../../shared/ui/icons'
 import type { Machinist } from '../../domain/types'
-import { PageHeading, SearchBox, shortDate } from '../../shared/components/ui'
+import { shortDate } from '../../shared/components/ui'
 import { RecordHistory } from '../../shared/components/HistoryChange'
-import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
-import { tw } from '../../shared/styles/classes'
+import { ActionMenu, type ActionItem } from '../../shared/components/ActionMenu'
+import { StatusLine } from '../../shared/frame/page-frame'
+import { createLoadedAt } from '../../shared/hooks/loaded-at'
 import { useDemo } from '../../state/store'
 import { LIMITS } from '../../domain/input-rules'
 import { emptyMachinist, fieldsOf, machinistChanges, machinistIssues, MACHINIST_SKILLS, skillsLabel, type MachinistFields, type MachinistIssues, type MachinistSkill } from '../../domain/machinist-fields'
@@ -20,15 +20,13 @@ import { Button } from '../../shared/ui/Button'
 import { Field, FieldError } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
 import { CountTabs } from '../../shared/ui/CountTabs'
+import { SheetPage } from '../../shared/ui/SheetPage'
+import { SheetState, SheetTable } from '../../shared/ui/SheetTable'
+import { DetailsDrawer } from '../../shared/ui/SidePanel'
+import { Nil } from '../../shared/ui/Status'
 
 const labels = { name: 'Name', code: 'Machinist ID', skills: 'Skills', phone: 'Phone', email: 'Email', accountLoginId: 'Account login ID', status: 'Status', assignments: 'Assigned parts', employeeId: 'Employee ID' }
 const filterFields: FilterField<Machinist>[] = [{ key: 'skills', label: 'Skills', values: (person) => person.skills, order: MACHINIST_SKILLS }]
-
-/** A machinist's skills as small chips; older records may have none yet. */
-function SkillChips({ skills }: { skills: readonly string[] }) {
-  if (!skills.length) return <em className={tw('muted-cell')}>No skills yet</em>
-  return <span className="flex max-w-[340px] flex-wrap gap-1">{skills.map((skill) => <span key={skill} className="rounded-md bg-accent-soft px-2 py-0.5 text-small font-bold text-accent-ink">{skill}</span>)}</span>
-}
 
 /**
  * Add or edit one machinist. The machinist ID is assigned by the server. Checks show beside each field once someone
@@ -102,15 +100,20 @@ export function MachinistsPage() {
   const [data, setData] = useState<MachinistRoster>({ machinists: [], history: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<Machinist | 'new' | null>(null)
   const [confirming, setConfirming] = useState<{ machinist: Machinist; mode: 'delete' | 'restore' } | null>(null)
   const [view, setView] = useState<'active' | 'deleted'>('active')
   const [search, setSearch] = useState('')
-  const reload = async () => { setData(await listMachinists()) }
-  useEffect(() => { let live = true; listMachinists().then((value) => { if (live) setData(value) }).catch((failure) => { if (live) setError(failure.message) }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
+  const [showHistory, setShowHistory] = useState(false)
+  const [loadedAt] = useState(createLoadedAt)
+  const load = async () => { const roster = await listMachinists(); loadedAt.touch(); return roster }
+  const reload = async () => { setData(await load()) }
+  useEffect(() => { let live = true; load().then((value) => { if (live) setData(value) }).catch((failure) => { if (live) setLoadError(failure.message) }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
   // The workspace carries the directory for the PPC sheets, so refresh it too.
   const changed = (message: string) => { setEditing(null); setConfirming(null); setNotice(message); void Promise.all([reload(), refresh()]).catch((failure) => setError(failure.message)) }
+  const retry = () => { setLoadError(''); setLoading(true); load().then(setData).catch((failure) => setLoadError(failure.message)).finally(() => setLoading(false)) }
   const assignedTo = (name: string) => state.parts.filter((part) => part.ppc.material?.assignedMachinist === name).length
   const counts = { active: data.machinists.filter((person) => !person.removedAt).length, deleted: data.machinists.filter((person) => person.removedAt).length }
   const query = search.trim().toLowerCase()
@@ -120,38 +123,59 @@ export function MachinistsPage() {
   const nameOf = (id: string) => { const person = data.machinists.find((item) => item.id === id); return person ? `${person.name} (${person.code})` : 'Machinist' }
   const history = data.history.map((event) => ({ ...event, reason: `${event.reason} · ${nameOf(event.machinistId)}` }))
   const open = (person: Machinist, mode: 'delete' | 'restore') => { setNotice(''); setConfirming({ machinist: person, mode }) }
-  const contact = (value: string | undefined, href: string) => value ? <a className="font-semibold text-accent-ink underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]" href={href}>{value}</a> : <span className={tw('muted-cell')}>—</span>
+  const actionsFor = (person: Machinist): ActionItem[] => person.removedAt
+    ? [{ label: 'Restore', icon: I.back, onSelect: () => open(person, 'restore') }]
+    : [{ label: 'Edit', icon: I.edit, onSelect: () => { setNotice(''); setEditing(person) } }, { label: 'Delete', icon: I.trash, danger: true, onSelect: () => open(person, 'delete') }]
+  const contact = (value: string | undefined, href: string) => value ? <a className="ui-link" href={href}>{value}</a> : <Nil />
+  const empty = view === 'deleted' ? { title: 'No deleted machinists' } : { title: 'No machinists yet', text: 'Add the first one with Add machinist.' }
   return <>
-    <PageHeading eyebrow="PPC / DIRECTORY" title="Machinist directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><I.plus size={16} />Add machinist</button>} />
-    <PersistentMessage scope="machinists-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope="machinists-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
-    {loading ? <p role="status" className="p-6 text-muted">Loading machinists…</p> : <>
-      <section className={tw('surface table-surface')}>
-        <ListHeader
-          title="Machinists"
-          count={counts[view]}
-          download={{ name: view === 'deleted' ? 'Deleted machinists' : 'Machinists' }}
-          tabs={<CountTabs label="Machinist status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'deleted', label: 'Deleted', count: counts.deleted }]} />}
-          search={<SearchBox value={search} onChange={setSearch} placeholder="Search name, ID, phone or email" />}
-          filters={filters}
-        />
-        <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Machinist ID</th><th>Name</th><th>Skills</th><th>Machines</th><th>Work account</th><th>Phone</th><th>Email</th><th>{view === 'deleted' ? 'Deleted' : 'Added'}</th><th className={tw('action-col')} data-export="skip">Actions</th></tr></thead><tbody>{visible.map((person) => <tr key={person.id}>
-          <td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{person.code}</span></td>
-          <td><strong className="text-ink">{person.name}</strong></td>
-          <td className="whitespace-normal py-2" data-export-value={skillsLabel(person.skills)}><SkillChips skills={person.skills} /></td>
-          <td className="whitespace-normal py-2" data-export-value={machinesOf(state, person.id).join(', ')}>{(() => { const codes = machinesOf(state, person.id); return codes.length ? <span className="flex max-w-[220px] flex-wrap gap-1">{codes.map((code) => <span key={code} className="rounded-md bg-surface-soft px-2 py-0.5 text-small font-bold text-ink ring-1 ring-line">{code}</span>)}</span> : <span className={tw('muted-cell')}>—</span> })()}</td>
-          <td>{person.accountLoginId || '—'}</td>
-          <td>{contact(person.phone, `tel:${(person.phone ?? '').replace(/[^\d+]/g, '')}`)}</td>
-          <td>{contact(person.email, `mailto:${person.email ?? ''}`)}</td>
-          <td>{person.removedAt ? `${shortDate(person.removedAt)} · ${person.removedBy ?? ''}` : `${shortDate(person.addedAt)} · ${person.addedBy}`}</td>
-          <td className={tw('action-col')} data-export="skip">{person.removedAt
-            ? <button type="button" className={tw('table-action')} aria-label={`Restore ${person.name}`} title={`Restore ${person.name}`} onClick={() => open(person, 'restore')}><I.back size={15} /></button>
-            : <span className="flex justify-center gap-1.5"><button type="button" className={tw('table-action')} aria-label={`Edit ${person.name}`} title={`Edit ${person.name}`} onClick={() => { setNotice(''); setEditing(person) }}><I.edit size={15} /></button><button type="button" className={`${tw('table-action')} !bg-danger-soft !text-danger-ink`} aria-label={`Delete ${person.name}`} title={`Delete ${person.name}`} onClick={() => open(person, 'delete')}><I.trash size={15} /></button></span>}</td>
-        </tr>)}</tbody></table></ScrollableTable>
-        {!visible.length && <p className="p-8 text-center text-body text-muted">{query || filters.active ? 'No matching machinists.' : view === 'deleted' ? 'No deleted machinists.' : 'No machinists yet. Add the first one.'}</p>}
-      </section>
-      <section className={`${tw('surface')} mt-5 p-5 md:p-6`}><h2 className="mb-4 font-bold">Directory history</h2><RecordHistory events={history} labels={labels} empty="Added, edited, deleted and restored machinists will appear here." /></section>
-    </>}
+    <SheetPage
+      title="Machinists"
+      line="Skills, machines and contacts"
+      notices={<>
+        <PersistentMessage scope="machinists-error" text={error} onDismiss={() => setError('')} />
+        <PersistentMessage scope="machinists-notice" text={notice} kind="success" onDismiss={() => setNotice('')} />
+      </>}
+      tabs={<CountTabs label="Machinist status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'deleted', label: 'Deleted', count: counts.deleted }]} />}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search name, ID, phone or email' }}
+      filters={filters}
+      download={{ name: view === 'deleted' ? 'Deleted machinists' : 'Machinists' }}
+      more={[{ label: 'Directory history', icon: I.history, onSelect: () => setShowHistory(true) }]}
+      actions={<Button kind="main" icon={I.plus} onClick={() => { setNotice(''); setEditing('new') }}>Add machinist</Button>}
+      loadedAt={loadedAt}
+    >
+      <SheetTable list width={1040} state={!visible.length && <SheetState noun="machinists" loading={loading} error={loading ? null : loadError} onRetry={retry}
+        filtered={!!query || !!filters.active} onShowAll={() => { setSearch(''); filters.clear() }} title={empty.title}>{empty.text}</SheetState>}>
+        <thead><tr>
+          <th className="ui-name-col" data-export-columns="Machinist ID|Name|Skills">Machinist</th>
+          <th>Machines</th>
+          <th>Work account</th>
+          <th>Phone</th>
+          <th>Email</th>
+          <th>{view === 'deleted' ? 'Deleted' : 'Added'}</th>
+          <th className="ui-go" data-export="skip"><span className="sr-only">Actions</span></th>
+        </tr></thead>
+        <tbody>{visible.map((person) => {
+          const machines = machinesOf(state, person.id)
+          return <tr key={person.id}>
+            <td className="ui-name-col">
+              <strong data-export-part="Name">{person.name}</strong>
+              <small><span className="tabular-nums" data-export-part="Machinist ID">{person.code}</span> · <span data-export-part="Skills"><span data-export-value={person.skills.join(' · ') || 'No skills yet'}>{skillsLabel(person.skills) || 'No skills yet'}</span></span></small>
+            </td>
+            <td><span data-export-value={machines.join(' · ')}>{machines.join(', ') || <Nil />}</span></td>
+            <td>{person.accountLoginId || <Nil />}</td>
+            <td className="whitespace-nowrap">{contact(person.phone, `tel:${(person.phone ?? '').replace(/[^\d+]/g, '')}`)}</td>
+            <td>{contact(person.email, `mailto:${person.email ?? ''}`)}</td>
+            <td className="whitespace-nowrap">{person.removedAt ? `${shortDate(person.removedAt)} · ${person.removedBy ?? ''}` : `${shortDate(person.addedAt)} · ${person.addedBy}`}</td>
+            <td className="ui-go" data-export="skip"><ActionMenu label={`Actions for ${person.name}`} items={actionsFor(person)} /></td>
+          </tr>
+        })}</tbody>
+      </SheetTable>
+    </SheetPage>
+    {!loading && <StatusLine><p className="ui-foot" role="status">{visible.length === counts[view] ? '' : `${visible.length} of `}{counts[view]} {counts[view] === 1 ? 'machinist' : 'machinists'}</p></StatusLine>}
+    {showHistory && <DetailsDrawer label="Directory history" title="Directory history" line="Who added, edited, deleted or restored whom" closeLabel="Close directory history" onClose={() => setShowHistory(false)}>
+      <RecordHistory events={history} labels={labels} empty="Added, edited, deleted and restored machinists will appear here." />
+    </DetailsDrawer>}
     {editing && <MachinistDialog machinist={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(person) => changed(editing === 'new' ? `${person.name} added as ${person.code}.` : `${person.name} (${person.code}) saved.`)} />}
     {confirming && <ConfirmDialog machinist={confirming.machinist} mode={confirming.mode} assigned={assignedTo(confirming.machinist.name)} machines={machinesOf(state, confirming.machinist.id)} onClose={() => setConfirming(null)} onDone={(person) => changed(confirming.mode === 'delete' ? `${person.name} deleted. Restore them from the Deleted tab if needed.` : `${person.name} restored.`)} />}
   </>
