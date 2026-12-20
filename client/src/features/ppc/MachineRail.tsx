@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { I } from '../../shared/ui/icons'
+import { Mark, type Signal } from '../../shared/ui/Status'
 import { hm, type MachineState, type RailMachine, type railOf } from './machine-sheet'
 
 const STATE_WORD: Record<MachineState, string> = { running: 'running', over: 'running over its estimate', paused: 'on hold', ready: 'ready for its next job', idle: 'idle', blocked: 'not available' }
+/** A machine's state as the page head says it, with the shape of its signal. */
+export const MACHINE_STATE: Record<MachineState, { word: string; signal: Signal }> = {
+  running: { word: 'Running', signal: 'active' }, over: { word: 'Running over its estimate', signal: 'problem' }, paused: { word: 'On hold', signal: 'hold' },
+  ready: { word: 'Ready for its next job', signal: 'idle' }, idle: { word: 'Idle', signal: 'idle' }, blocked: { word: 'Not available', signal: 'problem' },
+}
 /** Room kept clear of the edge fade when a machine is scrolled into view. */
 const EDGE = 56
 const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -11,9 +17,9 @@ function Pill({ machine, selected, max, onChoose }: { machine: RailMachine; sele
   return <button type="button" data-machine={machine.id} className={`mp-mc st-${machine.state}`} aria-current={selected ? 'page' : undefined}
     aria-label={`${machine.code}: ${STATE_WORD[machine.state]}, ${machine.count} ${machine.count === 1 ? 'operation' : 'operations'}, ${hm(machine.loadMinutes)} hours of work: OP1 ${hm(machine.op1Minutes)}, OP2–OP10 ${hm(machine.restMinutes)}`}
     title={`${machine.code} · OP1 ${hm(machine.op1Minutes)} hr · OP2–OP10 ${hm(machine.restMinutes)} hr`} onClick={() => onChoose(machine.id)}>
-    <span className="mp-mdot" aria-hidden="true" /><span className="mp-mid">{machine.code}</span><span className="mp-mcnt num">{machine.count}</span>
-    <span className="mp-mload" aria-hidden="true"><i style={{ transform: `scaleX(${Math.min(1, machine.loadMinutes / max).toFixed(3)})` } as CSSProperties} /></span>
-    <span className="mp-mhr num">{hm(machine.loadMinutes)} hr</span>
+    <span className="mp-mn"><Mark signal={MACHINE_STATE[machine.state].signal} /><b className="mp-mid">{machine.code}</b><span className="mp-mcnt num">{machine.count}</span></span>
+    <span className="mp-ml"><span className="mp-mload" aria-hidden="true"><i style={{ transform: `scaleX(${Math.min(1, machine.loadMinutes / max).toFixed(3)})` } as CSSProperties} /></span>
+    <span className="mp-mhr num">{hm(machine.loadMinutes)} hr</span></span>
   </button>
 }
 
@@ -76,7 +82,6 @@ export function MachineRail({ rail, selected, onChoose }: { rail: ReturnType<typ
         </div>}
       </div>
     </div>
-    <span className="mp-fade l" aria-hidden="true" /><span className="mp-fade r" aria-hidden="true" />
     {more.left && <button type="button" className="mp-band-arrow l" aria-label="Show earlier machines" onClick={() => page(-1)}><I.left size={17} aria-hidden="true" /></button>}
     {more.right && <button type="button" className="mp-band-arrow r" aria-label="Show more machines" onClick={() => page(1)}><I.right size={17} aria-hidden="true" /></button>}
   </nav>

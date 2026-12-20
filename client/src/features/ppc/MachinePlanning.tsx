@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { I } from '../../shared/ui/icons'
+import { isQuickType } from '../../domain/operations'
 import type { ShopMachine } from '../../domain/types'
 import { useDemo } from '../../state/store'
 import { CalendarDialog, DAYS, MachineSettingsDialog } from './MachineDialogs'
 import { EmergencyDialog } from './EmergencyDialog'
 import { MachineJobDrawer } from './MachineJobDrawer'
 import { getMachinePlan, previewMachineMove, previewSequenceReset, resetSequence, saveMachineMove, type MachinePlanView, type PlannedJob } from './machine-plan-api'
-import { MachineRail } from './MachineRail'
+import { MACHINE_STATE, MachineRail } from './MachineRail'
 import { beforeKeyFor, CHIPS, filterRows, hm, laneOf, movable, NEEDS_MACHINE, QUICK_POOL, railOf, rowOf, sheetRows, SOON_HOURS, type Chip, type SheetRow } from './machine-sheet'
 import { SequenceDialog } from './SequenceDialog'
-import { SheetView } from './SheetView'
+import { BOX_SIGNAL, SheetView } from './SheetView'
 import { clearRows, restoreRows, shake, useSequenceDrag, type SequenceDrop } from './useSequenceDrag'
 import { TIMELINE_HOURS, TimelineView, type TimelineHours } from './TimelineView'
 import { formatPlanDate } from './work-time'
 import { Select } from '../../shared/ui/Select'
-import { Mark } from '../../shared/ui/Status'
+import { Mark, Status, type Signal } from '../../shared/ui/Status'
+import { StatusLine } from '../../shared/frame/page-frame'
+import { createLoadedAt } from '../../shared/hooks/loaded-at'
+import { tw } from '../../shared/styles/classes'
+import { Button } from '../../shared/ui/Button'
+import { Switch } from '../../shared/ui/Choice'
+import { CountTabs } from '../../shared/ui/CountTabs'
+import { Message } from '../../shared/ui/Message'
+import { Updated } from '../../shared/ui/SheetPage'
+import { Window } from '../../shared/ui/Window'
 
 type ViewMode = 'sheet' | 'timeline'
 /** The Timeline replaced the Waterfall: an old preference or link for it opens the Timeline. */
@@ -51,8 +61,40 @@ function ViewTabs({ mode, onChoose }: { mode: ViewMode; onChoose: (mode: ViewMod
   }, [mode])
   return <div ref={list} className="mp-seg" role="tablist" aria-label="Views">
     <i ref={mark} className="mp-seg-ind" aria-hidden="true" />
-    {VIEWS.map((view) => <button key={view.key} type="button" role="tab" data-view={view.key} aria-selected={mode === view.key} aria-controls="mp-canvas" onClick={() => onChoose(view.key)}>{view.icon}{view.label}<kbd>{view.shortcut}</kbd></button>)}
+    {VIEWS.map((view) => <button key={view.key} type="button" role="tab" data-view={view.key} aria-selected={mode === view.key} aria-controls="mp-canvas" title={`${view.label} (${view.shortcut})`} onClick={() => onChoose(view.key)}>{view.icon}<span>{view.label}</span></button>)}
   </div>
+}
+
+const LEGEND: { state: keyof typeof BOX_SIGNAL; word: string; note: string }[] = [
+  { state: 'waiting', word: 'Waiting', note: 'Planned hours' }, { state: 'running', word: 'Running', note: 'Gets shorter every second' },
+  { state: 'paused', word: 'On hold', note: 'Paused on the machine' }, { state: 'stopped', word: 'Stopped', note: 'Stopped before the batch was done' },
+  { state: 'finished', word: 'Finished', note: 'Hours worked' }, { state: 'blocked', word: 'Blocked', note: 'Hatching means blocked and nothing else' },
+]
+const KEYS: [string[], string][] = [[['←', '→'], 'Machine'], [['↑', '↓'], 'Row'], [['Enter'], 'Details'], [['Alt', '↑', '↓'], 'Resequence'], [['1', '2'], 'Sheet or Timeline'], [['/'], 'Search']]
+
+/** A sample operation box: running and on hold show part of the time left as their fill. */
+function LegendBox({ state, extra = '', left = 45, time = '1:30', badge }: { state: keyof typeof BOX_SIGNAL; extra?: string; left?: number; time?: string; badge?: string }) {
+  const filled = state === 'running' || state === 'paused'
+  return <span className={`mp-box s-${state}${extra}`} aria-hidden="true">
+    <span className="in">{filled && <i className="fill" style={{ clipPath: `inset(0 ${left}% 0 0)` }} />}</span>
+    {state === 'finished' && <I.check size={13} />}{state === 'paused' && <I.pause size={13} />}<span className="t num">{time}</span>
+    {badge && <b className="ovb num">{badge}</b>}
+  </span>
+}
+
+/** What the colours of the boxes mean, and the keys of the page. */
+function LegendWindow({ onClose }: { onClose: () => void }) {
+  return <Window size="s" title="Colours and shortcuts" closeLabel="Close colours and shortcuts" onClose={onClose} actions={<Button onClick={onClose}>Close</Button>}>
+    <div className="mp-legend">
+      <h3>Operation boxes</h3>
+      <ul>{LEGEND.map((item) => <li key={item.state}><LegendBox state={item.state} /><span><Status signal={BOX_SIGNAL[item.state]}>{item.word}</Status><small>{item.note}</small></span></li>)}
+        <li><LegendBox state="waiting" extra=" is-mc" /><span><b>This machine's operation</b><small>Blue ring</small></span></li>
+        <li><LegendBox state="running" extra=" is-over" left={100} time="0:00" badge="+12m" /><span><b>Over time</b><small>A red line; the time counts up</small></span></li>
+      </ul>
+      <h3>Keys</h3>
+      <ul className="mp-keys">{KEYS.map(([keys, what]) => <li key={what}><span>{keys.map((key) => <kbd key={key}>{key}</kbd>)}</span>{what}</li>)}</ul>
+    </div>
+  </Window>
 }
 
 export function MachinePlanningPage() {
@@ -65,7 +107,8 @@ export function MachinePlanningPage() {
   const mode: ViewMode = viewOf(params.get('view')) ?? prefs.view
   const [search, setSearch] = useState(''), [machinistId, setMachinistId] = useState('')
   const [openKey, setOpenKey] = useState<string | null>(null), [focusKey, setFocusKey] = useState<string>()
-  const [editing, setEditing] = useState<ShopMachine | null>(null), [hours, setHours] = useState(false)
+  const [editing, setEditing] = useState<ShopMachine | null>(null), [hours, setHours] = useState(false), [legend, setLegend] = useState(false)
+  const loadedAt = useMemo(createLoadedAt, [])
   const [review, setReview] = useState<Review | null>(null), [reviewError, setReviewError] = useState('')
   const [emergency, setEmergency] = useState<{ job: PlannedJob; action: 'Start' | 'Stop' } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -83,7 +126,8 @@ export function MachinePlanningPage() {
   }, [])
   const load = useCallback(async () => { const result = await getMachinePlan(); setView(result); return result }, [])
   useEffect(() => { let live = true; getMachinePlan().then((result) => { if (live) setView(result) }).catch((failure) => { if (live) setError(errorText(failure, 'Could not load the machine plan.')) }); return () => { live = false } }, [])
-  const modal = !!(review || emergency || editing || hours)
+  const modal = !!(review || emergency || editing || hours || legend)
+  useEffect(() => { if (view) loadedAt.touch() }, [view, loadedAt])
   useEffect(() => {
     if (modal) return
     const timer = window.setInterval(() => { if (!holding.current) void load().catch(() => {}) }, 20000)
@@ -206,58 +250,50 @@ export function MachinePlanningPage() {
 
   const filtering = !!search.trim() || !!machinistId || prefs.chip !== 'all'
   const openCount = allRows.filter((row) => row.cls !== 'done').length
-  const viewProps = { rows, code, asOf: view?.asOf, codeOf, focusKey, enter, rootRef: canvasView, skipFlip, canDrag, onOpen: setOpenKey, onFocusRow: setFocusKey,
+  const viewProps = { rows, code, asOf: view?.asOf, codeOf, focusKey, openKey, enter, rootRef: canvasView, skipFlip, canDrag, onOpen: setOpenKey, onFocusRow: setFocusKey,
     onEmergency: (job: PlannedJob, action: 'Start' | 'Stop') => setEmergency({ job, action }) }
+  // The head says what the machine does now; the two lists without a machine say what they hold.
+  const headState: { word: string; signal: Signal } | undefined = needs ? { word: 'Operations without a machine', signal: 'problem' } : pool ? { word: 'Done by whoever is free', signal: 'idle' } : stats ? MACHINE_STATE[stats.state] : undefined
+  const figures: [string, string, string?][] = [
+    ['In queue', String(stats?.count ?? 0)], ['Load', `${hm(stats?.loadMinutes ?? 0)} hr`, 'Time still to run, plus setup'],
+    ['OP1', `${hm(stats?.op1Minutes ?? 0)} hr`, `Time still to run on ${code} for every part's first operation: remaining time plus setup. 0:00 when no OP1 is on this machine.`],
+    ['OP2 to OP10', `${hm(stats?.restMinutes ?? 0)} hr`, `Time still to run on ${code} for every part's second to tenth operation: remaining time plus setup.`],
+    ['Next arrival', stats?.nextArrival !== undefined ? `${hm(stats.nextArrival)} hr` : '—'],
+  ]
+  const refresh = () => void load().then(() => toast('Plan refreshed')).catch((failure) => setError(errorText(failure, 'Could not refresh.')))
+  const allOpen = view ? view.jobs.filter((job) => job.status !== 'Finished').length : 0
   return <>
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
-    {view?.issue && <p role="alert" className="mb-4 rounded-xl bg-warning-soft p-3 text-body text-warning-ink">{view.issue}</p>}
     <div ref={page} className="mp-page">
-      <section className="mp mp-head" aria-label="Machine planning">
-        <header className="mp-top">
-          <div className="mp-ttl"><h1>Machine planning</h1><span className="mp-pill num">{view ? `${view.jobs.filter((job) => job.status !== 'Finished').length} operations` : 'Loading…'}</span></div>
-          <div className="mp-tools">
-            <button type="button" className="mp-btn" onClick={() => setHours(true)} disabled={!view}><I.cal size={14} aria-hidden="true" />Working hours</button>
-            <button type="button" className="mp-btn pri" onClick={() => detail && setEditing(detail)} disabled={!detail} title={detail ? `Machinist, setup time and availability of ${detail.code}` : 'Choose a physical machine first'}><I.cog size={14} aria-hidden="true" />Machine settings</button>
-          </div>
-        </header>
-        <div className="mp-legend">
-          <div className="mp-lg"><span className="mp-cap">Work states</span><span><i className="mp-lgd" />Waiting</span><span><i className="mp-lgd s-running" />Running</span><span><i className="mp-lgd s-paused" />On hold</span><span><i className="mp-lgd s-stopped" />Stopped</span><span><i className="mp-lgd s-finished" />Finished</span><span><i className="mp-lgd s-blocked" />Blocked</span><span className="sep" /><span><i className="mp-lgm" />This machine's OP</span><span><i className="mp-lga" />Active OP</span><span><i className="mp-lgo">+m</i>Overrun</span></div>
-          <div className="mp-keys"><kbd>←</kbd><kbd>→</kbd> machine · <kbd>↑</kbd><kbd>↓</kbd> row · <kbd>Enter</kbd> details · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> resequence · <kbd>1</kbd>–<kbd>2</kbd> views · <kbd>/</kbd> search</div>
-        </div>
-      </section>
-      {!view ? <section className="mp"><div className="mp-empty" role="status"><b>Loading machine plan…</b></div></section>
-        : !rail?.ids.length ? <section className="mp"><div className="mp-empty"><b>No physical machines yet</b><span>The Director adds machines. Each one then gets its own operation queue here.</span></div></section>
+      <h1 className="sr-only">Machine planning</h1>
+      {(error || view?.issue) && <div className="mp-notes">
+        {error && <Message closeLabel="Dismiss error" onClose={() => setError('')}>{error}</Message>}
+        {view?.issue && <Message signal="todo">{view.issue}</Message>}
+      </div>}
+      {!view ? <div className="mp-empty" role="status"><b>Loading machine plan…</b></div>
+        : !rail?.ids.length ? <div className="mp-empty"><b>No physical machines yet</b><span>The Director adds machines. Each one then gets its own operation queue here.</span></div>
         : <>
           <MachineRail rail={rail} selected={machineId} onChoose={choose} />
-          <section className="mp mp-body" aria-label={`Operations on ${code}`}>
-            <div className="mp-viewbar">
-              <div className="mp-viewbar-l">
-                <ViewTabs mode={mode} onChoose={setMode} />
-                <label className="mp-search"><I.search size={14} aria-hidden="true" /><input ref={searchBox} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search part, name, material or machinist" aria-label="Search operations" autoComplete="off" /><kbd>/</kbd></label>
-                <button type="button" className="mp-btn icon" aria-label="Refresh" title="Refresh" onClick={() => void load().then(() => toast('Plan refreshed')).catch((failure) => setError(errorText(failure, 'Could not refresh.')))}><I.turn size={14} /></button>
-              </div>
-              <div className="mp-mstats">
-                <div className="mp-ms name"><span>Machine</span><b>{code}</b></div>
-                <div className="mp-ms"><span>In queue</span><b className="num">{stats?.count ?? 0}</b></div>
-                <div className="mp-ms"><span>Load</span><b className="num">{hm(stats?.loadMinutes ?? 0)} hr</b></div>
-                <div className="mp-ms op" title={`Time still to run on ${code} for every part's first operation: remaining time plus setup. 0:00 when no OP1 is on this machine.`}><span>OP1</span><b className="num">{hm(stats?.op1Minutes ?? 0)} hr</b></div>
-                <div className="mp-ms op" title={`Time still to run on ${code} for every part's second to tenth operation: remaining time plus setup.`}><span>OP2–OP10</span><b className="num">{hm(stats?.restMinutes ?? 0)} hr</b></div>
-                <div className="mp-ms"><span>Next arrival</span><b className="num">{stats?.nextArrival !== undefined ? `${hm(stats.nextArrival)} hr` : '—'}</b></div>
-              </div>
+          <header className="mp-head" aria-label={`Machine ${code}`}>
+            <div className="mp-hn"><h2>{code}</h2><p>{headState && <Status signal={headState.signal}>{headState.word}</Status>}{!needs && !pool && <span>{summary?.machinistName ?? (detail && isQuickType(detail.type) ? 'Shared machine' : 'No machinist')}</span>}</p></div>
+            <dl className="mp-mstats">{figures.map(([label, value, title]) => <div key={label} className="mp-ms" title={title}><dt>{label}</dt><dd className="num">{value}</dd></div>)}</dl>
+            <div className="mp-tools">
+              <ViewTabs mode={mode} onChoose={setMode} />
+              <Button kind="quiet" icon={I.cog} className="mp-set" onClick={() => detail && setEditing(detail)} disabled={!detail} title={detail ? `Machinist, setup time and availability of ${detail.code}` : 'Choose a physical machine first'}>Machine settings</Button>
+              <button type="button" className={tw('icon-button')} aria-label="Working hours" title="Working hours" onClick={() => setHours(true)}><I.cal size={18} aria-hidden="true" /></button>
+              <button type="button" className={tw('icon-button')} aria-label="Refresh" title="Refresh" onClick={refresh}><I.turn size={18} aria-hidden="true" /></button>
+              <button type="button" className={tw('icon-button')} aria-label="Colours and shortcuts" title="Colours and shortcuts" onClick={() => setLegend(true)}><I.help size={18} aria-hidden="true" /></button>
             </div>
+          </header>
+          <section className="mp-body" aria-label={`Operations on ${code}`}>
             <div className="mp-fbar">
-              <span className="mp-flabel"><I.filter size={13} aria-hidden="true" />Smart filters</span>
-              <div className="mp-chips" role="group" aria-label="Smart filters">
-                {CHIPS.map((chip) => {
-                  const button = <button key={chip.key} type="button" className={`mp-chip${chip.key === 'over' ? ' k-over' : chip.key === 'blocked' ? ' k-blocked' : ''}${counts[chip.key] ? '' : ' zero'}`} aria-pressed={prefs.chip === chip.key}
-                    onClick={() => setPrefs((current) => ({ ...current, chip: chip.key }))}>{chip.label} <b className="num">{counts[chip.key]}</b></button>
-                  return chip.key === 'soon' ? <span key={chip.key} className="mp-chip-grp">{button}<Select aria-label="Arrival window" value={prefs.soonHours} onChange={(event) => setPrefs((current) => ({ ...current, soonHours: Number(event.target.value), chip: 'soon' }))}>{SOON_HOURS.map((hoursOption) => <option key={hoursOption} value={hoursOption}>≤ {hoursOption}h</option>)}</Select></span> : button
-                })}
-              </div>
+              <CountTabs label="Smart filters" value={prefs.chip} onChange={(chip) => setPrefs((current) => ({ ...current, chip }))}
+                tabs={CHIPS.map((chip) => ({ key: chip.key, label: chip.label, count: counts[chip.key], signal: chip.key === 'blocked' || chip.key === 'over' ? 'problem' as const : undefined }))} />
+              {prefs.chip === 'soon' && <Select className={`${tw('field-control')} mp-sel`} aria-label="Arrival window" value={prefs.soonHours} onChange={(event) => setPrefs((current) => ({ ...current, soonHours: Number(event.target.value), chip: 'soon' }))}>{SOON_HOURS.map((hoursOption) => <option key={hoursOption} value={hoursOption}>Within {hoursOption} hours</option>)}</Select>}
               <div className="mp-fbar-r">
-                <Select className="mp-sel" aria-label="Machinist" value={machinistId} onChange={(event) => setMachinistId(event.target.value)}><option value="">All machinists</option>{machinists.map(([person, name]) => <option key={person} value={person}>{name}</option>)}</Select>
-                {summary?.sequence && <button type="button" className="mp-chip mp-seqchip" onClick={() => void askReset()} disabled={busy} title={`Set by ${summary.sequence.by}, ${formatPlanDate(summary.sequence.at)}. Click to go back to the automatic ranking.`}><I.updown size={12} aria-hidden="true" />Custom sequence · Reset</button>}
-                <button type="button" className={`mp-chip${counts.done ? '' : ' zero'}`} aria-pressed={prefs.showDone} onClick={() => setPrefs((current) => ({ ...current, showDone: !current.showDone }))}>Done <b className="num">{counts.done}</b></button>
+                {summary?.sequence && <span className="mp-seq"><I.lock size={13} aria-hidden="true" />Custom sequence<button type="button" className="ui-link" onClick={() => void askReset()} disabled={busy} title={`Set by ${summary.sequence.by}, ${formatPlanDate(summary.sequence.at)}. Go back to the automatic ranking.`}>Reset</button></span>}
+                {(machinists.length > 1 || machinistId) && <Select className={`${tw('field-control')} mp-sel`} aria-label="Machinist" value={machinistId} onChange={(event) => setMachinistId(event.target.value)}><option value="">All machinists</option>{machinists.map(([person, name]) => <option key={person} value={person}>{name}</option>)}</Select>}
+                <Switch className="mp-done" checked={prefs.showDone} onChange={() => setPrefs((current) => ({ ...current, showDone: !current.showDone }))}>Done <b className="num">{counts.done}</b></Switch>
+                <label className={tw('search-box')}><I.search size={16} aria-hidden="true" /><input ref={searchBox} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Part, material, machinist" aria-label="Search operations" autoComplete="off" />{!search && <kbd aria-hidden="true">/</kbd>}</label>
               </div>
             </div>
             <main id="mp-canvas" className="mp-canvas" aria-busy={busy}>
@@ -266,11 +302,9 @@ export function MachinePlanningPage() {
                   calendar={view.calendar} lane={needs || pool || !machineId ? undefined : laneOf(view, machineId)} laneNote={summary?.sequence ? 'Custom sequence' : 'Automatic ranking'} />
                 : <SheetView key={`${machineId}|${mode}`} {...viewProps} />}
             </main>
-            <footer className="mp-foot">
-              <span>{rows.length} of {openCount + (prefs.showDone ? counts.done : 0)} shown · working hours {view.calendar ? `${view.calendar.start}–${view.calendar.end}, ${view.calendar.days.map((day) => DAYS[day]).join(' ')}` : 'default shift'}{summary?.setupMinutes ? ` · ${hm(summary.setupMinutes)} hr setup before each waiting job` : ''}</span>
-              <span>{needs ? 'Assign a machine to plan these operations' : pool ? 'Quick jobs need no machine or machinist: the shop floor marks them done' : summary?.sequence ? `Custom sequence on ${code} · set by ${summary.sequence.by}, ${formatPlanDate(summary.sequence.at)}` : 'Automatic ranking · start → priority → due day → arrival → remaining'}</span>
-            </footer>
           </section>
+          <StatusLine side="note"><span className="mp-foot">{rows.length} of {openCount + (prefs.showDone ? counts.done : 0)} shown · {allOpen} on all machines · working hours {view.calendar ? `${view.calendar.start}–${view.calendar.end}, ${view.calendar.days.map((day) => DAYS[day]).join(' ')}` : 'default shift'}{summary?.setupMinutes ? ` · ${hm(summary.setupMinutes)} hr setup before each waiting job` : ''} · {needs ? 'Assign a machine to plan these operations' : pool ? 'Quick jobs need no machine or machinist: the shop floor marks them done' : summary?.sequence ? `Custom sequence on ${code} · set by ${summary.sequence.by}, ${formatPlanDate(summary.sequence.at)}` : 'Automatic ranking · start → priority → due day → arrival → remaining'}</span></StatusLine>
+          <Updated at={loadedAt} />
         </>}
     </div>
     {drawerRow && view && <MachineJobDrawer row={drawerRow} view={view} asOf={view.asOf} codeOf={codeOf} onClose={() => setOpenKey(null)}
@@ -279,6 +313,7 @@ export function MachinePlanningPage() {
     {editing && view && <MachineSettingsDialog machine={editing} view={view} people={people} onClose={() => setEditing(null)} onSaved={(result, message) => { setView(result); setEditing(null); toast(message) }} />}
     {hours && view && <CalendarDialog calendar={view.calendar ?? { start: '09:00', end: '18:00', days: [1, 2, 3, 4, 5, 6] }} onClose={() => setHours(false)} onSaved={(result) => { setView(result); setHours(false); toast('Working hours saved and the plan recalculated') }} />}
     {emergency && <EmergencyDialog job={emergency.job} action={emergency.action} code={codeOf(emergency.job.machineId)} onClose={() => setEmergency(null)} onDone={(result, message) => { setView(result); setEmergency(null); toast(message) }} />}
+    {legend && <LegendWindow onClose={() => setLegend(false)} />}
     {review && machineId && <SequenceDialog kind={review.kind} before={review.before} after={review.after} machineId={machineId} code={code} moved={review.key} busy={busy} error={reviewError} onCancel={cancelReview} onConfirm={() => void confirmReview()} />}
     <div className="ui-toasts mp-toasts" role="status" aria-live="polite">{toasts.map((item) => <div key={item.id} className="ui-toast" data-s={item.warn ? 'todo' : 'done'}><Mark signal={item.warn ? 'todo' : 'done'} /><span>{item.text}</span></div>)}</div>
   </>

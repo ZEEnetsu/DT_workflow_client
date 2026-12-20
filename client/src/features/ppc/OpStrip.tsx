@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { I } from '../../shared/ui/icons'
 import type { PlannedJob } from './machine-plan-api'
 import { boxState, hm, hms, shortSpan, STATE_LABEL, type SheetRow } from './machine-sheet'
 
@@ -26,7 +27,7 @@ function LiveBox({ op, className, title, asOf }: { op: PlannedJob; className: st
   return <div className={`${className}${clock.over > 0 ? ' is-over' : ''}`} title={title} aria-hidden="true">
     <span className="in"><i className="fill" style={{ clipPath: `inset(0 ${(100 - clock.share * 100).toFixed(2)}% 0 0)` }} /></span>
     {className.includes('is-act') && <i className="glow" aria-hidden="true" />}
-    <span className="t num">{hms(clock.left)}</span>
+    {op.status === 'Paused' && <I.pause size={13} aria-hidden="true" />}<span className="t num">{hms(clock.left)}</span>
     {clock.over > 0 && <b className="ovb num">+{shortSpan(clock.over)}</b>}
   </div>
 }
@@ -47,7 +48,7 @@ export function OpStrip({ row, ops = 5, asOf, codeOf }: { row: SheetRow; ops?: n
       return <div key={op.key} className={className} title={title} aria-hidden="true">
         <span className="in" />
         {op.key === now?.key && <i className="glow" aria-hidden="true" />}
-        <span className="t num">{op.estimateMinutes ? hm(state === 'finished' ? op.actualMinutes : op.remainingMinutes) : '—'}</span>
+        {state === 'finished' && <I.check size={13} aria-hidden="true" />}<span className="t num">{op.estimateMinutes ? hm(state === 'finished' ? op.actualMinutes : op.remainingMinutes) : '—'}</span>
       </div>
     })}
     {bracket && <div className={`mp-link${row.cls === 'blocked' ? ' blk' : ''}`} style={{ gridColumn: `${now!.index + 1} / ${job.index + 2}`, ['--n' as string]: job.index - now!.index + 1 }}>

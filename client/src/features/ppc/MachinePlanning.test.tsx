@@ -53,12 +53,13 @@ it('shows the machine rail, the sheet columns in order and grips only on waiting
   await render()
   expect([...host.querySelectorAll('.mp-rg-l')].map((label) => label.textContent)).toEqual(['VMC', 'CNC', 'Needs machine'])
   expect(host.querySelector('[data-machine="cnc"]')?.getAttribute('aria-current')).toBe('page')
-  expect([...host.querySelectorAll('.mp-sh-head [role="columnheader"]')].map((cell) => cell.textContent)).toEqual(['Part no.', 'Part name', 'Machine name', 'Priority', 'Material', 'Where now', 'OP1OP2OP3OP4OP5'])
+  expect([...host.querySelectorAll('.mp-sh-head [role="columnheader"]')].map((cell) => cell.textContent)).toEqual(['Part', 'Machine name', 'Priority', 'Material', 'Where now', 'OP1OP2OP3OP4OP5'])
   expect([...host.querySelectorAll('[data-row]')].map((item) => item.getAttribute('data-key'))).toEqual(['r/op-1', 'a/op-1', 'b/op-1', 'u/op-2', 'z/op-1'])
   // Only never-started or stopped work that is not blocked moves; the running job is locked first.
   expect([...host.querySelectorAll('[data-drag]')].map((item) => item.getAttribute('data-key'))).toEqual(['a/op-1', 'b/op-1', 'u/op-2'])
   expect(row('r/op-1').querySelector('[data-grip-lock]')).toBeTruthy()
-  expect(row('r/op-1').textContent).toContain('On CNC-1 now')
+  expect(row('r/op-1').textContent).toContain('Running here')
+  expect(row('a/op-1').querySelector('.c-part')?.textContent).toContain('pcs')
   expect(row('a/op-1').textContent).toContain('EN8')
   expect(row('a/op-1').textContent).toContain('Bolt press')
   expect(row('b/op-1').textContent).toContain('Urgent')
@@ -67,22 +68,24 @@ it('shows the machine rail, the sheet columns in order and grips only on waiting
   expect(row('z/op-1').textContent).toContain('Waiting for material')
 })
 
-it('splits the page into a header with the machine buttons, the machine band and the sheet with search and Refresh', async () => {
+it('puts the machine band first, then the chosen machine with its tools, then the tabs with search and the sheet', async () => {
   await render()
-  const head = host.querySelector('.mp-head')!, band = host.querySelector('.mp-band')!, body = host.querySelector('.mp-body')!
-  expect(head.querySelector('h1')?.textContent).toBe('Machine planning')
-  expect(head.querySelector('.mp-sub')).toBeNull()
-  expect([...head.querySelectorAll('.mp-tools button')].map((item) => item.textContent?.trim())).toEqual(['Working hours', 'Machine settings'])
+  expect(host.querySelector('h1')?.textContent).toBe('Machine planning')
+  const band = host.querySelector('.mp-band')!, head = host.querySelector('.mp-head')!, body = host.querySelector('.mp-body')!
   expect(band.querySelector('[data-machine="cnc"]')).toBeTruthy()
+  expect(head.querySelector('h2')?.textContent).toBe('CNC-1')
+  expect([...head.querySelectorAll('.mp-tools button:not([role="tab"])')].map((item) => item.getAttribute('aria-label') ?? item.textContent?.trim())).toEqual(['Machine settings', 'Working hours', 'Refresh', 'Colours and shortcuts'])
   expect(body.querySelector('input[aria-label="Search operations"]')).toBeTruthy()
-  expect(body.querySelector('button[aria-label="Refresh"]')).toBeTruthy()
-  expect(head.querySelector('input, button[aria-label="Refresh"]')).toBeNull()
+  expect([...body.querySelectorAll('[role="tablist"][aria-label="Smart filters"] [role="tab"]')].map((tab) => tab.textContent)).toEqual(['All5', 'At machine3', 'Arriving soon1', 'Upstream1', 'On hold0', 'Blocked1', 'Overrun0'])
+  expect(body.querySelector('select[aria-label="Arrival window"]')).toBeNull()
+  await click('Colours and shortcuts')
+  expect(document.querySelector('dialog[open]')?.textContent).toContain('Hatching means blocked')
 })
 
 it("shows the machine's open OP1 time and OP2–OP10 time beside its load", async () => {
   await render()
-  const stats = [...host.querySelectorAll('.mp-mstats .mp-ms')].map((tile) => [tile.querySelector('span')?.textContent, tile.querySelector('b')?.textContent])
-  expect(stats).toEqual([['Machine', 'CNC-1'], ['In queue', '5'], ['Load', '5:20 hr'], ['OP1', '4:20 hr'], ['OP2–OP10', '1:00 hr'], ['Next arrival', '0:45 hr']])
+  const stats = [...host.querySelectorAll('.mp-mstats .mp-ms')].map((tile) => [tile.querySelector('dt')?.textContent, tile.querySelector('dd')?.textContent])
+  expect(stats).toEqual([['In queue', '5'], ['Load', '5:20 hr'], ['OP1', '4:20 hr'], ['OP2 to OP10', '1:00 hr'], ['Next arrival', '0:45 hr']])
   expect(host.querySelector('[data-machine="vmc"]')?.getAttribute('aria-label')).toContain('OP1 0:45, OP2–OP10 0:00')
 })
 
@@ -95,10 +98,11 @@ it('shows the Timeline in working hours with the machine schedule, and moves row
   expect([...host.querySelectorAll('.mp-trow[data-row]')].map((item) => item.getAttribute('data-key'))).toEqual(['r/op-1', 'a/op-1', 'b/op-1', 'u/op-2', 'z/op-1'])
   expect(row('u/op-2').querySelector('.mp-tarr')).toBeTruthy()
   expect(row('z/op-1').querySelector('.mp-tseg.blk')?.textContent).toBe('Waiting for material')
-  // 24 working hours in 2-hour steps; the 8-hour range steps by the hour.
-  expect(host.querySelectorAll('.mp-axis span')).toHaveLength(12)
-  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('.mp-mini button')].find((item) => item.textContent === '8h')!.click())
-  expect([...host.querySelectorAll('.mp-axis b')].map((item) => item.textContent).slice(0, 3)).toEqual(['Now', '+1h', '+2h'])
+  // Eight columns for every range: 24 working hours in 3-hour steps, the 8-hour range by the hour.
+  expect([...host.querySelectorAll('.mp-axis b')].map((item) => item.textContent)).toEqual(['Now', '+3 hr', '+6 hr', '+9 hr', '+12 hr', '+15 hr', '+18 hr', '+21 hr'])
+  expect([...host.querySelectorAll('.mp-lane .mp-lblk')].map((item) => item.textContent)[0]).toBeTruthy()
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Hours shown"] button')].find((item) => item.textContent === '8 hr')!.click())
+  expect([...host.querySelectorAll('.mp-axis b')].map((item) => item.textContent).slice(0, 3)).toEqual(['Now', '+1 hr', '+2 hr'])
   expect(JSON.parse(localStorage.getItem('mp.v1') ?? '{}').timelineHours).toBe(8)
   await altDown('a/op-1')
   expect(sent('/machine-plan/preview')[0]?.body).toEqual({ token: 'token-1', key: 'a/op-1', before: 'u/op-2' })

@@ -1,8 +1,7 @@
 import { Fragment, useId, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import { orderLabel } from '../../domain/orders'
-import { Drawer } from '../../shared/components/Drawer'
-import { tw } from '../../shared/styles/classes'
+import { PanelHead, SidePanel } from '../../shared/ui/SidePanel'
 import { assignOperation, type MachinePlanView, type PlannedJob } from './machine-plan-api'
 import { boxState, canEmergencyStart, hm, hms, isActive, shortSpan, STATE_LABEL, type SheetRow } from './machine-sheet'
 import { useWorkClock } from './OpStrip'
@@ -79,13 +78,10 @@ export function MachineJobDrawer({ row, view, asOf, codeOf, onClose, onEmergency
   onSettings: (machineId: string) => void
 }) {
   const { job, route, now } = row, code = job.machineId ? codeOf(job.machineId) : 'No machine'
-  return <Drawer label={`${job.partNo} operation ${job.index + 1}`} onClose={onClose} className="!w-[min(480px,100vw)]">
-    <div className="mp-dr">
-      <header className="mp-dr-h">
-        <div className="min-w-0"><span className="mp-eyebrow">OP {job.index + 1} · {code}</span><h2 className="num">{job.partNo}</h2><p>{job.partName} · {job.pieces} pcs · {job.modelName} ({orderLabel(job.orderCode)}){job.material ? ` · ${job.material}` : ''}</p></div>
-        <button type="button" className={tw('icon-button')} aria-label="Close operation details" onClick={onClose}><I.x size={18} /></button>
-      </header>
-      <div className="mp-dr-b">
+  return <SidePanel label={`${job.partNo} operation ${job.index + 1}`} onClose={onClose}>
+    <div className="pn mp-dr">
+      <PanelHead title={job.partName} line={<>{job.partNo}, OP {job.index + 1} · {code}<br />{job.pieces} pcs · {job.modelName} ({orderLabel(job.orderCode)}){job.material ? ` · ${job.material}` : ''}</>} closeLabel="Close operation details" onClose={onClose} />
+      <div className="pn-body mp-dr-b">
         <Hero row={row} code={code} codeOf={codeOf} asOf={asOf} />
         <h3>Route</h3>
         <div>{route.map((op, index) => {
@@ -108,5 +104,5 @@ export function MachineJobDrawer({ row, view, asOf, codeOf, onClose, onEmergency
         })}</div>
       </div>
     </div>
-  </Drawer>
+  </SidePanel>
 }

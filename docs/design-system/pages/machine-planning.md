@@ -2,7 +2,7 @@
 
 PPC plans which job runs next on each machine. The current app was read on 2026-12-20: `features/ppc/MachinePlanning.tsx`, `MachineRail.tsx`, `SheetView.tsx`, `OpStrip.tsx`, `TimelineView.tsx`, `MachineJobDrawer.tsx`, `SequenceDialog.tsx`, `EmergencyDialog.tsx`, `MachineDialogs.tsx`, `machine-sheet.ts`, `useSequenceDrag.ts`, `work-time.ts`.
 
-**Status:** Mockup, waiting for approval. In `artifacts/redesign/workbench.html`: role PPC, page Machine planning. Nothing may be built yet.
+**Status:** Built on branch `redesign/workbench` (step 6f), waiting for review. Mockup: `artifacts/redesign/workbench.html`, role PPC, page Machine planning.
 
 **Who uses it:** PPC, with `parts.planning:write`. The machinists work on the job floor screen, which is not part of this page.
 
@@ -120,11 +120,21 @@ Components used: Button, Field, Picker, Choice, Tabs, Status, Window, Message, P
 
 The day and week view of all machines from the first frame mockup is gone. The app has no such view.
 
-## To settle before building
+## Built (step 6f)
 
-- The status words are today's words, partly shorter, such as "Needs a machine" for "Assign a physical machine". The server texts are not changed. Ask before building.
-- The mockup makes its own simple plan. The real one comes from the server, with its checks. The page must not calculate start times itself.
+- The status words, server texts and the plan stay as they were: start times come from the server, the page calculates none.
+- Machines: a shape and word for each state (Running, Running over its estimate, On hold, Ready for its next job, Idle, Not available) in place of the coloured dots.
+- Head: the machine as a heading with its state and machinist, the five figures as a list, then Sheet or Timeline, Machine settings and the three icons. "OP2–OP10" reads "OP2 to OP10".
+- Sheet: one Part column (name, then number and pieces), rows 68px, the boxes of the mockup. The tag "On CNC-1 now" over the first row is gone; Where now says "Running here".
+- Timeline: eight columns for every range (by the hour, by 3 hours, by 9 hours) with the clock time under each, instead of 12 columns of 2 or 6 hours. The machine's lane names each job by part name. A job running past its estimate shows "12m over time" in place of its slot. The grip sits in the Part column, so it stays in view when the sheet scrolls sideways.
+- Job details beside the sheet (`SidePanel`), a drawer without the Workbench frame.
+- Colours and shortcuts open a small window with a sample of every box.
+- The bottom line: shown, on all machines, working hours, setup, ranking, and "Updated".
 
-## Checked
+## Checked in the app
+
+Chrome at 1366px in light and dark and at 390px in dark, in the throwaway database: Sheet, Timeline, job details and the legend window, without sideways page scrolling. `MachinePlanning.test.tsx` and `machine-sheet.test.ts` cover the columns, tabs and counts, figures, Timeline ranges, moves and their review, and locked work.
+
+## Checked in the mockup
 
 98 checks in Chrome on 2026-12-20, covering this list except the server rules, which a mockup can't have: the refusal when somebody else changed the queue, saved history, permissions, and remembering the view.

@@ -256,4 +256,4 @@ export function timelineOf(row: SheetRow): TimelineSegment[] {
 
 /** The machine's own schedule: one block per planned open job, in plan order. */
 export const laneOf = (view: MachinePlanView, machineId: string) => queueOf(view, machineId)
-  .flatMap((job) => job.startMinutes === undefined || job.finishMinutes === undefined ? [] : [{ key: job.key, partNo: job.partNo, start: job.startMinutes, end: job.finishMinutes, state: boxState(job) }])
+  .flatMap((job) => job.startMinutes === undefined || job.finishMinutes === undefined ? [] : [{ key: job.key, partNo: job.partNo, partName: job.partName, start: job.startMinutes, end: job.finishMinutes, state: boxState(job) }])

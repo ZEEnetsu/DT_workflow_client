@@ -3,8 +3,9 @@ import { I } from '../../shared/ui/icons'
 import { MAX_OPERATIONS } from '../../domain/operations'
 import { orderLabel } from '../../domain/orders'
 import { PriorityBadge } from '../../shared/components/ui'
+import { Mark, type Signal } from '../../shared/ui/Status'
 import type { PlannedJob } from './machine-plan-api'
-import { canEmergencyStart, headTag, hm, isActive, shortSpan, whereNow, type SheetRow } from './machine-sheet'
+import { canEmergencyStart, hm, isActive, shortSpan, whereNow, type BoxState, type SheetRow } from './machine-sheet'
 import { OpStrip } from './OpStrip'
 import { useRowFlip } from './useSequenceDrag'
 
@@ -15,6 +16,8 @@ export interface SequenceViewProps {
   asOf?: string
   codeOf: (machineId?: string) => string
   focusKey?: string
+  /** The row whose details are open beside the sheet. */
+  openKey?: string | null
   /** Rows slide in after a machine or view change: from the right, the left, or in place. */
   enter?: 'r' | 'l' | 'fade'
   rootRef: RefObject<HTMLDivElement | null>
@@ -25,7 +28,10 @@ export interface SequenceViewProps {
   onEmergency: (job: PlannedJob, action: 'Start' | 'Stop') => void
 }
 
-/** The first row carries the machine's tag when it is the work on the machine now, or next. */
+/** Each box state as a signal: the shape beside Where now and in the legend. */
+export const BOX_SIGNAL: Record<BoxState, Signal> = { waiting: 'idle', running: 'active', paused: 'hold', stopped: 'todo', finished: 'done', blocked: 'problem' }
+
+/** The first row is the machine's current work when it is on the machine now, or next. */
 export const isCurrent = (row: SheetRow | undefined) => !!row && !row.job.quick && (!row.job.machineId ? row.cls !== 'done' : row.cls === 'running' || row.cls === 'paused' || row.cls === 'ready')
 export const enterClass = (enter: SequenceViewProps['enter']) => enter ? ` mp-anim-in${enter === 'r' ? ' from-r' : enter === 'l' ? ' from-l' : ''}` : ''
 
@@ -52,12 +58,15 @@ export const opColumns = (rows: readonly SheetRow[]) => Math.min(MAX_OPERATIONS,
 
 const minutesSince = (iso: string) => Math.max(0, (Date.now() - Date.parse(iso)) / 60_000)
 
+/** Seconds the work on the machine now has run past its estimate; 0 when it has not. */
+export const overSeconds = (row: SheetRow) => row.over && row.now ? Math.max(0, (row.now.workedSeconds ?? row.now.actualMinutes * 60) - row.now.estimateMinutes * 60) : 0
+
 /** Where the part is now, in words: the machine, the machinist, how long it has waited, why it is blocked. */
 export function WhereCell({ row, codeOf }: { row: SheetRow; codeOf: SequenceViewProps['codeOf'] }) {
   const where = whereNow(row, codeOf)
-  const over = row.over && row.now ? Math.max(0, (row.now.workedSeconds ?? row.now.actualMinutes * 60) - row.now.estimateMinutes * 60) : 0
+  const over = overSeconds(row)
   return <div className={`mp-wn${where.warn ? ' warn' : ''}`}>
-    <b><i className={`mp-sd s-${where.state}`} aria-hidden="true" /><span>{where.title}</span></b>
+    <b><Mark signal={BOX_SIGNAL[where.state]} /><span>{where.title}</span></b>
     <span title={where.detail}>{where.detail}{where.queuedAt && <> · in queue <em className="num">{hm(minutesSince(where.queuedAt))} hr</em></>}{over > 0 && <em className="mp-ovt num">+{shortSpan(over)} over</em>}</span>
   </div>
 }
@@ -68,25 +77,22 @@ export const rowKeys = (onOpen: (key: string) => void, key: string) => (event: K
 }
 
 /** The machine's operations, one row each: the part, the product machine, priority, material, where it is now and its route. */
-export function SheetView({ rows, code, asOf, codeOf, focusKey, enter, rootRef, skipFlip, canDrag, onOpen, onFocusRow, onEmergency }: SequenceViewProps) {
+export function SheetView({ rows, code, asOf, codeOf, focusKey, openKey, enter, rootRef, skipFlip, canDrag, onOpen, onFocusRow, onEmergency }: SequenceViewProps) {
   useRowFlip(rootRef, rows.map((row) => row.key).join('|'), skipFlip)
   const current = isCurrent(rows[0]) ? rows[0] : undefined
-  const tag = headTag(current, code)
   const ops = opColumns(rows)
-  return <div ref={rootRef} className={`mp-sheet${enterClass(enter)}`} style={{ '--ops': ops } as CSSProperties} role="table" aria-label={`Operations on ${code}`}>
+  return <div ref={rootRef} className={`mp-sheet${enterClass(enter)}`} style={{ '--ops': ops, '--og': `${(ops * .62).toFixed(2)}fr` } as CSSProperties} role="table" aria-label={`Operations on ${code}`}>
     <div className="mp-sh-head" role="row">
-      {['Part no.', 'Part name', 'Machine name', 'Priority', 'Material', 'Where now'].map((label) => <div key={label} role="columnheader">{label}</div>)}
+      {['Part', 'Machine name', 'Priority', 'Material', 'Where now'].map((label) => <div key={label} role="columnheader">{label}</div>)}
       <div role="columnheader"><div className="mp-sh-ops">{Array.from({ length: ops }, (_, index) => <span key={index}>OP{index + 1}</span>)}</div></div>
     </div>
     {rows.map((row, index) => {
       const { job } = row, draggable = canDrag(row), cur = row === current
       return <div key={row.key} data-row data-key={row.key} {...(draggable ? { 'data-drag': '' } : {})} role="row" tabIndex={0}
-        className={`mp-row c-${row.cls}${cur ? ' is-cur' : ''}${focusKey === row.key ? ' is-focus' : ''}`} style={{ '--i': Math.min(index, 14) } as CSSProperties}
+        className={`mp-row c-${row.cls}${cur ? ' is-cur' : ''}${focusKey === row.key ? ' is-focus' : ''}${openKey === row.key ? ' is-open' : ''}`} style={{ '--i': Math.min(index, 14) } as CSSProperties}
         aria-label={`${job.partNo}, OP ${job.index + 1}, ${whereNow(row, codeOf).title}`} onClick={() => onOpen(row.key)} onFocus={() => onFocusRow(row.key)} onKeyDown={rowKeys(onOpen, row.key)}>
-        <RowGrip row={row} draggable={draggable} />
-        <div className="c-no" role="cell">{cur && tag && <span className={`mp-tag t-${tag.tone}`}>{tag.tone === 'run' && <i className="pd" aria-hidden="true" />}{tag.text}</span>}<b className="num">{job.partNo}</b></div>
-        <div className="c-name" role="cell"><span className="nm" title={job.partName}>{job.partName}</span><span className="mp-qty num">{job.pieces} pcs</span></div>
-        <div className="c-mach" role="cell"><span className="nm" title={job.modelName}>{job.modelName}</span><span className="sub2">{orderLabel(job.orderCode)}</span></div>
+        <div className="c-part" role="cell"><RowGrip row={row} draggable={draggable} /><b title={job.partName}>{job.partName}</b><small className="num">{job.partNo}, {job.pieces} pcs</small></div>
+        <div className="c-mach" role="cell"><span className="nm" title={job.modelName}>{job.modelName}</span><small>{orderLabel(job.orderCode)}</small></div>
         <div className="c-pri" role="cell"><PriorityBadge priority={job.priority} /></div>
         <div className="c-mat" role="cell"><span className="nm" title={job.material}>{job.material || '—'}</span></div>
         <div className="c-where" role="cell"><WhereCell row={row} codeOf={codeOf} /><RowActions row={row} onOpen={onOpen} onEmergency={onEmergency} /></div>
