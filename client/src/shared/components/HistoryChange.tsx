@@ -1,26 +1,15 @@
 import { useState } from 'react'
-import { ArrowRight, Clock3, CornerDownRight, History } from 'lucide-react'
+import { ArrowRight, Clock3, History } from 'lucide-react'
 import { readableChanges, type ReadableChange, type ValueKind } from '../../domain/history'
 import { activityForPart } from '../../domain/model'
 import type { AppState, Part } from '../../domain/types'
 import { tw } from '../styles/classes'
-import { initials, StatusBadge, type RecordEvent } from './ui'
+import type { RecordEvent } from './ui'
 
-type Tone = 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'purple'
-const TONES: Record<string, Tone> = {
-  Unassigned: 'neutral', 'In-house': 'green', Vendor: 'purple', RFQ: 'blue', 'Direct order': 'purple',
-  // Delivered and In transit stay for history saved before receiving.
-  'Not ordered': 'amber', Ordered: 'blue', 'In transit': 'blue', Delayed: 'red', Delivered: 'green',
-  Needed: 'amber', Received: 'green', Urgent: 'red', High: 'amber', Normal: 'neutral',
-}
-
-/** One value in a history row, shown the way it appears elsewhere: chips for statuses and vendors, ₹ for money. */
+/** One value in a history row, in plain words: only the new value is strong. */
 export function HistoryValue({ value, kind, side }: { value: string; kind: ValueKind; side: 'before' | 'after' }) {
-  if (value === '—') return <span className={tw('change-empty')}>{side === 'before' ? 'empty' : 'cleared'}</span>
-  if (kind === 'status') return <StatusBadge tone={TONES[value] ?? 'neutral'}>{value}</StatusBadge>
-  if (kind === 'vendors') return <span className="inline-flex flex-wrap gap-1">{value.split(', ').map((name) => <span key={name} className={tw('change-chip')}>{name}</span>)}</span>
-  if (kind === 'long') return <span className={`${tw(`change-value-${side}`)} line-clamp-2 max-w-[38ch]`} title={value}>{value}</span>
-  return <span className={`${tw(`change-value-${side}`)} ${kind === 'money' ? 'tabular-nums' : ''}`}>{value}</span>
+  if (value === '—') return <span className="hs-none">{side === 'before' ? 'empty' : 'cleared'}</span>
+  return <span className={`hs-${side}${kind === 'long' ? ' hs-long' : ''}`} title={kind === 'long' ? value : undefined}>{value}</span>
 }
 
 /**
@@ -29,26 +18,26 @@ export function HistoryValue({ value, kind, side }: { value: string; kind: Value
  */
 export function HistoryChangeRow({ change, part, onJump }: { change: ReadableChange; part?: string; onJump?: () => void }) {
   const content = <>
-    <span className={tw('change-where')}>{part && <span className={tw('change-part')}>{part}</span>}<span className={tw('change-field')}>{change.label}</span></span>
-    <span className={tw('change-values')}>
+    <span className="hs-where">{part && <b>{part}</b>}{change.label}</span>
+    <span className="hs-values">
       <HistoryValue value={change.before} kind={change.kind} side="before" />
-      <ArrowRight size={13} className="shrink-0 text-muted" aria-label="changed to" />
+      <ArrowRight size={13} aria-label="changed to" />
       <HistoryValue value={change.after} kind={change.kind} side="after" />
     </span>
-    {change.note && <span className={tw('change-note')}><CornerDownRight size={12} />“{change.note}”</span>}
+    {change.note && <span className="hs-note">“{change.note}”</span>}
   </>
   return onJump
-    ? <button type="button" className={`${tw('change-row')} ${tw('change-row-jump')}`} onClick={onJump} title="Show this cell in the sheet">{content}</button>
-    : <div className={tw('change-row')}>{content}</div>
+    ? <button type="button" className="hs-row" onClick={onJump} title="Show this cell in the sheet">{content}</button>
+    : <div className="hs-row">{content}</div>
 }
 
 /** Rows for one save, folded after a few so a large Save all stays scannable. */
 export function HistoryChangeList({ rows, fold = 5 }: { rows: { key: string; change: ReadableChange; part?: string; onJump?: () => void }[]; fold?: number }) {
   const [open, setOpen] = useState(false)
   const shown = open ? rows : rows.slice(0, fold)
-  return <div className={tw('change-list')}>
-    {shown.map((row) => <HistoryChangeRow key={row.key} change={row.change} part={row.part} onJump={row.onJump} />)}
-    {rows.length > fold && <button type="button" className={`${tw('text-link')} self-start pt-1`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? 'Show fewer' : `Show ${rows.length - fold} more ${rows.length - fold === 1 ? 'change' : 'changes'}`}</button>}
+  return <div className="hs-rows">
+    {shown.map((row, index) => <HistoryChangeRow key={`${row.key}-${index}`} change={row.change} part={row.part} onJump={row.onJump} />)}
+    {rows.length > fold && <button type="button" className={`${tw('text-link')} justify-self-start py-1`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? 'Show fewer' : `Show ${rows.length - fold} more ${rows.length - fold === 1 ? 'change' : 'changes'}`}</button>}
   </div>
 }
 
@@ -78,8 +67,6 @@ export interface TimelineEntry {
   rows: { key: string; change: ReadableChange; part?: string; onJump?: () => void }[]
   /** Short context after the change count, e.g. "on 3 parts". */
   context?: string
-  /** Shown instead of the reason when there is none. */
-  noReason?: string
 }
 
 /** History as a day-by-day timeline: who saved, why, and each field's before → after. */
@@ -90,15 +77,12 @@ export function HistoryTimeline({ entries, scroll = true }: { entries: TimelineE
     else groups.push({ label, entries: [entry] })
     return groups
   }, [])
-  const timeline = <div className={tw('tl')}>{days.map((group) => <section key={group.label} aria-label={group.label} className="flex flex-col gap-4">
-    <h3 className={tw('tl-day')}>{group.label}</h3>
-    {group.entries.map((entry) => <article className={tw('tl-entry')} key={entry.id}>
-      <div className={`${tw('tl-avatar')} ${tw(roleTone(entry.role))}`} aria-hidden="true">{initials(entry.actor)}</div>
-      <div className={tw('tl-card')}>
-        <div className={tw('tl-head')}><strong>{entry.actor}</strong>{entry.role && <span className={`${tw('role-chip')} ${tw(roleTone(entry.role))}`}>{entry.role}</span>}<span className="text-muted">· {entry.rows.length} {entry.rows.length === 1 ? 'change' : 'changes'}{entry.context ? ` ${entry.context}` : ''}</span><time dateTime={entry.at} title={new Date(entry.at).toLocaleString('en-IN')}>{timeOf(entry.at)}</time></div>
-        {entry.reason ? <p className={tw('tl-reason')}>{readableReason(entry.reason)}</p> : <p className={tw('tl-reason-none')}>{entry.noReason ?? (entry.rows.some((row) => row.change.note) ? 'Reasons given per cell' : 'First entries or workflow progress · no reason needed')}</p>}
-        <HistoryChangeList rows={entry.rows} />
-      </div>
+  const timeline = <div className="hs">{days.map((group) => <section key={group.label} aria-label={group.label}>
+    <h3>{group.label}</h3>
+    {group.entries.map((entry) => <article key={entry.id}>
+      <p className="hs-who"><strong>{entry.actor}</strong>{entry.role && <span>{entry.role}</span>}<span>{entry.rows.length} {entry.rows.length === 1 ? 'change' : 'changes'}{entry.context ? ` ${entry.context}` : ''}</span><time dateTime={entry.at}>{timeOf(entry.at)}</time></p>
+      {entry.reason && <p className="hs-why">{readableReason(entry.reason)}</p>}
+      <HistoryChangeList rows={entry.rows} />
     </article>)}
   </section>)}</div>
   return scroll ? <div className={tw('tl-scroll')}>{timeline}</div> : timeline
@@ -112,7 +96,7 @@ export const partHistoryEntries = (state: AppState, part: Part) => activityForPa
 /** Everything saved on one part, newest first, in plain words; `bare` leaves out the heading (a tab names it). */
 export function PartHistory({ state, part, bare = false }: { state: AppState; part: Part; bare?: boolean }) {
   const entries = partHistoryEntries(state, part)
-  const timeline = entries.length ? <HistoryTimeline entries={entries} /> : <div className={tw('empty-history')}><Clock3 size={18} /> No changes recorded yet. The first saved edit will appear here.</div>
+  const timeline = entries.length ? <HistoryTimeline entries={entries} scroll={!bare} /> : <div className={tw('empty-history')}><Clock3 size={18} /> No changes recorded yet. The first saved edit will appear here.</div>
   if (bare) return timeline
   return <div className={tw('history-block')}>
     <div className={tw('section-label')}><History size={15} /> Change history <span className={tw('count-chip')}>{entries.length}</span></div>
@@ -131,7 +115,7 @@ export function RecordHistory({ events, labels, empty, format }: { events: Recor
   }
   if (!events.length) return <p className="text-body text-muted">{empty}</p>
   return <HistoryTimeline scroll={false} entries={events.map((event) => ({
-    id: event.id, actor: event.actor, role: event.role, at: event.at, reason: event.reason, noReason: '',
+    id: event.id, actor: event.actor, role: event.role, at: event.at, reason: event.reason,
     rows: event.changes.map((change) => ({ key: change.field, change: { field: change.field, label: labels[change.field] ?? change.field, kind: 'text' as const, before: change.before === null || change.before === undefined ? '—' : shown(change.field, change.before), after: shown(change.field, change.after) } })),
   }))} />
 }

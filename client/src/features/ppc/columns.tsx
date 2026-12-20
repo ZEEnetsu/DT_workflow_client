@@ -57,13 +57,14 @@ export function dueDisplay(flow: VendorFlow, { chip = true }: { chip?: boolean }
   const due = effectiveDue(flow);
   if (!due) return <span className={tw("muted-cell")}>No date</span>;
   const agreed = agreedDue(flow);
+  if (!chip) return <span className="pp-due">{dayLabel(due)}{agreed && agreed !== due && <small title="The date first agreed with the vendor">was {dayLabel(agreed)}</small>}</span>;
   return (
-    <span className={`inline-flex items-center gap-1.5 ${chip ? "flex-wrap" : "whitespace-nowrap"}`}>
+    <span className="inline-flex flex-wrap items-center gap-1.5">
       {agreed && agreed !== due && (
         <s className={tw("due-struck")} title="Agreed with the vendor">{dayLabel(agreed)}</s>
       )}
       <span className="tabular-nums">{dayLabel(due)}</span>
-      {chip && flow.deliveryStatus !== "Received" && <DueChip days={daysBetween(istToday(), due)} />}
+      {flow.deliveryStatus !== "Received" && <DueChip days={daysBetween(istToday(), due)} />}
     </span>
   );
 }

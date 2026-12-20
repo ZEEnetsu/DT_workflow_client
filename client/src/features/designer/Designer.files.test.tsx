@@ -192,7 +192,7 @@ describe('Designer PDF and separate CAD attachments', () => {
     await render({}, false, [{ id: 'dxf-event', partId: 'a', actor: 'Designer', role: 'Designer', at, reason: '', changes: [{ field: 'dxf', before: '', after: JSON.stringify(attachment('DXF', 'plate.DXF')) }] }])
     await pick('DXF', dxfFile())
     await click(button('Sheet history'))
-    await click([...host.querySelectorAll<HTMLButtonElement>('button[title="Show this cell in the sheet"]')].find((item) => item.textContent?.includes('DXF file'))!)
+    await click([...document.querySelectorAll<HTMLButtonElement>('button[title="Show this cell in the sheet"]')].find((item) => item.textContent?.includes('DXF file'))!)
     expect(document.activeElement?.getAttribute('aria-label')).toBe(`Replace DXF for ${basePart.partNo}`)
     expect(cadCell().contains(document.activeElement)).toBe(true)
     expect(host.querySelector('[data-cell="a::partNo"]')?.getAttribute('tabindex')).toBe('-1')

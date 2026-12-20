@@ -285,6 +285,7 @@ describe('cancellations on Receiving and the part panel', () => {
   it('keeps cancelled orders in the part history with their reason, and frees the route', async () => {
     await renderWith(<PpcPage />, '/ppc?part=mfg-06', withCancellations())
     const panel = document.querySelector('[data-row-editor]')!
+    await act(async () => [...panel.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent?.startsWith('Earlier orders'))!.click())
     const history = [...panel.querySelectorAll('li')].find((item) => item.textContent?.includes('PO-26-00007'))!
     expect(history.textContent).toContain('Apex Precision Works')
     expect(history.textContent).toContain('PO-26-00007 cancelled')

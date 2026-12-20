@@ -13,7 +13,8 @@ export interface PageFrame {
   sideSlot: HTMLElement | null
   /** Details can stand beside the page: there is room for them. */
   roomForSide: boolean
-  openSide: (id: string, label: string) => () => void
+  /** Only one thing stands there: opening another closes it through `onReplaced`. */
+  openSide: (id: string, label: string, onReplaced: () => void) => () => void
 }
 export interface Unsaved { discard?: () => void }
 

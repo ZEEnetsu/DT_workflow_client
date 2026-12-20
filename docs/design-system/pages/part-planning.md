@@ -2,9 +2,17 @@
 
 The page at `/ppc`, called "Production planning" in the app. Read from the code on 2026-12-19. Use this list to design the page, and again to check it when it is built.
 
-**Status:** Mockup, waiting for the user's approval: `artifacts/redesign/part-planning.html`. Nothing is approved for building yet.
+**Status:** Implemented on 2026-12-20 on the branch `redesign/workbench`, waiting for the user's review. Mockup: `artifacts/redesign/part-planning.html`.
 
-Code: `features/ppc/Ppc.tsx`, `columns.tsx`, `PartDrawer.tsx`, `CancelRequest.tsx`, and `shared/sheet/*`.
+**Built differently from the mockup:**
+
+- The status word "Delayed" stays. The user kept all of today's status words.
+- The groups of parts can't be folded.
+- The Late tab also counts in-house parts whose material is late.
+- An open Quality return is always the first next step, on both routes.
+- The tabs in the details keep today's names: Earlier orders and Earlier drawings.
+
+Code: `features/ppc/Ppc.tsx`, `next-step.ts`, `columns.tsx`, `PartDrawer.tsx`, `CancelRequest.tsx`, `shared/ui/*` and `shared/sheet/*`.
 
 ## Who and why
 
@@ -102,7 +110,7 @@ Code: `features/ppc/Ppc.tsx`, `columns.tsx`, `PartDrawer.tsx`, `CancelRequest.ts
 - A press on a column heading **sorts**. Selecting the whole column is in a small menu in the Route and Priority headings.
 - **One press opens the list** for Route and Priority. Dragging over several cells stays, and opens the list for all of them when the mouse is released.
 
-## In the mockup, to be approved
+## What moved, merged or went
 
 | | What | Why |
 | --- | --- | --- |

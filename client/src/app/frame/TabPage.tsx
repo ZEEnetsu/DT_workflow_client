@@ -33,9 +33,16 @@ function TabBody({ tab, visible, front, location, order, roomForSide, report, ch
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null)
   const [sideSlot, setSideSlot] = useState<HTMLElement | null>(null)
   const [side, setSide] = useState<{ id: string; label: string } | null>(null)
-  const openSide = useCallback((id: string, label: string) => {
+  const replaced = useRef<{ id: string; close: () => void } | null>(null)
+  const openSide = useCallback((id: string, label: string, onReplaced: () => void) => {
+    const before = replaced.current
+    replaced.current = { id, close: onReplaced }
     setSide({ id, label })
-    return () => setSide((current) => current?.id === id ? null : current)
+    if (before && before.id !== id) before.close()
+    return () => {
+      if (replaced.current?.id === id) replaced.current = null
+      setSide((current) => current?.id === id ? null : current)
+    }
   }, [])
   const frame = useMemo<PageFrame>(() => ({
     tab, visible, statusSlot, sideSlot, roomForSide, openSide,

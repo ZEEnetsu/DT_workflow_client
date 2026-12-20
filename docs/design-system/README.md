@@ -2,7 +2,7 @@
 
 The single source for the redesign and re-theme. Any session that builds a redesigned screen works from this folder.
 
-**Status:** design in progress, started 2026-12-19. The theme, the status system and the 15 components are approved. The user picked the Workbench as the app frame, and its details wait for approval. Machine planning and the Director's Overview are mockups inside it. No page is approved yet. No app code has changed, and nothing may be built until the user says so.
+**Status:** being built since 2026-12-20, on the git branch `redesign/workbench`. The user approved the plan for the whole app: foundation first, then one role after the other, with a review by the user after each. Built so far: theme, frame, shared components for sheets, and Part planning. Every other page has the new theme and frame, but still its old layout
 
 ## Files
 
@@ -150,7 +150,7 @@ Time is separate from status. Late never replaces the status.
 4. **Same part inside, same code.** The popup, the calendar, the label with hint and error, and the close button are each written once and shared.
 5. **Page-only pieces stay with the page.** The machine timeline, the operation boxes, the Director's charts, the assembly grid and the job floor blocks are used once, so they are designed with their pages. They still use these components and tokens inside.
 
-Status of all 15: **Approved** 2026-12-19, not implemented. Specs: `components.md`. Mockup: `artifacts/redesign/components.html`.
+Status of all 15: **Approved** 2026-12-19. They are built together with the pages that need them, in `client/src/shared/ui/` and `client/src/styles/ui.css`. Built so far: Status, Tabs, Sheet, Page header, App frame, the details panel of Window, and the history list. Specs: `components.md`. Mockup: `artifacts/redesign/components.html`.
 
 | # | Component | Options it covers | Replaces in `client/src` |
 | --- | --- | --- | --- |
@@ -172,14 +172,14 @@ Status of all 15: **Approved** 2026-12-19, not implemented. Specs: `components.m
 
 ## Screens
 
-None approved yet.
+The user approved on 2026-12-20 that every page is restructured **without a mockup first**. Before a page is built, its must-not-break list is written in `pages/`.
 
-New pages are added to **`artifacts/redesign/workbench.html`**, the one file with the picked frame.
+Older mockups are in **`artifacts/redesign/workbench.html`**, the one file with the picked frame.
 
-- **App frame:** `pages/app-frame.md`, status **Mockup**, in `artifacts/redesign/workbench.html`. `app-frames.html` stays as the record of all four frames and gets no new pages.
-- **Director's Overview:** `pages/director-overview.md`, status **Mockup**, in `artifacts/redesign/workbench.html`.
-- **Machine planning:** `pages/machine-planning.md`, status **Mockup**, in `artifacts/redesign/workbench.html`.
-- **Part planning:** `pages/part-planning.md`, status **Mockup**, in `artifacts/redesign/part-planning.html`. It still shows the old frame around the page and moves into the Workbench next.
+- **App frame:** `pages/app-frame.md`, status **Implemented**, waiting for the user's review. Mockup in `artifacts/redesign/workbench.html`. `app-frames.html` stays as the record of all four frames and gets no new pages.
+- **Director's Overview:** `pages/director-overview.md`, status **Approved**, in `artifacts/redesign/workbench.html`.
+- **Machine planning:** `pages/machine-planning.md`, status **Approved**, in `artifacts/redesign/workbench.html`.
+- **Part planning:** `pages/part-planning.md`, status **Implemented**, waiting for the user's review. Mockup in `artifacts/redesign/part-planning.html`, with the old frame around it.
 
 Each page file records: who uses it, the main job, what must not break, what moves or is removed, then layout, states and mockup file.
 
@@ -199,7 +199,10 @@ Each page file records: who uses it, the main job, what must not break, what mov
 
 ## Removed clutter
 
-Nothing yet. Every item the user cuts is listed here with the place it was removed from, so it is not added back.
+Every item that is cut is listed here with the place it was removed from, so it is not added back.
+
+- **Every page:** the small capitals line above the title. The menu and header show it.
+- **Part planning:** the four number cards (tabs with counts now), the Open column (press the part's name), the Assembly column (group row, or beside the number when sorted), the Quality column (second line in Current status), and "Replaced 0 times".
 
 ## Starting point
 
@@ -237,3 +240,11 @@ Measured in `client/src` on 2026-12-19, before any change:
 | 2026-12-20 | The Director starts on one Overview page with interactive charts: orders against the plan, where days are lost, vendors, machines and quality. No money for now. |
 | 2026-12-20 | The Overview shows only two charts for now: orders against the plan, and progress over time. Under them are the things that need the Director and the parts due next week. The other four charts are parked in `pages/director-overview.md`. |
 | 2026-12-20 | Machine planning keeps every function of today's page. Its visual parts are rebuilt in the new theme, and everything else uses the shared components. |
+| 2026-12-20 | The redesign is built in the app now, on the branch `redesign/workbench`. One commit for each step, nothing pushed and nothing on the live site until the user says so. |
+| 2026-12-20 | Foundation first, then role by role: PPC, Director, Designer and Electrical, Purchase, Quality and Assembly, Developer and shared pages, job floor and login. The user reviews after each. |
+| 2026-12-20 | Every page is restructured. No mockups first, the user reviews the real page. |
+| 2026-12-20 | Menu and header are midnight (navy) in the light theme too. |
+| 2026-12-20 | Open pages stay as tabs, one page shows at a time, and the order in the header applies to all tabs. Two pages side by side and tabs with different orders are not in this build. |
+| 2026-12-20 | The right side is closed at first. A press on a part's name opens it, then it follows the selected row. |
+| 2026-12-20 | The Director's Overview is the only new page. No "Today" page for PPC and Quality. |
+| 2026-12-20 | Today's status words stay. "Delayed" is not renamed to "Ordered". |

@@ -2,6 +2,7 @@
 @import "./machine-planning.css";
 @import "./shop-floor.css";
 @import "./frame.css";
+@import "./ui.css";
 
 /*
  * The theme of docs/design-system/tokens.json. Change a value there first, then here.

@@ -1,9 +1,11 @@
 /**
  * Reads a sheet's table as the person sees it, for the Download button: column titles, then rows of plain values.
  * Only what is rendered is read, so the current tab, filters, search, folded groups and visible columns all carry
- * over. Pages steer the reading with three attributes:
+ * over. Pages steer the reading with these attributes:
  * - `data-export="skip"` on a column title (or any element, or a whole row) leaves it out — Open/Action columns;
  * - `data-export-value` replaces an element's text — a drawing button exports its file name, not "View PDF";
+ * - `data-export-columns="A|B"` on a title splits a merged column: each body cell holds elements with
+ *   `data-export-part="A"`, also hidden ones, and a part that is missing is an empty cell;
  * - `data-export-picture` on a preview `<img>` puts that part picture (attachment id) in the cell.
  * Text from separate blocks of one cell (a name over its badge) is joined with " · ".
  */
@@ -88,13 +90,15 @@ export function readTable(table: HTMLTableElement): ExportTable {
   const head = layout(headRows)
   const body = layout(bodyRows)
   const width = Math.max(0, ...head.map((row) => row.length), ...(head.length ? [] : body.map((row) => row.length)))
-  const kept: number[] = []
+  const kept: { at: number; part?: string }[] = []
   const columns: string[] = []
   for (let c = 0; c < width; c++) {
     const cells = [...new Set(head.map((row) => row[c]?.cell).filter((cell): cell is HTMLTableCellElement => !!cell))]
     if (cells.some((cell) => cell.getAttribute('data-export') === 'skip')) continue
+    const parts = cells.map((cell) => cell.getAttribute('data-export-columns')).find(Boolean)?.split('|')
+    if (parts) { for (const part of parts) { kept.push({ at: c, part }); columns.push(part) } continue }
     const labels = cells.map(readText).filter(Boolean)
-    kept.push(c)
+    kept.push({ at: c })
     columns.push(labels.filter((label, index) => label !== labels[index - 1]).join(' · '))
   }
   const rows: ExportRow[] = []
@@ -105,7 +109,13 @@ export function readTable(table: HTMLTableElement): ExportTable {
       if (group) rows.push({ group })
       return
     }
-    const cells = kept.map((c) => { const slot = body[r][c]; return slot?.origin ? cellValue(slot.cell) : null })
+    const cells = kept.map(({ at, part }) => {
+      const slot = body[r][at]
+      if (!slot?.origin) return null
+      if (!part) return cellValue(slot.cell)
+      const element = slot.cell.querySelector(`[data-export-part="${part}"]`)
+      return element ? cellValue(element) : null
+    })
     if (cells.some((cell) => cell !== null)) rows.push({ cells })
   })
   return { columns, rows }

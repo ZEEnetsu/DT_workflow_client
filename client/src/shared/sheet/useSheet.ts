@@ -64,7 +64,7 @@ interface Editing {
 }
 
 export const cellKey = (partId: string, columnKey: string) => `${partId}::${columnKey}`
-const splitKey = (key: string) => {
+export const splitKey = (key: string) => {
   const [partId, column] = key.split('::')
   return { partId, column }
 }
@@ -121,6 +121,10 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
   const editingRef = useRef(editing)
   const dragging = useRef(false)
   const pendingCollapse = useRef<string | null>(null)
+  // A plain press that opens the cell's list once the mouse is released.
+  const listPress = useRef(false)
+  const openList = useRef(() => {})
+  const listTimer = useRef<number | undefined>(undefined)
   const collapseTimer = useRef<number | undefined>(undefined)
   const [flash, setFlash] = useState<string | null>(null)
   const [reveal, setReveal] = useState<{ partId: string; field: string } | null>(null)
@@ -353,6 +357,8 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
     if (!current || current.mode !== 'select') return
     setEditing(null)
     fill(current.key, value)
+    // The list filled every selected cell; the next press is about one cell again.
+    if (selectedKeys.length > 1) collapse(current.key)
   }
   const cancelEdit = () => setEditing(null)
 
@@ -417,7 +423,11 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
     return column.options?.(candidateOf(part)).find((option) => [option, column.optionLabel?.(option) ?? option].some((label) => label.toLowerCase() === value.toLowerCase()))
   }
 
-  // ---- Mouse: click, Shift/Ctrl+click and drag select; only a double-click edits ----
+  // ---- Mouse: click, Shift/Ctrl+click and drag select. A press on a list opens it, for all selected cells when a
+  // drag ends; text needs a double-click ----
+  const isList = (key: string) => columnByKey(splitKey(key).column)?.kind === 'select'
+  const oneColumn = (keys: string[]) => new Set(keys.map((key) => splitKey(key).column)).size === 1
+  openList.current = () => { if (active && !editingRef.current && isList(active) && oneColumn(selectedKeys)) startEdit(active) }
   const cellMouseDown = (key: string, event: MouseEvent) => {
     if (event.button !== 0) return
     if (editingRef.current && editingRef.current.key !== key) commitEdit()
@@ -455,13 +465,16 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
       return
     }
     dragging.current = true
+    // A second press on an open list only closes it.
+    listPress.current = editingRef.current?.key !== key
     // The second press of a double-click keeps the selection so the edit can fill all of it.
     if (event.detail >= 2 && selectedSet.has(key)) return
     if (selectedKeys.length > 1 && selectedSet.has(key)) {
       setExtra(selectedKeys)
       setAnchor(key)
       setActive(key)
-      pendingCollapse.current = key
+      // A press inside several selected lists of one column opens the list for all of them.
+      if (!isList(key) || !oneColumn(selectedKeys)) pendingCollapse.current = key
       return
     }
     collapse(key)
@@ -485,6 +498,8 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
   useEffect(() => {
     const release = () => {
       dragging.current = false
+      if (listPress.current) listTimer.current = window.setTimeout(() => openList.current(), 0)
+      listPress.current = false
       const key = pendingCollapse.current
       if (!key) return
       pendingCollapse.current = null
@@ -492,7 +507,7 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
       collapseTimer.current = window.setTimeout(() => { setAnchor(key); setActive(key); setExtra([]) }, DOUBLE_CLICK_MS)
     }
     window.addEventListener('mouseup', release)
-    return () => { window.removeEventListener('mouseup', release); window.clearTimeout(collapseTimer.current) }
+    return () => { window.removeEventListener('mouseup', release); window.clearTimeout(collapseTimer.current); window.clearTimeout(listTimer.current) }
   }, [])
 
   // ---- Keyboard, paste and copy ----
@@ -643,6 +658,8 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
       const element = cellElement(key)
       element?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
       if (logical?.visibleColumnKey) element?.querySelector<HTMLElement>(`[data-file-field="${CSS.escape(logical.key)}"] button`)?.focus()
+      // The cell may have been the active one already; the keyboard still has to come back from the history.
+      else element?.focus({ preventScroll: true })
     })
   }, [reveal, rows, columns])
 

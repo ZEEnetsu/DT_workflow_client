@@ -171,7 +171,7 @@ describe('role routes and visible controls', () => {
     expect(designer).toContain('Change batch')
     expect(ppc).toContain('View PDF')
     // Planning routes parts; receiving vendor orders is on Receiving.
-    expect(ppc).toContain('>Next step</th>')
+    expect(ppc).toContain('>Next step</button>')
     expect(ppc).not.toContain('Vendor unit price')
     expect(renderRoute('/ppc/receiving')).toContain('>Receiving date</th>')
     expect(ppc).not.toContain('Upload MFG list')
@@ -184,7 +184,9 @@ describe('role routes and visible controls', () => {
     expect(designer).toContain('title="Select every Preview cell"')
     expect(designer).toContain('Upload PNG for 5069-001-001')
     expect(designer.indexOf('Select every Part no. cell')).toBeLessThan(designer.indexOf('Select every Preview cell'))
-    for (const route of ['/ppc', '/ppc/quotations', '/ppc/orders']) {
+    // Planning has one Part column; Excel still gets the number, the picture and the name on their own.
+    expect(renderRoute('/ppc')).toContain('data-export-columns="Part no.|Preview|Part name|Assembly"')
+    for (const route of ['/ppc/quotations', '/ppc/orders']) {
       const page = renderRoute(route)
       expect(page).toMatch(/Part no\.<\/th><th[^>]*>Preview<\/th>/)
     }
@@ -194,8 +196,8 @@ describe('role routes and visible controls', () => {
     // A PPC-only account receives no parts without drawings, only a count per machine.
     const seed = createSeedState()
     const page = renderRoute('/ppc', profile, { ...seed, parts: seed.parts.filter((part) => part.machineCode !== seed.selectedMachineCode), awaitingDrawings: { [seed.selectedMachineCode]: 4 } })
-    expect(page).toContain('4 waiting for a Designer PDF')
-    expect(page).toContain('No drawing-ready parts yet · 4 waiting for a Designer PDF')
+    expect(page).toContain('4 more parts wait for a drawing from the Designer')
+    expect(page).toContain('No parts to plan yet. 4 parts wait for a drawing from the Designer.')
   })
 
   it('gives the Director the Employees and Machines pages, and nobody else', () => {
@@ -239,7 +241,8 @@ describe('role routes and visible controls', () => {
     expect(designer).not.toContain('<select class="absolute')
     expect(ppc).toContain('data-cell="mfg-01::route"')
     expect(ppc).not.toContain('data-cell="mfg-01::material.supplier"')
-    expect(ppc).toContain('Sheet history')
+    // Planning keeps it in its menu (Ppc.test.tsx opens it there).
+    expect(ppc).toContain('aria-label="More for Production planning"')
     // Raw material cells live on inhouse - receiving, on the same PPC sheet.
     const machining = renderRoute('/ppc/machining')
     expect(machining).toContain('data-cell="mfg-01::material.supplier"')
@@ -362,7 +365,9 @@ describe('PPC quality returns', () => {
     expect(quotations).toContain('title="Replaces 1 of 2 required"')
     expect(quotations).toContain('Re-order · 1 pc')
     const planning = renderRoute('/ppc', ppc, withReturns())
-    expect(planning).toContain('>Quality</th>')
+    // Quality is a second line of the status, and its own column in Excel.
+    expect(planning).toContain('data-export-columns="Current status|Quality"')
+    expect(planning).toContain('1 of 2 OK, to confirm 1')
     expect(planning).toContain('OK 1/2')
     expect(planning).toContain('To confirm 1')
     // Inspected pieces or a re-ordered order fix the route; the cell says why.
@@ -378,7 +383,7 @@ describe('PPC quality returns', () => {
     const planning = renderRoute('/ppc', ppc, late)
     const row = planning.slice(planning.indexOf('5069-003-002'), planning.indexOf('</tr>', planning.indexOf('5069-003-002')))
     // The order itself was received, but the part is not done: one piece is back at the vendor, past the day it was due back.
-    expect(row).toContain('Rework · Delayed</span>')
+    expect(row).toMatch(/class="ui-status" data-s="problem".*?<span>Rework · Delayed</)
     expect(row).toContain('href="/ppc/quality-returns?tab=rework&amp;q=5069-003-002"')
     expect(row).toContain('Rework 1 · Delayed')
     expect(row).not.toContain('>Received</span>')
@@ -386,15 +391,13 @@ describe('PPC quality returns', () => {
 
   it('sums up inspection and earlier orders in the Production planning part drawer', () => {
     const inspected = renderRoute('/ppc?part=mfg-05', ppc, withReturns())
-    expect(inspected).toContain('<h3>Quality</h3>')
+    expect(inspected).toMatch(/<h3>Quality <small[^>]*>1 of 2 OK<\/small>/)
     expect(inspected).toContain('1 pc returned by Quality to confirm')
-    expect(inspected).toContain('Inspected by <b>Quality Lead</b>')
+    expect(inspected).toMatch(/<dt>Last inspected<\/dt><dd>Quality Lead/)
     expect(inspected).toContain('href="/ppc/quality-returns?tab=confirm&amp;q=5069-003-002"')
     const reordered = renderRoute('/ppc?part=mfg-03', ppc, withReturns())
-    // Earlier orders open first when the part has them.
-    expect(reordered).toMatch(/aria-selected="true"[^>]*>Earlier orders</)
-    expect(reordered).toContain('PO-26-00002')
-    expect(reordered).toContain('Quality reject')
+    // Earlier orders have their own tab (Ppc.test.tsx opens it).
+    expect(reordered).toMatch(/aria-selected="false"[^>]*>Earlier orders<b>1<\/b>/)
     expect(reordered).toContain('Re-order · 1 pc')
   })
 

@@ -111,8 +111,21 @@ export function StatCard({ label, value, detail, animatedPending = false }: { ic
   </div>
 }
 
-export function SearchBox({ value, onChange, placeholder = 'Search part no., name or assembly' }: { value: string; onChange: (value: string) => void; placeholder?: string }) {
-  return <label className={tw("search-box")}><Search size={16} aria-hidden="true" /><input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} /></label>
+/** `slash`: the / key goes to this search from anywhere on the page, except while typing. */
+export function SearchBox({ value, onChange, placeholder = 'Search part no., name or assembly', slash = false }: { value: string; onChange: (value: string) => void; placeholder?: string; slash?: boolean }) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!slash) return
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || target.closest?.('input, textarea, select, [contenteditable], dialog, [aria-modal="true"], [data-cell]')) return
+      event.preventDefault()
+      input.current?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [slash])
+  return <label className={tw("search-box")}><Search size={16} aria-hidden="true" /><input ref={input} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} /></label>
 }
 
 export function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -207,13 +220,13 @@ function useObjectUrl(file?: File) {
  * Part picture in a sheet row. A picked file shows before Save all; a click opens the picture full size.
  * `downloadable={false}` leaves the Download link out of the full-size view (roles that only view files).
  */
-export function PartPreview({ part, pending, downloadable = true }: { part: Pick<Part, 'partNo' | 'preview'>; pending?: File; downloadable?: boolean }) {
+export function PartPreview({ part, pending, downloadable = true, empty = '—' }: { part: Pick<Part, 'partNo' | 'preview'>; pending?: File; downloadable?: boolean; empty?: React.ReactNode }) {
   const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const pendingUrl = useObjectUrl(pending)
   const attachment: Attachment | undefined = pending ? { id: 'pending', name: pending.name, type: 'IMAGE', attachedAt: '' } : part.preview
   const src = pending ? pendingUrl : part.preview ? attachmentUrl(part.preview) : null
-  if (!attachment || !src || failed === src) return <span className={tw("muted-cell")} title={failed === src ? 'Preview could not be loaded' : undefined}>—</span>
+  if (!attachment || !src || failed === src) return <span className={tw("muted-cell")} title={failed === src ? 'Preview could not be loaded' : 'No picture'}>{empty}</span>
   return <>
     <button className={tw("part-preview")} type="button" title={`${attachment.name} · click to enlarge`} aria-label={`Enlarge preview of ${part.partNo}`} onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClick={() => setOpen(true)}>
       <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} data-export-picture={pending ? undefined : attachment.id} />

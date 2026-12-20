@@ -14,10 +14,13 @@ export function ScrollableTable({ children }: { children: React.ReactNode }) {
   const [hasOverflow, setHasOverflow] = useState(false)
   // Pinned columns show their edge only while other columns slide under them.
   const [scrolled, setScrolled] = useState(false)
+  const [atEnd, setAtEnd] = useState(true)
   const updateOverflow = useCallback(() => {
     const element = scrollRef.current
     if (!element) return
     setHasOverflow(element.scrollWidth > element.clientWidth + 1)
+    setScrolled(element.scrollLeft > 0)
+    setAtEnd(element.scrollLeft + element.clientWidth >= element.scrollWidth - 1)
   }, [])
 
   useEffect(() => {
@@ -45,7 +48,8 @@ export function ScrollableTable({ children }: { children: React.ReactNode }) {
     const place = () => {
       frame = 0
       // Rounded down so the titles overlap, rather than leave, a sub-pixel sliver of rows at the top.
-      const y = Math.floor(followOffset(scroller.getBoundingClientRect().top, table.getBoundingClientRect().top, table.offsetHeight, head.offsetHeight))
+      const box = scrollRef.current
+      const y = box && box.scrollHeight > box.clientHeight + 1 ? 0 : Math.floor(followOffset(scroller.getBoundingClientRect().top, table.getBoundingClientRect().top, table.offsetHeight, head.offsetHeight))
       head.style.transform = y ? `translateY(${y}px)` : ''
     }
     const schedule = () => { if (!frame) frame = requestAnimationFrame(place) }
@@ -63,7 +67,7 @@ export function ScrollableTable({ children }: { children: React.ReactNode }) {
     }
   }, [children])
 
-  return <div className={tw('table-window')} data-overflow={hasOverflow ? 'true' : 'false'} data-scrolled={scrolled ? 'true' : 'false'}>
-    <div ref={scrollRef} className={tw("table-scroll")} onScroll={(event) => setScrolled(event.currentTarget.scrollLeft > 0)}>{children}</div>
+  return <div className={tw('table-window')} data-overflow={hasOverflow ? 'true' : 'false'} data-scrolled={scrolled ? 'true' : 'false'} data-end={atEnd ? 'true' : 'false'}>
+    <div ref={scrollRef} className={tw("table-scroll")} onScroll={updateOverflow}>{children}</div>
   </div>
 }

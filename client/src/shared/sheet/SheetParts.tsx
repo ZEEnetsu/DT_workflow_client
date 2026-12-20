@@ -1,16 +1,17 @@
 import { tw } from '../styles/classes'
 import { useRef, type ReactNode } from 'react'
-import { Lock } from 'lucide-react'
+import { ChevronDown, Lock } from 'lucide-react'
 import { uploadFileIssue } from '../../lib/attachment-upload'
 import { acceptsFile } from '../../lib/storage'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
 import { DropdownMenu } from '../components/Dropdown'
+import { SortHead, type HeadSort } from './sort'
 import { canEdit, cellKey, type SheetColumn, type SheetController } from './useSheet'
 
 /**
- * One sheet cell. Click, Shift/Ctrl+click and drag select; double-click, Enter or typing edits,
- * and the committed value fills every selected cell.
+ * One sheet cell. Click, Shift/Ctrl+click and drag select. A press opens a list; text needs a double-click, Enter or
+ * typing. The committed value fills every selected cell.
  */
 export function SheetCell({ sheet, part, column, className = '', prefix, suffix, children }: {
   sheet: SheetController
@@ -71,8 +72,9 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     onBlur={() => sheet.commitEdit()}
   />
   // A locked file cell says so itself: its file still opens, and it may offer a revision.
-  else if (lock && column.kind !== 'file') content = <span className={tw('cell-locked')}><Lock size={12} aria-hidden="true" />{display}</span>
+  else if (lock && column.kind !== 'file') content = <span className={tw('cell-locked')}>{display}<Lock size={12} aria-hidden="true" /></span>
   else if (column.kind === 'file') content = children
+  else if (column.kind === 'select') content = <span className="ui-pick">{display}<ChevronDown size={14} aria-hidden="true" /></span>
   else content = display
 
   const acceptsDrop = column.kind === 'file' && applies && !lock
@@ -105,6 +107,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     {editing?.mode === 'select' && <DropdownMenu
       anchor={cell.current}
       label={`${column.label} for ${part.partNo}`}
+      note={sheet.selectionCount > 1 ? `Sets ${sheet.selectionCount} selected parts` : undefined}
       value={value}
       options={[...new Set([value, ...(column.options?.(candidate) ?? [])])].map((option) => ({ value: option, label: column.optionLabel?.(option) ?? option }))}
       renderOption={column.renderOption && ((option) => column.renderOption!(option, candidate))}
@@ -114,16 +117,18 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   </td>
 }
 
-/** Column header: a click selects the whole column so one double-click edits every row. */
-export function SheetHeader({ sheet, column, label = column.label, className = '', ...cell }: {
+/** Heading of a column that can be edited: a press sorts, and its menu also selects the whole column. */
+export function SheetHeader({ sheet, column, label = column.label, className = '', sort, ...cell }: {
   sheet: SheetController
   column: SheetColumn
   label?: string
+  sort?: HeadSort
   className?: string
   rowSpan?: number
   colSpan?: number
 }) {
   const numeric = column.className?.split(' ').includes('number-col')
+  if (sort) return <SortHead {...cell} sort={sort} name={column.key} label={label} className={`${numeric ? tw('number-col') : ''} ${className && tw(className)}`} onSelectColumn={() => sheet.selectColumn(column.key)} />
   return <th {...cell} className={tw(`sheet-head ${numeric ? 'number-col' : ''} ${className}`)} title={`Select every ${column.label} cell`} onClick={() => sheet.selectColumn(column.key)}>{label}</th>
 }
 

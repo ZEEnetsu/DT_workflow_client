@@ -2,7 +2,14 @@
 
 The menu, header and page area around every page. The current app was read on 2026-12-20: `app/App.tsx`, `app/ppc-nav.tsx`, `app/developer-nav.tsx`, `features/auth/AccountMenu.tsx`, `features/notifications/NotificationBell.tsx`.
 
-**Status:** Mockup. The user picked the Workbench out of four frames on 2026-12-20 and asked for changes. The changes are in `artifacts/redesign/workbench.html` and wait for approval. Nothing may be built yet.
+**Status:** Implemented on 2026-12-20 on the branch `redesign/workbench`, waiting for the user's review. Code: `client/src/app/frame/`, `client/src/shared/frame/`, `client/src/shared/ui/SidePanel.tsx` and `client/src/styles/frame.css`.
+
+**Different from the mockup, decided by the user on 2026-12-20:**
+
+- Menu and header are midnight in the light theme too.
+- The right side shows details only. A second page beside the first, and tabs with different orders, are not built.
+- The right side is closed at first on every page.
+- No "Today" page.
 
 ## Must keep
 

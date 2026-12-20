@@ -27,7 +27,7 @@
 .fr-me > span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--fr-on); color: var(--fr-strong); font-size: var(--text-small); font-weight: 600; }
 .fr-me:hover, .fr-me[aria-expanded='true'] { background: var(--fr-hover); }
 .fr-bell { position: relative; }
-.fr-bell b { position: absolute; top: 0; right: -2px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: #fff; color: var(--brand-night); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--fr-back); }
+.fr-bell b { position: absolute; top: 0; right: -2px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: #fff; color: var(--brand-night); font-size: var(--text-small); font-weight: 600; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--fr-back); }
 
 /* The order of the header: plain text on navy */
 .fr-pick { position: relative; flex: 0 1 auto; min-width: 84px; max-width: 300px; margin-right: 6px; }
@@ -79,9 +79,9 @@
 :is(.fr-nv, .fr-ic)[aria-current] { background: var(--fr-on); color: var(--fr-strong); font-weight: 600; }
 :is(.fr-nv, .fr-ic)[aria-current] .fr-nb:not([data-alert]) { color: var(--fr-ink); }
 .fr[data-nav='icons'] :is(.fr-list, .fr-foot) { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.fr-ic { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; width: 56px; min-height: 50px; flex: none; padding: 2px; border: 0; border-radius: 10px; background: none; color: var(--fr-ink); font-size: 11px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; transition: background-color var(--fast), color var(--fast); }
+.fr-ic { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; width: 56px; min-height: 50px; flex: none; padding: 2px; border: 0; border-radius: 10px; background: none; color: var(--fr-ink); font-size: var(--text-small); line-height: 1.15; text-align: center; overflow-wrap: anywhere; transition: background-color var(--fast), color var(--fast); }
 .fr-ic > span { max-width: 100%; overflow-wrap: break-word; hyphens: manual; }
-.fr-ic .fr-nb { position: absolute; top: 2px; left: 33px; min-width: 15px; padding: 0 3px; border-radius: 8px; background: var(--fr-back); font-size: 11px; line-height: 14px; text-align: center; }
+.fr-ic .fr-nb { position: absolute; top: 2px; left: 33px; min-width: 15px; padding: 0 3px; border-radius: 8px; background: var(--fr-back); font-size: var(--text-small); line-height: 14px; text-align: center; }
 .fr-seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--fr-hover); }
 .fr-seg button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1 1 0; min-height: 28px; border: 0; border-radius: 7px; background: none; color: var(--fr-ink); font-size: var(--text-body); }
 .fr-seg button:hover { color: var(--fr-strong); }

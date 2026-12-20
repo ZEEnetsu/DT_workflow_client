@@ -16,11 +16,13 @@ const MAX_HEIGHT = 256
  * Floating option list anchored to an element (a sheet cell or a button).
  * Keyboard: arrows, Home/End, Enter/Space to pick, Esc/Tab to close, letters jump to a match.
  */
-export function DropdownMenu({ anchor, options, value, label, onSelect, onClose, renderOption }: {
+export function DropdownMenu({ anchor, options, value, label, note, onSelect, onClose, renderOption }: {
   anchor: HTMLElement | null
   options: DropdownOption[]
   value: string
   label: string
+  /** A short line above the options, e.g. how many cells the choice fills. */
+  note?: string
   onSelect: (value: string) => void
   onClose: () => void
   renderOption?: (value: string) => ReactNode
@@ -101,6 +103,7 @@ export function DropdownMenu({ anchor, options, value, label, onSelect, onClose,
     onMouseDown={(event) => event.stopPropagation()}
     onDoubleClick={(event) => event.stopPropagation()}
   >
+    {note && <p className="px-2.5 pt-1 pb-1.5 text-small text-muted">{note}</p>}
     {options.map((option, index) => {
       const selected = option.value === value
       return <div

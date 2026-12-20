@@ -125,12 +125,11 @@ export function FiltersButton<T>({ filters }: { filters: ListFilters<T> }) {
     </button>
     {open && place && createPortal(<div ref={panel} role="dialog" aria-label="Filters" className={tw('filter-panel')} style={{ left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight }}>
       <div className="flex items-center justify-between gap-3 px-2.5 pt-1.5 pb-2"><strong className="text-small">Filters</strong>{filters.active > 0 && <button type="button" className={tw('text-link')} onClick={() => filters.clear()}>Clear all</button>}</div>
-      <div className="my-1 h-px shrink-0 bg-line-soft" />
       <div className="min-h-0 overflow-y-auto">{filters.groups.map(({ field, options }) => {
         const search = query[field.key] ?? ''
         const shown = options.filter((option) => option.label.toLowerCase().includes(search.trim().toLowerCase()))
         return <section key={field.key} aria-label={field.label} className="pb-1">
-          <p className={`${tw('section-kicker')} px-2.5 pt-2 pb-1`}>{field.label.toUpperCase()}</p>
+          <p className="px-2.5 pt-3 pb-1 text-small font-semibold text-muted">{field.label}</p>
           {options.length > 8 && <label className={`${tw('machine-search')} mx-1 mb-1`}><Search size={14} aria-hidden="true" /><input value={search} placeholder={`Search ${field.label.toLowerCase()}`} aria-label={`Search ${field.label.toLowerCase()}`} onChange={(event) => setQuery((current) => ({ ...current, [field.key]: event.target.value }))} /></label>}
           {shown.map((option) => {
             const on = !!filters.selected[field.key]?.includes(option.value)
@@ -151,7 +150,7 @@ export function FilterChips<T>({ filters }: { filters: ListFilters<T> }) {
   return <div className={tw('filter-chips')} aria-label="Active filters">
     {filters.groups.flatMap(({ field, options }) => (filters.selected[field.key] ?? []).map((value) => {
       const label = options.find((option) => option.value === value)?.label ?? (value === NOT_SET ? 'Not set' : value)
-      return <span key={`${field.key}:${value}`} className={`${tw('status-pill status-blue')} ${tw('filter-chip')}`}><span className="min-w-0 truncate" title={`${field.label}: ${label}`}>{field.label}: {label}</span><button type="button" aria-label={`Remove ${field.label}: ${label}`} onClick={() => filters.clear(field.key, value)}><X size={12} aria-hidden="true" /></button></span>
+      return <span key={`${field.key}:${value}`} className={`inline-flex items-center rounded-md bg-fill pl-2 text-small text-ink ${tw('filter-chip')}`}><span className="min-w-0 truncate" title={`${field.label}: ${label}`}>{field.label}: {label}</span><button type="button" aria-label={`Remove ${field.label}: ${label}`} onClick={() => filters.clear(field.key, value)}><X size={12} aria-hidden="true" /></button></span>
     }))}
     <button type="button" className={tw('text-link')} onClick={() => filters.clear()}>Clear all</button>
   </div>

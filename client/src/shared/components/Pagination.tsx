@@ -22,12 +22,13 @@ export function usePagination<T>(items: readonly T[], scope: string, defaultSize
   }
 }
 
-export function Pagination({ page, pages, size, total, setPage, setSize }: ReturnType<typeof usePagination<unknown>>) {
+/** `selected` cells, when there are several, take the place of the row count. */
+export function Pagination({ page, pages, size, total, setPage, setSize, noun = '', selected = 0 }: ReturnType<typeof usePagination<unknown>> & { noun?: string; selected?: number }) {
   const first = total ? (page - 1) * size + 1 : 0
   const last = Math.min(total, page * size)
   const button = 'grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-soft transition-colors hover:enabled:bg-fill hover:enabled:text-ink disabled:cursor-default disabled:opacity-35 max-[640px]:size-10'
   return <StatusLine><nav className="flex min-h-9 flex-wrap items-center gap-x-5 gap-y-1 text-small text-muted" aria-label="Sheet pages">
-    <span aria-live="polite">{first}–{last} of {total}</span>
+    <span aria-live="polite">{selected > 1 ? <><b className="font-semibold text-ink">{selected}</b> cells selected</> : <>{first}–{last} of {total}{noun && ` ${noun}`}</>}</span>
     {pages > 1 && <div className="flex items-center gap-0.5">
       <button type="button" className={button} aria-label="First page" disabled={page <= 1} onClick={() => setPage(1)}><ChevronsLeft size={15} /></button>
       <button type="button" className={button} aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={15} /></button>

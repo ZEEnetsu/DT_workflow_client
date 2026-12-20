@@ -19,7 +19,7 @@ const MENU_WIDTH = 216
  * below the button (above it when there is no room). ↑ ↓ Home End move between items, Enter chooses, Escape closes
  * and returns focus to the button; a click outside, a scroll or a resize closes it.
  */
-export function ActionMenu({ label, items }: { label: string; items: ActionItem[] }) {
+export function ActionMenu({ label, items, icon: TriggerIcon = MoreVertical, look = 'table-action' }: { label: string; items: ActionItem[]; icon?: LucideIcon; /** Recipe of the button. */ look?: string }) {
   const [open, setOpen] = useState<false | 'first' | 'last'>(false)
   const [place, setPlace] = useState<{ top: number; left: number; up: boolean } | null>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -70,8 +70,8 @@ export function ActionMenu({ label, items }: { label: string; items: ActionItem[
   const firstDanger = items.findIndex((item) => item.danger)
 
   return <>
-    <button ref={button} type="button" className={tw('table-action')} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!open} aria-controls={open ? id : undefined}
-      onClick={() => open ? close() : setOpen('first')} onKeyDown={onTriggerKey}><MoreVertical size={16} aria-hidden="true" /></button>
+    <button ref={button} type="button" className={tw(look)} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!open} aria-controls={open ? id : undefined}
+      onClick={() => open ? close() : setOpen('first')} onKeyDown={onTriggerKey}><TriggerIcon size={look === 'head-menu' ? 14 : 16} aria-hidden="true" /></button>
     {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={label} tabIndex={-1} onKeyDown={onMenuKey} data-up={place?.up ? '' : undefined}
       className={tw('action-menu')} style={{ top: place?.top ?? -9999, left: place?.left ?? -9999, width: MENU_WIDTH, visibility: place ? 'visible' : 'hidden' }}>
       {items.map((item, index) => {

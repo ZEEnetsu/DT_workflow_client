@@ -50,6 +50,24 @@ describe('reading a sheet for download', () => {
     ])
   })
 
+  it('gives merged cells their own columns, hidden parts included', () => {
+    const read = readTable(table(`
+      <thead><tr><th data-export-columns="Part no.|Preview|Part name|Assembly">Part</th><th>Qty</th></tr></thead>
+      <tbody>
+        <tr><td colspan="2">Main frame</td></tr>
+        <tr><td><div><span data-export-part="Preview"><img data-export-picture="pic-1" alt=""></span><button><span data-export-part="Part name">Base plate</span></button><small><span data-export-part="Part no.">5069-001-001</span><span hidden>, <span data-export-part="Assembly">Main frame</span></span></small></div></td><td>4</td></tr>
+        <tr><td><span data-export-part="Part no.">5069-001-002</span></td><td>1</td></tr>
+      </tbody>`))
+    expect(read).toEqual({
+      columns: ['Part no.', 'Preview', 'Part name', 'Assembly', 'Qty'],
+      rows: [
+        { group: 'Main frame' },
+        { cells: ['5069-001-001', { picture: 'pic-1' }, 'Base plate', 'Main frame', 4] },
+        { cells: ['5069-001-002', null, null, null, 1] },
+      ],
+    })
+  })
+
   it('reads form values, role="img" labels and line breaks', () => {
     document.body.innerHTML = `<div><input value="  Draft  "><br><select><option>A</option><option selected>B</option></select><span role="img" aria-label="3 OK · 2 left"></span><input type="checkbox" checked></div>`
     expect(readText(document.querySelector('div')!)).toBe('Draft · B 3 OK · 2 left Yes')
