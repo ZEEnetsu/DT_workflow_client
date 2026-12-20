@@ -1,20 +1,20 @@
 import { useState } from 'react'
-import { Send, X } from 'lucide-react'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
-import { tw } from '../../shared/styles/classes'
+import { Send } from 'lucide-react'
 import { emailIssue } from '../../domain/input-rules'
 import { mailNotice, sendBlocker, type MailStatus } from '../../lib/api'
 import { stdDay } from './std-flow'
 import type { StdLine, StdPoTermsByVendor, StdRfqTermsByVendor, StdView } from './std-api'
 import { cleanPoTerms, poTermsInvalid, poTotals, StdPoTermsFields, StdPoTermsReview, StdPoTotals } from './StdPoTerms'
 import { cleanRfqTerms, rfqTermsInvalid, StdRfqTermsFields, StdRfqTermsReview } from './StdRfqTerms'
+import { Window, Group } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Message } from '../../shared/ui/Message'
 
 type Kind = 'RFQ' | 'ORDER'
 
 export function StdMailReview({ kind, lines, data, mailStatus, onClose, onConfirm }: { kind: Kind; lines: StdLine[]; data: StdView; mailStatus: MailStatus; onClose: () => void; onConfirm: (terms?: StdPoTermsByVendor | StdRfqTermsByVendor) => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const modal = useModal(onClose, busy)
   const groups = new Map<string, StdLine[]>()
   for (const line of lines) {
     const codes = kind === 'RFQ' ? (line.rfqVendorCodes ?? []).filter((code) => !line.rfqSentTo?.[code]) : !line.poSentAt && line.chosenVendorCode ? [line.chosenVendorCode] : []
@@ -46,22 +46,31 @@ export function StdMailReview({ kind, lines, data, mailStatus, onClose, onConfir
     finally { setBusy(false) }
   }
 
-  return <dialog {...modal} aria-labelledby="std-mail-review-title" className={`${dialogClass} flex max-w-[760px] flex-col !overflow-hidden !p-0`}>
-    <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line-soft bg-surface-soft px-5 py-5 sm:px-7"><div><p className="text-small font-bold text-accent-ink">Purchase / STD vendor mail</p><h2 id="std-mail-review-title" className="mt-1 text-head font-bold">Review {kind === 'RFQ' ? 'RFQs' : 'purchase orders'}</h2><p className="mt-1 text-body text-muted">{recipients.length} vendor {recipients.length === 1 ? 'email' : 'emails'} · {lines.length} {lines.length === 1 ? 'part' : 'parts'}</p></div><button type="button" className={tw('icon-button')} aria-label="Close mail review" disabled={busy} onClick={onClose}><X size={18} /></button></header>
-    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-5 sm:px-7">
-      {mailNotice(mailStatus) && <p role="status" className={`${tw('mail-banner')} text-body`}>{mailNotice(mailStatus)?.text}</p>}
-      {recipients.map(([code, parts]) => {
-        const vendor = data.vendors.find((item) => item.code === code)
-        return <section key={code} className="min-w-0 rounded-xl border border-line bg-surface-soft p-4" aria-label={`Email to ${vendor?.name ?? code}`}><h3 className="font-bold text-ink">{vendor?.name ?? code}</h3><p className="mt-1 break-all text-small text-muted">Vendor email: {vendor?.email || 'Email missing'} · {code}</p><div className="mt-3 space-y-2">{parts.map((line) => {
-          const quote = line.quotes?.find((item) => item.vendorCode === code)
-          return <div key={line.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 rounded-lg bg-surface px-3 py-2 text-body"><span className="min-w-0"><strong className="block break-all">{line.part.partNo}</strong><span className="break-words text-small text-muted">{line.part.description || line.part.modelNo || line.part.partNo}</span></span><span className="text-small text-ink-soft">Qty {line.orderQty}{kind === 'ORDER' && <> · {quote?.price ? `₹${quote.price}` : 'Price not recorded'} · Due {stdDay(quote?.expectedAt) ?? 'missing'}</>}</span></div>
-        })}</div>{kind === 'ORDER' ? <div className="mt-4 space-y-4 border-t border-line-soft pt-4"><div><h4 className="text-body font-bold text-ink">PO terms for {vendor?.name ?? code}</h4><p className="mt-1 text-small text-muted">Optional · up to 50 words in each field. The required delivery date above is separate.</p></div><StdPoTermsFields id={`std-po-${code}`} value={poTermsByVendor[code] ?? {}} onChange={(next) => { setPoTermsByVendor((before) => ({ ...before, [code]: next })); setError('') }} disabled={busy} /><div className="rounded-lg border border-line bg-surface p-3"><p className="mb-2 text-small font-bold text-muted">This vendor's PO total</p><StdPoTotals totals={poTotals(parts.map((line) => ({ price: line.quotes?.find((item) => item.vendorCode === code)?.price, quantity: line.orderQty })))} /></div><div className="rounded-lg border border-accent-ink/30 bg-accent-soft/40 p-3"><p className="mb-2 text-small font-bold text-accent-ink">Terms to include in the email</p><StdPoTermsReview value={poTermsByVendor[code] ?? {}} /></div></div> : <div className="mt-4 space-y-4 border-t border-line-soft pt-4"><div><h4 className="text-body font-bold text-ink">RFQ terms for {vendor?.name ?? code}</h4><p className="mt-1 text-small text-muted">Optional wording for this vendor's email · up to 50 words in each field. Price is a request for pricing, not the vendor's quoted amount.</p></div><StdRfqTermsFields id={`std-rfq-${code}`} value={rfqTermsByVendor[code] ?? {}} onChange={(next) => { setRfqTermsByVendor((before) => ({ ...before, [code]: next })); setError('') }} disabled={busy} /><div className="rounded-lg border border-accent-ink/30 bg-accent-soft/40 p-3"><p className="mb-2 text-small font-bold text-accent-ink">Terms to include in the email</p><StdRfqTermsReview value={rfqTermsByVendor[code] ?? {}} /></div></div>}</section>
-      })}
-      {!recipients.length && <p className="text-body text-danger-ink">No pending vendor emails for these parts. Refresh the sheet.</p>}
-      {blocker && <p role="alert" className="text-body text-danger-ink">{blocker}</p>}
-      {invalidTerms && <p role="alert" className="text-body text-danger-ink">Reduce each {kind === 'ORDER' ? 'PO' : 'RFQ'} term to 50 words or fewer before sending.</p>}
-      {error && <p role="alert" className="text-body text-danger-ink">{error}</p>}
-    </div>
-    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line-soft bg-surface-soft px-5 py-4 sm:px-7"><p className="m-0 text-small text-muted">One email per vendor. Nothing is sent until you confirm.</p><div className="flex gap-2"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Back</button><button type="button" className={tw('button button-primary')} disabled={busy || !!blocker || invalidTerms} onClick={() => void submit()}><Send size={15} />{busy ? 'Sending…' : `Send ${kind === 'RFQ' ? 'RFQs' : 'POs'}`}</button></div></footer>
-  </dialog>
+  const word = kind === 'RFQ' ? 'RFQ' : 'PO'
+  return <Window id="std-mail-review" size="l" title={`Review ${kind === 'RFQ' ? 'RFQs' : 'purchase orders'}`} line={`${recipients.length} vendor ${recipients.length === 1 ? 'email' : 'emails'} · ${lines.length} ${lines.length === 1 ? 'part' : 'parts'}`} closeLabel="Close mail review" busy={busy} onClose={onClose}
+    summary="One email per vendor. Nothing is sent until you confirm."
+    actions={<><Button disabled={busy} onClick={onClose}>Back</Button><Button kind="main" icon={Send} disabled={!!blocker || invalidTerms} busy={busy} busyLabel="Sending…" onClick={() => void submit()}>{`Send ${word}s`}</Button></>}>
+    {mailNotice(mailStatus) && <Message signal="idle">{mailNotice(mailStatus)?.text}</Message>}
+    {recipients.map(([code, parts]) => {
+      const vendor = data.vendors.find((item) => item.code === code), name = vendor?.name ?? code
+      return <section key={code} className="ui-group" data-line aria-label={`Email to ${name}`}>
+        <header><h3 className="!text-head">{name}</h3><p className="break-all">Vendor email: {vendor?.email || 'Email missing'} · {code}</p></header>
+        <div>
+          <ul className="pn-rows">{parts.map((line) => {
+            const quote = line.quotes?.find((item) => item.vendorCode === code)
+            return <li key={line.id}><div><b>{line.part.partNo}</b><small>{line.part.description || line.part.modelNo || line.part.partNo}</small></div><span className="text-right tabular-nums">Qty {line.orderQty}{kind === 'ORDER' && <small className="block text-small text-muted">{quote?.price ? `₹${quote.price}` : 'Price not recorded'} · Due {stdDay(quote?.expectedAt) ?? 'missing'}</small>}</span></li>
+          })}</ul>
+          {kind === 'ORDER' && <div aria-label={`Total for ${name}`} role="group"><StdPoTotals totals={poTotals(parts.map((line) => ({ price: line.quotes?.find((item) => item.vendorCode === code)?.price, quantity: line.orderQty })))} /></div>}
+          <Group title={`${word} terms for ${name}`} aside="Optional" line={kind === 'ORDER' ? 'Up to 50 words each. The required delivery date above is separate.' : 'Up to 50 words each. Price is a request for pricing, not the quoted amount.'}>
+            {kind === 'ORDER' ? <StdPoTermsFields id={`std-po-${code}`} value={poTermsByVendor[code] ?? {}} onChange={(next) => { setPoTermsByVendor((before) => ({ ...before, [code]: next })); setError('') }} disabled={busy} />
+              : <StdRfqTermsFields id={`std-rfq-${code}`} value={rfqTermsByVendor[code] ?? {}} onChange={(next) => { setRfqTermsByVendor((before) => ({ ...before, [code]: next })); setError('') }} disabled={busy} />}
+          </Group>
+          <Group title="Terms to include in the email">{kind === 'ORDER' ? <StdPoTermsReview value={poTermsByVendor[code] ?? {}} /> : <StdRfqTermsReview value={rfqTermsByVendor[code] ?? {}} />}</Group>
+        </div>
+      </section>
+    })}
+    {!recipients.length ? <Message signal="todo" live={false}>No pending vendor emails for these parts. Refresh the sheet.</Message> : blocker && <Message>{blocker}</Message>}
+    {invalidTerms && <Message>Reduce each {word} term to 50 words or fewer before sending.</Message>}
+    {error && <Message>{error}</Message>}
+  </Window>
 }

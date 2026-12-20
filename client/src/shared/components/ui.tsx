@@ -1,12 +1,12 @@
 import { tw } from '../styles/classes'
-import { cloneElement, isValidElement, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Download, FileText, LoaderCircle, Paperclip, Search, X, Zap, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { FileText, LoaderCircle, Paperclip, Search, Zap, type LucideIcon } from 'lucide-react'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
 import type { Attachment, Change, Part, Priority, Vendor } from '../../domain/types'
 import type { VendorCategory } from '../../domain/vendor-fields'
 import { useAuth } from '../../state/auth'
 import { PdfViewer } from './PdfViewer'
+import { Viewer } from '../ui/Viewer'
 
 export function money(value: string | number | undefined) {
   if (value === undefined || value === '') return '—'
@@ -128,45 +128,22 @@ export function SearchBox({ value, onChange, placeholder = 'Search part no., nam
   return <label className={tw("search-box")}><Search size={16} aria-hidden="true" /><input ref={input} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} /></label>
 }
 
-export function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
-  const control = isValidElement<{ className?: string }>(children)
-    ? cloneElement(children, { className: `${tw(`field-control ${children.type === 'textarea' ? 'field-textarea' : ''}`)} ${children.props.className ?? ''}` })
-    : children
-  return <label className={tw("field")}><span className={tw("field-label")}>{label}</span>{control}{hint && <span className={tw("field-hint")}>{hint}</span>}</label>
-}
+export { Field } from '../ui/Field'
 
-const previewKinds = {
-  PDF: { kicker: 'DRAWING PREVIEW', label: 'Drawing' },
-  STEP: { kicker: 'STEP FILE', label: 'STEP' },
-  DXF: { kicker: 'DXF file', label: 'DXF' },
-  IMAGE: { kicker: 'PART PREVIEW', label: 'Part' },
-} as const
+const previewKinds = { PDF: 'Drawing', STEP: 'STEP', DXF: 'DXF', IMAGE: 'Part' } as const
 
 /**
  * Full-size view of a drawing, STEP source or picture (a part preview, an inspection photo). Mouse events stop
  * here so they never reach the sheet cell behind. `downloadable={false}` leaves out the Download link.
  */
-export function FilePreviewDialog({ attachment, url, stepText = '', binary = false, onClose, downloadable = true, kind: label }: { attachment: Pick<Attachment, 'name' | 'type'>; url: string; stepText?: string; binary?: boolean; onClose: () => void; downloadable?: boolean; kind?: { kicker: string; label: string } }) {
-  const close = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null
-    close.current?.focus()
-    return () => opener?.focus()
-  }, [])
+export function FilePreviewDialog({ attachment, url, stepText = '', binary = false, onClose, downloadable = true, label }: { attachment: Pick<Attachment, 'name' | 'type' | 'rev'>; url: string; stepText?: string; binary?: boolean; onClose: () => void; downloadable?: boolean; /** What the picture shows, e.g. Inspection photo. */ label?: string }) {
   const kind = label ?? previewKinds[attachment.type]
-  return createPortal(<div className={tw("preview-backdrop")} role="presentation" onClick={onClose} onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
-    <div className={tw("preview-dialog")} role="dialog" aria-modal="true" aria-label={`${kind.label} preview: ${attachment.name}`} onClick={(event) => event.stopPropagation()}>
-      <div className={tw("preview-header")}><div><span className={tw("section-kicker")}>{kind.kicker}</span><strong title={attachment.name}>{attachment.name}</strong></div><div>{downloadable && <a className={tw("button button-secondary")} href={url} download={attachment.name}><Download size={15} /> Download</a>}<button ref={close} className={tw("icon-button")} type="button" aria-label="Close file preview" onClick={onClose}><X size={18} /></button></div></div>
-      {attachment.type === 'PDF' ? <iframe src={url} title={attachment.name} />
-        : attachment.type === 'IMAGE' ? <img src={url} alt={`${kind.label} preview: ${attachment.name}`} />
-        : <div className={tw("step-preview")}><p>{binary ? 'Binary DXF file. Download and open it in CAD software to inspect the drawing.' : `${attachment.type} source preview · first 64 KB. Download the file to inspect ${attachment.type === 'STEP' ? 'its 3D geometry' : 'the drawing'} in CAD software.`}</p>{!binary && <pre>{stepText}</pre>}</div>}
-    </div>
-  </div>, document.body)
+  const line = label ?? { PDF: 'Drawing', STEP: 'STEP file', DXF: 'DXF file', IMAGE: 'Part picture' }[attachment.type]
+  return <Viewer label={`${kind} preview: ${attachment.name}`} name={attachment.name} line={`${line}${attachment.rev ? ` · Rev ${attachment.rev}` : ''}`} download={downloadable ? url : undefined} onClose={onClose}
+    picture={attachment.type === 'IMAGE' ? { src: url, alt: `${kind} preview: ${attachment.name}` } : undefined}>
+    {attachment.type === 'PDF' ? <iframe src={url} title={attachment.name} />
+      : <div className="ui-viewer-text"><p>{binary ? 'Binary DXF file. Download and open it in CAD software to inspect the drawing.' : `${attachment.type} source preview · first 64 KB. Download the file to inspect ${attachment.type === 'STEP' ? 'its 3D geometry' : 'the drawing'} in CAD software.`}</p>{!binary && <pre>{stepText}</pre>}</div>}
+  </Viewer>
 }
 
 export function AttachmentButton({ attachment, label, onViewed, attention }: { attachment?: Attachment; label?: string; onViewed?: () => void; attention?: boolean }) {

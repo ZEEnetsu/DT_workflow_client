@@ -1,13 +1,15 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState, type FormEvent } from 'react'
-import { BellOff, CirclePause, EyeOff, Hash, Play, RotateCcw, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
-import { BusyIcon } from '../../shared/components/ui'
+import { CirclePause, Play, RotateCcw, Trash2 } from 'lucide-react'
 import { tw } from '../../shared/styles/classes'
 import { orderLabel } from '../../domain/orders'
 import { LIMITS, reasonIssue } from '../../domain/input-rules'
 import { vendorOrders, type VendorOrders } from '../../lib/vendor-orders-api'
 import { openPause, projectAction, type PauseAction, type Project } from './api'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Field } from '../../shared/ui/Field'
+import { Effects, Effect } from '../../shared/ui/Details'
 
 const when = (at: string) => new Date(at).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
@@ -45,7 +47,6 @@ export function PauseDialog({ project, action, onClose, onDone }: { project: Pro
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [open, setOpen] = useState<{ orders: number; rfqs: number } | null>(null)
-  const modal = useModal(onClose, busy)
   const label = deleting ? 'Reason (kept in your history)' : 'Reason (shown to the teams)'
   const order = orderLabel(project.code)
   useEffect(() => {
@@ -67,35 +68,24 @@ export function PauseDialog({ project, action, onClose, onDone }: { project: Pro
   }
   const atVendors = open && (open.orders || open.rfqs) ? [open.orders && plural(open.orders, 'purchase order') + ' not fully received', open.rfqs && plural(open.rfqs, 'RFQ') + ' still open'].filter(Boolean).join(' and ') : ''
 
-  return <dialog {...modal} aria-modal="true" aria-labelledby="order-pause-title" className={`${dialogClass} max-w-[560px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>{deleting ? 'DELETE' : 'ON HOLD'} · {order}</small><h2 id="order-pause-title">{deleting ? `Delete ${order}?` : `Put ${order} on hold?`}</h2><p>{project.name}</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
-    </div>
-    <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      <ul className={tw('qr-outcomes')} aria-label="What happens">
-        {deleting ? <>
-          <li className={tw('qr-outcome')}><span className={tw('status-red')} aria-hidden="true"><EyeOff size={16} /></span><p>The order leaves every team's lists. Nothing is lost: restore it from <b>Deleted</b> on the Projects list.</p></li>
-          <li className={tw('qr-outcome')}><span className={tw('status-neutral')} aria-hidden="true"><Hash size={16} /></span><p>Its order number and machine serials stay reserved and are never used again.</p></li>
-          {atVendors && <li className={tw('qr-outcome')}><span className={tw('status-amber')} aria-hidden="true"><TriangleAlert size={16} /></span><p><b>{atVendors}.</b> Vendors are not told; cancel them first under Vendor orders if they should stop.</p></li>}
-        </> : <>
-          <li className={tw('qr-outcome')}><span className={tw('status-amber')} aria-hidden="true"><CirclePause size={16} /></span><p>Designer, PPC, Quality and Assembly see the order read-only, with your reason.</p></li>
-          <li className={tw('qr-outcome')}><span className={tw('status-blue')} aria-hidden="true"><Truck size={16} /></span><p>Vendors are not told. PPC can still mark their deliveries Received.</p></li>
-          <li className={tw('qr-outcome')}><span className={tw('status-neutral')} aria-hidden="true"><BellOff size={16} /></span><p>Reminders stop, and Part journey due days move later by the days it stays on hold.</p></li>
-        </>}
-      </ul>
-      <label className={tw('q-field')}><span>{label}</span>
-        <textarea className={tw('q-textarea')} rows={2} maxLength={LIMITS.reason} value={reason} disabled={busy} aria-invalid={!!reasonError} aria-describedby={reasonError ? 'order-pause-reason-error' : undefined}
-          onChange={(event) => { setReason(event.target.value); if (reasonError) setReasonError(reasonIssue(event.target.value, 'Reason') ?? '') }} />
-        {reasonError && <small id="order-pause-reason-error" className="text-small font-semibold text-danger-ink">{reasonError}</small>}
-      </label>
-      <PersistentMessage scope="director-order-pause-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Cancel</button>
-        {deleting
-          ? <button type="submit" className={`${tw('button status-red q-touch')} border-transparent`} disabled={busy}><BusyIcon busy={busy} icon={Trash2} />{busy ? 'Deleting…' : 'Delete order'}</button>
-          : <button type="submit" className={tw('button button-primary q-touch')} disabled={busy}><BusyIcon busy={busy} icon={CirclePause} />{busy ? 'Saving…' : 'Put on hold'}</button>}
-      </div>
-    </form>
-  </dialog>
+  return <Window id="order-pause" title={deleting ? `Delete ${order}?` : `Put ${order} on hold?`} line={project.name} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button>{deleting
+      ? <Button type="submit" kind="delete" icon={Trash2} busy={busy} busyLabel="Deleting…">Delete order</Button>
+      : <Button type="submit" kind="main" icon={CirclePause} busy={busy} busyLabel="Saving…">Put on hold</Button>}</>}>
+    <Effects>
+      {deleting ? <>
+        <Effect signal="problem">The order leaves every team's lists. Nothing is lost: restore it from <b>Deleted</b> on the Projects list.</Effect>
+        <Effect>Its order number and machine serials stay reserved and are never used again.</Effect>
+        {atVendors && <Effect signal="todo"><b>{atVendors}.</b> Vendors are not told; cancel them first under Vendor orders if they should stop.</Effect>}
+      </> : <>
+        <Effect signal="hold">Designer, PPC, Quality and Assembly see the order read-only, with your reason.</Effect>
+        <Effect>Vendors are not told. PPC can still mark their deliveries Received.</Effect>
+        <Effect>Reminders stop, and Part journey due days move later by the days it stays on hold.</Effect>
+      </>}
+    </Effects>
+    <Field label={label} error={reasonError}>
+      <textarea rows={2} maxLength={LIMITS.reason} value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); if (reasonError) setReasonError(reasonIssue(event.target.value, 'Reason') ?? '') }} />
+    </Field>
+    <PersistentMessage scope="director-order-pause-error" text={error} onDismiss={() => setError('')} />
+  </Window>
 }

@@ -1,47 +1,26 @@
-import { useEffect, useState } from 'react'
-import { Check, X } from 'lucide-react'
 import type { Vendor } from '../../domain/types'
 import { VENDOR_MACHINES } from '../../domain/vendor-fields'
 import { money, shortDate } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
+import { Ring, Steps } from '../../shared/ui/Progress'
 import type { VendorPartActivity } from '../director/vendors-api'
 
-const bandColour = (value: number) => value >= 8 ? 'var(--positive-ink)' : value >= 5 ? 'var(--warning)' : 'var(--danger)'
+const bandSignal = (value: number) => value >= 8 ? 'done' : value >= 5 ? 'todo' : 'problem'
 
-/** A 1–10 rating as a ring that fills on first view; "Not rated" stays an empty ring. */
+/** A rating from 1 to 10; "Not rated" stays an empty ring. */
 export function RatingGauge({ label, value, size = 92 }: { label: string; value?: number | null; size?: number }) {
-  const [shown, setShown] = useState(0)
-  useEffect(() => { const frame = requestAnimationFrame(() => setShown(value ?? 0)); return () => cancelAnimationFrame(frame) }, [value])
-  const radius = 38, circumference = 2 * Math.PI * radius
-  return <figure className="m-0 flex flex-col items-center gap-1.5" aria-label={`${label}: ${value ? `${value} out of 10` : 'not rated'}`}>
-    <svg width={size} height={size} viewBox="0 0 92 92" aria-hidden="true">
-      <circle cx="46" cy="46" r={radius} fill="none" stroke="var(--line)" strokeWidth="8" />
-      <circle cx="46" cy="46" r={radius} fill="none" stroke={value ? bandColour(value) : 'transparent'} strokeWidth="8" strokeLinecap="round"
-        strokeDasharray={circumference} strokeDashoffset={circumference * (1 - shown / 10)} transform="rotate(-90 46 46)"
-        className="transition-[stroke-dashoffset] duration-1000 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none" />
-      <text x="46" y="44" textAnchor="middle" className="fill-ink text-title font-extrabold">{value ?? '–'}</text>
-      <text x="46" y="60" textAnchor="middle" className="fill-muted text-small font-bold">{value ? 'of 10' : 'not rated'}</text>
-    </svg>
-    <figcaption className="text-small font-bold text-ink-soft">{label}</figcaption>
+  return <figure className="m-0 grid justify-items-center gap-1.5">
+    <Ring share={(value ?? 0) / 10} signal={value ? bandSignal(value) : 'idle'} size={size} label={`${label}: ${value ? `${value} out of 10` : 'not rated'}`}><b>{value ?? '–'}</b><small>{value ? 'of 10' : 'not rated'}</small></Ring>
+    <figcaption className="text-small text-soft">{label}</figcaption>
   </figure>
 }
 
-/**
- * Every machine in the register as a tile: the count, and a bar for its share of the vendor's
- * machines. Missing machines stay visible but quiet, so gaps are as clear as strengths.
- */
-export function MachineTiles({ vendor, compact = false }: { vendor: Pick<Vendor, 'machines'>; compact?: boolean }) {
-  const total = VENDOR_MACHINES.reduce((sum, machine) => sum + (vendor.machines?.[machine] ?? 0), 0)
-  return <dl className={`m-0 grid gap-2 ${compact ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-3'}`}>
-    {VENDOR_MACHINES.map((machine) => {
-      const count = vendor.machines?.[machine] ?? 0
-      return <div key={machine} className={`${tw('vp-machine')} ${count ? '' : tw('vp-machine-none')}`}>
-        <dt>{machine}</dt>
-        <dd>{count || '—'}</dd>
-        <span className={tw('vp-machine-bar')} aria-hidden="true">{count > 0 && <span style={{ width: `${Math.max(6, (count / total) * 100)}%` }} />}</span>
-      </div>
-    })}
-  </dl>
+/** Every machine in the register with its number. Missing machines stay visible but quiet, so gaps are clear too. */
+export function MachineTiles({ vendor }: { vendor: Pick<Vendor, 'machines'> }) {
+  return <dl className="ui-tally">{VENDOR_MACHINES.map((machine) => {
+    const count = vendor.machines?.[machine] ?? 0
+    return <div key={machine} data-none={count ? undefined : ''}><dt>{machine}</dt><dd>{count || '—'}</dd></div>
+  })}</dl>
 }
 
 export type Stage = 'Chosen' | 'Asked' | 'Quoted' | 'Not selected' | 'Won' | 'Ordered' | 'Delayed' | 'Received' | 'Cancelled'
@@ -90,13 +69,8 @@ export function PartPipeline({ part }: { part: VendorPartActivity }) {
       : { label: receipt === 'Delayed' ? 'Delayed' : 'Received', done: receipt === 'Received', failed: receipt === 'Delayed', detail: receipt === 'Received' ? `Received${part.receivedDate ? ` ${shortDate(part.receivedDate)}` : ''}` : receipt ? `${receipt}${part.dueDate ? ` · due ${shortDate(part.dueDate)}${part.revisedDate ? ' (revised)' : ''}` : ''}` : 'Not ordered' },
   ]
   const current = part.cancelled ? -1 : steps.findIndex((step) => !step.done)
-  return <ol className={tw('vp-pipeline')} aria-label="Progress with this vendor">
-    {steps.map((step, index) => {
-      const state = step.failed ? 'failed' : step.done ? 'done' : index === current && !part.otherWinner ? 'current' : 'todo'
-      return <li key={step.label} data-state={state} title={step.detail}>
-        <span className={tw('vp-step-dot')}>{state === 'done' ? <Check size={11} strokeWidth={3} /> : state === 'failed' ? <X size={11} strokeWidth={3} /> : index + 1}</span>
-        <span className={tw('vp-step-label')}>{step.label}</span>
-      </li>
-    })}
-  </ol>
+  return <Steps label="Progress with this vendor" items={steps.map((step, index) => {
+    const state = step.failed ? 'failed' : step.done ? 'done' : index === current && !part.otherWinner ? 'current' : 'todo'
+    return { label: step.label, title: step.detail, state, signal: ({ failed: 'problem', done: 'done', current: 'active', todo: 'idle' } as const)[state] }
+  })} />
 }

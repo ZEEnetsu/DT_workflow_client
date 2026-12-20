@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronsLeft, ChevronsRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { StatusLine } from '../frame/page-frame'
+import { Select } from '../ui/Select'
 
 const SIZES = [25, 50, 100] as const
 
@@ -37,9 +38,9 @@ export function Pagination({ page, pages, size, total, setPage, setSize, noun = 
       <button type="button" className={button} aria-label="Last page" disabled={page >= pages} onClick={() => setPage(pages)}><ChevronsRight size={15} /></button>
     </div>}
     <label className="flex items-center gap-1.5 max-[640px]:hidden">Rows
-      <select className="min-h-7 cursor-pointer rounded-md border-0 bg-transparent px-1 text-small text-ink hover:bg-fill" aria-label="Rows per page" value={size} onChange={(event) => setSize(Number(event.target.value))}>
+      <Select className="min-h-7 cursor-pointer rounded-md border-0 bg-transparent px-1 text-small text-ink hover:bg-fill" aria-label="Rows per page" value={size} onChange={(event) => setSize(Number(event.target.value))}>
         {SIZES.map((count) => <option key={count} value={count}>{count}</option>)}
-      </select>
+      </Select>
     </label>
   </nav></StatusLine>
 }

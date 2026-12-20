@@ -101,7 +101,7 @@ describe('Director vendor orders', () => {
     const confirm = button('Cancel order & email vendor', dialog)!
     // The reason is optional, so a ticked line is enough.
     expect(confirm.disabled).toBe(false)
-    expect(dialog.textContent).toContain('Reason (optional, kept internal)')
+    expect(dialog.textContent).toContain('Kept internal. The vendor does not see it.')
     const [reason, note] = [...dialog.querySelectorAll('textarea')]
     await type(reason, 'Client changed the design')
     await type(note, 'Please hold the material')

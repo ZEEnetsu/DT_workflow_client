@@ -2,12 +2,18 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { NoticeEmailStatus } from './NoticeEmail'
 import { useLocation } from 'react-router'
-import { Ban, ChevronDown, CircleAlert, Hand, History, ReceiptText, RefreshCw, Send, UserCheck, X } from 'lucide-react'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
-import { BusyIcon, shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
+import { Ban, ChevronDown, CircleAlert, Hand, History, ReceiptText, RefreshCw, Send, UserCheck } from 'lucide-react'
+import { shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { cleanText, LIMITS, reasonIssue, textIssue } from '../../domain/input-rules'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Field } from '../../shared/ui/Field'
+import { Message, Loading } from '../../shared/ui/Message'
+import { Check } from '../../shared/ui/Choice'
+import { Status, TONE_SIGNAL } from '../../shared/ui/Status'
+import { MailPreview } from '../../shared/ui/Details'
 import {
   cancelVendorOrder, dismissCancelRequest, previewCancellation, vendorOrders,
   type CancelKind, type EmailPreview, type NoticeResult, type VendorOrderGroup, type VendorOrderLine, type VendorOrders as VendorOrdersData, type VendorOrderStage,
@@ -49,7 +55,6 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
   const [previewError, setPreviewError] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const modal = useModal(onClose, busy)
   const partIds = useMemo(() => group.lines.filter((line) => picked.has(line.partId)).map((line) => line.partId), [group.lines, picked])
   // The reason is optional; one that is written must still read as a reason.
   const reasonProblem = reason.trim() ? reasonIssue(reason) : undefined
@@ -79,40 +84,25 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
     } catch (reason) { setError(failure(reason, 'Could not cancel.')); setBusy(false) }
   }
 
-  return <dialog {...modal} aria-modal="true" aria-labelledby="vo-cancel-title" className={`${dialogClass} max-w-[680px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>{group.poNumber ?? group.vendorName.toUpperCase()}</small><h2 id="vo-cancel-title">{look.title}</h2><p>{group.vendorName}</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
-    </div>
-    <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      <fieldset className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 border-0 p-0" aria-label="Parts to cancel">
-        {group.lines.map((line) => <label key={line.partId} className={tw('vo-check')}>
-          <input type="checkbox" checked={picked.has(line.partId)} disabled={!line.action || busy} onChange={() => toggle(line.partId)} />
-          <span><strong className="block truncate text-ink">{line.partNo} · {line.partName}</strong><small className="text-muted">{pcs(line.quantity)}</small></span>
-          <StatusBadge tone={STAGE_TONE[line.stage]}>{line.stage}</StatusBadge>
-        </label>)}
-      </fieldset>
-      <label className={tw('q-field')}><span>Reason (optional, kept internal)</span>
-        <textarea className={tw('q-textarea')} maxLength={LIMITS.reason} value={reason} disabled={busy} aria-invalid={checked.reason && !!reasonProblem} aria-describedby={checked.reason && reasonProblem ? 'vo-reason-error' : undefined}
-          onChange={(event) => setReason(event.target.value)} onBlur={() => { if (reason.trim()) setChecked((old) => ({ ...old, reason: true })) }} />
-        {checked.reason && reasonProblem && <small id="vo-reason-error" className="text-small font-semibold text-danger-ink">{reasonProblem}</small>}
-      </label>
-      {emails && <label className={tw('q-field')}><span>Note to {group.vendorName} (optional)</span>
-        <textarea className={tw('q-textarea')} maxLength={LIMITS.note} value={note} disabled={busy} aria-invalid={checked.note && !!noteProblem} aria-describedby={checked.note && noteProblem ? 'vo-note-error' : undefined}
-          onChange={(event) => setNote(event.target.value)} onBlur={() => setChecked((old) => ({ ...old, note: true }))} />
-        {checked.note && noteProblem && <small id="vo-note-error" className="text-small font-semibold text-danger-ink">{noteProblem}</small>}
-      </label>}
-      {emails && partIds.length > 0 && <div className={tw('vo-preview')}>
-        {noteProblem ? <p role="status" className="!font-semibold !text-muted">The email preview follows once the note can be sent.</p>
-          : preview ? <><p title={preview.subject}>{preview.subject}</p><iframe title="Email preview" sandbox="" srcDoc={preview.html} /></> : previewError ? <p role="alert" className={tw('q-error')}>{previewError}</p> : <p role="status" className="!font-semibold !text-muted">Preparing the email preview…</p>}
-      </div>}
-      <PersistentMessage scope={`director-vendor-cancel-${code}-${group.vendorCode}-error`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Keep it</button>
-        <button type="submit" className={tw('button button-primary q-touch')} disabled={busy || !partIds.length}><BusyIcon busy={busy} icon={Ban} />{busy ? 'Cancelling…' : look.confirm}</button>
-      </div>
-    </form>
-  </dialog>
+  return <Window id="vo-cancel" size="l" title={look.title} line={[group.vendorName, group.poNumber].filter(Boolean).join(' · ')} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
+    summary={`${partIds.length} of ${group.lines.length} ${group.lines.length === 1 ? 'part' : 'parts'} chosen`}
+    actions={<><Button disabled={busy} onClick={onClose}>Keep it</Button><Button type="submit" kind="reject" icon={Ban} disabled={!partIds.length} busy={busy} busyLabel="Cancelling…">{look.confirm}</Button></>}>
+    <fieldset aria-label="Parts to cancel"><ul className="pn-rows">
+      {group.lines.map((line) => <li key={line.partId}>
+        <Check checked={picked.has(line.partId)} disabled={!line.action || busy} onChange={() => toggle(line.partId)} line={`${line.partName} · ${pcs(line.quantity)}`}><b>{line.partNo}</b></Check>
+        <span className="ml-auto"><Status signal={TONE_SIGNAL[STAGE_TONE[line.stage]]}>{line.stage}</Status></span>
+      </li>)}
+    </ul></fieldset>
+    <Field label="Reason" optional hint="Kept internal. The vendor does not see it." error={checked.reason && reasonProblem}>
+      <textarea maxLength={LIMITS.reason} value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} onBlur={() => { if (reason.trim()) setChecked((old) => ({ ...old, reason: true })) }} />
+    </Field>
+    {emails && <Field label={`Note to ${group.vendorName}`} optional error={checked.note && noteProblem}>
+      <textarea maxLength={LIMITS.note} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} onBlur={() => setChecked((old) => ({ ...old, note: true }))} />
+    </Field>}
+    {emails && partIds.length > 0 && (noteProblem ? <p role="status" className="text-muted">The email preview follows once the note can be sent.</p>
+      : preview ? <MailPreview subject={preview.subject} html={preview.html} /> : previewError ? <Message>{previewError}</Message> : <Loading label="Preparing the email preview…" rows={3} />)}
+    <PersistentMessage scope={`director-vendor-cancel-${code}-${group.vendorCode}-error`} text={error} onDismiss={() => setError('')} />
+  </Window>
 }
 
 function LineRow({ line, target, onCancel, onDismiss, busy }: { line: VendorOrderLine; target: boolean; onCancel: () => void; onDismiss: () => void; busy: boolean }) {

@@ -7,6 +7,7 @@ import { assignOperation, type MachinePlanView, type PlannedJob } from './machin
 import { boxState, canEmergencyStart, hm, hms, isActive, shortSpan, STATE_LABEL, type SheetRow } from './machine-sheet'
 import { useWorkClock } from './OpStrip'
 import { suggestMachine } from './operation-route'
+import { Select } from '../../shared/ui/Select'
 
 /** Blockers PPC clears by choosing another machine for the operation. */
 const MACHINE_BLOCKERS = new Set(['Assign a physical machine', 'Machine is out of service', 'Machine type no longer matches the operation'])
@@ -60,9 +61,9 @@ function AssignBox({ op, view, onSaved }: { op: PlannedJob; view: MachinePlanVie
   }
   return <div className="mp-assign">
     <label htmlFor={`${id}-machine`}>Physical machine
-      <select id={`${id}-machine`} value={machineId} onChange={(event) => setMachineId(event.target.value)} aria-describedby={`${id}-review`}>
+      <Select id={`${id}-machine`} value={machineId} onChange={(event) => setMachineId(event.target.value)} aria-describedby={`${id}-review`}>
         <option value="">No machine</option>{machines.map((machine) => <option key={machine.id} value={machine.id}>{machine.code} · {runner(machine.id) ?? 'no machinist yet'}</option>)}
-      </select></label>
+      </Select></label>
     {!machines.length && <p className="mp-fieldnote err">No active {op.type} machine. Ask the Director to add one.</p>}
     <p id={`${id}-review`} className="mp-review">Review: {review}{machineId ? ` · ${name ? `${name} runs it` : 'pick its machinist in Machine settings'}` : ''}.</p>
     {error && <p role="alert" className="mp-fieldnote err">{error}</p>}

@@ -1,10 +1,9 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Ban, CheckCheck, Fingerprint, History, Lock, LogOut, MonitorSmartphone, ShieldCheck, Users, X } from 'lucide-react'
+import { Ban, CheckCheck, Lock, LogOut, MonitorSmartphone, ShieldCheck } from 'lucide-react'
 import { FINGERPRINT_KEYS, FINGERPRINT_LABELS, LOCKING_KEYS } from '../../domain/device-proof'
-import { Drawer } from '../../shared/components/Drawer'
-import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
+import { fieldClass } from '../../shared/components/Dialog'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { BusyIcon, PageHeading, SearchBox, StatusBadge } from '../../shared/components/ui'
@@ -15,7 +14,12 @@ import {
   approveDevice, approveSeen, deviceName, istDateTime, loadLog, loadOverview, renameDevice, revokeDevice, setDeviceAccounts, signOutDevice,
   type DeviceRow, type LogRow, type Overview,
 } from './developer-api'
-import { AccountTicks, DeviceStatusBadge, EVENT_LABEL, eventSummary, ModeBadge, ModeNotice, SaveButton, Section } from './parts'
+import { AccountTicks, DeviceStatusBadge, EVENT_LABEL, eventSummary, ModeBadge, ModeNotice, SaveButton } from './parts'
+import { Changes, Window } from '../../shared/ui/Window'
+import { Facts, Section } from '../../shared/ui/Details'
+import { DetailsDrawer } from '../../shared/ui/SidePanel'
+import { Button } from '../../shared/ui/Button'
+import { Check } from '../../shared/ui/Choice'
 
 const TABS = [
   { key: 'pending', label: 'Pending', match: (device: DeviceRow) => device.status === 'pending' },
@@ -122,30 +126,24 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
   }
   const verb = device.status === 'changed' ? 'Re-approve' : device.status === 'revoked' ? 'Approve again' : 'Approve'
 
-  return <Drawer label={`Device ${deviceName(device)}`} onClose={onClose}>
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className={tw('q-dhead')}>
-        <div className={tw('q-dhead-title')}>
-          <small>{device.summary}{device.requestCode ? ` · code ${device.requestCode}` : ''}</small>
-          <h2>{deviceName(device)}</h2>
-          {/* Unnamed devices go by the requester's name, so the line under it gives only what the title doesn't. */}
-          <p>{device.name && device.requesterName ? `Requested by ${device.requesterName}${device.requesterNote ? ` — ${device.requesterNote}` : ''}` : device.requesterNote ?? `First seen ${istDateTime(device.createdAt)}`}</p>
-        </div>
-        <DeviceStatusBadge status={device.status} />
-        <button type="button" className={tw('close-danger')} aria-label="Close device" title="Close (Esc)" onClick={onClose}><X size={20} /></button>
-      </header>
-      <div className={tw('q-dbody')}>
+  return <><DetailsDrawer label={`Device ${deviceName(device)}`} title={deviceName(device)} closeLabel="Close device" onClose={onClose}
+    line={<>
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">{device.summary}{device.requestCode ? ` · code ${device.requestCode}` : ''}<DeviceStatusBadge status={device.status} /></span>
+      {/* Unnamed devices go by the requester's name, so this line gives only what the title doesn't. */}
+      <span className="block">{device.name && device.requesterName ? `Requested by ${device.requesterName}${device.requesterNote ? ` — ${device.requesterNote}` : ''}` : device.requesterNote ?? `First seen ${istDateTime(device.createdAt)}`}</span>
+    </>}
+    foot={device.status !== 'revoked' && <>
+      {approved && <Button icon={LogOut} disabled={!!busy} busy={busy === 'signout'} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutDevice(device.id); onDone(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended on ${deviceName(device)}.`) })}>Sign out device</Button>}
+      <Button kind="reject" icon={Ban} disabled={!!busy} onClick={() => setConfirmRevoke(true)}>{device.status === 'pending' ? 'Reject request' : 'Revoke device'}</Button>
+    </>}>
         <PersistentMessage scope={`developer-device-${device.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
 
-        {device.status === 'changed' && <Section title="What changed since approval" icon={<Fingerprint size={16} />}>
-          <ul className="m-0 grid list-none gap-1.5 p-0">{device.changes.map((change) => <li key={change.key} className={`grid grid-cols-[minmax(0,10rem)_1fr] gap-3 rounded-xl px-3 py-2 text-small ${change.locking ? 'bg-warning-soft' : 'bg-surface-soft'}`}>
-            <span className="font-bold text-ink-soft">{change.locking && <Lock size={11} className="mr-1 inline" aria-label="Locks the device" />}{change.label}</span>
-            <span className="min-w-0 [overflow-wrap:anywhere]"><s className="text-muted">{change.from || '—'}</s> → <b className="text-ink">{change.to || '—'}</b></span>
-          </li>)}</ul>
+        {device.status === 'changed' && <Section title="What changed since approval">
+          <Changes label="What changed" items={device.changes.map((change) => ({ name: <>{change.locking && <Lock size={12} className="mr-1.5 inline text-todo-ink" aria-label="Locks the device" />}{change.label}</>, before: change.from || '—', after: change.to }))} />
           <p className="m-0 text-small text-muted">Only the locked items send a device back. Re-approve if this is the same computer (a new graphics driver, a CPU upgrade); revoke it if not.</p>
         </Section>}
 
-        <Section title={approved ? 'Name' : verb} icon={<ShieldCheck size={16} />}>
+        <Section title={approved ? 'Name' : verb}>
           <label className="grid gap-1.5"><span className={tw('field-label')}>Device name</span><input className={fieldClass} maxLength={60} placeholder="e.g. PPC desk 2" value={name} onChange={(event) => setName(event.target.value)} /></label>
           {approved
             ? <div className="flex justify-end"><SaveButton busy={busy === 'rename'} saved={saved === 'rename'} disabled={!name.trim() || name === device.name} label="Rename" onClick={() => void run('rename', () => renameDevice(device.id, name))} /></div>
@@ -156,48 +154,37 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
             </>}
         </Section>
 
-        {approved && <Section title="Accounts on this device" icon={<Users size={16} />} aside={<span className={tw('count-chip')}>{accounts.length}</span>}>
+        {approved && <Section title="Accounts on this device" aside={<span className={tw('count-chip')}>{accounts.length}</span>}>
           <AccountTicks accounts={overview.accounts} selected={accounts} onChange={setAccounts} selfId={profile?.user.id} seen={device.seenAccountIds} />
           <div className="flex justify-end"><SaveButton busy={busy === 'accounts'} saved={saved === 'accounts'} disabled={!dirtyAccounts} onClick={() => void run('accounts', () => setDeviceAccounts(device.id, accounts))} /></div>
           <p className="m-0 text-small text-muted">An account taken off is signed out on this device at once.</p>
         </Section>}
 
-        <Section title="Fingerprint" icon={<Fingerprint size={16} />}>
-          <dl className="m-0 grid grid-cols-[minmax(0,11rem)_1fr] gap-x-3 gap-y-1.5 text-small">
-            {FINGERPRINT_KEYS.map((key) => <div key={key} className="contents">
-              <dt className="font-bold text-ink-soft">{LOCKING.has(key) && <Lock size={11} className="mr-1 inline text-muted" aria-label="Locks the device" />}{FINGERPRINT_LABELS[key]}</dt>
-              <dd className="m-0 min-w-0 text-ink [overflow-wrap:anywhere]">{device.fingerprint[key] || '—'}</dd>
-            </div>)}
-            <dt className="font-bold text-ink-soft">IP first / last</dt><dd className="m-0 font-mono">{device.firstIp ?? '—'} / {device.lastIp ?? '—'}</dd>
-            <dt className="font-bold text-ink-soft">Approved</dt><dd className="m-0">{device.approvedAt ? `${istDateTime(device.approvedAt)}${device.approvedBy ? ` by ${device.approvedBy}` : ' on the server'}` : '—'}</dd>
-            <dt className="font-bold text-ink-soft">Last sign-in</dt><dd className="m-0">{istDateTime(device.lastSignInAt)}</dd>
-          </dl>
+        <Section title="Fingerprint">
+          <Facts items={[
+            ...FINGERPRINT_KEYS.map((key) => [<>{FINGERPRINT_LABELS[key]}{LOCKING.has(key) && <Lock size={12} className="ml-1.5 inline" aria-label="Locks the device" />}</>, device.fingerprint[key]] as const),
+            ['IP first / last', `${device.firstIp ?? '—'} / ${device.lastIp ?? '—'}`],
+            ['Approved', device.approvedAt && `${istDateTime(device.approvedAt)}${device.approvedBy ? ` by ${device.approvedBy}` : ' on the server'}`],
+            ['Last sign-in', istDateTime(device.lastSignInAt)],
+          ]} />
         </Section>
 
-        <Section title="Recent activity" icon={<History size={16} />}>
+        <Section title="Recent activity">
           {activity === null ? <p className="m-0 text-small text-muted">Loading…</p> : activity.length ? <ul className="m-0 grid list-none gap-1.5 p-0">{activity.map((row) => <li key={row.id} className="flex flex-wrap items-baseline gap-x-2 text-small">
             <StatusBadge tone={EVENT_LABEL[row.type]?.tone ?? 'neutral'}>{EVENT_LABEL[row.type]?.label ?? row.type}</StatusBadge>
             <span className="text-ink">{row.user?.loginId ?? row.loginId}</span><span className="text-muted">{eventSummary(row)}</span><span className="ml-auto text-muted">{istDateTime(row.at)}</span>
           </li>)}</ul> : <p className="m-0 text-small text-muted">Nothing recorded yet.</p>}
         </Section>
-
-        {device.status !== 'revoked' && <div className="flex flex-wrap justify-end gap-2">
-          {approved && <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutDevice(device.id); onDone(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended on ${deviceName(device)}.`) })}><BusyIcon busy={busy === 'signout'} icon={LogOut} />Sign out device</button>}
-          <button type="button" className={`${tw('button status-red')} border-transparent`} disabled={!!busy} onClick={() => setConfirmRevoke(true)}><Ban size={15} />{device.status === 'pending' ? 'Reject request' : 'Revoke device'}</button>
-        </div>}
-      </div>
-    </div>
+  </DetailsDrawer>
     {confirmRevoke && <ConfirmRevoke device={device} busy={busy === 'revoke'} onClose={() => setConfirmRevoke(false)} onConfirm={() => void run('revoke', () => revokeDevice(device.id), `${deviceName(device)} revoked. Its sessions have ended.`)} />}
-  </Drawer>
+  </>
 }
 
 function ConfirmRevoke({ device, busy, onClose, onConfirm }: { device: DeviceRow; busy: boolean; onClose: () => void; onConfirm: () => void }) {
-  const modal = useModal(onClose, busy)
-  return <dialog {...modal} aria-labelledby="revoke-title" className={`${dialogClass} max-w-[460px]`}>
-    <h2 id="revoke-title" className="text-head font-bold">{device.status === 'pending' ? 'Reject this request?' : `Revoke ${deviceName(device)}?`}</h2>
-    <p className="mt-3 text-body leading-relaxed text-muted">The browser is refused from now on and anyone signed in on it is signed out. It can't ask again; you can approve it again from the Revoked tab.</p>
-    <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={busy} onClick={onConfirm}><BusyIcon busy={busy} icon={Ban} />{busy ? 'Revoking…' : device.status === 'pending' ? 'Reject' : 'Revoke'}</button></div>
-  </dialog>
+  return <Window id="revoke" question="problem" title={device.status === 'pending' ? 'Reject this request?' : `Revoke ${deviceName(device)}?`} busy={busy} onClose={onClose}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={Ban} busy={busy} busyLabel="Revoking…" onClick={onConfirm}>{device.status === 'pending' ? 'Reject' : 'Revoke'}</Button></>}>
+    <p>The browser is refused from now on and anyone signed in on it is signed out. It can't ask again; you can approve it again from the Revoked tab.</p>
+  </Window>
 }
 
 /** After Watch mode: every seen device with the accounts that used it, named and approved in one go. */
@@ -207,24 +194,20 @@ function ApproveSeenDialog({ overview, onClose, onDone }: { overview: Overview; 
   const [items, setItems] = useState(() => seen.map((device) => ({ deviceId: device.id, include: true, name: `${device.summary} · ${device.seenAccountIds.map((id) => nameOf.get(id)).join(', ')}`.slice(0, 60), accountIds: device.seenAccountIds })))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const modal = useModal(onClose, busy)
   const chosen = items.filter((item) => item.include)
-  return <dialog {...modal} aria-labelledby="approve-seen-title" className={`${dialogClass} max-w-[720px]`}>
-    <div className="mb-5 flex items-start justify-between gap-4"><div><span className="text-small font-bold text-accent-ink">Watch mode</span><h2 id="approve-seen-title" className="mt-2 text-head font-bold">Approve devices as seen</h2><p className="mt-2 text-body text-muted">Each device is approved for the accounts that signed in on it. Name them so you can tell them apart later.</p></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></div>
-    <ul className="m-0 grid list-none gap-2 p-0">{items.map((item, index) => {
-      const device = seen.find((row) => row.id === item.deviceId)!
-      return <li key={item.deviceId} className={`grid gap-2 rounded-xl border p-3 ${item.include ? 'border-accent-ink/40 bg-accent-soft/40' : 'border-line'}`}>
-        <label className="flex items-center gap-2 text-small font-bold text-ink-soft"><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={item.include} onChange={(event) => setItems((list) => list.map((entry, at) => at === index ? { ...entry, include: event.target.checked } : entry))} />{device.summary} · {device.lastIp ?? 'no IP'} · last seen {istDateTime(device.lastSeenAt)}</label>
-        <input className={fieldClass} maxLength={60} aria-label="Device name" value={item.name} disabled={!item.include} onChange={(event) => setItems((list) => list.map((entry, at) => at === index ? { ...entry, name: event.target.value } : entry))} />
-        <span className="text-small text-muted">For: {item.accountIds.map((id) => nameOf.get(id)).join(', ')}</span>
-      </li>
-    })}</ul>
-    <PersistentMessage scope={"developer-device-approval-error"} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
-    <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button>
-      <button type="button" className={tw('button button-primary')} disabled={busy || !chosen.length || chosen.some((item) => !item.name.trim())} onClick={async () => {
+  return <Window id="approve-seen" size="l" title="Approve devices as seen" line="Each device is approved for the accounts that signed in on it. Name them so you can tell them apart later." busy={busy} onClose={onClose}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button>
+      <Button kind="approve" disabled={!chosen.length || chosen.some((item) => !item.name.trim())} busy={busy} busyLabel="Approving…" onClick={async () => {
         setBusy(true); setError('')
         try { onDone(await approveSeen(chosen.map(({ deviceId, name, accountIds }) => ({ deviceId, name, accountIds }))), chosen.length) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not approve.') } finally { setBusy(false) }
-      }}><BusyIcon busy={busy} icon={CheckCheck} />{busy ? 'Approving…' : `Approve ${chosen.length}`}</button>
-    </div>
-  </dialog>
+      }}>{`Approve ${chosen.length}`}</Button></>}>
+    <ul className="pn-rows">{items.map((item, index) => {
+      const device = seen.find((row) => row.id === item.deviceId)!
+      return <li key={item.deviceId}><div className="grid gap-2">
+        <Check checked={item.include} onChange={(event) => setItems((list) => list.map((entry, at) => at === index ? { ...entry, include: event.target.checked } : entry))} line={`${device.lastIp ?? 'no IP'} · last seen ${istDateTime(device.lastSeenAt)} · for ${item.accountIds.map((id) => nameOf.get(id)).join(', ')}`}><b>{device.summary}</b></Check>
+        <input className={`${fieldClass} ml-7 !w-auto`} maxLength={60} aria-label="Device name" value={item.name} disabled={!item.include} onChange={(event) => setItems((list) => list.map((entry, at) => at === index ? { ...entry, name: event.target.value } : entry))} />
+      </div></li>
+    })}</ul>
+    <PersistentMessage scope="developer-device-approval-error" text={error} onDismiss={() => setError('')} />
+  </Window>
 }

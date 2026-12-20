@@ -6,7 +6,7 @@ Names such as `accent` or `todo-soft` are tokens from `tokens.json`. If the mock
 
 ## Quiet look
 
-In every mockup since 2026-12-19, waiting for approval. It goes before anything below that says otherwise.
+In every mockup since 2026-12-19, and in the app since 2026-12-20. It goes before anything below that says otherwise.
 
 - Separate with space first, then with a light tone, then with a thin line in `hair`, which is `line` at 62%. Never put a box inside a box.
 - Buttons, fields and cards have `fill` and no edge. An edge appears only for focus and for an error.
@@ -28,8 +28,8 @@ In every mockup since 2026-12-19, waiting for approval. It goes before anything 
 
 - 36px high, 14px side padding, control corners, 13px weight 600. Small 30px, touch 44px, job floor 64px with 20px text.
 - **Main:** `accent` with `accent-on`. One on a page.
-- **Plain:** `fill`, no edge. Everything else.
-- **Quiet:** `accent-ink` text only, `fill` on hover. Table rows, Cancel, Undo.
+- **Plain:** `fill`, no edge. Everything else, also Cancel, Back and Keep in a window.
+- **Quiet:** `accent-ink` text only, `fill` on hover. Table rows and Undo.
 - **Icon only:** square, `soft`, always with a name and a hint.
 - **Approve:** `done-solid`. **Rework:** `fill` with `rework-ink`. **Reject, and the first step of a delete:** `fill` with `problem-ink`. **Final delete and emergency stop:** `problem-solid`.
 - **Busy:** the width stays, the label is replaced by a spinner, and it can't be pressed twice.
@@ -40,6 +40,7 @@ In every mockup since 2026-12-19, waiting for approval. It goes before anything 
 - Label above, box 36px, help or error below. Optional fields say "Optional" beside the label.
 - Box: `fill`, no edge, control corners, 10px side padding. Error: `problem-solid` edge and a 12px message in `problem-ink`, linked to the box for screen readers.
 - Types: text, number with a unit, price with ₹, quantity with minus and plus, date, time, search, notes with a letter count, password with show and hide, locked.
+- In a quantity, a press on the label goes to the number, never to the minus button.
 - Date opens our own calendar with quick choices. Typing a date still works.
 
 ## 3 Picker
@@ -61,7 +62,7 @@ In every mockup since 2026-12-19, waiting for approval. It goes before anything 
 ## 6 File
 
 - Upload area with a dashed edge. File row with type, name, version and size, and a thin upload bar. In a sheet cell: the revision as a quiet button, or a dashed "Add".
-- The viewer has zoom, page, full screen and close. Download shows only for people with the download permission. Without it, pages are shown as pictures and the file address never reaches the browser.
+- The viewer has zoom, page, full screen and close. It fills the screen on a phone, and hides page and zoom when a file can't be opened. Download shows only for people with the download permission. Without it, pages are shown as pictures and the file address never reaches the browser.
 
 ## 7 Sheet
 
@@ -86,6 +87,7 @@ In every mockup since 2026-12-19, waiting for approval. It goes before anything 
 - One press on a cell with a list opens the list. A drag selects several and opens the list for all of them on release. Decided by the user on 2026-12-19, replacing the double-click.
 - Locked cells show a small lock and say why on hover, press or tap. They are skipped when filling, pasting and moving.
 - When more columns follow on the right, a soft shadow shows it.
+- A small table inside a window stacks on a phone, with each heading beside its value (`data-stack`).
 
 ## 8 Status
 
@@ -112,7 +114,9 @@ In every mockup since 2026-12-19, waiting for approval. It goes before anything 
 ## 12 Window
 
 - Header with title, one line of context and close. Body that scrolls. Footer on `sunken` with a summary on the left and buttons on the right, the main one last.
-- Dialog 420, 580 or 880px. Drawer 460px from the right, full height. A question has no close button, only its two answers.
+- Dialog 440, 580, 720 or 880px. Drawer 460px from the right, full height.
+- Every details drawer has the same head, body and foot (`DetailsDrawer`).
+- A question has no close button, only its two answers.
 - On a phone dialogs come up from the bottom, up to 92% high, with wide buttons. Drawers fill the screen.
 - Follow the dialog rules in `AGENTS.md`.
 

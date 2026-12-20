@@ -8,6 +8,7 @@ import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { istDateTime, loadAccounts, loadLog, setRules, type Account, type LogRow } from './developer-api'
 import { EVENT_LABEL, eventSummary } from './parts'
+import { Select } from '../../shared/ui/Select'
 
 const GROUPS: { key: string; label: string; types?: string[] }[] = [
   { key: 'all', label: 'All' },
@@ -59,10 +60,10 @@ export function SecurityLogPage() {
         count={page?.total ?? 0}
         download={{ name: 'Security log' }}
         tabs={<div className={tw('segmented')} role="tablist" aria-label="Event kind">{GROUPS.map((item) => <button key={item.key} type="button" role="tab" aria-selected={group === item.key} onClick={() => pick(() => setGroup(item.key))}>{item.label}</button>)}</div>}
-        search={<select className={`${tw('field-control')} max-w-72`} aria-label="Account" value={userId} onChange={(event) => pick(() => setUserId(event.target.value))}>
+        search={<Select className={`${tw('field-control')} max-w-72`} aria-label="Account" value={userId} onChange={(event) => pick(() => setUserId(event.target.value))}>
           <option value="">All accounts</option>
           {accounts.map((account) => <option key={account.id} value={account.id}>{account.loginId} · {account.displayName}</option>)}
-        </select>}
+        </Select>}
       />
       {!page ? <p role="status" className="p-8 text-center text-body text-muted">Loading the log…</p> : <ScrollableTable><table className={tw('data-table')}>
         <thead><tr><th className={tw('sticky-col sticky-head')}>Time (IST)</th><th>Event</th><th>Account</th><th>Device</th><th>IP</th><th>Details</th></tr></thead>

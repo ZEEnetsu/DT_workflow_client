@@ -10,6 +10,7 @@ import { clearProjectDraft, projectDraftKey, readProjectDraft, writeProjectDraft
 import { clientFieldKeys, emptyProjectFields, fieldsOf, formatBudget, formatDelivery, isInternal, MAX_MACHINES, machineFieldKeys, validateProject } from './project-form'
 import { ProjectReview } from './ProjectReview'
 import { LIMITS, reasonIssue, todayIst } from '../../domain/input-rules'
+import { Select } from '../../shared/ui/Select'
 
 const steps = [
   { title: 'Model & order', detail: 'Machines & planning', icon: Factory },
@@ -206,18 +207,18 @@ export function ProjectEditor({ existing, onSaved }: { existing?: Project; onSav
               })}</div>}
               {fields.modelMode === 'existing' && !existing ? <div className="min-w-0 sm:col-span-2">
                 <label htmlFor="project-code" className="mb-2 block text-small font-bold text-ink-soft">Model</label>
-                <select id="project-code" name="code" className={control} aria-invalid={!!errors.code} aria-describedby="hint-code" value={fields.code} disabled={busy} onChange={(event) => chooseModel(event.target.value)}>
+                <Select id="project-code" name="code" className={control} aria-invalid={!!errors.code} aria-describedby="hint-code" value={fields.code} disabled={busy} onChange={(event) => chooseModel(event.target.value)}>
                   <option value="">Choose a model…</option>
                   {models?.map((model) => <option key={model.code} value={model.code}>{model.code} · {model.name} · {model.serialPrefix} · {model.orders.length} {model.orders.length === 1 ? 'order' : 'orders'}</option>)}
-                </select>
+                </Select>
                 <p id="hint-code" className={`mt-2 min-h-4 text-small leading-relaxed ${errors.code ? 'text-danger-ink' : 'text-muted'}`}>{errors.code ?? (chosen ? `This becomes order #${chosen.nextOrderNo} of ${chosen.code}, with its own copy of the parts list (${chosen.parts} ${chosen.parts === 1 ? 'part' : 'parts'}).` : '\u00a0')}</p>
               </div> : <>
                 {fields.modelMode === 'copy' && !existing && <div className="min-w-0 sm:col-span-2">
                   <label htmlFor="project-copyFrom" className="mb-2 block text-small font-bold text-ink-soft">Copy the parts list of</label>
-                  <select id="project-copyFrom" name="copyFrom" className={control} aria-invalid={!!errors.copyFrom} aria-describedby="hint-copyFrom" value={fields.copyFrom} disabled={busy} onChange={(event) => set('copyFrom', event.target.value)}>
+                  <Select id="project-copyFrom" name="copyFrom" className={control} aria-invalid={!!errors.copyFrom} aria-describedby="hint-copyFrom" value={fields.copyFrom} disabled={busy} onChange={(event) => set('copyFrom', event.target.value)}>
                     <option value="">Choose a model…</option>
                     {models?.map((model) => <option key={model.code} value={model.code}>{model.code} · {model.name} · {model.parts} {model.parts === 1 ? 'part' : 'parts'}</option>)}
-                  </select>
+                  </Select>
                   <p id="hint-copyFrom" className={`mt-2 min-h-4 text-small leading-relaxed ${errors.copyFrom ? 'text-danger-ink' : 'text-muted'}`}>{errors.copyFrom ?? 'Parts are renumbered to the new model code; drawings are reused until the Designer replaces them.'}</p>
                 </div>}
                 {field('Model code', 'code', fields.code, (v) => set('code', v), { placeholder: 'e.g. 5069', hint: existing?.codeLocked ? 'Locked after the first committed import.' : existing && (existing.modelOrders ?? 1) > 1 ? 'Shared by every order of the model.' : 'Exactly 4 digits. Must be unique.', disabled: existing?.codeLocked || (!!existing && (existing.modelOrders ?? 1) > 1) })}

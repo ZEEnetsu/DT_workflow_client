@@ -83,7 +83,7 @@ describe('PPC machinist directory', () => {
     expect(dialog.textContent).toContain('Name is required.')
     expect(dialog.textContent).toContain('Choose at least one skill.')
     expect(dialog.textContent).toMatch(/valid phone number/)
-    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('Correct the highlighted fields.')
+    expect(dialog.querySelector('.ui-msg')?.textContent).toBe('Correct the highlighted fields.')
     await type(field(dialog, 'Full name'), ' Neha Joshi ')
     await click(field(dialog, 'Welding'))
     await click(field(dialog, 'Tapping'))

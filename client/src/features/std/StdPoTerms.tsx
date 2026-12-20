@@ -1,5 +1,8 @@
-import { fieldClass } from '../../shared/components/Dialog'
 import { money } from '../../shared/components/ui'
+import { tw } from '../../shared/styles/classes'
+import { Facts } from '../../shared/ui/Details'
+import { FieldError } from '../../shared/ui/Field'
+import { Group } from '../../shared/ui/Window'
 import type { StdPoTerms } from './std-api'
 
 const fields = [
@@ -23,23 +26,30 @@ export function poTotals(lines: { price?: string; quantity: number }[]) {
 }
 
 export function StdPoTotals({ totals }: { totals: ReturnType<typeof poTotals> }) {
-  return totals ? <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-body tabular-nums"><dt className="text-muted">Subtotal</dt><dd className="text-right font-medium">{money(totals.subtotal)}</dd><dt className="text-muted">GST (18%)</dt><dd className="text-right font-medium">{money(totals.gst)}</dd><dt className="border-t border-line-soft pt-2 font-bold">Grand total</dt><dd className="border-t border-line-soft pt-2 text-right font-bold">{money(totals.grandTotal)}</dd></dl>
-    : <p className="text-body text-ink-soft">Quantities only · GST 18%. Tax amount and total are not calculated until every part has a price.</p>
+  return totals ? <dl className="m-0 ml-auto grid w-full max-w-72 grid-cols-[1fr_auto] gap-x-6 gap-y-1 tabular-nums [&>dd]:m-0 [&>dd]:text-right"><dt className="text-muted">Subtotal</dt><dd>{money(totals.subtotal)}</dd><dt className="text-muted">GST (18%)</dt><dd>{money(totals.gst)}</dd><dt className="font-semibold text-ink">Grand total</dt><dd className="text-read font-semibold text-ink">{money(totals.grandTotal)}</dd></dl>
+    : <p className="text-muted">Quantities only · GST 18%. Tax amount and total are not calculated until every part has a price.</p>
 }
 
-export function StdPoTermsFields({ id, value, onChange, disabled = false }: { id: string; value: StdPoTerms; onChange: (next: StdPoTerms) => void; disabled?: boolean }) {
-  return <div className="grid gap-4 sm:grid-cols-2">{fields.map(([key, label]) => {
+type TermFields = readonly (readonly [key: string, label: string])[]
+
+/** Optional wording for one vendor's email, with a word count for each field. */
+export function TermsFields({ id, fields, value, onChange, disabled = false }: { id: string; fields: TermFields; value: Record<string, string | undefined>; onChange: (next: Record<string, string | undefined>) => void; disabled?: boolean }) {
+  return <Group columns={2}>{fields.map(([key, label]) => {
     const count = poTermWordCount(value[key] ?? '')
-    const errorId = `${id}-${key}-error`
-    return <div key={key} className={key === 'packingAndForwarding' ? 'sm:col-span-2' : undefined}>
-      <label htmlFor={`${id}-${key}`} className="mb-1.5 block text-small font-bold text-ink-soft">{label} <span className="font-normal text-muted">(optional)</span></label>
-      <textarea id={`${id}-${key}`} rows={2} className={`${fieldClass} resize-y aria-invalid:outline-danger`} value={value[key] ?? ''} disabled={disabled} aria-invalid={count > 50} aria-describedby={errorId} onChange={(event) => onChange({ ...value, [key]: event.target.value })} />
-      <p id={errorId} className={`mt-1 text-small ${count > 50 ? 'text-danger-ink' : 'text-muted'}`}>{count}/50 words{count > 50 ? ' · Reduce this term to 50 words.' : ''}</p>
+    return <div key={key} className="ui-field">
+      <label htmlFor={`${id}-${key}`} className="ui-field-label">{label}<small id={`${id}-${key}-count`}>{count}/50 words</small></label>
+      <textarea id={`${id}-${key}`} rows={2} className={tw('field-control field-textarea')} value={value[key] ?? ''} disabled={disabled} aria-invalid={count > 50} aria-describedby={`${id}-${key}-count${count > 50 ? ` ${id}-${key}-error` : ''}`} onChange={(event) => onChange({ ...value, [key]: event.target.value })} />
+      <FieldError id={`${id}-${key}-error`}>{count > 50 && 'Reduce this term to 50 words.'}</FieldError>
     </div>
-  })}</div>
+  })}</Group>
 }
 
-export function StdPoTermsReview({ value }: { value: StdPoTerms }) {
+/** The words that go into the email. */
+export function TermsReview({ fields, value, none }: { fields: TermFields; value: Record<string, string | undefined>; none: string }) {
   const entries = fields.map(([key, label]) => [label, value[key]?.trim()] as const).filter(([, term]) => !!term)
-  return entries.length ? <dl className="grid gap-2 text-body sm:grid-cols-2">{entries.map(([label, term]) => <div key={label} className="min-w-0"><dt className="text-small font-semibold text-muted">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-ink">{term}</dd></div>)}</dl> : <p className="text-small text-muted">No optional PO terms entered.</p>
+  return entries.length ? <Facts className="whitespace-pre-wrap" items={entries} /> : <p className="text-muted">{none}</p>
 }
+
+export const StdPoTermsFields = (props: { id: string; value: StdPoTerms; onChange: (next: StdPoTerms) => void; disabled?: boolean }) =>
+  <TermsFields {...props} fields={fields} value={{ ...props.value }} onChange={(next) => props.onChange(next as StdPoTerms)} />
+export const StdPoTermsReview = ({ value }: { value: StdPoTerms }) => <TermsReview fields={fields} value={{ ...value }} none="No optional PO terms entered." />

@@ -134,8 +134,10 @@ tr:hover .ui-pick > svg, td:focus-visible .ui-pick > svg, td[aria-selected='true
 .pn-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: var(--text-body); }
 .pn-sec { display: grid; gap: 10px; }
 .pn-sec > h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--text-read); font-weight: 600; }
+.pn-sec > h3 small { color: var(--muted); font-size: var(--text-small); font-weight: 400; }
 .pn-sec > p { margin: 0; color: var(--soft); font-size: var(--text-body); }
 .pn-dl { display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr); gap: 7px 18px; margin: 0; font-size: var(--text-body); }
+.pn-dl > div { display: contents; }
 .pn-dl dt { color: var(--muted); }
 .pn-dl dd { margin: 0; overflow-wrap: anywhere; }
 .pn-dl small { color: var(--muted); font-size: var(--text-small); }

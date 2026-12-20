@@ -1,12 +1,13 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
-import { CalendarClock, X } from 'lucide-react'
 import { wholeIssue } from '../../domain/input-rules'
 import { orderLabel } from '../../domain/orders'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
-import { BusyIcon } from '../../shared/components/ui'
-import { tw } from '../../shared/styles/classes'
+import { fieldClass } from '../../shared/components/Dialog'
 import { MAX_PHASE_DAYS, PLAN_PHASES, savePhasePlan, type PartJourney, type PhasePlan, type PlanPhase } from './api'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { FieldError, Affix } from '../../shared/ui/Field'
+import { Check } from '../../shared/ui/Choice'
 
 export const PHASE_LABEL: Record<PlanPhase, string> = { drawing: 'Drawing', rfq: 'RFQ sent', vendor: 'Vendor chosen', po: 'PO sent', received: 'Received', quality: 'Quality OK', assembled: 'Assembled' }
 export type PlanDraft = Record<PlanPhase, string>
@@ -32,7 +33,6 @@ export function PhasePlanDialog({ journey, onClose, onSaved }: { journey: PartJo
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const modal = useModal(onClose, busy)
   const issues = planIssues(draft)
   const shown = checked ? issues : {}
   let running = 0
@@ -54,36 +54,20 @@ export function PhasePlanDialog({ journey, onClose, onSaved }: { journey: PartJo
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save the phase plan.') } finally { setBusy(false) }
   }
 
-  return <dialog {...modal} aria-modal="true" aria-labelledby="phase-plan-title" className={`${dialogClass} max-w-[560px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>PHASE PLAN · {orderLabel(journey.code)}</small><h2 id="phase-plan-title">Days for each phase</h2><p>Counted from the day a part joins the parts list.</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
+  return <Window id="phase-plan" title="Days for each phase" line={`${orderLabel(journey.code)}. Counted from the day a part joins the parts list.`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
+    summary={<><b>{complete ? dayCount(running) : '—'}</b>Upload to assembled</>}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy} busyLabel="Saving…">Save plan</Button></>}>
+    <div className="ui-plan">
+      {PLAN_PHASES.map((phase, index) => <div key={phase}>
+        <label htmlFor={`plan-${phase}`}>{PHASE_LABEL[phase]}</label>
+        <Affix after="days"><input id={`plan-${phase}`} className={fieldClass} type="number" inputMode="numeric" min={0} max={MAX_PHASE_DAYS} step={1} value={draft[phase]} disabled={busy}
+          aria-invalid={!!shown[phase]} aria-describedby={shown[phase] ? `plan-${phase}-error` : `plan-${phase}-by`}
+          onChange={(event) => setDraft((current) => ({ ...current, [phase]: event.target.value }))} /></Affix>
+        <small id={`plan-${phase}-by`}>{runningDays[index] === undefined ? '—' : `by day ${runningDays[index]}`}</small>
+        <FieldError id={`plan-${phase}-error`}>{shown[phase]}</FieldError>
+      </div>)}
     </div>
-    <form className={tw('qr-dialog-body')} noValidate onSubmit={(event) => void submit(event)}>
-      <div className={tw('journey-plan-form')}>
-        {PLAN_PHASES.map((phase, index) => <div key={phase} className={tw('journey-plan-row')}>
-          <i aria-hidden="true">{index + 1}</i>
-          <label htmlFor={`plan-${phase}`}>{PHASE_LABEL[phase]}</label>
-          <span className={tw('journey-plan-days')}>
-            <input id={`plan-${phase}`} className={tw('q-input')} type="number" inputMode="numeric" min={0} max={MAX_PHASE_DAYS} step={1} value={draft[phase]} disabled={busy}
-              aria-invalid={!!shown[phase]} aria-describedby={shown[phase] ? `plan-${phase}-error` : `plan-${phase}-by`}
-              onChange={(event) => setDraft((current) => ({ ...current, [phase]: event.target.value }))} />
-            <span aria-hidden="true">days</span>
-          </span>
-          <small id={`plan-${phase}-by`}>{runningDays[index] === undefined ? '—' : `by day ${runningDays[index]}`}</small>
-          {shown[phase] && <p id={`plan-${phase}-error`}>{shown[phase]}</p>}
-        </div>)}
-      </div>
-      <p className={tw('journey-plan-total')}><span>Upload to assembled</span><b>{complete ? dayCount(running) : '—'}</b></p>
-      <label className={tw('vo-check')}>
-        <input type="checkbox" checked={makeDefault} disabled={busy} onChange={(event) => setMakeDefault(event.target.checked)} />
-        <span>Also use as the default for new batches</span>
-      </label>
-      <PersistentMessage scope="director-phase-plan-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" className={tw('button button-primary q-touch')} disabled={busy}><BusyIcon busy={busy} icon={CalendarClock} />{busy ? 'Saving…' : 'Save plan'}</button>
-      </div>
-    </form>
-  </dialog>
+    <Check checked={makeDefault} disabled={busy} onChange={(event) => setMakeDefault(event.target.checked)}>Also use as the default for new batches</Check>
+    <PersistentMessage scope="director-phase-plan-error" text={error} onDismiss={() => setError('')} />
+  </Window>
 }

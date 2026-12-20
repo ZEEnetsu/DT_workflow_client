@@ -38,6 +38,7 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true } })
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
@@ -146,13 +147,13 @@ describe('Quality inspection sheet', () => {
     expect(button('Save verdict', panel)).toBeUndefined()
     // The drawing opens in the view-only viewer; nothing in the drawer is a download.
     await click(button('View drawing', panel))
-    const viewer = document.querySelector('[aria-labelledby="pdf-viewer-title"]')!
+    const viewer = document.querySelector('[role="dialog"].ui-viewer')!
     expect(viewer).not.toBeNull()
     expect(document.querySelector('a[download]')).toBeNull()
     expect(document.querySelector('a[href*="/api/attachments/"]')).toBeNull()
     // Escape closes the viewer on top first, then the drawer.
-    await act(async () => viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-    expect(document.querySelector('[aria-labelledby="pdf-viewer-title"]')).toBeNull()
+    await act(async () => { viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); viewer.dispatchEvent(new Event('cancel', { cancelable: true })) })
+    expect(document.querySelector('[role="dialog"].ui-viewer')).toBeNull()
     expect(drawer()).not.toBeNull()
     await act(async () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     expect(drawer()).toBeNull()

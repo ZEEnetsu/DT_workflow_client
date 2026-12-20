@@ -93,7 +93,7 @@ describe('Order page', () => {
     await fillTerms(dialog)
     await setValue(dialog.querySelector('textarea')!, Array(251).fill('word').join(' '))
     await act(async () => button('Review email', dialog)!.click())
-    expect(dialog.textContent).toContain('250 words maximum')
+    expect(dialog.textContent).toContain('Enter 1 to 250 words')
     expect(dialog.querySelector('h2')?.textContent).toBe('Prepare purchase order')
     await setValue(dialog.querySelector('textarea')!, 'Please confirm the delivery date.')
     await act(async () => button('Review email', dialog)!.click())
@@ -189,10 +189,10 @@ describe('Order page', () => {
     await setValue(dialog.querySelector('select')!, 'VEN-006')
     // The chosen vendor's details open on top, and closing them keeps the order dialog.
     await act(async () => button('View details', dialog)!.click())
-    const vendorDetails = host.querySelector('dialog[aria-labelledby="vendor-details-VEN-006"]')!
+    const vendorDetails = host.querySelector('dialog[aria-labelledby="vendor-details-VEN-006-title"]')!
     expect(vendorDetails.textContent).toContain('Sheet metal')
     await act(async () => vendorDetails.dispatchEvent(new Event('cancel', { cancelable: true })))
-    expect(host.querySelector('dialog[aria-labelledby="vendor-details-VEN-006"]')).toBeNull()
+    expect(host.querySelector('dialog[aria-labelledby="vendor-details-VEN-006-title"]')).toBeNull()
     expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).not.toBeNull()
     await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
@@ -200,7 +200,7 @@ describe('Order page', () => {
 
     // A price is optional, but a blank one makes the whole PO quantities only. The confirm step says so, and that
     // sending locks the vendor; Back saves nothing.
-    expect(dialog.querySelector('tfoot')!.textContent).toContain('Quantities only')
+    expect(dialog.querySelector('.ui-win-sum')!.textContent).toContain('Quantities only')
     await submit(dialog)
     const confirm = dialog.querySelector('[role="group"][aria-label="Confirm the purchase order"]')!
     expect(confirm.textContent).toContain('Sending locks Sierra Industrial Fabrication for these 2 parts; only the Director can cancel.')
@@ -317,8 +317,8 @@ describe('Order page', () => {
     const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
     expect(dialog.textContent).toContain('Re-order · 1 pc')
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
-    expect(dialog.querySelector('tbody tr')!.querySelectorAll('td')[2].textContent).toBe('1')
-    expect(dialog.querySelector('tfoot')!.textContent).toContain('₹450')
+    expect(dialog.querySelector('tbody tr')!.querySelectorAll('td')[0].textContent).toBe('1')
+    expect(dialog.querySelector('.ui-win-sum')!.textContent).toContain('₹450')
   })
   it('shows what to fix next to each field before sending, and clears a message when its field changes', async () => {
     const fetcher = await render((state) => ({ ...state, vendors: state.vendors.map((vendor) => vendor.code === 'VEN-006' ? { ...vendor, email: '' } : vendor) }))

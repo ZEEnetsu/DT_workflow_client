@@ -38,12 +38,12 @@ describe('Director assembly readiness', () => {
     expect(fetcher).toHaveBeenCalledWith('/api/projects/5069/assemblies', expect.anything())
     expect(host.querySelector('[role="img"][aria-label="9 of 16 pieces OK"]')?.textContent).toBe('56%OK')
     const counts = host.querySelector('[aria-label="Assemblies by status"]')!.textContent
-    expect(counts).toContain('9/16pcs OK')
-    expect(counts).toContain('1Collecting')
-    expect(counts).toContain('1Ready')
-    expect(counts).toContain('1In build')
-    expect(counts).toContain('0Completed')
-    expect(counts).toContain('1with issue')
+    expect(counts).toContain('Pieces OK9 of 16')
+    expect(counts).toContain('Collecting1')
+    expect(counts).toContain('Ready1')
+    expect(counts).toContain('In build1')
+    expect(counts).toContain('Completed0')
+    expect(counts).toContain('With an issue1')
     const rows = [...host.querySelectorAll('li[data-issue]')]
     expect(rows.map((item) => item.querySelector('small')?.textContent)).toEqual(['5069-001', '5069-002', '5069-003'])
     expect(rows[0].textContent).toContain('3 OK2 Awaiting inspection1 In rework1 Rejected · awaiting PPC1 Re-ordered1 Not received')
@@ -64,7 +64,7 @@ describe('Director assembly readiness', () => {
     serve(() => response({ error: 'Project not found.' }, 404))
     await act(async () => root.render(<AssemblyReadiness machineCode="5099" />))
     await flush()
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Project not found.')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Project not found.Try again')
   })
 
   it('sits under the project details of published projects only', async () => {

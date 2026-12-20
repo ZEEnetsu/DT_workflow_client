@@ -31,9 +31,9 @@ describe('the save review dialog', () => {
   it('lists the changes and needs no reason for first entries and workflow steps', () => {
     const html = renderToStaticMarkup(<SaveSheetDialog sheet={sheetWith()} onClose={() => undefined} />)
     expect(html).toContain('Save changes')
-    expect(html).toContain('<b>Route</b>')
+    expect(html).toContain('<span>Route</span>')
     // Defaults that follow from an edit are counted, not listed.
-    expect(html).not.toContain('<b>RFQ subject</b>')
+    expect(html).not.toContain('<span>RFQ subject</span>')
     expect(html).toContain('+ 1 automatic update: RFQ subject')
     expect(html).toContain('No reason needed')
     expect(html).not.toContain('aria-label="Reason for changes"')

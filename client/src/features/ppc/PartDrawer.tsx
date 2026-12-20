@@ -225,7 +225,7 @@ function Quality({ part, ledger }: { part: Part; ledger: PieceLedger }) {
   if (latest?.verdict) rows.push(["Last inspected", <>{latest.verdict.by} <small><time dateTime={latest.verdict.at}>{shortDateTime(latest.verdict.at)}</time></small></>]);
   return <section className="pn-sec" aria-label="Quality">
     <h3>Quality <small className="text-body font-normal text-soft tabular-nums">{Math.max(0, Math.min(ledger.ok, ledger.required))} of {ledger.required} OK</small></h3>
-    <PieceStack totals={sumSegments([{ ledger }])} size="lg" />
+    <PieceStack totals={sumSegments([{ ledger }])} />
     <dl className="pn-dl">{rows.map(([label, value]) => <div key={label} className="contents"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
   </section>;
 }

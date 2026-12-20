@@ -16,6 +16,7 @@ let root: Root
 let fetchMock: ReturnType<typeof vi.fn>
 let createUrl: ReturnType<typeof vi.fn>
 let revokeUrl: ReturnType<typeof vi.fn>
+const showModal = vi.fn(function (this: HTMLDialogElement) { this.open = true })
 const button = (name: string) => {
   const value = [...document.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.getAttribute('aria-label') === name || item.textContent?.trim() === name)
   if (!value) throw new Error(`Missing button: ${name}`)
@@ -32,6 +33,7 @@ async function mountViewer(onClose = vi.fn()) {
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: showModal })
   document.body.innerHTML = '<button id="opener">Open drawing</button><div id="test-root"></div>'
   document.getElementById('opener')!.focus()
   root = createRoot(document.getElementById('test-root')!)
@@ -123,12 +125,14 @@ describe('view-only drawing interactions', () => {
     expect(button('Next page').disabled).toBe(false)
     await click('Zoom in')
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('125%')
-    expect(image()?.className).toContain('125%')
+    expect(image()?.style.transform).toContain('scale(1.25)')
+    await click('Turn')
+    expect(image()?.style.transform).toContain('rotate(90deg)')
     await click('Zoom out')
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Fit')
-    for (let n = 0; n < 4; n++) await click('Zoom in')
+    for (let n = 0; n < 5; n++) await click('Zoom in')
     expect(button('Zoom in').disabled).toBe(true)
-    await click('Fit drawing')
+    await click('Fit to window')
     expect(button('Zoom out').disabled).toBe(true)
     await click('Next page')
     expect(image()?.alt).toContain('page 2')
@@ -142,18 +146,26 @@ describe('view-only drawing interactions', () => {
     root = createRoot(document.getElementById('test-root')!)
   })
 
-  it('keeps keyboard focus inside the dialog and restores it when dismissed', async () => {
+  it('opens as a modal window, which keeps the focus inside, and gives the focus back when dismissed', async () => {
     const onClose = await mountViewer()
+    expect(showModal).toHaveBeenCalledOnce()
     expect(document.activeElement).toBe(button('Close drawing preview'))
-    await act(async () => button('Close drawing preview').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })))
-    expect(document.activeElement).toBe(button('Zoom in'))
-    await act(async () => button('Zoom in').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })))
-    expect(document.activeElement).toBe(button('Close drawing preview'))
-    await act(async () => button('Close drawing preview').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    // The browser turns Escape into `cancel` on an open modal.
+    await act(async () => document.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })))
     expect(onClose).toHaveBeenCalledOnce()
     await act(async () => root.render(null))
     expect(document.activeElement?.id).toBe('opener')
-    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('changes size and page from the keyboard', async () => {
+    await mountViewer()
+    const press = (key: string) => act(async () => { document.querySelector('dialog')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
+    await press('+')
+    expect(image()?.style.transform).toContain('scale(1.25)')
+    await press('0')
+    expect(image()?.style.transform).toContain('scale(1)')
+    await press('ArrowRight'); await flush()
+    expect(image()?.alt).toContain('page 2')
   })
 
   it('shows a failed preview and retries without falling back to the original PDF', async () => {

@@ -1,15 +1,15 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
-import { Boxes, CircleCheckBig, Flag, Hammer, PackageCheck, Play, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { Boxes, CircleCheckBig, Flag, Hammer, PackageCheck, Play, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { cellBlock, COLUMN_KEY, kitSegments, SHORT_STATUS } from '../../domain/assembly'
 import { stampDay } from '../../domain/quality'
 import { assemblyLabel } from '../../domain/orders'
 import type { AssemblyBoardAssembly, AssemblyCell, AssemblyStatus } from '../../domain/types'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { BusyIcon } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { issueText, KitStack, kitsText } from './kit'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
 
 export type BuildAction = 'start' | 'complete'
 const STATUS_ICON: Record<AssemblyStatus, LucideIcon> = { 'Collecting parts': Boxes, 'Ready to build': PackageCheck, 'In build': Hammer, Completed: CircleCheckBig }
@@ -81,7 +81,6 @@ const OUTCOME: Record<BuildAction, (assembly: AssemblyBoardAssembly, cell: Assem
 export function BuildConfirmDialog({ assembly, cell, action, onClose, onConfirm }: { assembly: AssemblyBoardAssembly; cell: AssemblyCell; action: BuildAction; onClose: () => void; onConfirm: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const modal = useModal(onClose, busy)
   const start = action === 'start'
 
   const submit = async (event: FormEvent) => {
@@ -96,18 +95,10 @@ export function BuildConfirmDialog({ assembly, cell, action, onClose, onConfirm 
     } finally { setBusy(false) }
   }
 
-  return <dialog {...modal} aria-modal="true" aria-labelledby="build-confirm-title" className={`${dialogClass} max-w-[440px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>{start ? 'START BUILD' : 'COMPLETE ASSEMBLY'} · {cell.name}</small><h2 id="build-confirm-title">{assemblyLabel(assembly.machineCode, assembly.code)} · {assembly.name}</h2><p>{kitsText(assembly)} · {assembly.kit.ok}/{assembly.kit.pieces} pieces OK</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
-    </div>
-    <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      <div className={tw('qr-outcome')}><span className={tw(start ? 'status-blue' : 'status-green')} aria-hidden="true">{start ? <Hammer size={16} /> : <Flag size={16} />}</span><p>{OUTCOME[action](assembly, cell)}</p></div>
-      <PersistentMessage scope="assembly-build-error" text={error} onDismiss={() => setError('')} className={tw('q-error')} />
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" className={tw(start ? 'asm-start' : 'asm-complete')} disabled={busy}><BusyIcon busy={busy} icon={start ? Play : Flag} />{busy ? 'Saving…' : start ? 'Start build' : 'Complete'}</button>
-      </div>
-    </form>
-  </dialog>
+  return <Window id="build-confirm" size="s" title={start ? `Start the build on ${cell.name}?` : `Complete the build on ${cell.name}?`} line={`${assemblyLabel(assembly.machineCode, assembly.code)} · ${assembly.name}`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind={start ? 'main' : 'approve'} icon={start ? Play : Flag} busy={busy} busyLabel="Saving…">{start ? 'Start build' : 'Complete'}</Button></>}>
+    <p>{OUTCOME[action](assembly, cell)}</p>
+    <p className="text-muted">{kitsText(assembly)} · {assembly.kit.ok}/{assembly.kit.pieces} pieces OK</p>
+    <PersistentMessage scope="assembly-build-error" text={error} onDismiss={() => setError('')} />
+  </Window>
 }

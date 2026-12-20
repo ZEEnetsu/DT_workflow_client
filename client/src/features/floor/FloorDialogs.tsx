@@ -1,9 +1,10 @@
 import { useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { AlertTriangle, ArrowRight, FileText, LogOut, Play, ThumbsUp } from 'lucide-react'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
 import type { PlannedJob } from '../ppc/machine-plan-api'
 import type { FloorPerson } from './floor-api'
 import { quickWork } from './floor-model'
+import { Window } from '../../shared/ui/Window'
+import { Message } from '../../shared/ui/Message'
 
 /** A stable colour per person, so a face is easy to find from a distance. */
 const hueOf = (id: string) => ([...id].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619), 2166136261) >>> 0) % 360
@@ -15,13 +16,9 @@ export function Avatar({ person, size = '' }: { person: Pick<FloorPerson, 'id' |
 function FloorDialog({ title, sub, children, footer, error, busy, onClose, initialFocus, className = '' }: {
   title: ReactNode; sub?: ReactNode; children?: ReactNode; footer: ReactNode; error?: string; busy: boolean; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; className?: string
 }) {
-  const id = useId(), modal = useModal(onClose, busy, initialFocus)
-  return <dialog {...modal} className={`${dialogClass} sf-modal ${className}`} aria-labelledby={`${id}-title`}>
-    <h2 id={`${id}-title`}>{title}</h2>{sub && <p className="sub">{sub}</p>}
-    {children}
-    {error && <p role="alert" className="err">{error}</p>}
-    <div className="sf-mfoot">{footer}</div>
-  </dialog>
+  return <Window className={`sf-modal ${className}`} title={title} line={sub} busy={busy} initialFocus={initialFocus} onClose={onClose} actions={footer}>
+    {children}{error && <Message>{error}</Message>}
+  </Window>
 }
 
 export function Faces({ people, selected, onPick, machineOf, label = 'People on the floor', describedBy }: {

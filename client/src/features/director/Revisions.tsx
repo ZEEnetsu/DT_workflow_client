@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowRight, Ban, Check, ChevronDown, CircleAlert, ClipboardCheck, FileStack, RefreshCw, Repeat2, Undo2 } from 'lucide-react'
+import { ArrowRight, Ban, Check as Tick, ChevronDown, CircleAlert, ClipboardCheck, FileStack, RefreshCw, Repeat2, Undo2 } from 'lucide-react'
 import { orderLabel } from '../../domain/orders'
 import { listRevisions, type RevisionList, type RevisionOrder, type RevisionOutcome, type RevisionRequest } from '../../lib/revisions-api'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
@@ -11,13 +11,14 @@ import { tw } from '../../shared/styles/classes'
 import { NoticeEmailStatus } from './NoticeEmail'
 import { ApproveDialog, RejectDialog } from './RevisionDialogs'
 import { choiceKey, droppedCad, effectOf, OUTCOME_LABEL, type RevisionChoice, type RevisionChoices } from './revision-effects'
+import { ChoiceCard, Check } from '../../shared/ui/Choice'
 
 /** Tells the sidebar's count that a request was decided here. */
 export const REVISIONS_CHANGED = 'denso:revisions-changed'
 
 type Result = { tone: 'ok' | 'error'; text: string }
-const STATUS_LOOK = { Pending: { tone: 'amber', icon: Check }, Approved: { tone: 'green', icon: Check }, Rejected: { tone: 'red', icon: Ban }, Withdrawn: { tone: 'neutral', icon: Undo2 } } as const
-const OUTCOMES: { value: RevisionOutcome; icon: typeof Check }[] = [{ value: 'record', icon: ClipboardCheck }, { value: 'reorder', icon: Repeat2 }]
+const STATUS_LOOK = { Pending: { tone: 'amber', icon: Tick }, Approved: { tone: 'green', icon: Tick }, Rejected: { tone: 'red', icon: Ban }, Withdrawn: { tone: 'neutral', icon: Undo2 } } as const
+const OUTCOMES: { value: RevisionOutcome; icon: typeof Tick }[] = [{ value: 'record', icon: ClipboardCheck }, { value: 'reorder', icon: Repeat2 }]
 const EMAIL_SENT = { REVISION: 'Revised drawing emailed', CANCEL: 'Cancellation emailed', WITHDRAW: 'RFQ withdrawal emailed' } as const
 
 /** One open order: where the part is, and Record only or Reorder. Nothing is chosen for the Director. */
@@ -33,20 +34,13 @@ function OrderChoice({ order, choice, missing, onChange }: { order: RevisionOrde
       {!order.choice && <span className="ml-auto font-bold">{OUTCOME_LABEL.auto}</span>}
     </div>
     {order.choice && <div role="radiogroup" aria-labelledby={`${id}-order`} aria-describedby={missing ? `${id}-error` : undefined} className="grid grid-cols-2 gap-2.5 max-[640px]:grid-cols-1">
-      {OUTCOMES.map(({ value, icon: Icon }) => {
+      {OUTCOMES.map(({ value }) => {
         const blocked = value === 'reorder' ? order.reorderBlocked : undefined
-        const on = choice?.outcome === value
-        return <label key={value} className={`flex min-w-0 items-start gap-2.5 rounded-xl p-3 ring-1 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus-line)] ${on ? 'bg-accent-soft ring-accent-ink' : 'ring-line'} ${blocked ? 'cursor-not-allowed bg-surface-soft' : on ? 'cursor-pointer' : 'cursor-pointer bg-surface hover:bg-surface-hover'}`}>
-          <input type="radio" name={`${id}-outcome`} className="mt-0.5 size-4 shrink-0 accent-[var(--accent)] outline-none" checked={on} disabled={!!blocked} onChange={() => onChange({ emailVendors: true, note: '', ...choice, outcome: value })} />
-          <span className="min-w-0 text-small leading-snug text-ink-soft"><b className={`mb-0.5 flex items-center gap-1.5 text-body font-extrabold ${blocked ? 'text-muted' : 'text-ink'}`}><Icon size={14} aria-hidden="true" />{OUTCOME_LABEL[value]}</b>{blocked ?? effectOf(order, value)}</span>
-        </label>
+        return <ChoiceCard key={value} name={`${id}-outcome`} checked={choice?.outcome === value} disabled={!!blocked} onChange={() => onChange({ emailVendors: true, note: '', ...choice, outcome: value })} line={blocked ?? effectOf(order, value)}>{OUTCOME_LABEL[value]}</ChoiceCard>
       })}
     </div>}
     {missing && <small id={`${id}-error`} className="text-small font-semibold text-danger-ink">Choose Record only or Reorder.</small>}
-    {choice?.outcome === 'record' && vendors && <label className={tw('vo-check')}>
-      <input type="checkbox" checked={choice.emailVendors} onChange={(event) => onChange({ ...choice, emailVendors: event.target.checked })} />
-      <span>Email the revised drawing to <b className="text-ink">{vendors}</b> in the same thread</span>
-    </label>}
+    {choice?.outcome === 'record' && vendors && <Check checked={choice.emailVendors} onChange={(event) => onChange({ ...choice, emailVendors: event.target.checked })}>Email the revised drawing to <b>{vendors}</b> in the same thread</Check>}
     {choice?.outcome === 'record' && order.cadMissing.length > 0 && <p className={`${tw('qr-warn')} flex items-start gap-2`}><CircleAlert size={15} className="mt-0.5 shrink-0" aria-hidden="true" /><span>The vendor has the old {order.cadMissing.join(' and ')} and this request has no new one.</span></p>}
   </li>
 }
@@ -172,7 +166,7 @@ export function RevisionsPage() {
       : <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         {tab === 'pending' ? pending.map((request) => <PendingCard key={request.id} request={request} open={openId === request.id} onToggle={() => setParams({ request: openId === request.id ? '' : request.id }, { replace: true })} onDecided={decide} onDialog={(open) => { setDialogOpen(open); if (!open) void list.refresh() }} />)
           : decided.map((request) => <DecidedCard key={request.id} request={request} emails={data.emails} highlight={request.id === wanted} onSettled={(text) => { setMessage({ tone: 'ok', text }); changed() }} />)}
-        {!(tab === 'pending' ? pending : decided).length && <div className={tw('qr-empty')}>{tab === 'pending' ? <Check size={26} aria-hidden="true" /> : <FileStack size={26} aria-hidden="true" />}<strong>{query ? 'No matching revisions' : tab === 'pending' ? 'No revisions waiting' : 'No revisions decided yet'}</strong></div>}
+        {!(tab === 'pending' ? pending : decided).length && <div className={tw('qr-empty')}>{tab === 'pending' ? <Tick size={26} aria-hidden="true" /> : <FileStack size={26} aria-hidden="true" />}<strong>{query ? 'No matching revisions' : tab === 'pending' ? 'No revisions waiting' : 'No revisions decided yet'}</strong></div>}
       </div>}
   </>
 }

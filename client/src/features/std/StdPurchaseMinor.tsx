@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
-import { PackageCheck, X } from 'lucide-react'
+import { PackageCheck } from 'lucide-react'
 import { PageHeading, StatusBadge } from '../../shared/components/ui'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
 import { minorLines, stdAction, type MinorLine } from './std-api'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Message } from '../../shared/ui/Message'
+import { Facts } from '../../shared/ui/Details'
 
 const quantity = (value: number) => value.toLocaleString('en-IN')
 const completed = (line: MinorLine) => line.orderQty > 0 && line.receivedQty >= line.orderQty
@@ -64,10 +67,10 @@ export function StdPurchaseMinor() {
 }
 
 function ReceiptReview({ line, busy, error, onClose, onConfirm }: { line: MinorLine; busy: boolean; error: string; onClose: () => void; onConfirm: () => void }) {
-  const modal = useModal(onClose, busy)
-  return <dialog {...modal} aria-labelledby="minor-receipt-title" className={`${dialogClass} max-w-[480px] !p-0`}>
-    <header className="flex items-start justify-between gap-3 border-b border-line bg-surface-soft px-5 py-5 sm:px-6"><div><p className="text-small font-bold text-accent-ink">Purchase Minor / Receipt</p><h2 id="minor-receipt-title" className="mt-1 text-head font-bold">Mark part as received</h2><p className="mt-1 text-body text-muted">Review the full remaining quantity before recording receipt.</p></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></header>
-    <div className="grid gap-4 px-5 py-5 text-body sm:px-6"><div className="rounded-xl border border-line bg-surface-soft p-4"><dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2"><dt className="text-muted">Machine</dt><dd className="min-w-0 break-words font-semibold">{line.machineName} · {line.orderCode}</dd><dt className="text-muted">Part</dt><dd className="break-all font-semibold">{line.part.partNo}</dd><dt className="text-muted">Quantity</dt><dd className="font-bold">{quantity(line.orderQty - line.receivedQty)} remaining</dd></dl></div><p className="text-small text-muted">Receipt time and your account will be saved automatically. This part will remain visible as Received.</p>{error && <p role="alert" className="text-body text-danger-ink">{error}</p>}</div>
-    <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4 sm:px-6"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={onConfirm}><PackageCheck size={16} /> Confirm receipt</button></footer>
-  </dialog>
+  return <Window id="minor-receipt" size="s" title={`Mark ${line.part.partNo} as received`} line="The full remaining quantity is recorded." busy={busy} onClose={onClose}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="main" icon={PackageCheck} busy={busy} busyLabel="Saving…" onClick={onConfirm}>Confirm receipt</Button></>}>
+    <Facts items={[['Machine', `${line.machineName} · ${line.orderCode}`], ['Part', line.part.description || line.part.modelNo], ['Quantity', <b key="quantity">{quantity(line.orderQty - line.receivedQty)} remaining</b>]]} />
+    <p className="text-muted">The time and your account are saved with it. The part stays in the list as Received.</p>
+    {error && <Message>{error}</Message>}
+  </Window>
 }

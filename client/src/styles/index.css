@@ -3,6 +3,7 @@
 @import "./shop-floor.css";
 @import "./frame.css";
 @import "./ui.css";
+@import "./controls.css";
 
 /*
  * The theme of docs/design-system/tokens.json. Change a value there first, then here.
@@ -231,6 +232,8 @@
 
 @layer base {
   body { background: var(--page); color: var(--ink); font-size: var(--t-read); line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  /* The browser makes it 80% of its surroundings, which falls below the smallest size. */
+  small { font-size: var(--text-small); }
   :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 }
 

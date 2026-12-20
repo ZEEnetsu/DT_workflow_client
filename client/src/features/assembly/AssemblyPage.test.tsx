@@ -137,7 +137,7 @@ describe('Assembly build matrix', () => {
     const starts = [...host.querySelectorAll('button')].filter((item) => item.textContent?.trim() === 'Start')
     expect(starts.map((item) => item.getAttribute('aria-label'))).toEqual(['Start 2-BP5069 · 5069-002 Head'])
     await click(starts[0])
-    expect(dialog()!.textContent).toContain('START BUILD · 2-BP5069')
+    expect(dialog()!.textContent).toContain('Start the build on 2-BP5069')
     expect(dialog()!.textContent).toContain('2-BP5069 starts building Head under your name, using one free kit.')
     await submit()
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
@@ -217,7 +217,7 @@ describe('Kit drawer', () => {
     expect(rows.map((item) => !!button('Raise issue', item))).toEqual([true, false, false])
 
     await click(button('View drawing', panel))
-    expect(document.querySelector('[aria-labelledby="pdf-viewer-title"]')).not.toBeNull()
+    expect(document.querySelector('[role="dialog"].ui-viewer')).not.toBeNull()
     expect(document.querySelector('a[download]')).toBeNull()
     expect(document.querySelector('a[href*="/api/attachments/"]')).toBeNull()
   })

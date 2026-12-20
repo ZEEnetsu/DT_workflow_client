@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { CircleAlert, CircleCheck, X } from 'lucide-react'
 import { batchLine } from '../domain/batches'
 import { ChangePasswordScreen } from '../features/auth/ChangePassword'
 import { LegalPage } from '../features/auth/Legal'
@@ -14,6 +13,8 @@ import { StdOrderPicker, StdOrderProvider, useStdOrder } from '../features/std/S
 import { MachinePicker } from '../shared/components/MachinePicker'
 import { useOnChange } from '../shared/hooks/useOnChange'
 import { tw } from '../shared/styles/classes'
+import { Hints } from '../shared/ui/Hints'
+import { Toast } from '../shared/ui/Toast'
 import { useAuth } from '../state/auth'
 import { countCells, useDemo, type SheetId } from '../state/store'
 import { Frame, SinglePageFrame, type Picker, type Theme } from './frame/Frame'
@@ -36,11 +37,11 @@ type ViewTransitionDocument = Document & { startViewTransition?: (update: () => 
 
 // Legal pages are public: they open the same way before and after sign-in.
 export function App() {
-  return <Routes>
+  return <><Routes>
     <Route path="/privacy" element={<LegalPage doc="privacy" />} />
     <Route path="/terms" element={<LegalPage doc="terms" />} />
     <Route path="*" element={<SessionApp />} />
-  </Routes>
+  </Routes><Hints /></>
 }
 
 function SessionApp() {
@@ -114,11 +115,7 @@ function WorkspaceApp() {
     {single
       ? <SinglePageFrame title="Purchase Minor" home={home} theme={theme} onTheme={toggleTheme}><Pages home={home} location={location} /></SinglePageFrame>
       : <Workbench {...{ menu, home, theme }} owner={`${profile?.user.id}.${profile?.activeRole ?? ''}`} onTheme={toggleTheme} />}
-    {notice && <div className={tw(`toast ${notice.kind === 'error' ? 'toast-error' : ''}`)} role={notice.kind === 'error' ? 'alert' : 'status'}>
-      {notice.kind === 'error' ? <CircleAlert size={18} aria-hidden="true" /> : <CircleCheck size={18} aria-hidden="true" />}
-      <span>{notice.text}</span>
-      <button type="button" onClick={dismissNotice} aria-label="Dismiss message"><X size={16} /></button>
-    </div>}
+    {notice && <div className="ui-toasts"><Toast signal={notice.kind === 'error' ? 'problem' : 'done'} onClose={dismissNotice}>{notice.text}</Toast></div>}
   </>
 }
 

@@ -139,7 +139,7 @@ describe('Designer PDF and separate CAD attachments', () => {
     await pick('DXF', dxfFile())
     await click(button('Save (2)'))
     const dialog = document.querySelector('dialog')!
-    const fields = [...dialog.querySelectorAll('li > b')].map((item) => item.textContent)
+    const fields = [...dialog.querySelectorAll('.ui-review ul > li > span:first-child')].map((item) => item.textContent)
     expect(fields).toEqual(['STEP file', 'DXF file'])
     expect(dialog.textContent?.match(/Overwrite/g)).toHaveLength(2)
     expect(dialog.querySelector('[aria-label="Reason for changes"]')).toBeTruthy()
@@ -228,7 +228,7 @@ describe('Designer PDF and separate CAD attachments', () => {
     await click(button(`Delete STEP for ${basePart.partNo}`))
     await click(button('Save (1)'))
     const dialog = document.querySelector('dialog')!
-    expect([...dialog.querySelectorAll('li > b')].map((item) => item.textContent)).toEqual(['STEP file'])
+    expect([...dialog.querySelectorAll('.ui-review ul > li > span:first-child')].map((item) => item.textContent)).toEqual(['STEP file'])
     const reason = dialog.querySelector<HTMLTextAreaElement>('textarea')!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, 'Wrong model was attached to this part')
@@ -274,7 +274,7 @@ describe('Designer PDF and separate CAD attachments', () => {
     await click(button('Save (2)'))
     const dialog = document.querySelector('dialog')!
     expect(dialog.textContent).toContain('5069-001-001')
-    expect([...dialog.querySelectorAll('li > b')].map((item) => item.textContent)).toEqual(['STEP file', 'DXF file'])
+    expect([...dialog.querySelectorAll('.ui-review ul > li > span:first-child')].map((item) => item.textContent)).toEqual(['STEP file', 'DXF file'])
     await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
     await flush()
     expect(state.current.parts[0].step?.name).toBe('plate.STP')

@@ -116,7 +116,7 @@ it('keeps the thumbs-up off where the work cannot be marked done, and shows a re
   failing = 'z/op-2'
   await byLabel('Mark done: 5069-001-020 Cover')
   await starting('Yes, send to Quality')
-  expect(dialog()?.querySelector('.err')?.textContent).toBe('This part changed. The screen has been refreshed.')
+  expect(dialog()?.querySelector('.ui-msg')?.textContent).toBe('This part changed. The screen has been refreshed.')
 })
 
 it('calls PPC with a reason and who is calling, named by the machines they run', async () => {

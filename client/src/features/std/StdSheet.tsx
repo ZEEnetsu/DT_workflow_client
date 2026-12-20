@@ -6,7 +6,6 @@ import { useListFilters, type FilterField } from '../../shared/components/Filter
 import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { SearchBox, StatCard, StatusBadge } from '../../shared/components/ui'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
 import { stdAction, showDateTime, type StdLine, type StdView } from './std-api'
 import { useStdOrder, useStdDirty } from './StdOrderScope'
@@ -15,6 +14,10 @@ import { StdDelayBadge } from './StdDelayBadge'
 import { StdTruncatedText } from './StdTruncatedText'
 import { stdDelay, stdPending, stdStatus } from './std-flow'
 import { useOnChange } from '../../shared/hooks/useOnChange'
+import { Select } from '../../shared/ui/Select'
+import { Window, Group } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Field, Quantity } from '../../shared/ui/Field'
 
 type Account = { id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }
 const accountValue = (account: Pick<Account, 'id' | 'purchaseRoute'>) => `${account.purchaseRoute}:${account.id}`
@@ -38,7 +41,6 @@ const fields: FilterField<StdLine>[] = [
   { key: 'status', label: 'Status', values: (line) => stdPending(line) ? [stdStatus(line), 'Pending orders', 'Not received'] : stdStatus(line), order: ['Pending orders', 'Not received', 'Awaiting approval', 'Awaiting routing', 'Assigned', 'Ready for PO', 'Ordered', 'Delayed', 'Received', 'In stock'] },
   { key: 'person', label: 'Purchase Person', values: (line) => line.assigneeName ?? '' },
 ]
-const fieldClass = 'min-h-11 w-full rounded-xl border border-line bg-input px-3 py-2.5 text-body text-ink outline-none transition-[border-color,box-shadow] focus:border-accent-ink focus:shadow-[0_0_0_3px_var(--accent-soft)]'
 const number = (value: number) => value.toLocaleString('en-IN')
 const tone = (line: StdLine) => line.orderQty === 0 || stdStatus(line) === 'Received' ? 'green' : stdStatus(line) === 'Delayed' ? 'red' : line.poSentAt ? 'blue' : !line.approvedAt ? 'amber' : 'purple'
 const savedValue = (line: StdLine, key: EditKey) => key === 'purchaseUserId' ? line.assigneeId ? `${line.purchaseRoute ?? 'major'}:${line.assigneeId}` : '' : key === 'reqQtyPerMachine' || key === 'inStock' ? String(line[key]) : line.part[key] ?? ''
@@ -181,7 +183,8 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
     const okay = await onAction(() => stdAction(`lines/${approving.id}/approve`, 'POST', { revision: approving.revision }), 'STD order quantity approved.')
     if (okay) setApproving(null)
   }
-  const displayed = (line: StdLine, key: EditKey) => key === 'purchaseUserId' ? (() => { const account = accounts.find((item) => accountValue(item) === fieldValue(line, key, drafts)); return account ? `${account.name} · ${account.purchaseRoute === 'major' ? 'Major' : 'Minor'}` : line.assigneeName ? `${line.assigneeName} · ${line.purchaseRoute === 'minor' ? 'Minor' : 'Major'}` : '—' })() : fieldValue(line, key, drafts)
+  const purchaseLabel = (value: string) => { const account = accounts.find((item) => accountValue(item) === value); return account && `${account.name} · ${account.purchaseRoute === 'major' ? 'Major' : 'Minor'}` }
+  const displayed = (line: StdLine, key: EditKey) => key === 'purchaseUserId' ? (() => { const label = purchaseLabel(fieldValue(line, key, drafts)); return label ? label : line.assigneeName ? `${line.assigneeName} · ${line.purchaseRoute === 'minor' ? 'Minor' : 'Major'}` : '—' })() : fieldValue(line, key, drafts)
   const editHead = (key: EditKey, label: string, pin?: 'short' | 'model' | 'description') => <th className={`${tw(`sheet-head ${key === 'inStock' || key === 'reqQtyPerMachine' ? 'number-col' : ''}`)} ${pin ? tw(`std-main-pin-${pin} sticky-head`) : ''}`} title={`Select this page's ${label} cells`} onClick={() => selectColumn(key)}>{label}</th>
   const toolbar = <div className="flex flex-wrap items-center gap-2">
     {!!cells && <><span className="text-small font-semibold text-accent-ink">{cells} unsaved</span><button type="button" className={tw('button button-secondary toolbar-button')} disabled={!undo.length} onClick={() => { setDrafts(undo.at(-1) ?? {}); setUndo(undo.slice(0, -1)) }}>Undo</button><button type="button" className={tw('button button-secondary toolbar-button')} onClick={() => { setDrafts({}); setUndo([]) }}>Discard</button><button type="button" className={tw('button button-primary toolbar-button')} onClick={() => setReview(true)}><Save size={15} /> Save ({cells})</button></>}
@@ -226,8 +229,16 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
       <Pagination {...paging} />
     </section>
     {history && <section className={`${tw('surface')} mt-4 p-4`} aria-label="STD sheet history"><div className="flex justify-between"><h2 className="font-bold">Sheet history</h2><button type="button" className={tw('icon-button')} aria-label="Close history" onClick={() => setHistory(false)}><X size={17} /></button></div><ul className="mt-3 max-h-72 space-y-2 overflow-y-auto text-small text-muted">{data.events.slice(0, 100).map((event) => <li key={event.id}>{showDateTime(event.at)} · {event.actor} · {event.reason ?? event.changes.map((change) => change.field).join(', ')}</li>)}</ul></section>}
-    {review && <StdDialog title="Review STD changes" onClose={() => setReview(false)} busy={busy}><p className="text-body text-muted">{cells} cells in {pending.length} parts will be saved together.</p><ul className="my-3 max-h-60 overflow-y-auto text-small">{pending.map(({ line, changes }) => <li key={line.id} className="border-b border-line py-2"><b>{line.part.partNo}</b> · {Object.entries(changes).map(([key, value]) => `${editable.find((item) => item.key === key)?.label}: ${key === 'purchaseUserId' ? (() => { const account = accounts.find((item) => accountValue(item) === value); return account ? `${account.name} · ${account.purchaseRoute === 'major' ? 'Major' : 'Minor'}` : value })() : value}`).join(' · ')}</li>)}</ul>{pending.some((row) => Object.keys(row.changes).some((key) => key !== 'purchaseUserId' && !isLabelKey(key))) && <label className="grid gap-1 text-body">{reasonRequired ? 'Reason for corrections' : 'Reason for stock correction (optional)'}<textarea className={fieldClass} value={reason} onChange={(event) => setReason(event.target.value)} rows={2} /></label>}<div className="mt-4 flex justify-end gap-2"><button type="button" className={tw('button button-secondary')} onClick={() => setReview(false)}>Keep editing</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => void save()}>Save changes</button></div></StdDialog>}
-    {approving && <StdDialog title={`Approve ${approving.part.partNo}`} description="Verify this part's calculated order quantity before routing it to Purchase." onClose={() => setApproving(null)} busy={busy}><div className="grid gap-3 text-body"><p className="m-0 font-semibold">{approving.part.description || approving.part.modelNo || approving.part.partNo}</p><p className="m-0 rounded-xl bg-surface-soft p-4">{approving.reqQtyPerMachine} required per machine × {data.order.machineCount} machines − {approving.inStock} in stock = <strong>{approving.orderQty} to order</strong></p></div><div className="flex justify-end gap-2"><button type="button" className={tw('button button-secondary')} onClick={() => setApproving(null)}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => void doApprove()}>Approve part</button></div></StdDialog>}
+    {review && <Window title="Review STD changes" line={`${cells} ${cells === 1 ? 'cell' : 'cells'} in ${pending.length} ${pending.length === 1 ? 'part' : 'parts'}, saved together`} busy={busy} onClose={() => setReview(false)}
+      actions={<><Button onClick={() => setReview(false)}>Keep editing</Button><Button kind="main" busy={busy} onClick={() => void save()}>Save changes</Button></>}>
+      <ul className="ui-review">{pending.map(({ line, changes }) => <li key={line.id}><strong>{line.part.partNo}</strong><ul>{Object.entries(changes).map(([key, value]) => <li key={key}><span>{editable.find((item) => item.key === key)?.label}:</span><span className="ui-change"><s>{(key === 'purchaseUserId' ? purchaseLabel(savedValue(line, key)) ?? line.assigneeName : savedValue(line, key as EditKey)) || '—'}</s><i role="img" aria-label="to" /><b>{(key === 'purchaseUserId' ? purchaseLabel(value) ?? value : value) || '—'}</b></span></li>)}</ul></li>)}</ul>
+      {pending.some((row) => Object.keys(row.changes).some((key) => key !== 'purchaseUserId' && !isLabelKey(key))) && <Field label={reasonRequired ? 'Reason for corrections' : 'Reason for stock correction (optional)'}><textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={2} /></Field>}
+    </Window>}
+    {approving && <Window size="s" title={`Approve ${approving.part.partNo}`} line={approving.part.description || approving.part.modelNo || approving.part.partNo} busy={busy} onClose={() => setApproving(null)}
+      actions={<><Button onClick={() => setApproving(null)}>Cancel</Button><Button kind="approve" busy={busy} onClick={() => void doApprove()}>Approve part</Button></>}>
+      <p>{approving.reqQtyPerMachine} required per machine × {data.order.machineCount} machines − {approving.inStock} in stock = <strong className="text-ink">{approving.orderQty} to order</strong></p>
+      <p className="text-muted">Check the quantity before the part is routed to Purchase.</p>
+    </Window>}
     {adding && <AddStdPart code={code} busy={busy} onClose={() => setAdding(false)} onCreated={(description) => setSearch(description)} onAction={onAction} />}
     {editingPart && <EditStdPart code={code} line={editingPart} busy={busy} onClose={() => setEditingPart(null)} onAction={onAction} />}
     {deleting && <DeleteStdPart line={deleting} busy={busy} onClose={() => setDeleting(null)} onAction={onAction} />}
@@ -251,12 +262,25 @@ function StdCell({ line, keyName, value, mobileDescription, raw, pending, select
   </td>
 }
 
-function StdDialog({ title, description, children, onClose, busy }: { title: string; description?: string; children: React.ReactNode; onClose: () => void; busy: boolean }) {
-  const modal = useModal(onClose, busy)
-  return <dialog {...modal} aria-label={title} className={`${dialogClass} max-w-[680px] !p-0`}>
-    <header className="flex items-start justify-between gap-4 border-b border-line-soft bg-surface-soft px-5 py-5 sm:px-7 sm:py-6"><div><p className="m-0 text-small font-bold text-accent-ink">Electrical Head / STD</p><h2 className="mt-1.5 text-head font-bold tracking-tight sm:text-title">{title}</h2>{description && <p className="mt-2 max-w-prose text-body leading-relaxed text-muted">{description}</p>}</div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></header>
-    <div className="grid gap-5 px-5 py-6 sm:px-7 sm:py-7 [&>div:last-child]:border-t [&>div:last-child]:border-line-soft [&>div:last-child]:pt-5">{children}</div>
-  </dialog>
+const partLabels = { assemblyName: 'Assembly name', category: 'Category', description: 'Description', modelNo: 'Model no.', make: 'Make', reqQtyPerMachine: 'REQ QTY/MC', inStock: 'IN STOCK' } as const
+
+/** The catalogue facts of an STD part, the same in Add and Edit. */
+function PartFields({ keys, values, set }: { keys: readonly (keyof typeof partLabels)[]; values: Partial<Record<keyof typeof partLabels, string>>; set: (key: keyof typeof partLabels, value: string) => void }) {
+  return <Group columns={2}>{keys.map((key) => {
+    const count = key === 'reqQtyPerMachine' || key === 'inStock'
+    return <Field key={key} className={key === 'description' ? 'ui-wide' : ''} label={partLabels[key]} optional={key === 'description'} hint={key === 'reqQtyPerMachine' ? '0 allowed' : undefined}>
+      {key === 'category' ? <Select value={values[key]} onChange={(event) => set(key, event.target.value)}><option>MECH</option><option>ELEC</option><option>PNEU</option></Select>
+        : count ? <Quantity min={0} step={1} value={values[key]} onChange={(event) => set(key, event.target.value)} />
+        : <input value={values[key]} onChange={(event) => set(key, event.target.value)} />}
+    </Field>
+  })}</Group>
+}
+
+function LabelFields({ values, set }: { values: { shortForm: string; remarks: string }; set: (key: 'shortForm' | 'remarks', value: string) => void }) {
+  return <Group>
+    <Field label="Label No." optional><input value={values.shortForm} onChange={(event) => set('shortForm', event.target.value)} /></Field>
+    <Field label="Remarks" optional><textarea rows={3} value={values.remarks} onChange={(event) => set('remarks', event.target.value)} /></Field>
+  </Group>
 }
 
 function AddStdPart({ code, busy, onClose, onCreated, onAction }: { code: string; busy: boolean; onClose: () => void; onCreated: (description: string) => void; onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean> }) {
@@ -268,11 +292,12 @@ function AddStdPart({ code, busy, onClose, onCreated, onAction }: { code: string
     const okay = await onAction(() => stdAction(`orders/${code}/lines`, 'POST', { ...values, reqQtyPerMachine: Number(values.reqQtyPerMachine), inStock: Number(values.inStock) }), 'STD part added.')
     if (okay) { onCreated(values.description); onClose() }
   }
-  return <StdDialog title="Add STD part" description="Create a new standard part on this machine order." onClose={onClose} busy={busy}>
-    <div className="grid gap-4 sm:grid-cols-2">{(['assemblyName', 'category', 'description', 'modelNo', 'make', 'reqQtyPerMachine', 'inStock'] as const).map((key) => <label key={key} className="grid gap-1.5 text-small font-bold text-ink-soft">{({ assemblyName: 'Assembly name', category: 'Category', description: 'Description', modelNo: 'Model no.', make: 'Make', reqQtyPerMachine: 'REQ QTY/MC', inStock: 'IN STOCK' })[key]}{key === 'description' && <span className="font-normal text-muted">Optional</span>}{key === 'reqQtyPerMachine' && <span className="font-normal text-muted">0 allowed</span>}{key === 'category' ? <select className={fieldClass} value={values[key]} onChange={(event) => set(key, event.target.value)}><option>MECH</option><option>ELEC</option><option>PNEU</option></select> : <input className={fieldClass} type={key === 'reqQtyPerMachine' || key === 'inStock' ? 'number' : 'text'} min={key === 'reqQtyPerMachine' || key === 'inStock' ? 0 : undefined} step={key === 'reqQtyPerMachine' || key === 'inStock' ? 1 : undefined} value={values[key]} onChange={(event) => set(key, event.target.value)} />}</label>)}</div>
-    <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-1.5 text-small font-bold text-ink-soft">Label No. <span className="font-normal text-muted">Optional label</span><input className={fieldClass} value={values.shortForm} onChange={(event) => set('shortForm', event.target.value)} /></label><label className="grid gap-1.5 text-small font-bold text-ink-soft sm:col-span-2">Remarks <span className="font-normal text-muted">Optional note</span><textarea className={fieldClass} rows={3} value={values.remarks} onChange={(event) => set('remarks', event.target.value)} /></label></div>
-    <PersistentMessage scope={`std-add-${code}-error`} text={error} onDismiss={() => setError('')} className="text-body text-danger-ink" /><div className="flex justify-end gap-2 border-t border-line-soft pt-5"><button type="button" className={tw('button button-secondary')} onClick={onClose}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => void submit()}>Add part</button></div>
-  </StdDialog>
+  return <Window size="l" title="Add STD part" line="A new standard part on this machine order." busy={busy} onClose={onClose} onSubmit={(event) => { event.preventDefault(); if (!busy) void submit() }}
+    actions={<><Button onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy}>Add part</Button></>}>
+    <PartFields keys={['assemblyName', 'category', 'description', 'modelNo', 'make', 'reqQtyPerMachine', 'inStock']} values={values} set={set} />
+    <LabelFields values={values} set={set} />
+    <PersistentMessage scope={`std-add-${code}-error`} text={error} onDismiss={() => setError('')} />
+  </Window>
 }
 
 function EditStdPart({ code, line, busy, onClose, onAction }: { code: string; line: StdLine; busy: boolean; onClose: () => void; onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean> }) {
@@ -287,15 +312,20 @@ function EditStdPart({ code, line, busy, onClose, onAction }: { code: string; li
     const okay = await onAction(() => stdAction(`orders/${code}/lines/batch`, 'POST', { rows: [{ id: line.id, revision: line.revision, changes }], reason }), 'STD part updated.')
     if (okay) onClose()
   }
-  return <StdDialog title={`Edit ${line.part.partNo}`} description={line.poSentAt || line.purchaseRoute === 'minor' && line.receipts?.length ? 'Only Label No. and Remarks can change after a PO or Minor receipt.' : 'Assembly and part number stay fixed. Catalogue details are shared by orders of this model.'} onClose={onClose} busy={busy}>
-    {!line.poSentAt && !(line.purchaseRoute === 'minor' && line.receipts?.length) && <div className="grid gap-4 sm:grid-cols-2">{(['category', 'description', 'modelNo', 'make', 'reqQtyPerMachine', 'inStock'] as const).map((key) => <label key={key} className="grid gap-1.5 text-small font-bold text-ink-soft">{({ category: 'Category', description: 'Description', modelNo: 'Model no.', make: 'Make', reqQtyPerMachine: 'REQ QTY/MC', inStock: 'IN STOCK' })[key]}{key === 'description' && <span className="font-normal text-muted">Optional</span>}{key === 'reqQtyPerMachine' && <span className="font-normal text-muted">0 allowed</span>}{key === 'category' ? <select className={fieldClass} value={values[key]} onChange={(event) => set(key, event.target.value)}><option>MECH</option><option>ELEC</option><option>PNEU</option></select> : <input className={fieldClass} type={key === 'reqQtyPerMachine' || key === 'inStock' ? 'number' : 'text'} min={key === 'reqQtyPerMachine' || key === 'inStock' ? 0 : undefined} step={key === 'reqQtyPerMachine' || key === 'inStock' ? 1 : undefined} value={values[key]} onChange={(event) => set(key, event.target.value)} />}</label>)}</div>}
-    <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-1.5 text-small font-bold text-ink-soft">Label No. <span className="font-normal text-muted">Optional label</span><input className={fieldClass} value={values.shortForm} onChange={(event) => set('shortForm', event.target.value)} /></label><label className="grid gap-1.5 text-small font-bold text-ink-soft sm:col-span-2">Remarks <span className="font-normal text-muted">Optional note</span><textarea className={fieldClass} rows={3} value={values.remarks} onChange={(event) => set('remarks', event.target.value)} /></label></div>
-    {!line.poSentAt && <label className="grid gap-1.5 text-small font-bold text-ink-soft">Reason for correction <span className="font-normal text-muted">(optional for stock, Label No. and Remarks only)</span><input className={fieldClass} value={reason} onChange={(event) => setReason(event.target.value)} /></label>}
-    <PersistentMessage scope={`std-edit-${line.id}-error`} text={error} onDismiss={() => setError('')} className="text-body text-danger-ink" /><div className="flex justify-end gap-2 border-t border-line-soft pt-5"><button type="button" className={tw('button button-secondary')} onClick={onClose}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => void submit()}>Save part</button></div>
-  </StdDialog>
+  return <Window size="l" title={`Edit ${line.part.partNo}`} line={line.poSentAt || line.purchaseRoute === 'minor' && line.receipts?.length ? 'Only Label No. and Remarks can change after a PO or Minor receipt.' : 'Assembly and part number stay fixed. Catalogue details are shared by orders of this model.'} busy={busy} onClose={onClose} onSubmit={(event) => { event.preventDefault(); if (!busy) void submit() }}
+    actions={<><Button onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy}>Save part</Button></>}>
+    {!line.poSentAt && !(line.purchaseRoute === 'minor' && line.receipts?.length) && <PartFields keys={['category', 'description', 'modelNo', 'make', 'reqQtyPerMachine', 'inStock']} values={values} set={(key, value) => { if (key !== 'assemblyName') set(key, value) }} />}
+    <LabelFields values={values} set={set} />
+    {!line.poSentAt && <Field label="Reason for correction" hint="Optional for stock, Label No. and Remarks only"><input value={reason} onChange={(event) => setReason(event.target.value)} /></Field>}
+    <PersistentMessage scope={`std-edit-${line.id}-error`} text={error} onDismiss={() => setError('')} />
+  </Window>
 }
 
 function DeleteStdPart({ line, busy, onClose, onAction }: { line: StdLine; busy: boolean; onClose: () => void; onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean> }) {
   const [reason, setReason] = useState('')
-  return <StdDialog title={`Delete ${line.part.partNo} from this order`} onClose={onClose} busy={busy}><p className="text-body text-muted">The part number and audit history remain available. A later numbered import can restore this order row.</p><label className="mt-3 grid gap-1 text-small font-semibold text-muted">Reason<input className={fieldClass} value={reason} onChange={(event) => setReason(event.target.value)} /></label><div className="mt-4 flex justify-end gap-2"><button type="button" className={tw('button button-secondary')} onClick={onClose}>Cancel</button><button type="button" className={tw('button button-primary')} disabled={busy || !reason.trim()} onClick={() => void onAction(() => stdAction(`lines/${line.id}`, 'DELETE', { revision: line.revision, reason }), 'STD part deleted from this order.').then((okay) => { if (okay) onClose() })}>Delete part</button></div></StdDialog>
+  return <Window size="s" title={`Delete ${line.part.partNo} from this order`} busy={busy} onClose={onClose}
+    actions={<><Button onClick={onClose}>Cancel</Button><Button kind="delete" disabled={!reason.trim()} busy={busy} onClick={() => void onAction(() => stdAction(`lines/${line.id}`, 'DELETE', { revision: line.revision, reason }), 'STD part deleted from this order.').then((okay) => { if (okay) onClose() })}>Delete part</Button></>}>
+    <p>The part number and audit history remain available. A later numbered import can restore this order row.</p>
+    <Field label="Reason"><input required value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
+  </Window>
 }

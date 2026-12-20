@@ -80,7 +80,7 @@ describe('RFQ terms review', () => {
     const material = host.querySelector('[aria-label="Raw material for RFQ parts"]')!
     expect(material.querySelectorAll('select')).toHaveLength(2)
     expect(host.querySelectorAll('textarea')).toHaveLength(1)
-    const cards = material.querySelectorAll(':scope > div > div')
+    const cards = material.querySelectorAll('section')
     await change(cards[0].querySelector('select')!, 'house')
     await click('Review email')
     expect(host.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true')

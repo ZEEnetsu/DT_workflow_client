@@ -1,9 +1,11 @@
 import { useEffect, useId, useState } from 'react'
-import { Trash2, X } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import type { Part } from '../../domain/types'
 import { partRemovalOptions, removePartFromOrder, type PartRemovalOption } from '../../lib/workflow-api'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
-import { tw } from '../../shared/styles/classes'
+import { Window, Group } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Message, Loading } from '../../shared/ui/Message'
+import { ChoiceCard } from '../../shared/ui/Choice'
 
 export function DeletePartDialog({ part, modelCode, onClose, onDeleted }: {
   part: Part; modelCode: string; onClose: () => void; onDeleted: (orderCode: string) => void
@@ -13,7 +15,6 @@ export function DeletePartDialog({ part, modelCode, onClose, onDeleted }: {
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const modal = useModal(onClose, busy)
   useEffect(() => {
     let active = true
     partRemovalOptions(modelCode, part.id).then(({ orders: current }) => {
@@ -33,33 +34,14 @@ export function DeletePartDialog({ part, modelCode, onClose, onDeleted }: {
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not remove this part.') }
     finally { setBusy(false) }
   }
-  return <dialog {...modal} className={`${dialogClass} max-w-[590px]`} aria-labelledby={`${id}-title`}>
-    <header className="flex items-start justify-between gap-3 border-b border-line pb-4">
-      <div><p className="text-small font-bold text-danger-ink">Designer · order part</p>
-        <h2 id={`${id}-title`} className="mt-1 text-head font-bold">Remove {part.partNo} from an order?</h2>
-        <p className="mt-1 text-body text-muted">{part.partName} · Model {modelCode}</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close remove part dialog" disabled={busy} onClick={onClose}><X size={18} /></button>
-    </header>
-    <div className="grid max-h-[55dvh] gap-4 overflow-y-auto py-5 pr-1">
-      <section aria-label="Choose order"><h3 className="text-body font-bold">Choose the affected order</h3>
-        <p className="mt-1 text-small text-muted">The model part and other orders remain. Only this order loses the part.</p>
-        {!orders && !error && <p className="mt-3 text-body text-muted" role="status">Checking orders…</p>}
-        {orders?.length === 0 && <p className="mt-3 rounded-xl bg-surface-soft p-3 text-body text-muted">No open orders contain this part.</p>}
-        <div className="mt-3 grid gap-2">{orders?.map((order) => <label key={order.code} className={`flex items-start gap-3 rounded-xl border p-3 ${order.code === selected ? 'border-accent-ink bg-accent-soft/40' : 'border-line bg-surface-soft'} ${order.blockedReason ? 'opacity-65' : 'cursor-pointer'}`}>
-          <input type="radio" name={`${id}-order`} className="mt-1 accent-accent" checked={order.code === selected} disabled={busy || !!order.blockedReason} onChange={() => setSelected(order.code)} />
-          <span className="min-w-0 text-body"><strong className="block text-ink">Order {order.code} · {order.status}</strong>
-            {order.blockedReason && <small className="mt-1 block text-danger-ink">{order.blockedReason}</small>}</span>
-        </label>)}</div>
-      </section>
-      {choice && <section className="rounded-xl border border-line bg-danger-soft p-3 text-body text-ink-soft" aria-label="Review removal">
-        <strong className="text-danger-ink">Review removal</strong>
-        <p className="mt-1">Remove <b>{part.partNo}</b> from order <b>{choice.code}</b>. Its queued machine work will also leave that order. The model list, other orders, and saved history remain.</p>
-      </section>}
-    </div>
-    {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
-    <footer className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-      <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button>
-      <button type="button" className={`${tw('button')} bg-danger-soft text-danger-ink`} disabled={busy || !choice || !!choice.blockedReason} onClick={() => void remove()}><Trash2 size={16} />{busy ? 'Removing…' : 'Remove from order'}</button>
-    </footer>
-  </dialog>
+  return <Window title={`Remove ${part.partNo} from an order?`} line={`${part.partName} · Model ${modelCode}`} closeLabel="Close remove part dialog" busy={busy} onClose={onClose}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={Trash2} disabled={!choice || !!choice.blockedReason} busy={busy} busyLabel="Removing…" onClick={() => void remove()}>Remove from order</Button></>}>
+    <Group label="Choose order" title="Choose the affected order" line="The model part and other orders remain. Only this order loses the part.">
+      {!orders && !error && <Loading label="Checking orders…" rows={2} />}
+      {orders?.length === 0 && <p className="text-muted">No open orders contain this part.</p>}
+      {!!orders?.length && <div className="grid gap-2">{orders.map((order) => <ChoiceCard key={order.code} name={`${id}-order`} checked={order.code === selected} disabled={busy || !!order.blockedReason} onChange={() => setSelected(order.code)} line={order.blockedReason}>Order {order.code} · {order.status}</ChoiceCard>)}</div>}
+    </Group>
+    {choice && <section aria-label="Review removal"><Message signal="todo" live={false}>Remove <b>{part.partNo}</b> from order <b>{choice.code}</b>. Its queued machine work will also leave that order. The model list, other orders, and saved history remain.</Message></section>}
+    {error && <Message>{error}</Message>}
+  </Window>
 }

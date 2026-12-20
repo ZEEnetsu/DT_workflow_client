@@ -1,27 +1,22 @@
 import { useState } from 'react'
-import { PackageOpen, Send, X } from 'lucide-react'
+import { Send } from 'lucide-react'
 import type { Part, Vendor } from '../../domain/types'
 import { unpricedGroups, type UnpricedGroup } from '../../domain/model'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
-import { tw } from '../../shared/styles/classes'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
 
 const parts = (count: number) => `${count} ${count === 1 ? 'part' : 'parts'}`
 
 function UnpricedDialog({ groups, vendors, onCancel, onConfirm }: { groups: UnpricedGroup[]; vendors: Vendor[]; onCancel: () => void; onConfirm: () => void }) {
-  const modal = useModal(onCancel, false)
   const vendorName = (code: string) => vendors.find((vendor) => vendor.code === code)?.name ?? code
   const single = groups.length === 1
-  // Escape, clicks and keys stay here: the confirm can open inside the direct-order dialog, which would close too.
-  const stop = (event: React.SyntheticEvent) => event.stopPropagation()
-  return <dialog {...modal} onCancel={(event) => { stop(event); modal.onCancel(event) }} onClick={stop} onMouseDown={stop} onKeyDown={stop} aria-labelledby="unpriced-po-title" className={`${dialogClass} max-w-[520px]`}>
-    <div className="mb-4 flex items-start justify-between gap-4"><div><span className="text-small font-bold text-warning-ink">Quantities only</span><h2 id="unpriced-po-title" className="mt-2 text-head font-bold">Send without prices?</h2></div><button type="button" className={tw('icon-button')} aria-label="Close" onClick={onCancel}><X size={18} /></button></div>
-    <ul className="m-0 grid list-none gap-2 p-0">{groups.map((group) => <li key={group.vendorCode} className="flex items-start gap-3 rounded-xl bg-warning-soft p-3 text-body text-warning-ink">
-      <PackageOpen size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <span><strong className="block text-ink">{single ? `PO to ${vendorName(group.vendorCode)}` : vendorName(group.vendorCode)}</strong>{group.unpriced.length} of {parts(group.parts.length)} {group.unpriced.length === 1 ? 'has' : 'have'} no price — this PO will be sent without any prices (quantities only).</span>
+  // It can open inside the direct-order window or a sheet cell, so its clicks, keys and Escape stay here.
+  return <Window id="unpriced-po" contained question="todo" title="Send without prices?" onClose={onCancel}
+    actions={<><Button onClick={onCancel}>Cancel</Button><Button kind="main" icon={Send} onClick={onConfirm}>Send without prices</Button></>}>
+    <ul className="pn-rows">{groups.map((group) => <li key={group.vendorCode}>
+      <div><b>{single ? `PO to ${vendorName(group.vendorCode)}` : vendorName(group.vendorCode)}</b><small>{group.unpriced.length} of {parts(group.parts.length)} {group.unpriced.length === 1 ? 'has' : 'have'} no price — this PO will be sent without any prices (quantities only).</small></div>
     </li>)}</ul>
-    <p className="mt-4 text-body text-muted">Continue?</p>
-    <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} onClick={onCancel}>Cancel</button><button type="button" className={tw('button button-primary')} onClick={onConfirm}><Send size={16} />Send without prices</button></div>
-  </dialog>
+  </Window>
 }
 
 /**

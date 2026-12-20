@@ -1,11 +1,14 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
-import { Hammer, Minus, Plus, TriangleAlert, Undo2, X } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
+import { TriangleAlert } from 'lucide-react'
 import { issueSources, okOf } from '../../domain/assembly'
 import { MAX_REMARK, pieces } from '../../domain/quality'
 import type { AssemblyBoardAssembly, AssemblyBoardPart } from '../../domain/types'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
-import { BusyIcon } from '../../shared/components/ui'
-import { tw } from '../../shared/styles/classes'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Field, Quantity } from '../../shared/ui/Field'
+import { Message } from '../../shared/ui/Message'
+import { ChoiceCard } from '../../shared/ui/Choice'
+import { Effects, Effect } from '../../shared/ui/Details'
 
 /** What still stops the issue from being sent (the server checks the same), or null. */
 function issueProblem(count: number, remark: string, max: number) {
@@ -34,8 +37,6 @@ export function RaiseIssueDialog({ assembly, part, onClose, onSubmit }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
-  const modal = useModal(onClose, busy, field)
-  const countId = useId()
   const source = sources[Math.min(sourceIndex, sources.length - 1)]
   const max = source?.max ?? 0
   const problem = source ? issueProblem(count, remark, max) : 'Nothing can be sent back from this assembly.'
@@ -52,41 +53,20 @@ export function RaiseIssueDialog({ assembly, part, onClose, onSubmit }: {
     } finally { setBusy(false) }
   }
 
-  return <dialog {...modal} aria-modal="true" aria-labelledby="raise-issue-title" className={`${dialogClass} max-w-[520px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>RAISE ISSUE</small><h2 id="raise-issue-title">{part.partNo}</h2><p>{part.partName} · {okOf(part)} of {part.required} OK</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
-    </div>
-    <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      {sources.length > 1 && <fieldset className={tw('asm-source')}>
-        <legend>Pieces from</legend>
-        <div role="radiogroup" aria-label="Pieces from">{sources.map((item, index) => <label key={item.label} data-checked={index === sourceIndex}>
-          <input type="radio" name="issue-source" checked={index === sourceIndex} disabled={busy} onChange={() => { setSourceIndex(index); setCount(1) }} />
-          <span>{item.label}</span><small>up to {item.max}</small>
-        </label>)}</div>
-      </fieldset>}
-      <div className={tw('asm-pieces')}>
-        <label htmlFor={countId}>Pieces to send back{sources.length === 1 && source ? ` from ${source.label}` : ''}<small>1 – {max}</small></label>
-        <div className={tw('q-stepper-row')}>
-          <button type="button" className={tw('q-step-btn')} aria-label="One piece less" disabled={busy || count <= 1} onClick={() => setCount((value) => Math.max(1, Math.min(max, value - 1)))}><Minus size={20} /></button>
-          <input id={countId} className={tw('q-step-input')} type="number" inputMode="numeric" min={1} max={max} step={1} value={count} disabled={busy}
-            onChange={(event) => { const next = Number(event.target.value); setCount(Number.isFinite(next) ? Math.max(0, Math.floor(next)) : 0) }} />
-          <button type="button" className={tw('q-step-btn')} aria-label="One piece more" disabled={busy || count >= max} onClick={() => setCount((value) => Math.max(1, Math.min(max, value + 1)))}><Plus size={20} /></button>
-        </div>
-      </div>
-      <label className={tw('q-field')}>
-        <span>Remark</span>
-        <textarea ref={field} className={tw('q-textarea')} rows={3} maxLength={MAX_REMARK} required disabled={busy} value={remark} onChange={(event) => setRemark(event.target.value)} />
-      </label>
-      <ul className={tw('qr-outcomes')} aria-label="What happens">
-        <li className={tw('qr-outcome')}><span className={tw('status-red')} aria-hidden="true"><Undo2 size={16} /></span><p>These pieces go back to Quality for re-inspection.</p></li>
-        {source?.serial !== undefined && <li className={tw('qr-outcome')}><span className={tw('status-amber')} aria-hidden="true"><Hammer size={16} /></span><p>{source.label} stays In build with an issue flag until it has OK pieces again.</p></li>}
-      </ul>
-      {(error || problem) && <p role={error ? 'alert' : undefined} className={tw(error ? 'q-error' : 'q-problem')}>{error || problem}</p>}
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost q-touch')} disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" className={tw('asm-danger')} disabled={busy || !!problem}><BusyIcon busy={busy} icon={TriangleAlert} />{busy ? 'Sending…' : 'Raise issue'}</button>
-      </div>
-    </form>
-  </dialog>
+  return <Window id="raise-issue" title={`Raise an issue with ${part.partNo}`} line={`${part.partName} · ${okOf(part)} of ${part.required} OK`} busy={busy} initialFocus={field} onClose={onClose} onSubmit={(event) => void submit(event)}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="rework" icon={TriangleAlert} disabled={!!problem} busy={busy} busyLabel="Sending…">Raise issue</Button></>}>
+    {sources.length > 1 && <fieldset className="ui-group">
+      <legend className="mb-2 p-0 text-body font-semibold">Pieces from</legend>
+      <div role="radiogroup" aria-label="Pieces from" data-columns={2}>{sources.map((item, index) => <ChoiceCard key={item.label} name="issue-source" checked={index === sourceIndex} disabled={busy} onChange={() => { setSourceIndex(index); setCount(1) }} line={`up to ${item.max}`}>{item.label}</ChoiceCard>)}</div>
+    </fieldset>}
+    <Field label={`Pieces to send back${sources.length === 1 && source ? ` from ${source.label}` : ''}`} hint={`1 – ${max}`}>
+      <Quantity min={1} max={max} step={1} value={count} disabled={busy} onChange={(event) => { const next = Number(event.target.value); setCount(Number.isFinite(next) ? Math.max(0, Math.floor(next)) : 0) }} />
+    </Field>
+    <Field label="Remark" aside={`${remark.trim().length} / ${MAX_REMARK}`}><textarea ref={field} rows={3} maxLength={MAX_REMARK} required disabled={busy} value={remark} onChange={(event) => setRemark(event.target.value)} /></Field>
+    <Effects>
+      <Effect signal="rework">These pieces go back to Quality for re-inspection.</Effect>
+      {source?.serial !== undefined && <Effect signal="todo">{source.label} stays In build with an issue flag until it has OK pieces again.</Effect>}
+    </Effects>
+    {error ? <Message>{error}</Message> : problem && <p className="text-muted">{problem}</p>}
+  </Window>
 }

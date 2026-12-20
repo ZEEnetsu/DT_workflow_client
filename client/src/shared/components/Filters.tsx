@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Check, Search, SlidersHorizontal, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { tw } from '../styles/classes'
+import { Popup } from '../ui/Popup'
 
 /** One filterable field. A row may carry several values (vendor slots, vendor types, machines). */
 export interface FilterField<T> {
@@ -75,72 +75,41 @@ export function useListFilters<T>(fields: readonly FilterField<T>[], rows: reado
   }
 }
 
-const GAP = 8
-const EDGE = 12
-
 /** "Filters" button; its panel lists every field's values as toggles with counts. */
 export function FiltersButton<T>({ filters }: { filters: ListFilters<T> }) {
   const trigger = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
-  const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null)
   const [query, setQuery] = useState<Record<string, string>>({})
-
-  // Right-aligned under the button (above it when there is more room there), inside the window;
-  // it follows the button while the page scrolls.
-  const measure = () => {
-    const rect = trigger.current?.getBoundingClientRect()
-    if (!rect) return
-    if (rect.bottom < 0 || rect.top > window.innerHeight) { setOpen(false); return }
-    const width = Math.min(320, window.innerWidth - EDGE * 2)
-    const left = Math.min(Math.max(EDGE, rect.right - width), window.innerWidth - width - EDGE)
-    const below = window.innerHeight - rect.bottom - GAP - EDGE
-    const above = rect.top - GAP - EDGE
-    setPlace(below >= 360 || below >= above
-      ? { left, top: rect.bottom + GAP, maxHeight: below }
-      : { left, bottom: window.innerHeight - rect.top + GAP, maxHeight: above })
-  }
-  useLayoutEffect(() => { if (open) measure() }, [open])
+  const close = () => { setOpen(false); trigger.current?.focus() }
   useEffect(() => {
     if (!open) return
-    const outside = (event: PointerEvent) => { if (!panel.current?.contains(event.target as Node) && !trigger.current?.contains(event.target as Node)) setOpen(false) }
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); trigger.current?.focus() } }
-    const follow = (event: Event) => { if (!panel.current?.contains(event.target as Node)) measure() }
-    document.addEventListener('pointerdown', outside)
+    // Opened with the mouse, the focus is still outside the panel.
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close() } }
     document.addEventListener('keydown', escape)
-    window.addEventListener('scroll', follow, true)
-    window.addEventListener('resize', measure)
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('keydown', escape)
-      window.removeEventListener('scroll', follow, true)
-      window.removeEventListener('resize', measure)
-    }
+    return () => document.removeEventListener('keydown', escape)
   }, [open])
-
   if (!filters.groups.length) return null
   return <>
     <button ref={trigger} type="button" className={tw('button button-secondary toolbar-button')} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}>
       <SlidersHorizontal size={15} aria-hidden="true" />Filters{filters.active > 0 && <span className={tw('count-chip')}>{filters.active}</span>}
     </button>
-    {open && place && createPortal(<div ref={panel} role="dialog" aria-label="Filters" className={tw('filter-panel')} style={{ left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight }}>
-      <div className="flex items-center justify-between gap-3 px-2.5 pt-1.5 pb-2"><strong className="text-small">Filters</strong>{filters.active > 0 && <button type="button" className={tw('text-link')} onClick={() => filters.clear()}>Clear all</button>}</div>
-      <div className="min-h-0 overflow-y-auto">{filters.groups.map(({ field, options }) => {
+    {open && <Popup anchor={trigger.current} align="end" width={300} role="dialog" aria-label="Filters" onClose={() => setOpen(false)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
+      <div className="ui-pop-head"><b>Filters</b>{filters.active > 0 && <button type="button" className="ui-msg-act" onClick={() => filters.clear()}>Clear all</button>}<button type="button" className="ui-msg-act ui-pop-done" onClick={close}>Done</button></div>
+      <div className="ui-pop-list">{filters.groups.map(({ field, options }) => {
         const search = query[field.key] ?? ''
         const shown = options.filter((option) => option.label.toLowerCase().includes(search.trim().toLowerCase()))
-        return <section key={field.key} aria-label={field.label} className="pb-1">
-          <p className="px-2.5 pt-3 pb-1 text-small font-semibold text-muted">{field.label}</p>
+        return <section key={field.key} aria-label={field.label}>
+          <p className="ui-pop-group">{field.label}</p>
           {options.length > 8 && <label className={`${tw('machine-search')} mx-1 mb-1`}><Search size={14} aria-hidden="true" /><input value={search} placeholder={`Search ${field.label.toLowerCase()}`} aria-label={`Search ${field.label.toLowerCase()}`} onChange={(event) => setQuery((current) => ({ ...current, [field.key]: event.target.value }))} /></label>}
           {shown.map((option) => {
             const on = !!filters.selected[field.key]?.includes(option.value)
-            return <button key={option.value} type="button" aria-pressed={on} className={`${tw(`dropdown-option ${on ? 'dropdown-option-selected' : ''}`)} w-full border-0 bg-transparent text-left hover:bg-surface-hover`} onClick={() => filters.toggle(field.key, option.value)}>
-              <span className="min-w-0 truncate">{option.label}</span>
-              <span className="flex shrink-0 items-center gap-2"><small className="text-small font-semibold text-muted">{option.count}</small>{on ? <Check size={14} aria-hidden="true" /> : <span className="size-3.5" aria-hidden="true" />}</span>
+            return <button key={option.value} type="button" aria-pressed={on} className="ui-opt" onClick={() => filters.toggle(field.key, option.value)}>
+              <i className="ui-tick" aria-hidden="true" /><span className="ui-opt-text"><span>{option.label}</span></span><b>{option.count}</b>
             </button>
           })}
         </section>
       })}</div>
-    </div>, document.body)}
+    </Popup>}
   </>
 }
 

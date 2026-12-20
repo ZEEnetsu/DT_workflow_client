@@ -56,21 +56,22 @@ async function enterArea(input: HTMLTextAreaElement, value: string) {
     input.dispatchEvent(new Event('change', { bubbles: true }))
   })
 }
+const vendorField = () => document.querySelector<HTMLSelectElement>('#std-direct-vendor')!
+async function choose(code: string) {
+  await act(async () => { vendorField().value = code; vendorField().dispatchEvent(new Event('change', { bubbles: true })) })
+}
 async function click(label: string) {
   const button = [...document.querySelectorAll('dialog button')].find((item) => item.textContent?.includes(label)) as HTMLButtonElement
   expect(button).toBeTruthy()
   await act(async () => button.click())
 }
 
-it('searches vendors by code, selects with keyboard, and calculates a single-part total', async () => {
+it('shows each vendor with its code, and calculates a single-part total', async () => {
   const dialog = await render([line])
   expect(dialog.querySelector('article')?.textContent).toContain('Main relay')
   expect(dialog.querySelector('table')).toBeNull()
-  const vendor = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!
-  await act(async () => vendor.focus())
-  await enter(vendor, 'VEN-001')
-  expect(dialog.querySelector('[role="option"]')?.textContent).toContain('Apex Components')
-  await act(async () => vendor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  expect([...vendorField().options].map((option) => option.text)).toContain('Apex Components (VEN-001)')
+  await choose('VEN-001')
   expect(dialog.textContent).toContain('PO email:')
   expect(dialog.textContent).toContain('apex@example.com')
   await enter(dialog.querySelector<HTMLInputElement>('#std-direct-date')!, todayIst())
@@ -88,10 +89,7 @@ it('shows field errors and explains quantities-only pricing for multiple parts',
   await click('Review direct order')
   expect(dialog.textContent).toContain('Choose a vendor.')
   expect(dialog.textContent).toContain('Choose a delivery date.')
-  const vendor = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!
-  await act(async () => vendor.focus())
-  await enter(vendor, 'Boreal')
-  await act(async () => vendor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  await choose([...vendorField().options].find((option) => option.text.startsWith('Boreal'))!.value)
   expect(dialog.textContent).toContain('needs a valid email address')
   await enter(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-001-001"]')!, '0')
   expect(dialog.textContent).toContain('Unit price must be more than zero')
@@ -102,10 +100,7 @@ it('shows field errors and explains quantities-only pricing for multiple parts',
 
 it('retries the email without saving the direct-order terms again', async () => {
   const dialog = await render([line])
-  const vendor = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!
-  await act(async () => vendor.focus())
-  await enter(vendor, 'Apex')
-  await act(async () => vendor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  await choose('VEN-001')
   await enter(dialog.querySelector<HTMLInputElement>('#std-direct-date')!, todayIst())
   await enterArea(dialog.querySelector<HTMLTextAreaElement>('#std-direct-po-paymentTerms')!, 'Net 30')
   await click('Review direct order')
@@ -113,7 +108,7 @@ it('retries the email without saving the direct-order terms again', async () => 
   expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')?.textContent).toContain('Net 30')
   await click('Send PO')
   expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Mailbox unavailable')
-  expect(dialog.querySelector<HTMLInputElement>('[role="combobox"]')?.disabled).toBe(true)
+  expect(vendorField().matches(':disabled')).toBe(true)
   await click('Retry sending')
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/direct-orders'))).toHaveLength(1)
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/mail/batch'))).toHaveLength(2)
@@ -123,10 +118,7 @@ it('retries the email without saving the direct-order terms again', async () => 
 
 it('blocks a PO term above 50 words before saving the direct order', async () => {
   const dialog = await render([line])
-  const vendor = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!
-  await act(async () => vendor.focus())
-  await enter(vendor, 'Apex')
-  await act(async () => vendor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  await choose('VEN-001')
   await enter(dialog.querySelector<HTMLInputElement>('#std-direct-date')!, todayIst())
   const field = dialog.querySelector<HTMLTextAreaElement>('#std-direct-po-warranty')!
   const fifty = Array.from({ length: 50 }, (_, index) => `word${index}`).join(' ')

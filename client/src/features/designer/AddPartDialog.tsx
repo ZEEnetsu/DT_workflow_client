@@ -1,13 +1,13 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
 import { modelCodeOf } from '../../domain/orders'
-import { Plus, X } from 'lucide-react'
 import { designIssues, PRIORITIES, type DesignKey } from '../../domain/design-rules'
 import type { Part, PartKind, Priority } from '../../domain/types'
 import { createPart, listAssemblies, type AssemblyChoice, type NewPart } from '../../lib/workflow-api'
-import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
-import { BusyIcon, Field } from '../../shared/components/ui'
-import { tw } from '../../shared/styles/classes'
+import { Select } from '../../shared/ui/Select'
+import { Window, Group } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Field } from '../../shared/ui/Field'
 
 const NEW_ASSEMBLY = 'new'
 type Fields = Omit<NewPart, 'quantity'> & { quantity: string }
@@ -26,8 +26,7 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
   // Messages show for fields already typed in, and for every field once Add part was pressed.
   const [touched, setTouched] = useState<ReadonlySet<DesignKey>>(new Set())
   const [submitted, setSubmitted] = useState(false)
-  const form = useRef<HTMLFormElement>(null)
-  const modal = useModal(onClose, busy)
+  const form = useRef<HTMLFieldSetElement>(null)
   const set = <K extends keyof Fields>(key: K, value: Fields[K]) => {
     setFields((current) => ({ ...current, [key]: value }))
     if (key !== 'kind') setTouched((current) => new Set(current).add(key as DesignKey))
@@ -71,35 +70,25 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
   }
 
   const mfg = fields.kind === 'MFG'
-  const problem = (key: DesignKey) => {
-    const message = issueOf(key)
-    return message ? <span id={`add-part-${key}-error`} role="alert" className="mt-1.5 block text-small font-medium text-danger-ink">{message}</span> : null
-  }
-  const invalid = (key: DesignKey) => ({ 'aria-invalid': !!issueOf(key), 'aria-describedby': issueOf(key) ? `add-part-${key}-error` : undefined })
-  const text = (key: 'partNo' | 'partName' | 'material' | 'hardening' | 'surfaceTreatment' | 'drawnBy', label: string, required = true, hint?: string) => <div>
-    <Field label={label} hint={hint}><input className={`${fieldClass} aria-invalid:outline-danger`} required={required} maxLength={1000} value={fields[key]} {...invalid(key)} onChange={(event) => set(key, event.target.value)} /></Field>
-    {problem(key)}
-  </div>
-  return <dialog {...modal} aria-labelledby="add-part-title" className={`${dialogClass} max-w-[640px]`}>
-    <div className="mb-6 flex items-start justify-between gap-4"><div><span className="text-small font-bold text-accent-ink">Model {modelCodeOf(machineCode)}</span><h2 id="add-part-title" className="mt-2 text-head font-bold">Add part</h2></div><button type="button" className={tw('icon-button')} aria-label="Close add part" disabled={busy} onClick={onClose}><X size={18} /></button></div>
-    <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
-      <fieldset disabled={busy || !choices} className="grid gap-4 sm:grid-cols-2">
-        {!fixedKind && <Field label="List"><select className={fieldClass} value={fields.kind} onChange={(event) => set('kind', event.target.value as PartKind)}><option value="MFG">MFG · manufactured</option><option value="STD">STD · standard</option></select></Field>}
-        <Field label="Assembly"><select className={fieldClass} value={assembly} onChange={(event) => suggest(event.target.value)}>{choices?.assemblies.map((item) => <option key={item.code} value={item.code} disabled={!item.nextPartNo}>{item.code} · {item.name}</option>)}{choices?.nextAssemblyCode && <option value={NEW_ASSEMBLY}>New assembly ({choices.nextAssemblyCode})</option>}</select></Field>
-        {assembly === NEW_ASSEMBLY && <div><Field label="Assembly name"><input className={`${fieldClass} aria-invalid:outline-danger`} required maxLength={1000} value={fields.assemblyName} {...invalid('assemblyName')} onChange={(event) => set('assemblyName', event.target.value)} /></Field>{problem('assemblyName')}</div>}
-        {text('partNo', 'Part number', true, 'Next free number in this assembly')}
-        <div className="sm:col-span-2">{text('partName', 'Part name')}</div>
-        <Field label="Priority"><select className={fieldClass} value={fields.priority} onChange={(event) => set('priority', event.target.value as Priority)}>{PRIORITIES.map((item) => <option key={item}>{item}</option>)}</select></Field>
-        <div><Field label="Quantity"><input className={`${fieldClass} aria-invalid:outline-danger`} type="text" inputMode="numeric" required value={fields.quantity} {...invalid('quantity')} onChange={(event) => set('quantity', event.target.value)} /></Field>{problem('quantity')}</div>
-        <div className="sm:col-span-2">{text('material', 'Material')}</div>
-        {mfg && <>
-          {text('hardening', 'Hardening · optional', false)}
-          {text('surfaceTreatment', 'Surface treatment · optional', false)}
-          {text('drawnBy', 'Drawn by · optional', false)}
-        </>}
-      </fieldset>
-      <PersistentMessage scope="designer-add-part-error" text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
-      <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={tw('button button-primary')} disabled={busy || !choices}><BusyIcon busy={busy} icon={Plus} />{busy ? 'Adding…' : 'Add part'}</button></div>
-    </form>
-  </dialog>
+  const text = (key: 'partNo' | 'partName' | 'material' | 'hardening' | 'surfaceTreatment' | 'drawnBy', label: string, required = true, hint?: string) =>
+    <Field label={label} hint={hint} optional={!required} error={issueOf(key)}><input required={required} maxLength={1000} value={fields[key]} onChange={(event) => set(key, event.target.value)} /></Field>
+  return <Window id="add-part" size="l" title="Add part" line={`Model ${modelCodeOf(machineCode)}`} closeLabel="Close add part" busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" disabled={!choices} busy={busy} busyLabel="Adding…">Add part</Button></>}>
+    <fieldset ref={form} disabled={busy || !choices}><Group columns={2}>
+      {!fixedKind && <Field label="List"><Select value={fields.kind} onChange={(event) => set('kind', event.target.value as PartKind)}><option value="MFG">MFG · manufactured</option><option value="STD">STD · standard</option></Select></Field>}
+      <Field label="Assembly"><Select value={assembly} onChange={(event) => suggest(event.target.value)}>{choices?.assemblies.map((item) => <option key={item.code} value={item.code} disabled={!item.nextPartNo}>{item.code} · {item.name}</option>)}{choices?.nextAssemblyCode && <option value={NEW_ASSEMBLY}>New assembly ({choices.nextAssemblyCode})</option>}</Select></Field>
+      {assembly === NEW_ASSEMBLY && <Field label="Assembly name" error={issueOf('assemblyName')}><input required maxLength={1000} value={fields.assemblyName} onChange={(event) => set('assemblyName', event.target.value)} /></Field>}
+      {text('partNo', 'Part number', true, 'Next free number in this assembly')}
+      <div className="ui-wide">{text('partName', 'Part name')}</div>
+      <Field label="Priority"><Select value={fields.priority} onChange={(event) => set('priority', event.target.value as Priority)}>{PRIORITIES.map((item) => <option key={item}>{item}</option>)}</Select></Field>
+      <Field label="Quantity" error={issueOf('quantity')}><input type="text" inputMode="numeric" required value={fields.quantity} onChange={(event) => set('quantity', event.target.value)} /></Field>
+      <div className="ui-wide">{text('material', 'Material')}</div>
+      {mfg && <>
+        {text('hardening', 'Hardening', false)}
+        {text('surfaceTreatment', 'Surface treatment', false)}
+        {text('drawnBy', 'Drawn by', false)}
+      </>}
+    </Group></fieldset>
+    <PersistentMessage scope="designer-add-part-error" text={error} onDismiss={() => setError('')} />
+  </Window>
 }

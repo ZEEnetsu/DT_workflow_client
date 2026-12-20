@@ -3,14 +3,14 @@ import { Link, type Location } from 'react-router'
 import { ChevronDown, Menu, Moon, Sun, X } from 'lucide-react'
 import { AccountMenu } from '../../features/auth/AccountMenu'
 import { NotificationBell } from '../../features/notifications/NotificationBell'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { ChevronMark } from '../../shared/components/Brand'
-import { tw } from '../../shared/styles/classes'
 import type { MenuCounts, MenuGroup, MenuPage } from './menu'
 import type { Tab } from './tabs'
 import { TabPage } from './TabPage'
 import { useRemembered, useWidth, type useTabs } from './useFrame'
 import { AnyUnsavedContext } from '../../shared/frame/page-frame'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
 
 export type Theme = 'light' | 'dark'
 /** The order or model picker of the page in front, and what it has chosen. */
@@ -204,15 +204,10 @@ function useDismiss(root: React.RefObject<HTMLElement | null>, open: boolean, cl
 
 function DiscardDialog({ name, onKeep, onDiscard }: { name: string; onKeep: () => void; onDiscard: () => void }) {
   const keep = useRef<HTMLButtonElement>(null)
-  const modal = useModal(onKeep, false, keep)
-  return <dialog {...modal} className={`${dialogClass} max-w-[420px]`} aria-labelledby="discard-title">
-    <h2 id="discard-title" className="text-head font-semibold">Close {name} without saving?</h2>
-    <p className="mt-1.5 text-body text-soft">This page has changes that are not saved. Closing it removes them.</p>
-    <div className="mt-5 flex flex-wrap justify-end gap-2 max-[640px]:[&>button]:flex-1">
-      <button ref={keep} type="button" className={tw('button button-secondary')} onClick={onKeep}>Keep it open</button>
-      <button type="button" className={tw('button button-primary')} onClick={onDiscard}>Discard and close</button>
-    </div>
-  </dialog>
+  return <Window id="discard" question="todo" title={`Close ${name} without saving?`} initialFocus={keep} onClose={onKeep}
+    actions={<><Button ref={keep} onClick={onKeep}>Keep it open</Button><Button kind="reject" onClick={onDiscard}>Discard and close</Button></>}>
+    <p>This page has changes that are not saved. Closing it removes them.</p>
+  </Window>
 }
 
 /** Purchase Minor has one page, so it gets the header only. */

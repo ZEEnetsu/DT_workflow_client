@@ -1,26 +1,27 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Check, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
+import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import type { Machinist } from '../../domain/types'
-import { BusyIcon, Field, PageHeading, SearchBox, shortDate } from '../../shared/components/ui'
+import { PageHeading, SearchBox, shortDate } from '../../shared/components/ui'
 import { RecordHistory } from '../../shared/components/HistoryChange'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { tw } from '../../shared/styles/classes'
 import { useDemo } from '../../state/store'
-import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { LIMITS } from '../../domain/input-rules'
 import { emptyMachinist, fieldsOf, machinistChanges, machinistIssues, MACHINIST_SKILLS, skillsLabel, type MachinistFields, type MachinistIssues, type MachinistSkill } from '../../domain/machinist-fields'
 /** Codes of the machines this machinist runs (PPC's Machine settings). */
 const machinesOf = (state: { shopMachines?: { code: string; machinistId?: string | null }[] }, id: string) => (state.shopMachines ?? []).filter((machine) => machine.machinistId === id).map((machine) => machine.code)
 import { addMachinist, listMachinists, removeMachinist, restoreMachinist, updateMachinist, type MachinistRoster } from './machinists-api'
+import { Window, Group, Changes } from '../../shared/ui/Window'
+import { Check } from '../../shared/ui/Choice'
+import { Button } from '../../shared/ui/Button'
+import { Field, FieldError } from '../../shared/ui/Field'
+import { Message } from '../../shared/ui/Message'
 
 const labels = { name: 'Name', code: 'Machinist ID', skills: 'Skills', phone: 'Phone', email: 'Email', accountLoginId: 'Account login ID', status: 'Status', assignments: 'Assigned parts', employeeId: 'Employee ID' }
 const filterFields: FilterField<Machinist>[] = [{ key: 'skills', label: 'Skills', values: (person) => person.skills, order: MACHINIST_SKILLS }]
-const invalidField = 'aria-[invalid=true]:!border-danger-ink aria-[invalid=true]:shadow-[0_0_0_2px_var(--danger-soft)]'
-const errorText = 'mt-1.5 block text-small font-semibold leading-snug text-danger-ink'
-const kicker = `${tw('section-kicker')} mb-3`
 
 /** A machinist's skills as small chips; older records may have none yet. */
 function SkillChips({ skills }: { skills: readonly string[] }) {
@@ -39,16 +40,13 @@ function MachinistDialog({ machinist, onClose, onSaved }: { machinist?: Machinis
   const [error, setError] = useState('')
   const [tried, setTried] = useState(false)
   const nameRef = useRef<HTMLInputElement>(null)
-  const form = useRef<HTMLFormElement>(null)
-  const modal = useModal(onClose, busy, nameRef)
+  const form = useRef<HTMLFieldSetElement>(null)
   const id = useId()
   const issues = machinistIssues(fields)
   const shown: MachinistIssues = tried ? issues : {}
   const count = Object.keys(shown).length
   const changes = machinist ? machinistChanges(original, fields) : []
   const editing = !!machinist
-  const invalid = (key: keyof MachinistFields) => shown[key] ? { 'aria-invalid': true as const, 'aria-describedby': `${id}-${key}` } : {}
-  const message = (key: keyof MachinistFields) => shown[key] && <span id={`${id}-${key}`} className={errorText}>{shown[key]}</span>
   const toggle = (skill: MachinistSkill) => setFields((current) => ({ ...current, skills: current.skills.includes(skill) ? current.skills.filter((item) => item !== skill) : [...current.skills, skill] }))
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -59,93 +57,42 @@ function MachinistDialog({ machinist, onClose, onSaved }: { machinist?: Machinis
     try { onSaved(machinist ? await updateMachinist(machinist, fields) : await addMachinist(fields)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save the machinist.') } finally { setBusy(false) }
   }
   const title = editing ? `Edit ${machinist.name}` : 'Add machinist'
-  return <dialog {...modal} aria-labelledby={`${id}-title`} className={`${dialogClass} max-w-[620px] !overflow-hidden`}>
-    <div className="flex max-h-[calc(90dvh-2.5rem)] min-h-0 flex-col md:max-h-[calc(90dvh-3rem)]">
-      <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line pb-4">
-        <div className="min-w-0">
-          <span className="text-small font-bold text-accent-ink">Machinist directory</span>
-          <h2 id={`${id}-title`} className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-head font-bold"><span className="min-w-0 break-words">{title}</span>{editing && <span className="rounded-md bg-surface-soft px-2 py-1 text-small font-extrabold text-accent-ink ring-1 ring-line">{machinist.code}</span>}</h2>
-          <p className="mt-1.5 text-body text-muted">{editing ? 'Changes are saved to the directory history with your name and the time.' : 'A machinist ID (MCH-…) is assigned when you save.'}</p>
-        </div>
-        <button type="button" className={tw('icon-button')} aria-label={`Close ${title.toLowerCase()}`} disabled={busy} onClick={onClose}><X size={18} /></button>
-      </header>
-      <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-5 pr-1">
-          <fieldset disabled={busy} className="grid min-w-0 gap-6">
-            <section aria-labelledby={`${id}-identity`}>
-              <h3 id={`${id}-identity`} className={kicker}>IDENTITY</h3>
-              <Field label="Full name"><input ref={nameRef} className={`${fieldClass} ${invalidField}`} aria-required autoComplete="off" maxLength={LIMITS.name} {...invalid('name')} value={fields.name} onChange={(event) => setFields({ ...fields, name: event.target.value })} /></Field>
-              {message('name')}
-            </section>
-            <fieldset className="min-w-0" aria-describedby={`${id}-skills`}>
-              <div className="mb-3 flex items-baseline justify-between gap-3">
-                <legend className={`${tw('section-kicker')} float-left`}>SKILLS</legend>
-                <span className="text-small font-semibold text-muted" aria-live="polite">{fields.skills.length ? `${fields.skills.length} of ${MACHINIST_SKILLS.length} selected` : 'None selected'}</span>
-              </div>
-              <div className="clear-both grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {MACHINIST_SKILLS.map((skill, index) => <label key={skill} className={`flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 ${shown.skills ? 'border-danger-ink/60' : 'border-line'} bg-surface text-body font-semibold text-ink-soft transition-colors hover:bg-surface-hover has-[:checked]:border-accent-ink has-[:checked]:bg-accent-soft has-[:checked]:text-accent-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus-line)] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60`}>
-                  <input type="checkbox" className="size-4 shrink-0 accent-accent focus:outline-none" checked={fields.skills.includes(skill)} onChange={() => toggle(skill)} {...(index === 0 ? invalid('skills') : {})} />
-                  <span className="min-w-0 break-words leading-tight">{skill}</span>
-                </label>)}
-              </div>
-              {shown.skills ? <span id={`${id}-skills`} className={errorText}>{shown.skills}</span> : <span id={`${id}-skills`} className={`${tw('field-hint')} mt-1.5 block`}>Choose every machine or operation they can run.</span>}
-            </fieldset>
-            <section aria-labelledby={`${id}-contact`}>
-              <h3 id={`${id}-contact`} className={kicker}>CONTACT · OPTIONAL</h3>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="min-w-0"><Field label="Phone number"><input className={`${fieldClass} ${invalidField}`} type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98765 43210" maxLength={30} {...invalid('phone')} value={fields.phone} onChange={(event) => setFields({ ...fields, phone: event.target.value })} /></Field>{message('phone')}</div>
-                <div className="min-w-0"><Field label="Email address"><input className={`${fieldClass} ${invalidField}`} type="email" inputMode="email" autoComplete="email" placeholder="name@example.com" maxLength={LIMITS.email} {...invalid('email')} value={fields.email} onChange={(event) => setFields({ ...fields, email: event.target.value })} /></Field>{message('email')}</div>
-              </div>
-            </section>
-            <section aria-labelledby={`${id}-account`}>
-              <h3 id={`${id}-account`} className={kicker}>WORK ACCOUNT · OPTIONAL</h3>
-              <Field label="Mechanist login ID"><input className={`${fieldClass} ${invalidField}`} autoComplete="off" maxLength={80} placeholder="Existing Mechanist account" {...invalid('accountLoginId')} value={fields.accountLoginId} onChange={(event) => setFields({ ...fields, accountLoginId: event.target.value })} /></Field>
-              {message('accountLoginId') || <p className={`${tw('field-hint')} mt-1.5`}>Link an active Mechanist account to let this person start, pause, stop and finish assigned work.</p>}
-            </section>
-          </fieldset>
-        </div>
-        <footer className="shrink-0 border-t border-line pt-4">
-          {editing && <div className="mb-3 rounded-xl bg-surface-soft p-3 text-body" aria-live="polite">
-            {changes.length ? <><p className="mb-1.5 text-small font-bold text-ink-soft">{changes.length} {changes.length === 1 ? 'change' : 'changes'} to save</p>
-              <ul className="grid gap-1">{changes.map((change) => <li key={change.field} className="flex min-w-0 flex-wrap items-center gap-x-2 text-body"><b className="text-ink">{change.label}</b><span className="min-w-0 break-words text-muted line-through decoration-muted/60">{change.before || '—'}</span><ArrowRight size={13} className="shrink-0 text-muted" aria-label="to" /><span className="min-w-0 break-words font-semibold text-ink">{change.after || '—'}</span></li>)}</ul></>
-              : <p className="text-muted">No changes yet.</p>}
-          </div>}
-          {(count > 0 || error) && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error || (count === 1 ? Object.values(shown)[0] : 'Correct the highlighted fields.')}</p>}
-          <div className="flex flex-wrap justify-end gap-3">
-            <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button>
-            {editing && <button type="button" className={tw('button button-secondary')} disabled={busy || !changes.length} onClick={() => { setFields(original); setTried(false); setError('') }}>Reset</button>}
-            <button type="submit" className={tw('button button-primary')} disabled={busy || (editing && !changes.length)}><BusyIcon busy={busy} icon={editing ? Check : Plus} />{busy ? 'Saving…' : editing ? 'Save changes' : 'Add machinist'}</button>
-          </div>
-        </footer>
-      </form>
-    </div>
-  </dialog>
-}
-
-/** The person a delete or restore acts on, so the choice can be checked before confirming. */
-function PersonSummary({ machinist }: { machinist: Machinist }) {
-  return <div className="mt-4 grid gap-2 rounded-xl bg-surface-soft p-3 text-body">
-    <div className="flex flex-wrap items-center gap-2"><span className={tw('part-code')}>{machinist.code}</span><b className="text-ink">{machinist.name}</b></div>
-    <SkillChips skills={machinist.skills} />
-    {(machinist.phone || machinist.email) && <span className="break-words text-muted">{[machinist.phone, machinist.email].filter(Boolean).join(' · ')}</span>}
-  </div>
+  return <Window title={title} line={editing ? `${machinist.code}. Changes go to the directory history with your name and the time.` : 'A machinist ID (MCH-…) is assigned when you save.'} closeLabel={`Close ${title.toLowerCase()}`} busy={busy} initialFocus={nameRef} onClose={onClose} onSubmit={(event) => void submit(event)}
+    summary={editing && (changes.length ? <Changes count items={changes.map((change) => ({ name: change.label, before: change.before, after: change.after }))} /> : 'No changes yet.')}
+    actions={<>
+      <Button disabled={busy} onClick={onClose}>Cancel</Button>
+      {editing && <Button disabled={busy || !changes.length} onClick={() => { setFields(original); setTried(false); setError('') }}>Reset</Button>}
+      <Button type="submit" kind="main" disabled={editing && !changes.length} busy={busy} busyLabel="Saving…">{editing ? 'Save changes' : 'Add machinist'}</Button>
+    </>}>
+    <fieldset ref={form} disabled={busy}>
+      <Field label="Full name" error={shown.name}><input ref={nameRef} aria-required autoComplete="off" maxLength={LIMITS.name} value={fields.name} onChange={(event) => setFields({ ...fields, name: event.target.value })} /></Field>
+      <Group title="Skills" aside={<span aria-live="polite">{fields.skills.length ? `${fields.skills.length} of ${MACHINIST_SKILLS.length} selected` : 'None selected'}</span>}>
+        <fieldset aria-label="Skills" aria-describedby={`${id}-skills`} className="!grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-4">
+          {MACHINIST_SKILLS.map((skill, index) => <Check key={skill} checked={fields.skills.includes(skill)} onChange={() => toggle(skill)} {...(index === 0 && shown.skills ? { 'aria-invalid': true, 'aria-describedby': `${id}-skills` } : {})}>{skill}</Check>)}
+        </fieldset>
+        {shown.skills ? <FieldError id={`${id}-skills`}>{shown.skills}</FieldError> : <p id={`${id}-skills`} className="ui-field-hint">Choose every machine or operation they can run.</p>}
+      </Group>
+      <Group title="Contact" columns={2}>
+        <Field label="Phone number" optional error={shown.phone}><input type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98765 43210" maxLength={30} value={fields.phone} onChange={(event) => setFields({ ...fields, phone: event.target.value })} /></Field>
+        <Field label="Email address" optional error={shown.email}><input type="email" inputMode="email" autoComplete="email" placeholder="name@example.com" maxLength={LIMITS.email} value={fields.email} onChange={(event) => setFields({ ...fields, email: event.target.value })} /></Field>
+      </Group>
+      <Field label="Mechanist login ID" optional error={shown.accountLoginId} hint="Link an active Mechanist account to let this person start, pause, stop and finish assigned work."><input autoComplete="off" maxLength={80} placeholder="Existing Mechanist account" value={fields.accountLoginId} onChange={(event) => setFields({ ...fields, accountLoginId: event.target.value })} /></Field>
+    </fieldset>
+    {(count > 0 || error) && <Message>{error || (count === 1 ? Object.values(shown)[0] : 'Correct the highlighted fields.')}</Message>}
+  </Window>
 }
 
 function ConfirmDialog({ machinist, mode, assigned, machines, onClose, onDone }: { machinist: Machinist; mode: 'delete' | 'restore'; assigned: number; machines: string[]; onClose: () => void; onDone: (machinist: Machinist) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const modal = useModal(onClose, busy)
-  const id = useId()
   const deleting = mode === 'delete'
-  return <dialog {...modal} aria-labelledby={`${id}-title`} className={`${dialogClass} max-w-[480px]`}>
-    <h2 id={`${id}-title`} className="text-head font-bold">{deleting ? `Delete ${machinist.name}?` : `Restore ${machinist.name}?`}</h2>
-    <PersonSummary machinist={machinist} />
-    <p className="mt-4 text-body leading-relaxed text-muted">{deleting
-      ? <>They move to <b className="text-ink-soft">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''}{machines.length ? ` They run ${machines.join(', ')}: ${machines.length === 1 ? 'its work shows' : 'their work shows'} “Machinist is unavailable” in Machine planning until PPC picks someone else in Machine settings.` : ''} The history is kept.</>
+  return <Window question={deleting ? 'problem' : 'todo'} title={deleting ? `Delete ${machinist.name}?` : `Restore ${machinist.name}?`} line={[machinist.code, machinist.phone, machinist.email].filter(Boolean).join(' · ')} busy={busy} onClose={onClose}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind={deleting ? 'delete' : 'main'} icon={deleting ? Trash2 : RotateCcw} busy={busy} busyLabel={deleting ? 'Deleting…' : 'Restoring…'} onClick={async () => { setBusy(true); setError(''); try { onDone(await (deleting ? removeMachinist : restoreMachinist)(machinist)) } catch (failure) { setError(failure instanceof Error ? failure.message : `Could not ${mode} the machinist.`) } finally { setBusy(false) } }}>{deleting ? 'Delete machinist' : 'Restore machinist'}</Button></>}>
+    <p>{deleting
+      ? <>They move to <b className="text-ink">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''}{machines.length ? ` They run ${machines.join(', ')}: ${machines.length === 1 ? 'its work shows' : 'their work shows'} “Machinist is unavailable” in Machine planning until PPC picks someone else in Machine settings.` : ''} The history is kept.</>
       : <>They return to the active directory with the same machinist ID and details.</>}</p>
-    <PersistentMessage scope={`machinists-${mode}-${machinist.id}-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
-    <div className="mt-6 flex flex-wrap justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={deleting ? `${tw('button status-red')} border-transparent` : tw('button button-primary')} disabled={busy} onClick={async () => { setBusy(true); setError(''); try { onDone(await (deleting ? removeMachinist : restoreMachinist)(machinist)) } catch (failure) { setError(failure instanceof Error ? failure.message : `Could not ${mode} the machinist.`) } finally { setBusy(false) } }}><BusyIcon busy={busy} icon={deleting ? Trash2 : RotateCcw} />{busy ? (deleting ? 'Deleting…' : 'Restoring…') : deleting ? 'Delete machinist' : 'Restore machinist'}</button></div>
-  </dialog>
+    <PersistentMessage scope={`machinists-${mode}-${machinist.id}-error`} text={error} onDismiss={() => setError('')} />
+  </Window>
 }
 
 /** PPC's machinist directory: who they are, what they can run and how to reach them. Deleting keeps earlier assignments and history. */

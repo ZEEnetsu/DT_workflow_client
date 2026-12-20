@@ -27,7 +27,7 @@ async function render(page: React.ReactNode) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/mail/status' ? response({ mode: 'preview', redirectTo: null }) : response(seed)))
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={seed} initialReady>{page}</DemoProvider></AuthProvider></MemoryRouter>))
 }
-const details = () => host.querySelector<HTMLDialogElement>('dialog[aria-labelledby="vendor-details-VEN-003"]')
+const details = () => host.querySelector<HTMLDialogElement>('dialog[aria-labelledby="vendor-details-VEN-003-title"]')
 const machine = (label: string) => [...details()!.querySelectorAll('dt')].find((dt) => dt.textContent === label)?.nextElementSibling?.textContent
 const fire = (target: Element, type: string) => target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: type === 'dblclick' ? 2 : 1 }))
 

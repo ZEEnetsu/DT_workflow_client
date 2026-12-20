@@ -70,7 +70,7 @@ export function MatrixPage() {
               const on = ticked(device.id, account.id)
               const changed = draft.has(key(device.id, account.id))
               return <td key={device.id} className={`text-center ${changed ? 'bg-warning-soft' : ''}`}>
-                <input type="checkbox" className="size-4 cursor-pointer accent-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50" checked={on} disabled={locked}
+                <input type="checkbox" className="cursor-pointer disabled:cursor-not-allowed" checked={on} disabled={locked}
                   title={locked ? 'Another Developer: managed on the server' : undefined} aria-label={`${account.loginId} on ${deviceName(device)}`} onChange={() => toggle(device.id, account.id)} />
               </td>
             })}

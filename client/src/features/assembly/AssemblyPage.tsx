@@ -1,7 +1,7 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Boxes, CircleCheckBig, Hammer, PackageCheck, RefreshCw, TriangleAlert } from 'lucide-react'
-import { ASSEMBLY_STATUSES, assemblyKpis, WITH_ISSUE, type KitSegment } from '../../domain/assembly'
+import { ASSEMBLY_STATUSES, assemblyKpis, WITH_ISSUE, type StackSegment } from '../../domain/assembly'
 import { assemblyLabel } from '../../domain/orders'
 import { batchFileLabel } from '../../domain/batches'
 import type { AssemblyBoard, AssemblyBoardAssembly, AssemblyBoardPart, AssemblyCell } from '../../domain/types'
@@ -15,15 +15,16 @@ import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
 import { BuildConfirmDialog, BuildMatrix, type BuildAction } from './BuildMatrix'
 import { KitDrawer } from './KitDrawer'
-import { SEGMENT_CLASS } from './kit'
+import { Legend } from '../../shared/ui/Progress'
+import { kitParts } from './kit'
 import { OrderSwitcher, type OrderSummary } from './OrderSwitcher'
 import { usePickedBatch } from '../../shared/hooks/usePickedBatch'
 
-const LEGEND: { key: KitSegment; label: string }[] = [
+const LEGEND = kitParts([
   { key: 'ok', label: 'OK' }, { key: 'awaiting', label: 'Awaiting inspection' }, { key: 'issue', label: 'Issue raised' }, { key: 'rework', label: 'In rework' },
   { key: 'rejected', label: 'Rejected · awaiting PPC' }, { key: 'reordered', label: 'Re-ordered' }, { key: 'notDelivered', label: 'Not received' }, { key: 'inHouse', label: 'In-house' },
   { key: 'changed', label: 'Quantity changed' },
-]
+].map((item) => ({ ...item, count: 0 })) as StackSegment[])
 const DONE: Record<BuildAction, string> = { start: 'Build started', complete: 'Assembly completed' }
 const ORDER_KEY = 'dt.assembly.order.v1'
 const remembered = () => { try { return window.localStorage.getItem(ORDER_KEY) ?? '' } catch { return '' } }
@@ -166,7 +167,7 @@ export function AssemblyPage() {
         filters={filters}
         meta={<>
           <span className="whitespace-nowrap"><b>{visible.length}</b> of {assemblies.length} assemblies · {machines.length} {machines.length === 1 ? 'machine' : 'machines'}</span>
-          <ul className={tw('q-legend')} aria-label="Piece colours">{LEGEND.map((item) => <li key={item.key}><i className={tw(`q-dot ${SEGMENT_CLASS[item.key]}`)} aria-hidden="true" />{item.label}</li>)}</ul>
+          <Legend parts={LEGEND} label="Piece colours" />
         </>}
       />
       {held !== undefined && <p className={`${tw('attention-line')} mx-4 mt-3`}>Order on hold{held ? `: ${held}` : ''}. Builds and part issues wait until the Director resumes it.</p>}

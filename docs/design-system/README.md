@@ -150,7 +150,17 @@ Time is separate from status. Late never replaces the status.
 4. **Same part inside, same code.** The popup, the calendar, the label with hint and error, and the close button are each written once and shared.
 5. **Page-only pieces stay with the page.** The machine timeline, the operation boxes, the Director's charts, the assembly grid and the job floor blocks are used once, so they are designed with their pages. They still use these components and tokens inside.
 
-Status of all 15: **Approved** 2026-12-19. They are built together with the pages that need them, in `client/src/shared/ui/` and `client/src/styles/ui.css`. Built so far: Status, Tabs, Sheet, Page header, App frame, the details panel of Window, and the history list. Specs: `components.md`. Mockup: `artifacts/redesign/components.html`.
+Status of all 15: **Implemented** 2026-12-20 (design approved 2026-12-19), waiting for the user's review. Specs: `components.md`. Mockup: `artifacts/redesign/components.html`.
+
+The code is in `client/src/shared/ui/`, with the styles in `styles/ui.css` and `styles/controls.css`. `Dropdown`, `Filters`, `ActionMenu` and `PdfViewer` are in `client/src/shared/components/`. Every window in the app already uses them.
+
+These older copies are still there and go when their page is rebuilt:
+
+- `BatchPicker`, `ModelPicker`, `StdOrderPicker` and `MachineSwitcher` have their own popup.
+- `MachineJobDrawer` and `InspectionDrawer` have their own layout.
+- `OfflineField` in `StdOfflineEdit.tsx` uses the plain browser date field.
+- The larger upload area comes with Design control.
+- The job floor still has text below 12px.
 
 | # | Component | Options it covers | Replaces in `client/src` |
 | --- | --- | --- | --- |
@@ -248,3 +258,5 @@ Measured in `client/src` on 2026-12-19, before any change:
 | 2026-12-20 | The right side is closed at first. A press on a part's name opens it, then it follows the selected row. |
 | 2026-12-20 | The Director's Overview is the only new page. No "Today" page for PPC and Quality. |
 | 2026-12-20 | Today's status words stay. "Delayed" is not renamed to "Ordered". |
+| 2026-12-20 | All shared components are finished and used across the app before the next pages are rebuilt, after the user asked about the other components. |
+| 2026-12-20 | Cancel, Back and Keep in a window are plain grey buttons, as in `components.html`. `components.md` said quiet and was corrected. |

@@ -192,6 +192,6 @@ export function QualityReturnsPage() {
         ? `${pcs(item.batch.qty)} of ${item.part.partNo} now due back ${dayLabel(dates.revisedDate)}.`
         : `${pcs(item.batch.qty)} of ${item.part.partNo} expected back ${dayLabel(dates.expectedDate!)}.`)
     }} />}
-    {photo && <FilePreviewDialog attachment={{ name: photo.name, type: 'IMAGE' }} url={photo.url} downloadable={false} kind={{ kicker: 'INSPECTION PHOTO', label: 'Inspection photo' }} onClose={() => setPhoto(null)} />}
+    {photo && <FilePreviewDialog attachment={{ name: photo.name, type: 'IMAGE' }} url={photo.url} downloadable={false} label="Inspection photo" onClose={() => setPhoto(null)} />}
   </>
 }

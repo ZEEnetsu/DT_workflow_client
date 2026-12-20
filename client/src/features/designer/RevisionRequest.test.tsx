@@ -80,7 +80,7 @@ describe('Request revision', () => {
   it('sends the revised drawing, STEP and reason for a locked part, then shows the request as pending', async () => {
     const { sent } = await render()
     await click(button('Request revision of 5069-001-001'))
-    expect(dialog().textContent).toContain('REV 1')
+    expect(dialog().textContent).toContain('Rev 1')
     expect(dialog().textContent).toContain('PO sent')
     expect(dialog().textContent).toContain('4 pcs · Apex · PO-26-00012')
     // The vendor holds the old STEP: a later upload would not reach it.

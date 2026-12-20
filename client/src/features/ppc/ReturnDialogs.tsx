@@ -1,20 +1,21 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useRef, useState, type FormEvent } from 'react'
-import { CalendarClock, CheckCheck, Lock, MailX, RotateCcw, Undo2, Wrench, X } from 'lucide-react'
 import { dayLabel, validDay } from '../../domain/days'
 import { dueDayIssue, LIMITS, reasonIssue, todayIst } from '../../domain/input-rules'
 import { pcs, pieces, type ConfirmItem, type ReworkItem } from '../../domain/quality'
 import type { ReturnStatus } from '../../domain/types'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
-import { BusyIcon } from '../../shared/components/ui'
-import { tw } from '../../shared/styles/classes'
 import { InspectorStamp } from './ReturnCard'
+import { DateInput } from '../../shared/ui/DateInput'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Field } from '../../shared/ui/Field'
+import { Message } from '../../shared/ui/Message'
+import { Mark } from '../../shared/ui/Status'
 
 const message = (failure: unknown, fallback: string) => failure instanceof Error ? failure.message : fallback
 const plusDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 /** The calendar offers today to three years ahead, the days the server takes for a return date that is set or changed. */
 const dueBounds = () => { const today = todayIst(); return { min: today, max: plusDays(today, LIMITS.daysAhead) } }
-const Problem = ({ id, text }: { id: string; text?: string }) => text ? <span id={id} className="text-small leading-tight text-danger-ink">{text}</span> : null
 
 /**
  * PPC confirms Quality's verdict on a lot. The dialog spells out what happens to the returned pieces and,
@@ -32,7 +33,6 @@ export function ConfirmReturnDialog({ item, outcome, onClose, onConfirm }: {
   const rework = (lot.verdict?.counts.rework ?? 0) > 0 || inHouse && (lot.verdict?.counts.reject ?? 0) > 0
   // The return day is required for rework, so the dialog opens with the cursor in it.
   const dateField = useRef<HTMLInputElement>(null)
-  const modal = useModal(onClose, busy, rework ? dateField : undefined)
   const dateProblem = rework && expectedDate ? dueDayIssue(expectedDate, 'Expected return date') : undefined
   const ready = !rework || (!!expectedDate && !dateProblem)
 
@@ -48,33 +48,19 @@ export function ConfirmReturnDialog({ item, outcome, onClose, onConfirm }: {
     } finally { setBusy(false) }
   }
 
-  return <dialog {...modal} aria-labelledby="confirm-return-title" className={`${dialogClass} max-w-[580px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>CONFIRM QUALITY VERDICT</small><h2 id="confirm-return-title">{part.partNo} · Round {lot.round}</h2><p>{part.partName} · {pieces(lot.qty)} inspected</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
-    </div>
-    <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      <InspectorStamp verdict={lot.verdict!} />
-      <ul className={tw('qr-outcomes')} aria-label="What happens">
-        {outcome.map((line) => <li key={line.kind} className={tw('qr-outcome')}>
-          <span className={tw(line.kind === 'rework' ? 'status-amber' : 'status-red')} aria-hidden="true">{line.kind === 'rework' ? <Wrench size={16} /> : <RotateCcw size={16} />}</span>
-          <p>{line.text}</p>
-        </li>)}
-      </ul>
-      {rework && <label className={tw('q-field')}>
-        <span>{inHouse ? 'Machined again by' : 'Rework expected back on'}</span>
-        <input ref={dateField} className={tw('q-input')} type="date" required disabled={busy} {...dueBounds()} aria-invalid={!!dateProblem} aria-describedby={dateProblem ? 'confirm-return-date-error' : undefined} value={expectedDate} onChange={(event) => { setExpectedDate(event.target.value); setError('') }} />
-        <Problem id="confirm-return-date-error" text={dateProblem} />
-      </label>}
-      {!inHouse && <p className={tw('qr-mail-note')}><MailX size={16} aria-hidden="true" />No email is sent to the vendor.</p>}
-      <p className={tw('qr-lock-note')}><Lock size={14} aria-hidden="true" />Once confirmed, Quality can no longer change this verdict.</p>
-      <PersistentMessage scope={`ppc-return-confirm-${lot.id}`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" className={tw('qr-action')} disabled={busy || !ready}><BusyIcon busy={busy} icon={CheckCheck} />{busy ? 'Confirming…' : 'Confirm verdict'}</button>
-      </div>
-    </form>
-  </dialog>
+  return <Window id="confirm-return" title={`${part.partNo} · Round ${lot.round}`} line={`${part.partName} · ${pieces(lot.qty)} inspected`} busy={busy} initialFocus={rework ? dateField : undefined} onClose={onClose} onSubmit={(event) => void submit(event)}
+    summary="Once confirmed, Quality can no longer change this verdict."
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" disabled={!ready} busy={busy} busyLabel="Confirming…">Confirm verdict</Button></>}>
+    <InspectorStamp verdict={lot.verdict!} />
+    <ul className="pn-rows" aria-label="What happens">
+      {outcome.map((line) => <li key={line.kind}><Mark signal={line.kind === 'rework' ? 'rework' : 'problem'} /><div>{line.text}</div></li>)}
+      {!inHouse && <li><Mark signal="idle" /><div>No email is sent to the vendor.</div></li>}
+    </ul>
+    {rework && <Field className="max-w-[280px]" label={inHouse ? 'Machined again by' : 'Rework expected back on'} error={dateProblem}>
+      <DateInput ref={dateField} required disabled={busy} {...dueBounds()} value={expectedDate} onChange={(event) => { setExpectedDate(event.target.value); setError('') }} />
+    </Field>}
+    <PersistentMessage scope={`ppc-return-confirm-${lot.id}`} text={error} onDismiss={() => setError('')} />
+  </Window>
 }
 
 /** Moving rework back from Received (marked by mistake, or the pieces did not come) needs a reason. */
@@ -85,7 +71,6 @@ export function ReworkReasonDialog({ item, status, onClose, onSubmit }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
-  const modal = useModal(onClose, busy, field)
   const { part, batch, returnLot } = item
   const reasonProblem = reason.trim() ? reasonIssue(reason) : undefined
 
@@ -101,25 +86,12 @@ export function ReworkReasonDialog({ item, status, onClose, onSubmit }: {
     } finally { setBusy(false) }
   }
 
-  return <dialog {...modal} aria-labelledby="rework-back-title" className={`${dialogClass} max-w-[500px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>MOVE REWORK BACK</small><h2 id="rework-back-title">Back to {status}</h2><p>{part.partNo} · {pcs(batch.qty)} · {batch.status} → {status}</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
-    </div>
-    <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      {batch.status === 'Received' && <p className={tw('qr-warn')}>The {pieces(batch.qty)} handed to Quality{returnLot ? ` as round ${returnLot.round}` : ''} are withdrawn.</p>}
-      <label className={tw('q-field')}>
-        <span>Reason</span>
-        <textarea ref={field} className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} required aria-invalid={!!reasonProblem} aria-describedby={reasonProblem ? 'rework-back-reason-error' : undefined} value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} />
-        <Problem id="rework-back-reason-error" text={reasonProblem} />
-      </label>
-      <PersistentMessage scope={`ppc-return-status-${part.id}`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" className={tw('qr-action')} disabled={busy || !reason.trim() || !!reasonProblem}><BusyIcon busy={busy} icon={Undo2} />{busy ? 'Saving…' : `Move back to ${status}`}</button>
-      </div>
-    </form>
-  </dialog>
+  return <Window id="rework-back" size="s" title={`Back to ${status}`} line={`${part.partNo} · ${pcs(batch.qty)} · ${batch.status} → ${status}`} busy={busy} initialFocus={field} onClose={onClose} onSubmit={(event) => void submit(event)}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" disabled={!reason.trim() || !!reasonProblem} busy={busy} busyLabel="Saving…">{`Move back to ${status}`}</Button></>}>
+    {batch.status === 'Received' && <Message signal="todo" live={false}>The {pieces(batch.qty)} handed to Quality{returnLot ? ` as round ${returnLot.round}` : ''} are withdrawn.</Message>}
+    <Field label="Reason" error={reasonProblem}><textarea ref={field} rows={3} maxLength={LIMITS.reason} required value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} /></Field>
+    <PersistentMessage scope={`ppc-return-status-${part.id}`} text={error} onDismiss={() => setError('')} />
+  </Window>
 }
 
 /**
@@ -136,7 +108,6 @@ export function ReworkDatesDialog({ item, onClose, onSubmit }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const field = useRef<HTMLInputElement>(null)
-  const modal = useModal(onClose, busy, field)
   // Back on the expected day clears the revision.
   const changed = !!validDay(day) && (!expected || day !== (revised ?? expected))
   const needsReason = !!revised
@@ -157,27 +128,12 @@ export function ReworkDatesDialog({ item, onClose, onSubmit }: {
     } finally { setBusy(false) }
   }
 
-  return <dialog {...modal} aria-labelledby="rework-dates-title" className={`${dialogClass} max-w-[500px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>{expected ? 'REVISE RETURN DATE' : 'SET EXPECTED RETURN DATE'}</small><h2 id="rework-dates-title">{part.partNo} · {pcs(batch.qty)} rework</h2><p>{expected ? `Expected back ${dayLabel(expected)}${revised ? ` · revised to ${dayLabel(revised)}` : ''}` : 'No return date recorded yet'}</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button>
-    </div>
-    <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      <label className={tw('q-field')}>
-        <span>{expected ? 'Revised date' : 'Expected back on'}</span>
-        <input ref={field} className={tw('q-input')} type="date" required disabled={busy} {...dueBounds()} aria-invalid={!!dayProblem} aria-describedby={dayProblem ? 'rework-dates-day-error' : undefined} value={day} onChange={(event) => { setDay(event.target.value); setError('') }} />
-        <Problem id="rework-dates-day-error" text={dayProblem} />
-      </label>
-      {needsReason && <label className={tw('q-field')}>
-        <span>Reason</span>
-        <textarea className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} required disabled={busy} aria-invalid={!!reasonProblem} aria-describedby={reasonProblem ? 'rework-dates-reason-error' : undefined} value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} />
-        <Problem id="rework-dates-reason-error" text={reasonProblem} />
-      </label>}
-      <PersistentMessage scope={`ppc-return-date-${part.id}`} text={error} onDismiss={() => setError('')} className={tw('q-error')} />
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" className={tw('qr-action')} disabled={busy || !ready}><BusyIcon busy={busy} icon={CalendarClock} />{busy ? 'Saving…' : expected ? 'Save revised date' : 'Save expected date'}</button>
-      </div>
-    </form>
-  </dialog>
+  return <Window id="rework-dates" size="s" title={expected ? 'Revise the return date' : 'Set the expected return date'} line={`${part.partNo} · ${pcs(batch.qty)} rework. ${expected ? `Expected back ${dayLabel(expected)}${revised ? `, revised to ${dayLabel(revised)}` : ''}.` : 'No return date recorded yet.'}`} busy={busy} initialFocus={field} onClose={onClose} onSubmit={(event) => void submit(event)}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" disabled={!ready} busy={busy} busyLabel="Saving…">{expected ? 'Save revised date' : 'Save expected date'}</Button></>}>
+    <Field label={expected ? 'Revised date' : 'Expected back on'} error={dayProblem}>
+      <DateInput ref={field} required disabled={busy} {...dueBounds()} value={day} onChange={(event) => { setDay(event.target.value); setError('') }} />
+    </Field>
+    {needsReason && <Field label="Reason" error={reasonProblem}><textarea rows={3} maxLength={LIMITS.reason} required disabled={busy} value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} /></Field>}
+    <PersistentMessage scope={`ppc-return-date-${part.id}`} text={error} onDismiss={() => setError('')} />
+  </Window>
 }

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
 import { useOptionalAuth } from '../../state/auth'
+import { Message } from '../ui/Message'
 import { messageKey } from './message-storage'
 
 type Kind = 'error' | 'warning' | 'success'
+const SIGNAL = { error: 'problem', warning: 'todo', success: 'done' } as const
 type SavedMessage = { text: string; kind: Kind; dismissed?: boolean }
 
 function read(key: string): SavedMessage | null {
@@ -46,10 +47,5 @@ export function PersistentMessage({ scope, text, kind = 'error', className = '',
     onDismiss?.()
   }
   if (!shown) return null
-  const visual = className || (shown.kind === 'success' ? 'rounded-lg bg-positive-soft px-3 py-2 text-small font-semibold text-positive-ink' : shown.kind === 'warning' ? 'rounded-lg bg-warning-soft px-3 py-2 text-small font-semibold text-warning-ink' : 'rounded-lg bg-danger-soft px-3 py-2 text-small font-semibold text-danger-ink')
-  return <div role={shown.kind === 'success' ? 'status' : 'alert'} className={`flex items-start gap-3 ${visual}`}>
-    <span className="min-w-0 flex-1">{shown.text}</span>
-    {actionLabel && onAction && <button type="button" className="shrink-0 rounded-md px-1 text-small font-bold underline hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]" onClick={onAction}>{actionLabel}</button>}
-    <button type="button" aria-label={closeLabel} title={closeLabel} className="grid size-6 shrink-0 place-items-center rounded-md text-current opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]" onClick={dismiss}><X size={15} aria-hidden="true" /></button>
-  </div>
+  return <Message signal={SIGNAL[shown.kind]} className={className} closeLabel={closeLabel} onClose={dismiss} action={actionLabel && onAction ? { label: actionLabel, onSelect: onAction } : undefined}>{shown.text}</Message>
 }

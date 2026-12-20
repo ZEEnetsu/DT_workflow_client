@@ -14,6 +14,8 @@ import { SheetView } from './SheetView'
 import { clearRows, restoreRows, shake, useSequenceDrag, type SequenceDrop } from './useSequenceDrag'
 import { TIMELINE_HOURS, TimelineView, type TimelineHours } from './TimelineView'
 import { formatPlanDate } from './work-time'
+import { Select } from '../../shared/ui/Select'
+import { Mark } from '../../shared/ui/Status'
 
 type ViewMode = 'sheet' | 'timeline'
 /** The Timeline replaced the Waterfall: an old preference or link for it opens the Timeline. */
@@ -249,11 +251,11 @@ export function MachinePlanningPage() {
                 {CHIPS.map((chip) => {
                   const button = <button key={chip.key} type="button" className={`mp-chip${chip.key === 'over' ? ' k-over' : chip.key === 'blocked' ? ' k-blocked' : ''}${counts[chip.key] ? '' : ' zero'}`} aria-pressed={prefs.chip === chip.key}
                     onClick={() => setPrefs((current) => ({ ...current, chip: chip.key }))}>{chip.label} <b className="num">{counts[chip.key]}</b></button>
-                  return chip.key === 'soon' ? <span key={chip.key} className="mp-chip-grp">{button}<select aria-label="Arrival window" value={prefs.soonHours} onChange={(event) => setPrefs((current) => ({ ...current, soonHours: Number(event.target.value), chip: 'soon' }))}>{SOON_HOURS.map((hoursOption) => <option key={hoursOption} value={hoursOption}>≤ {hoursOption}h</option>)}</select></span> : button
+                  return chip.key === 'soon' ? <span key={chip.key} className="mp-chip-grp">{button}<Select aria-label="Arrival window" value={prefs.soonHours} onChange={(event) => setPrefs((current) => ({ ...current, soonHours: Number(event.target.value), chip: 'soon' }))}>{SOON_HOURS.map((hoursOption) => <option key={hoursOption} value={hoursOption}>≤ {hoursOption}h</option>)}</Select></span> : button
                 })}
               </div>
               <div className="mp-fbar-r">
-                <select className="mp-sel" aria-label="Machinist" value={machinistId} onChange={(event) => setMachinistId(event.target.value)}><option value="">All machinists</option>{machinists.map(([person, name]) => <option key={person} value={person}>{name}</option>)}</select>
+                <Select className="mp-sel" aria-label="Machinist" value={machinistId} onChange={(event) => setMachinistId(event.target.value)}><option value="">All machinists</option>{machinists.map(([person, name]) => <option key={person} value={person}>{name}</option>)}</Select>
                 {summary?.sequence && <button type="button" className="mp-chip mp-seqchip" onClick={() => void askReset()} disabled={busy} title={`Set by ${summary.sequence.by}, ${formatPlanDate(summary.sequence.at)}. Click to go back to the automatic ranking.`}><ArrowDownUp size={12} aria-hidden="true" />Custom sequence · Reset</button>}
                 <button type="button" className={`mp-chip${counts.done ? '' : ' zero'}`} aria-pressed={prefs.showDone} onClick={() => setPrefs((current) => ({ ...current, showDone: !current.showDone }))}>Done <b className="num">{counts.done}</b></button>
               </div>
@@ -278,6 +280,6 @@ export function MachinePlanningPage() {
     {hours && view && <CalendarDialog calendar={view.calendar ?? { start: '09:00', end: '18:00', days: [1, 2, 3, 4, 5, 6] }} onClose={() => setHours(false)} onSaved={(result) => { setView(result); setHours(false); toast('Working hours saved and the plan recalculated') }} />}
     {emergency && <EmergencyDialog job={emergency.job} action={emergency.action} code={codeOf(emergency.job.machineId)} onClose={() => setEmergency(null)} onDone={(result, message) => { setView(result); setEmergency(null); toast(message) }} />}
     {review && machineId && <SequenceDialog kind={review.kind} before={review.before} after={review.after} machineId={machineId} code={code} moved={review.key} busy={busy} error={reviewError} onCancel={cancelReview} onConfirm={() => void confirmReview()} />}
-    <div className="mp-toasts" role="status" aria-live="polite">{toasts.map((item) => <div key={item.id} className={`mp-toast${item.warn ? ' warn' : ''}`}>{item.text}</div>)}</div>
+    <div className="ui-toasts mp-toasts" role="status" aria-live="polite">{toasts.map((item) => <div key={item.id} className="ui-toast" data-s={item.warn ? 'todo' : 'done'}><Mark signal={item.warn ? 'todo' : 'done'} /><span>{item.text}</span></div>)}</div>
   </>
 }

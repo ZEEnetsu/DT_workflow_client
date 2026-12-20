@@ -6,7 +6,6 @@ import { durationHours, formatDuration, hoursIssue, isQuickType, MAX_OPERATIONS,
 import { orderLock } from '../../domain/model'
 import { orderLabel } from '../../domain/orders'
 import type { Part } from '../../domain/types'
-import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { FilterChips, FiltersButton, useListFilters, type FilterField } from '../../shared/components/Filters'
@@ -17,6 +16,10 @@ import { useDemo, type PatchMap } from '../../state/store'
 import { getMachinePlan, saveOperationSheet, type MachinePlanView, type PlannedJob } from './machine-plan-api'
 import { batchHours, moveRouteStep, routeIssues, savedRoute, suggestMachine, type RouteStep } from './operation-route'
 import { WorkCountdown } from './WorkCountdown'
+import { Select } from '../../shared/ui/Select'
+import { Window } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Message } from '../../shared/ui/Message'
 
 type CardState = 'Idle' | 'Active' | 'On hold' | 'Finished'
 const cardTone: Record<CardState, string> = {
@@ -105,10 +108,10 @@ function MachineField({ id, step, plan, disabled, invalid, onPick }: { id: strin
   const options = (plan?.shopMachines ?? []).filter((machine) => machine.type === step.type && (machine.status === 'Active' || machine.id === step.machineId))
   return <div>
     <label className={miniLabel} htmlFor={id}>Machine</label>
-    <select id={id} className={control} value={step.machineId ?? ''} disabled={disabled} aria-invalid={!!invalid} aria-describedby={invalid ? `${id}-error` : undefined} onChange={(event) => onPick(event.target.value || null)}>
+    <Select id={id} className={control} value={step.machineId ?? ''} disabled={disabled} aria-invalid={!!invalid} aria-describedby={invalid ? `${id}-error` : undefined} onChange={(event) => onPick(event.target.value || null)}>
       <option value="">{isQuickType(step.type) ? 'Any machine (optional)' : options.length ? 'Choose a machine' : `No ${step.type} machine yet`}</option>
       {options.map((machine) => <option key={machine.id} value={machine.id}>{machineLabel(plan, { type: step.type, machineId: machine.id })}{machine.status !== 'Active' ? ' · out of service' : ''}</option>)}
-    </select>
+    </Select>
     {invalid && <span id={`${id}-error`} role="alert" className={fieldError}>{invalid}</span>}
   </div>
 }
@@ -152,10 +155,10 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
     return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-card-state="Add" role="group" aria-label={`Add ${op} to ${part.partNo}`} className={`${base} items-stretch justify-center border-dashed border-accent-ink/40 bg-accent-soft/25 text-accent-ink focus-within:border-accent-ink ${over}`}>
       <span className="mb-2 flex items-center justify-center gap-1.5 text-small font-extrabold"><span className="grid size-6 place-items-center rounded-full bg-accent text-accent-on"><Plus size={14} aria-hidden="true" /></span>Add operation</span>
       <label className="sr-only" htmlFor={`${id}-add`}>Add {op} operation to {part.partNo}</label>
-      <select id={`${id}-add`} className={control} value="" disabled={waiting} onChange={(event) => { if (event.target.value) onAdd(event.target.value) }}>
+      <Select id={`${id}-add`} className={control} value="" disabled={waiting} onChange={(event) => { if (event.target.value) onAdd(event.target.value) }}>
         <option value="">Choose operation…</option>
         {OPERATION_TYPES.map((type) => <option key={type} value={type}>{type}{isQuickType(type) ? ' (quick)' : ''}</option>)}
-      </select>
+      </Select>
     </div>
   }
   const word = stateWord(job, state)
@@ -179,10 +182,10 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
     {head}
     <div>
       <label className={miniLabel} htmlFor={`${id}-type`}>Operation</label>
-      <select id={`${id}-type`} className={control} value={step.type} disabled={routeLocked || waiting} title={routeLocked ? 'Locked by machine work history' : undefined}
+      <Select id={`${id}-type`} className={control} value={step.type} disabled={routeLocked || waiting} title={routeLocked ? 'Locked by machine work history' : undefined}
         onChange={(event) => { const type = event.target.value; if (type !== step.type) onChange({ ...(step.id ? { id: step.id } : {}), type, hoursPerPiece: '', machineId: suggestMachine(plan, type) }) }}>
         {OPERATION_TYPES.map((type) => <option key={type} value={type}>{type}{isQuickType(type) ? ' (quick)' : ''}</option>)}
-      </select>
+      </Select>
     </div>
     <MachineField id={`${id}-machine`} step={step} plan={plan} disabled={waiting} invalid={issues.machine} onPick={(machineId) => onChange({ ...step, machineId })} />
     <TimeField id={`${id}-time`} value={step.hoursPerPiece} disabled={routeLocked || waiting} pieces={part.quantity * (part.units ?? 1)} invalid={issues.hours} onCommit={(hoursPerPiece) => onChange({ ...step, hoursPerPiece })} />
@@ -192,25 +195,27 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
 
 function SaveReview({ rows, plan, busy, error, onSave, onClose }: { rows: { part: Part; before: RouteStep[]; after: RouteStep[] }[]; plan: MachinePlanView | null; busy: boolean; error: string; onSave: () => void; onClose: () => void }) {
   const confirm = useRef<HTMLButtonElement>(null)
-  const modal = useModal(onClose, busy, confirm)
   const steps = rows.reduce((sum, row) => sum + row.after.filter((step, index) => !sameStep(step, row.before[index])).length + Math.max(0, row.before.length - row.after.length), 0)
-  return <dialog {...modal} className={`${dialogClass} max-w-[660px] !overflow-hidden`} aria-label="Review operation changes"><div className="flex max-h-[calc(90dvh-2.5rem)] min-h-0 flex-col">
-    <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line pb-4"><div><p className="text-small font-bold text-accent-ink">Operation planning</p><h2 className="mt-1 text-head font-bold text-ink">Review operation changes</h2><p className="mt-1 text-body text-muted">{rows.length} {rows.length === 1 ? 'part' : 'parts'} · {steps} {steps === 1 ? 'operation' : 'operations'} changed. Operations, machines and times save together; each machine's machinist runs its work.</p></div><button type="button" className={tw('icon-button')} aria-label="Close review" onClick={onClose} disabled={busy}><X size={18} /></button></header>
-    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden py-4">{rows.map(({ part, before, after }) => {
+  return <Window size="l" title="Review operation changes" line={`${rows.length} ${rows.length === 1 ? 'part' : 'parts'} · ${steps} ${steps === 1 ? 'operation' : 'operations'} changed. Operations, machines and times save together; each machine's machinist runs its work.`} closeLabel="Close review" busy={busy} initialFocus={confirm} onClose={onClose}
+    actions={<><Button onClick={onClose} disabled={busy}>Keep editing</Button><Button ref={confirm} kind="main" busy={busy} busyLabel="Saving…" onClick={onSave}>Save changes</Button></>}>
+    <ol className="ui-review">{rows.map(({ part, before, after }) => {
       const withdrawal = qualityWithdrawal(part, before, after), removed = before.filter((step) => !after.some((item) => item.id && item.id === step.id))
-      return <section key={part.id} className={`rounded-xl p-3 ${withdrawal ? 'border border-warning-ink/40 bg-warning-soft/60' : 'bg-surface-soft'}`}>
-        <h3 className="text-body font-bold text-ink">{part.partNo} · {part.partName}</h3>
-        {withdrawal && <p role="note" className="mt-2 flex gap-2 text-small font-semibold text-warning-ink"><AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />{withdrawal.text}</p>}
-        <ol className="mt-2 space-y-1.5">{after.map((step, index) => { const changed = !sameStep(step, before[index]); return <li key={step.id ?? `new-${index}`} className={`flex flex-wrap items-baseline justify-between gap-x-3 text-small ${changed ? 'text-ink' : 'text-muted'}`}>
-          <span className="flex items-baseline gap-1.5"><strong className="tabular-nums">OP{index + 1}</strong><span>{step.type}</span>{changed && <StatusBadge tone="blue">{step.id ? 'Changed' : 'New'}</StatusBadge>}</span>
-          <span className="tabular-nums">{machineLabel(plan, step)} · {step.hoursPerPiece ? `${normalizeDuration(step.hoursPerPiece)} hr` : 'No time'} / part</span></li> })}</ol>
-        {removed.map((step) => <p key={step.id} className="mt-1.5 text-small text-danger-ink line-through">{step.type} · {machineLabel(plan, step)}</p>)}
-        {!after.length && <p className="mt-2 text-small text-muted">All operations removed.</p>}
-      </section>
-    })}</div>
-    {error && <p role="alert" className="mb-3 rounded-lg bg-danger-soft p-3 text-small text-danger-ink">{error}</p>}
-    <footer className="flex shrink-0 justify-end gap-2 border-t border-line pt-4"><button type="button" className={tw('button button-secondary')} onClick={onClose} disabled={busy}>Keep editing</button><button ref={confirm} type="button" className={tw('button button-primary')} onClick={onSave} disabled={busy}><BusyIcon busy={busy} icon={Save} />{busy ? 'Saving…' : 'Save changes'}</button></footer>
-  </div></dialog>
+      return <li key={part.id}>
+        <strong>{part.partNo}<small>{part.partName}</small></strong>
+        <ul>
+          {after.map((step, index) => { const changed = !sameStep(step, before[index]); return <li key={step.id ?? `new-${index}`} data-same={changed ? undefined : ''}>
+            <span className="w-9 tabular-nums">OP{index + 1}</span>
+            <span className="ui-change">{changed ? <b>{step.type}</b> : step.type}<span>{machineLabel(plan, step)} · {step.hoursPerPiece ? `${normalizeDuration(step.hoursPerPiece)} hr` : 'No time'} / part</span></span>
+            {changed && <small className="text-small font-semibold text-accent-ink">{step.id ? 'Changed' : 'New'}</small>}
+          </li> })}
+          {removed.map((step) => <li key={step.id}><span className="w-9">Removed</span><span className="ui-change"><s>{step.type} · {machineLabel(plan, step)}</s></span></li>)}
+          {!after.length && <li><span>All operations removed.</span></li>}
+        </ul>
+        {withdrawal && <Message signal="todo" live={false} className="mt-2">{withdrawal.text}</Message>}
+      </li>
+    })}</ol>
+    {error && <Message>{error}</Message>}
+  </Window>
 }
 
 /**

@@ -9,6 +9,8 @@ import type { Role } from '../../domain/types'
 import { SearchBox } from '../components/ui'
 import { HistoryTimeline } from '../components/HistoryChange'
 import { PanelHead, SidePanel, useDetailsBeside } from '../ui/SidePanel'
+import { Select } from '../ui/Select'
+import { DateInput } from '../ui/DateInput'
 
 const localDay = (iso: string) => {
   const date = new Date(iso)
@@ -52,9 +54,9 @@ export function SheetHistoryPanel({ sheet, onJump, onClose, fields: showField = 
     <div className="pn-body">
       <div className="hs-filters">
         <SearchBox value={part} onChange={setPart} placeholder="Filter by part number" />
-        <select className={tw("toolbar-select")} aria-label="Filter by person" value={person} onChange={(event) => setPerson(event.target.value)}><option>All people</option>{people.map((name) => <option key={name}>{name}</option>)}</select>
-        <select className={tw("toolbar-select")} aria-label="Filter by column" value={field} onChange={(event) => setField(event.target.value)}><option value="All columns">All columns</option>{columns.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-        <input className={tw("toolbar-select")} type="date" aria-label="Filter by date" value={day} onChange={(event) => setDay(event.target.value)} />
+        <Select className={tw("toolbar-select")} aria-label="Filter by person" value={person} onChange={(event) => setPerson(event.target.value)}><option>All people</option>{people.map((name) => <option key={name}>{name}</option>)}</Select>
+        <Select className={tw("toolbar-select")} aria-label="Filter by column" value={field} onChange={(event) => setField(event.target.value)}><option value="All columns">All columns</option>{columns.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
+        <DateInput className={tw("toolbar-select")} aria-label="Filter by date" value={day} onChange={(event) => setDay(event.target.value)} />
         {filtering && <button className={tw("text-link")} type="button" onClick={() => { setPart(''); setPerson('All people'); setField('All columns'); setDay('') }}>Clear filters</button>}
       </div>
       {!!visible.length && <p className="hs-sum">{visible.length} {visible.length === 1 ? 'save' : 'saves'}, {changeCount} {changeCount === 1 ? 'change' : 'changes'}. Press a change to find its cell.</p>}

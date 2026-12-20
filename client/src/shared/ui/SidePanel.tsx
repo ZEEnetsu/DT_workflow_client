@@ -24,6 +24,19 @@ export function SidePanel({ label, onClose, children }: { label: string; onClose
   return <Beside label={label} onClose={onClose}>{children}</Beside>
 }
 
+/** Details or a form about one thing, over the page: the same head, a body that scrolls, and a foot for the buttons. */
+export function DetailsDrawer({ label, title, line, closeLabel, foot, className, onClose, children }: {
+  label: string; title: string; line?: ReactNode; closeLabel: string; foot?: ReactNode; className?: string; onClose: () => void
+  /** Windows and viewers opened from it go outside its body: pass them beside it. */
+  children: ReactNode
+}) {
+  return <Drawer label={label} onClose={onClose} className={className}><div className="pn">
+    <PanelHead title={title} line={line} closeLabel={closeLabel} onClose={onClose} />
+    <div className="pn-body">{children}</div>
+    {foot && <footer className="pn-foot">{foot}</footer>}
+  </div></Drawer>
+}
+
 function Beside({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const { sideSlot, openSide } = usePageFrame()!
   const id = useId()

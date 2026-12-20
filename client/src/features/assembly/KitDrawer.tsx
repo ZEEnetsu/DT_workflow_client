@@ -1,15 +1,18 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState } from 'react'
-import { Boxes, FileText, ImageOff, ListChecks, Stamp, TriangleAlert, X } from 'lucide-react'
+import { FileText, ImageOff, TriangleAlert } from 'lucide-react'
 import { canRaiseIssue, issuePiecesText, issueSources, kitSegments, okOf, pendingText, PENDING_TONE, SHORT_STATUS, STATUS_TONE } from '../../domain/assembly'
 import { pcs, stampDay } from '../../domain/quality'
 import type { AssemblyBoardAssembly, AssemblyBoardPart } from '../../domain/types'
-import { assemblyLabel, modelCodeOf } from '../../domain/orders'
-import { Drawer } from '../../shared/components/Drawer'
+import { assemblyLabel } from '../../domain/orders'
 import { PdfViewer } from '../../shared/components/PdfViewer'
 import { PartPreview, PriorityBadge, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
-import { OkRing } from '../quality/PieceBar'
+import { Button } from '../../shared/ui/Button'
+import { Section } from '../../shared/ui/Details'
+import { Message } from '../../shared/ui/Message'
+import { DetailsDrawer } from '../../shared/ui/SidePanel'
+import { Mark, Note } from '../../shared/ui/Status'
 import { issueText, KitStack, kitsText } from './kit'
 import { RaiseIssueDialog } from './RaiseIssueDialog'
 
@@ -31,20 +34,20 @@ function KitPart({ part, machineName, canRaise, onDrawing, onRaise }: { part: As
     <div className={tw('asm-part-foot')}>
       <div className={tw('asm-part-row')}>
         {part.drawing
-          ? <button type="button" className={tw('button button-secondary q-touch')} onClick={onDrawing}><FileText size={16} aria-hidden="true" />View drawing</button>
-          : <span className={tw('q-lock-chip')}><FileText size={12} aria-hidden="true" />No drawing yet</span>}
-        {part.stamps.map((stamp, index) => <p key={index} className={tw('q-stamp')}><Stamp size={15} aria-hidden="true" /><span><b className={tw('q-count-ok')}>OK {stamp.ok}</b> · {stamp.by} · <time dateTime={stamp.at}>{stampDay(stamp.at)}</time></span></p>)}
-        {canRaise && <button type="button" className={tw('asm-raise')} onClick={onRaise}><TriangleAlert size={16} aria-hidden="true" />Raise issue</button>}
+          ? <Button icon={FileText} className={tw('q-touch')} onClick={onDrawing}>View drawing</Button>
+          : <span className="text-small text-muted">No drawing yet</span>}
+        {part.stamps.map((stamp, index) => <p key={index} className={tw('q-stamp')}><Mark signal="done" /><span><b className={tw('q-count-ok')}>OK {stamp.ok}</b> · {stamp.by} · <time dateTime={stamp.at}>{stampDay(stamp.at)}</time></span></p>)}
+        {canRaise && <Button kind="reject" icon={TriangleAlert} className={`${tw('q-touch')} ml-auto`} onClick={onRaise}>Raise issue</Button>}
       </div>
       {part.pending.length > 0 && <div className={tw('asm-chips')} aria-label="Pending pieces">{part.pending.map((item) => <StatusBadge key={item.label} tone={PENDING_TONE[item.label]}>{pendingText(item)}</StatusBadge>)}</div>}
-      {part.openIssues.map((issue) => <p key={issue.id} className={tw('q-issue')}><TriangleAlert size={15} aria-hidden="true" /><span><b>{machineName(issue.serial)} · {pcs(issue.pieces)}</b>{issue.remark} · {issue.raisedBy} · {stampDay(issue.raisedAt)}</span></p>)}
+      {part.openIssues.map((issue) => <Note key={issue.id} signal="problem"><b className="font-semibold">{machineName(issue.serial)} · {pcs(issue.pieces)}</b> {issue.remark} · {issue.raisedBy} · {stampDay(issue.raisedAt)}</Note>)}
     </div>
   </li>
 }
 
 /**
- * An assembly's kit in the side drawer: a header band with each machine's build and the OK ring, the open
- * issues, the kit bar for every machine, and every MFG part. Raise issue sends approved pieces of a part
+ * An assembly's kit in the side drawer: the open issues, each machine's build, the kit bar for every machine,
+ * and every MFG part. Raise issue sends approved pieces of a part
  * back to Quality, from a machine building it or from the kit pool.
  */
 export function KitDrawer({ assembly, canWrite, onClose, onBusy, onRaise }: {
@@ -65,52 +68,29 @@ export function KitDrawer({ assembly, canWrite, onClose, onBusy, onRaise }: {
   useEffect(() => { onBusy(!!raising) }, [raising])
   useEffect(() => () => onBusy(false), [])
 
-  return <Drawer label={`Kit ${assemblyLabel(assembly.machineCode, assembly.code)}`} onClose={onClose}>
-    <header className={tw('q-machine-band asm-dhead')}>
-      <span className={tw('q-band-mark')}>{modelCodeOf(assembly.machineCode)}</span>
-      <div className={tw('q-band-title')}><small>ASSEMBLY {assembly.code}</small><h2>{assembly.name}</h2></div>
-      <OkRing ok={kit.ok} total={kit.pieces} tone="band" />
-      <button type="button" className={tw('asm-dclose')} aria-label="Close kit" onClick={onClose}><X size={20} /></button>
-      <div className={tw('asm-dhead-chips')}>
-        <span className={tw('q-band-hot')}>{kitsText(assembly)}</span>
-        {assembly.issue && <span className={tw('asm-band-issue')}><TriangleAlert size={13} aria-hidden="true" />{issueText(assembly)}</span>}
-        <span className={tw('q-band-chip')}><b>{kit.parts}</b>{kit.parts === 1 ? 'part' : 'parts'}</span>
-      </div>
-    </header>
+  return <><DetailsDrawer label={`Kit ${assemblyLabel(assembly.machineCode, assembly.code)}`} title={assembly.name} line={`${assemblyLabel(assembly.machineCode, assembly.code)} · ${kitsText(assembly)}`} closeLabel="Close kit" onClose={onClose}>
+    <PersistentMessage scope={`kit-${assembly.key}-saved`} text={saved} kind="success" onDismiss={() => setSaved('')} className={tw('q-saved')} />
+    {assembly.issue && <section aria-label="Open issues"><Message live={false} title={issues.length ? `${issues.length === 1 ? '1 open issue' : `${issues.length} open issues`} · ${issuePiecesText(assembly.parts)}` : issueText(assembly)}>
+      {issues.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">{issues.map((issue) => <li key={issue.id}>{machineName(issue.serial)} · {issue.partNo} · {pcs(issue.pieces)} · {issue.remark} · {issue.raisedBy} · {stampDay(issue.raisedAt)}</li>)}</ul>}
+    </Message></section>}
 
-    <div className={tw('q-dbody')}>
-      <PersistentMessage scope={`kit-${assembly.key}-saved`} text={saved} kind="success" onDismiss={() => setSaved('')} className={tw('q-saved')} />
-      <section className={tw('q-dsection')} aria-label="Machines">
-        <ul className={tw('asm-dmachines')}>{assembly.serials.map((cell) => <li key={cell.serial}>
-          <b>{cell.name}</b><StatusBadge tone={cell.issue ? 'red' : STATUS_TONE[cell.status]}>{SHORT_STATUS[cell.status]}</StatusBadge>
-          {cell.build && <small>{cell.build.status === 'Completed' ? `${cell.build.completedBy ?? cell.build.startedBy} · ${stampDay(cell.build.completedAt ?? cell.build.startedAt)}` : `${cell.build.startedBy} · ${stampDay(cell.build.startedAt)}`}</small>}
-        </li>)}</ul>
-      </section>
-      {issues.length > 0 && <section className={tw('asm-callout')} aria-label="Open issues">
-        <span aria-hidden="true"><TriangleAlert size={20} /></span>
-        <div>
-          <strong>{issues.length === 1 ? '1 open issue' : `${issues.length} open issues`} · {issuePiecesText(assembly.parts)}</strong>
-          <ul>{issues.map((issue) => <li key={issue.id}><b>{machineName(issue.serial)} · {issue.partNo} · {pcs(issue.pieces)}</b> · {issue.remark} · {issue.raisedBy} · {stampDay(issue.raisedAt)}</li>)}</ul>
-        </div>
-      </section>}
+    <Section title="Machines"><ul className="pn-rows" aria-label="Machines">{assembly.serials.map((cell) => <li key={cell.serial}>
+      <div><b>{cell.name}</b>{cell.build && <small>{cell.build.status === 'Completed' ? `${cell.build.completedBy ?? cell.build.startedBy} · ${stampDay(cell.build.completedAt ?? cell.build.startedAt)}` : `${cell.build.startedBy} · ${stampDay(cell.build.startedAt)}`}</small>}</div>
+      <StatusBadge tone={cell.issue ? 'red' : STATUS_TONE[cell.status]}>{SHORT_STATUS[cell.status]}</StatusBadge>
+    </li>)}</ul></Section>
 
-      <section className={tw('q-dsection')} aria-label="Kit">
-        <h3 className={tw('q-dsection-title')}><Boxes size={16} aria-hidden="true" />Kit<span className={tw('count-chip')}>{kit.ok} of {kit.pieces} OK</span></h3>
-        <KitStack segments={kitSegments(assembly.parts)} total={kit.pieces} size="lg" legend />
-      </section>
+    <Section title="Kit" aside={<small>{kit.ok} of {kit.pieces} OK</small>}><KitStack segments={kitSegments(assembly.parts)} total={kit.pieces} legend /></Section>
 
-      <section className={tw('q-dsection')} aria-label="Parts">
-        <h3 className={tw('q-dsection-title')}><ListChecks size={16} aria-hidden="true" />Parts<span className={tw('count-chip')}>{assembly.parts.length}</span></h3>
-        {assembly.parts.length
-          ? <ul className={tw('asm-parts')}>{assembly.parts.map((part) => <KitPart key={part.id} part={part} machineName={machineName}
-            canRaise={canWrite && canRaiseIssue(assembly, part) && issueSources(assembly, part).length > 0}
-            onDrawing={() => setDrawing(part)} onRaise={() => { setSaved(''); setRaisingId(part.id) }} />)}</ul>
-          : <p className={tw('q-empty')}>No MFG parts in this assembly.</p>}
-      </section>
-    </div>
-
+    <Section title="Parts" aside={<small>{assembly.parts.length}</small>}>
+      {assembly.parts.length
+        ? <ul className={tw('asm-parts')}>{assembly.parts.map((part) => <KitPart key={part.id} part={part} machineName={machineName}
+          canRaise={canWrite && canRaiseIssue(assembly, part) && issueSources(assembly, part).length > 0}
+          onDrawing={() => setDrawing(part)} onRaise={() => { setSaved(''); setRaisingId(part.id) }} />)}</ul>
+        : <p>No MFG parts in this assembly.</p>}
+    </Section>
+  </DetailsDrawer>
     {drawing?.drawing && <PdfViewer attachment={drawing.drawing} onClose={() => setDrawing(null)} />}
     {raising && <RaiseIssueDialog key={raising.id} assembly={assembly} part={raising} onClose={() => setRaisingId(null)}
       onSubmit={async (input) => { await onRaise(raising, input); setSaved(`${pcs(input.pieces)} of ${raising.partNo} sent back to Quality from ${machineName(input.serial)}.`) }} />}
-  </Drawer>
+  </>
 }

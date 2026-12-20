@@ -36,7 +36,7 @@ export function MachineSwitcher({ all, machines, selected, matches, next, waitin
       pinned={{ code: 'all', label: 'All orders', detail: `${machines.length} active ${machines.length === 1 ? 'batch' : 'batches'}`, badge: badge('all', all.toInspect) }}
       badge={(batch) => badge(batch.code, summaries.get(batch.code)?.toInspect ?? 0)} dim={(batch) => matchOf(batch.code) === 0} />
     <div className={tw('q-mbar-progress')}>
-      <PieceBar totals={current.totals} size="group" label={current.name} />
+      <PieceBar totals={current.totals} label={current.name} />
       <span className={tw('q-mbar-pct')}><b>{current.percent}%</b>OK</span>
     </div>
     <button type="button" className={tw('q-start')} disabled={!next} title={next ? `Next: ${next.partNo} · ${next.partName}` : undefined} onClick={onStart}>

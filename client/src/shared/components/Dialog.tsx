@@ -12,11 +12,15 @@ export const dialogClass = 'fixed inset-0 m-auto max-h-[calc(100dvh-48px)] w-[ca
 export function useModal(onClose: () => void, busy: boolean, initialFocus?: RefObject<HTMLElement | null>) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    const element = dialog.current
+    const element = dialog.current, opener = document.activeElement
     if (element && !element.open) element.showModal()
     initialFocus?.current?.focus()
     // Closed while its page is in a background tab: an open modal would block the page in front.
-    return () => element?.close?.()
+    return () => {
+      element?.close?.()
+      // Back to the button that opened it, unless the focus already has a new place.
+      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
   }, [])
   return { ref: dialog, onCancel: (event: React.SyntheticEvent) => { event.preventDefault(); if (!busy) onClose() } }
 }

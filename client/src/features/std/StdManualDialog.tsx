@@ -6,6 +6,8 @@ import { tw } from '../../shared/styles/classes'
 import { stdAction, type StdLine, type StdView } from './std-api'
 import type { PurchaseAction } from './StdPurchase'
 import { stdDay } from './std-flow'
+import { Select } from '../../shared/ui/Select'
+import { DateInput } from '../../shared/ui/DateInput'
 
 type Kind = 'RFQ' | 'ORDER'
 export function StdManualDialog({ kind, lines, data, act, onClose, correcting }: { kind: Kind; lines: StdLine[]; data: StdView; act: PurchaseAction; onClose: () => void; correcting?: string }) {
@@ -49,10 +51,10 @@ export function StdManualDialog({ kind, lines, data, act, onClose, correcting }:
       <section className="grid gap-4 sm:grid-cols-2" aria-label="Event details">
         <div className="grid gap-3 sm:col-span-2">
           <label className="grid gap-1.5 text-small font-bold text-ink-soft">Vendor
-            <select className={fieldClass} value={vendorCode} onChange={(event) => { setVendorCode(event.target.value); setTouched((before) => ({ ...before, vendor: false })) }}>
+            <Select className={fieldClass} value={vendorCode} onChange={(event) => { setVendorCode(event.target.value); setTouched((before) => ({ ...before, vendor: false })) }}>
               <option value="">Enter a vendor name</option>
               {data.vendors.map((item) => <option key={item.code} value={item.code}>{item.name}{item.external ? ' · external' : ''}</option>)}
-            </select>
+            </Select>
           </label>
           {!vendorCode && <div className="grid gap-3 rounded-xl border border-line bg-surface-soft p-3 sm:grid-cols-2" aria-label="New vendor details">
             <label className="grid gap-1.5 text-small font-bold text-ink-soft sm:col-span-2">Vendor name *
@@ -71,8 +73,8 @@ export function StdManualDialog({ kind, lines, data, act, onClose, correcting }:
             </label>
           </div>}
         </div>
-        <label className="grid gap-1.5 text-small font-bold text-ink-soft">{kind === 'RFQ' ? 'Actual request date' : 'Actual placed date'} *<input className={fieldClass} type="date" max={today} value={date} aria-invalid={touched.date && (!date || date > today)} onBlur={() => setTouched((before) => ({ ...before, date: true }))} onChange={(event) => setDate(event.target.value)} />{touched.date && (!date || date > today) && <small className="font-normal text-danger-ink">Enter the actual date, no later than today.</small>}</label>
-        {kind === 'ORDER' && <><label className="grid gap-1.5 text-small font-bold text-ink-soft">Delivery date *<input className={fieldClass} type="date" min={date} value={deliveryDate} aria-invalid={touched.delivery && (!deliveryDate || deliveryDate < date)} onBlur={() => setTouched((before) => ({ ...before, delivery: true }))} onChange={(event) => setDeliveryDate(event.target.value)} />{touched.delivery && (!deliveryDate || deliveryDate < date) && <small className="font-normal text-danger-ink">Enter a delivery date on or after the order date.</small>}</label><label className="grid gap-1.5 text-small font-bold text-ink-soft sm:col-span-2">External PO reference <span className="font-normal text-muted">Optional</span><input className={fieldClass} value={reference} maxLength={100} onChange={(event) => setReference(event.target.value)} /></label></>}
+        <label className="grid gap-1.5 text-small font-bold text-ink-soft">{kind === 'RFQ' ? 'Actual request date' : 'Actual placed date'} *<DateInput className={fieldClass} max={today} value={date} aria-invalid={touched.date && (!date || date > today)} onBlur={() => setTouched((before) => ({ ...before, date: true }))} onChange={(event) => setDate(event.target.value)} />{touched.date && (!date || date > today) && <small className="font-normal text-danger-ink">Enter the actual date, no later than today.</small>}</label>
+        {kind === 'ORDER' && <><label className="grid gap-1.5 text-small font-bold text-ink-soft">Delivery date *<DateInput className={fieldClass} min={date} value={deliveryDate} aria-invalid={touched.delivery && (!deliveryDate || deliveryDate < date)} onBlur={() => setTouched((before) => ({ ...before, delivery: true }))} onChange={(event) => setDeliveryDate(event.target.value)} />{touched.delivery && (!deliveryDate || deliveryDate < date) && <small className="font-normal text-danger-ink">Enter a delivery date on or after the order date.</small>}</label><label className="grid gap-1.5 text-small font-bold text-ink-soft sm:col-span-2">External PO reference <span className="font-normal text-muted">Optional</span><input className={fieldClass} value={reference} maxLength={100} onChange={(event) => setReference(event.target.value)} /></label></>}
       </section>
       <section aria-label="Parts to record"><h3 className="text-body font-bold">Review parts and quantities</h3><div className="mt-2 max-h-56 space-y-2 overflow-y-auto">{lines.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-soft p-3 text-body"><span><strong>{item.part.partNo}</strong><span className="ml-2 text-muted">{item.part.description || item.part.modelNo}</span><small className="block text-muted">Qty {item.orderQty}</small></span>{kind === 'ORDER' && <label className="grid gap-1 text-small font-bold text-ink-soft">Unit price ₹ <span className="font-normal text-muted">Optional</span><input className={`${fieldClass} w-32`} inputMode="decimal" value={prices[item.id] ?? ''} onChange={(event) => setPrices((before) => ({ ...before, [item.id]: event.target.value }))} aria-invalid={!!prices[item.id] && !!moneyIssue(prices[item.id], { label: 'Unit price' })} />{!!prices[item.id] && !!moneyIssue(prices[item.id], { label: 'Unit price' }) && <small className="font-normal text-danger-ink">{moneyIssue(prices[item.id], { label: 'Unit price' })}</small>}</label>}</div>)}</div></section>
       <section className="rounded-xl border border-accent-ink/30 bg-accent-soft/40 p-4 text-body" aria-label="Record review"><h3 className="font-bold text-ink">Record review</h3><p className="mt-1 text-ink-soft">{vendorName || 'Enter vendor name'} · {date || 'Choose actual date'}{kind === 'ORDER' ? ` · Delivery ${deliveryDate || 'not set'}${reference ? ` · Ref ${reference}` : ''}` : ''}</p><p className="mt-1 text-small text-muted">{lines.length} part{lines.length === 1 ? '' : 's'} · No system email will be sent.</p></section>

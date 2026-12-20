@@ -16,6 +16,7 @@ import { DeleteVendorDialog, fieldLabels, VendorEditor } from '../director/Vendo
 import { getVendorProfile, type VendorPartActivity, type VendorProfileData } from '../director/vendors-api'
 import { MachineTiles, OrderDay, PartPipeline, RatingGauge, STAGE_TONE, stageOf, type Stage } from './VendorVisuals'
 import { useOnChange } from '../../shared/hooks/useOnChange'
+import { Select } from '../../shared/ui/Select'
 
 type Tab = 'parts' | 'mail' | 'history' | 'edit'
 const STAGES: Stage[] = ['Chosen', 'Asked', 'Quoted', 'Won', 'Not selected', 'Ordered', 'Delayed', 'Received', 'Cancelled']
@@ -228,7 +229,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
             <span className={tw('mail-label')}>Project</span>
             {[['All', 'All projects'] as const, ...machines].map(([value, name]) => <button key={value} type="button" aria-pressed={machine === value} className={tw('vp-filter')} onClick={() => setMachine(value)}>{value === 'All' ? name : `${orderLabel(value)} · ${name}`}</button>)}
             <span className={`${tw('mail-label')} ml-2`}>Stage</span>
-            <select className={tw('toolbar-select')} aria-label="Filter by stage" value={stage} onChange={(event) => setStage(event.target.value as Stage | 'All')}><option value="All">All stages</option>{STAGES.map((item) => <option key={item}>{item}</option>)}</select>
+            <Select className={tw('toolbar-select')} aria-label="Filter by stage" value={stage} onChange={(event) => setStage(event.target.value as Stage | 'All')}><option value="All">All stages</option>{STAGES.map((item) => <option key={item}>{item}</option>)}</Select>
           </div>
           {visible.length ? <ul className="m-0 grid list-none gap-2.5 p-0">{visible.map((part) => {
             const stageName = stageOf(part)

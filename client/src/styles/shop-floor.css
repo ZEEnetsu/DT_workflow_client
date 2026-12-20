@@ -118,12 +118,13 @@
 .sf-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 76px; background: linear-gradient(to bottom, transparent, var(--surface) 72%); pointer-events: none; animation: sf-fade .2s ease; }
 
 /* Dialogs */
-.sf-modal { width: min(820px, 100%); max-height: calc(100dvh - 48px); overflow: auto; padding: 30px; border-radius: 28px; background: var(--surface); color: var(--ink); box-shadow: var(--sf-shadow-lg); animation: sf-pop .28s cubic-bezier(.2,.8,.2,1); font-size: 16px; }
-.sf-modal h2 { margin: 0; font-size: 28px; font-weight: 700; }
-.sf-modal .sub { margin: 8px 0 22px; color: var(--ink-soft); font-size: 18px; font-weight: 600; line-height: 1.45; }
-.sf-modal .sub b { color: var(--ink); }
-.sf-modal .err { margin: 16px 0 0; padding: 12px 14px; border-radius: var(--r-panel); background: var(--danger-soft); color: var(--danger-ink); font-weight: 700; }
-.sf-mfoot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 26px; flex-wrap: wrap; }
+.sf-modal { max-width: 820px !important; --text-small: 14px; --text-body: 16px; --text-read: 18px; --text-head: 26px; }
+.sf-modal .ui-win-head { padding: 26px 22px 14px 28px; }
+.sf-modal .ui-win-head p { margin-top: 6px; color: var(--soft); font-size: 17px; }
+.sf-modal .ui-win-body { gap: 18px; padding: 6px 28px 24px; }
+.sf-modal .ui-win-foot { padding: 14px 28px 26px; }
+.sf-modal .ui-win-actions { flex: 1; gap: 12px; }
+.sf-modal .ui-win-head .icon-button, .sf-modal .ui-win-head > button { width: 48px; height: 48px; }
 .sf-faces { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .sf-face { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px 14px; border-radius: 20px; border: 2px solid var(--mp-line-2); cursor: pointer; text-align: center; transition: border-color .15s, background .15s, transform .1s; }
 .sf-face b { font-size: 19px; }
@@ -140,44 +141,36 @@
 .sf-chip:hover { background: var(--surface-hover); }
 .sf-chip:active { transform: scale(.97); }
 .sf-chip[aria-pressed='true'] { border-color: var(--accent-ink); background: var(--surface-selected); }
-.sf-modal.sf-done { width: min(700px, 100%); }
-.sf-done .sf-mfoot .sf-btn { flex: 1 1 200px; }
-.sf-done-card { display: flex; align-items: center; gap: 18px; margin-top: 18px; padding: 18px; border-radius: 20px; background: var(--surface-soft); }
+.sf-modal.sf-done { max-width: 700px !important; }
+.sf-done .ui-win-actions .sf-btn { flex: 1 1 200px; }
+.sf-done-card { display: flex; align-items: center; gap: 18px; padding: 18px; border-radius: 14px; background: var(--fill); }
 .sf-done-part { display: flex; flex-direction: column; min-width: 0; }
 .sf-done-part b { overflow-wrap: anywhere; font-size: 26px; font-weight: 700; line-height: 1.1; }
 .sf-done-part span { color: var(--ink-soft); font-size: 18px; font-weight: 700; }
 .sf-done-part small { margin-top: 4px; color: var(--muted); font-size: 14px; font-weight: 700; }
 .sf-done-card .sf-pri { align-self: flex-start; margin-left: auto; }
-.sf-done-who { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 14px 18px; border-radius: 18px; border: 1.5px solid var(--line); }
+.sf-done-who { display: flex; align-items: center; gap: 14px; padding: 0 4px; }
 .sf-done-who b { display: block; font-size: 19px; }
 .sf-done-who span { color: var(--muted); font-size: 14px; font-weight: 700; }
-.sf-done-pick { margin-top: 18px; }
-.sf-pick-h { margin: 22px 0 12px; color: var(--ink); font-size: 18px; font-weight: 700; }
-.sf-done-pick .sf-pick-h { margin-top: 0; }
+.sf-pick-h { margin: 4px 0 12px !important; color: var(--ink); font-size: 18px; font-weight: 700; }
 .sf-field-err { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--danger-ink); font-size: 16px; font-weight: 700; }
-.sf-next { display: flex; align-items: flex-start; gap: 12px; margin: 18px 0 0; padding: 14px 16px; border-radius: var(--r-panel); background: var(--accent-soft); color: var(--accent-ink); font-size: 17px; font-weight: 700; line-height: 1.4; }
+.sf-next { display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--fill); color: var(--soft); font-size: 17px; font-weight: 700; line-height: 1.4; }
 .sf-next svg { flex: none; margin-top: 1px; }
 .sf-next b { color: var(--ink); }
 .sf-next.last { background: var(--warning-soft); color: var(--warning-ink); }
 
 /* Toasts */
-.sf-toasts { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 95; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
-.sf-toast { position: relative; overflow: hidden; display: flex; align-items: center; gap: 16px; padding: 14px 14px 14px 20px; border-radius: 18px; background: #171a22; color: #eef0f5; font-size: 17px; font-weight: 600; box-shadow: 0 16px 40px #0000004d; pointer-events: auto; animation: sf-toastin .3s cubic-bezier(.2,.8,.2,1); }
-.sf-toast b { color: #fff; }
-.sf-toast.warn { background: #5a2d12; }
-.sf-toast svg { display: inline-block; width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; }
-.sf-toast button { height: 46px; padding: 0 18px; border-radius: var(--r-panel); border: 0; background: #ffffff24; color: #fff; font-weight: 700; }
-.sf-toast i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #a3b1ff; transform-origin: left; animation: sf-shrink var(--t, 10s) linear forwards; }
-:root[data-theme='dark'] .sf-toast { background: #e9ebf0; color: #171a22; }
-:root[data-theme='dark'] .sf-toast b { color: #000; }
-:root[data-theme='dark'] .sf-toast button { background: #171a221a; color: #171a22; }
+.sf-toasts { bottom: 26px !important; gap: 10px; }
+.sf-toasts .ui-toast { position: relative; min-height: 64px; max-width: min(720px, calc(100vw - 32px)); padding: 9px 10px 9px 20px; overflow: hidden; gap: 16px; border-radius: 14px; font-size: 17px; }
+.sf-toasts .ui-toast .ui-mark { width: 22px; height: 22px; }
+.sf-toasts .ui-toast button { min-height: 48px; padding: 0 18px; background: color-mix(in srgb, currentColor 14%, transparent); font-size: 17px; }
+.sf-toasts .ui-toast > i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--s); transform-origin: left; animation: sf-shrink var(--t, 10s) linear forwards; }
 
 @keyframes sf-ping { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(1.7); opacity: 0; } }
 @keyframes sf-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes sf-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sf-pop { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes sf-drop { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
-@keyframes sf-toastin { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes sf-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 @media (max-width: 1200px) { .sf-bar { grid-template-columns: minmax(0, 1fr) auto; } .sf-clock { display: none; } }
@@ -188,9 +181,11 @@
   .sf-call { height: 46px; padding: 0 14px; font-size: 15px; }
   .sf-floor { gap: 14px; padding: 14px 12px 32px; }
   .sf-grid { gap: 14px; }
-  .sf-modal { padding: 22px; }
-  .sf-modal h2 { font-size: 23px; }
+  .sf-modal { --text-head: 22px; }
+  .sf-modal .ui-win-head { padding: 18px 12px 12px 18px; }
+  .sf-modal .ui-win-body { padding: 4px 18px 18px; }
+  .sf-modal .ui-win-foot { padding: 12px 18px max(18px, env(safe-area-inset-bottom)); }
   .sf-done-card { gap: 14px; padding: 14px; }
 }
 @media (max-width: 440px) { .sf-online { font-size: 0; gap: 0; } .sf-brand { gap: 10px; } .sf-brand svg { width: 30px; height: 30px; } .sf-brand b { font-size: 15px; letter-spacing: .1em; } .sf-row { gap: 8px; padding-right: 8px; } .sf-thumb-btn { width: 56px; height: 56px; } }
-@media (prefers-reduced-motion: reduce) { .sf *, .sf *::before, .sf *::after, .sf-modal *, .sf-toast { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; } }
+@media (prefers-reduced-motion: reduce) { .sf *, .sf *::before, .sf *::after, .sf-modal *, .sf-toasts * { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; } }

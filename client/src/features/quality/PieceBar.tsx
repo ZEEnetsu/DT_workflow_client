@@ -1,46 +1,22 @@
-import type { CSSProperties } from 'react'
 import { SEGMENT_LABEL, type SegmentKey } from '../../domain/quality'
-import { tw } from '../../shared/styles/classes'
+import { Bar, Ring, type BarPart } from '../../shared/ui/Progress'
+import type { Signal } from '../../shared/ui/Status'
 
-const SEGMENTS: SegmentKey[] = ['ok', 'awaiting', 'rework', 'reject', 'pending']
+const SEGMENT_SIGNAL: Record<SegmentKey, Signal> = { ok: 'done', awaiting: 'active', rework: 'rework', reject: 'problem', pending: 'idle' }
+const partsOf = (totals: Record<SegmentKey, number>): BarPart[] =>
+  (['ok', 'awaiting', 'rework', 'reject', 'pending'] as const).map((key) => ({ key, label: SEGMENT_LABEL[key], count: totals[key], signal: SEGMENT_SIGNAL[key] }))
 
-const RING_TONE = { card: 'q-ring-card', band: 'q-ring-band', hero: 'dir-readiness-ring' } as const
-
-/** OK pieces against required pieces as a ring; `band` sits on a dark brand band, `hero` is the Director's large one. */
-export function OkRing({ ok, total, tone = 'card' }: { ok: number; total: number; tone?: keyof typeof RING_TONE }) {
-  const percent = total ? Math.round((Math.min(ok, total) / total) * 100) : 0
-  return <span className={tw(`q-ring ${RING_TONE[tone]}`)} style={{ '--p': percent } as CSSProperties} role="img" aria-label={`${Math.min(ok, total)} of ${total} pieces OK`}>
-    <b>{percent}%</b><small>OK</small>
-  </span>
+/** OK pieces against required pieces. */
+export function OkRing({ ok, total, size = 64 }: { ok: number; total: number; size?: number }) {
+  const done = Math.min(ok, total)
+  return <Ring share={total ? done / total : 0} size={size} label={`${done} of ${total} pieces OK`}><b>{total ? Math.round((done / total) * 100) : 0}%</b><small>OK</small></Ring>
 }
 
-const summary = (totals: Record<SegmentKey, number>) => {
-  const shown = SEGMENTS.filter((key) => totals[key] > 0)
-  return shown.length ? shown.map((key) => `${SEGMENT_LABEL[key]} ${totals[key]}`).join(', ') : 'No pieces'
-}
+/** Where every piece stands, with the numbers below. */
+export const PieceStack = ({ totals }: { totals: Record<SegmentKey, number> }) => <Bar parts={partsOf(totals)} legend />
 
-/** Where every piece stands, as one segmented bar with a legend of the non-zero buckets. */
-export function PieceStack({ totals, size = 'sm' }: { totals: Record<SegmentKey, number>; size?: 'sm' | 'lg' }) {
-  const shown = SEGMENTS.filter((key) => totals[key] > 0)
-  return <div className="grid gap-2">
-    <span className={tw(`q-stack q-stack-${size}`)} role="img" aria-label={summary(totals)}>
-      {shown.map((key) => <span key={key} className={tw(`q-seg-${key}`)} style={{ flexGrow: totals[key] }} title={`${SEGMENT_LABEL[key]}: ${totals[key]}`} />)}
-    </span>
-    <ul className={tw('q-legend')}>{shown.map((key) => <li key={key}><i className={tw(`q-dot q-seg-${key}`)} aria-hidden="true" /><b>{totals[key]}</b>{SEGMENT_LABEL[key]}</li>)}</ul>
-  </div>
-}
-
-/**
- * Pieces by bucket as one bar that sweeps in and re-flows as the live board changes; the To inspect
- * segment shimmers. Each segment's count is in its tooltip.
- */
-export function PieceBar({ totals, size = 'row', label }: {
-  totals: Record<SegmentKey, number>
-  size?: 'row' | 'group'
-  label?: string
-}) {
-  const shown = SEGMENTS.filter((key) => totals[key] > 0)
-  return <span className={tw(`q-bar q-bar-${size}`)} role="img" aria-label={label ? `${label}: ${summary(totals)}` : summary(totals)} data-export-value={summary(totals)}>
-    {shown.map((key) => <span key={key} data-seg={key} className={tw(`q-seg-${key}`)} style={{ flexGrow: totals[key] }} title={`${SEGMENT_LABEL[key]}: ${totals[key]} pcs`} />)}
-  </span>
+/** Where every piece stands, as the bar alone: a row of a sheet, or the order's progress. */
+export function PieceBar({ totals, label }: { totals: Record<SegmentKey, number>; label?: string }) {
+  const parts = partsOf(totals), shown = parts.filter((part) => part.count > 0)
+  return <Bar parts={parts} label={label} value={shown.length ? shown.map((part) => `${part.label} ${part.count}`).join(', ') : 'No pieces'} />
 }

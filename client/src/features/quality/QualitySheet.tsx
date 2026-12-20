@@ -74,7 +74,7 @@ function PartRow({ part, compact, selected, today, onOpen }: { part: QualityBoar
     </span></td>
     <td className={tw('number-col quantity-cell')}>{part.quantity / part.units}</td>
     <td className={tw('number-col quantity-cell')}>{part.quantity}</td>
-    <td><span className={tw('q-pieces')}><PieceBar totals={sumSegments([part])} size="row" label={part.partNo} /></span></td>
+    <td><span className={tw('q-pieces')}><PieceBar totals={sumSegments([part])} label={part.partNo} /></span></td>
     <td><span className={tw('q-status')} data-compact={compact}>
       {state === 'locked' ? <Arrival part={part} today={today} /> : <StatusBadge tone={STATUS_TONE[part.status]}>{part.status}</StatusBadge>}
       {!compact && <VendorLine part={part} state={state} today={today} />}

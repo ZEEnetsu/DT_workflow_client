@@ -6,6 +6,7 @@ import { downscalePhoto } from '../../lib/image-resize'
 import { qualityPhotoUrl } from '../../lib/quality-api'
 import { BusyIcon } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
+import { Bar } from '../../shared/ui/Progress'
 
 type FindingKey = 'rework' | 'reject'
 const FINDINGS: FindingKey[] = ['rework', 'reject']
@@ -136,10 +137,7 @@ export function VerdictForm({ lot, revision, defects, saving, error, onDirty, on
       {VERDICT_KEYS.map((key) => <Stepper key={key} kind={key} value={counts[key]} min={key === 'ok' ? before?.counts.ok ?? 0 : 0} canAdd={allocated < lot.qty} locked={key === 'ok' ? before?.counts.ok ?? 0 : 0} onChange={(value) => setCount(key, value)} />)}
     </div>
     <div className={tw('q-alloc')}>
-      <span className={tw('q-stack q-stack-lg')} aria-hidden="true">
-        {VERDICT_KEYS.map((key) => counts[key] > 0 && <span key={key} className={tw(`q-seg-${key}`)} style={{ flexGrow: counts[key] }} />)}
-        {allocated < lot.qty && <span className={tw('q-seg-free')} style={{ flexGrow: lot.qty - allocated }} />}
-      </span>
+      <Bar label="Verdict" total={lot.qty} parts={VERDICT_KEYS.map((key) => ({ key, label: VERDICT_LABEL[key], count: counts[key], signal: ({ ok: 'done', rework: 'rework', reject: 'problem' } as const)[key] }))} />
       <span className={tw('q-alloc-text')} data-state={allocationState} aria-live="polite"><b>{allocated}</b> of {lot.qty} allocated</span>
     </div>
 

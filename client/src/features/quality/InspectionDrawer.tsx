@@ -172,7 +172,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
 
       <section className={tw('q-dsection')} aria-label="Pieces">
         <h3 className={tw('q-dsection-title')}><Boxes size={16} aria-hidden="true" />Pieces</h3>
-        <PieceStack totals={sumSegments([part])} size="lg" />
+        <PieceStack totals={sumSegments([part])} />
       </section>
 
       <section className={tw('q-dsection')} aria-label="Inspection lots">
@@ -225,6 +225,6 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
 
     {viewing === 'drawing' && part.drawing && <PdfViewer attachment={part.drawing} onClose={() => setViewing(null)} />}
     {viewing === 'preview' && part.preview && <FilePreviewDialog attachment={part.preview} url={attachmentUrl(part.preview)} downloadable={false} onClose={() => setViewing(null)} />}
-    {photo && <FilePreviewDialog attachment={{ name: photo.name, type: 'IMAGE' }} url={photo.url} downloadable={false} kind={{ kicker: 'INSPECTION PHOTO', label: 'Inspection photo' }} onClose={() => setPhoto(null)} />}
+    {photo && <FilePreviewDialog attachment={{ name: photo.name, type: 'IMAGE' }} url={photo.url} downloadable={false} label="Inspection photo" onClose={() => setPhoto(null)} />}
   </>
 }

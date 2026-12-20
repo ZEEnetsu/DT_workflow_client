@@ -1,19 +1,24 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { Link, useParams } from 'react-router'
-import { ArrowUpRight, Check, Plus, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, Plus, Trash2 } from 'lucide-react'
 import type { Vendor } from '../../domain/types'
 import { LIMITS } from '../../domain/input-rules'
 import { byPreference, VENDOR_CATEGORIES, VENDOR_MACHINES, vendorFilterFields, vendorIssues, type VendorCategory, type VendorIssues } from '../../domain/vendor-fields'
-import { BusyIcon, Field, PageHeading, SearchBox, shortDate, StatusBadge, VendorTypes } from '../../shared/components/ui'
+import { PageHeading, SearchBox, shortDate, StatusBadge, VendorTypes } from '../../shared/components/ui'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { useListFilters } from '../../shared/components/Filters'
-import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
 import { createVendor, deleteVendor, listVendors, saveVendor, trimmed, type NewVendor, type VendorDirectory } from './vendors-api'
 import { VendorProfile } from '../vendors/VendorProfile'
 import { PurchaseVendorProfile } from '../vendors/PurchaseVendorProfile'
+import { Select } from '../../shared/ui/Select'
+import { Window, Group } from '../../shared/ui/Window'
+import { Button } from '../../shared/ui/Button'
+import { Field, FieldError } from '../../shared/ui/Field'
+import { Message } from '../../shared/ui/Message'
+import { Check } from '../../shared/ui/Choice'
 
 const emptyForm: NewVendor = { name: '', email: '', phone: '', gstNumber: '', city: '', address: '', categories: [], contactPerson: '', alternatePhone: '', preferenceRank: null, machines: {}, qualityRating: null, deliveryRating: null, areaOfWork: '', remarks: '' }
 export const fieldLabels: Record<string, string> = {
@@ -42,7 +47,7 @@ const summaryOf = (issues: VendorIssues) => { const messages = Object.values(iss
  */
 function useVendorChecks(fields: NewVendor, options: Parameters<typeof vendorIssues>[1]) {
   const [tried, setTried] = useState(false)
-  const form = useRef<HTMLFormElement>(null)
+  const form = useRef<HTMLFieldSetElement>(null)
   const issues = vendorIssues(fields, options)
   const shown = tried ? issues : {}
   /** True when the form may be sent. */
@@ -57,38 +62,37 @@ function useVendorChecks(fields: NewVendor, options: Parameters<typeof vendorIss
 
 /** Every editable detail, in the register's groups; shared by the add dialog and the edit form. */
 function VendorFields({ fields, onChange, phoneRequired, issues }: { fields: NewVendor; onChange: (fields: NewVendor) => void; phoneRequired: boolean; issues: VendorIssues }) {
-  const id = useId()
-  const message = (key: keyof VendorIssues) => issues[key] && <span id={`${id}-${key}`} className="mt-1.5 block text-small font-semibold leading-snug text-danger-ink">{issues[key]}</span>
-  const invalid = (key: keyof VendorIssues) => issues[key] ? { 'aria-invalid': true, 'aria-describedby': `${id}-${key}` } : {}
-  const text = (key: 'name' | 'email' | 'phone' | 'gstNumber' | 'city' | 'contactPerson' | 'alternatePhone', label: string, required = false, type = 'text') => <div className="min-w-0"><Field label={label}><input className={fieldClass} type={type} aria-required={required || undefined} {...invalid(key)} value={fields[key]} maxLength={limits[key]} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} /></Field>{message(key)}</div>
-  const area = (key: 'address' | 'areaOfWork' | 'remarks', label: string, hint?: string) => <div className="sm:col-span-2"><Field label={label} hint={hint}><textarea className={fieldClass} rows={key === 'address' ? 3 : 2} maxLength={LIMITS.longText} {...invalid(key)} value={fields[key]} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} /></Field>{message(key)}</div>
-  const rating = (key: 'qualityRating' | 'deliveryRating', label: string) => <Field label={label}><select className={fieldClass} value={fields[key] ?? ''} onChange={(event) => onChange({ ...fields, [key]: event.target.value ? Number(event.target.value) : null })}><option value="">Not rated</option>{Array.from({ length: 10 }, (_, index) => index + 1).map((score) => <option key={score} value={score}>{score} / 10</option>)}</select></Field>
-  const heading = (title: string) => <h3 className={`${tw('section-kicker')} mt-2 sm:col-span-2`}>{title}</h3>
+  const text = (key: 'name' | 'email' | 'phone' | 'gstNumber' | 'city' | 'contactPerson' | 'alternatePhone', label: string, required = false, type = 'text') => <Field label={label} optional={!required} error={issues[key]}><input type={type} aria-required={required || undefined} value={fields[key]} maxLength={limits[key]} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} /></Field>
+  const area = (key: 'address' | 'areaOfWork' | 'remarks', label: string, hint?: string) => <Field className="ui-wide" label={label} optional hint={hint} error={issues[key]}><textarea rows={key === 'address' ? 3 : 2} maxLength={LIMITS.longText} value={fields[key]} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} /></Field>
+  const rating = (key: 'qualityRating' | 'deliveryRating', label: string) => <Field label={label}><Select value={fields[key] ?? ''} onChange={(event) => onChange({ ...fields, [key]: event.target.value ? Number(event.target.value) : null })}><option value="">Not rated</option>{Array.from({ length: 10 }, (_, index) => index + 1).map((score) => <option key={score} value={score}>{score} / 10</option>)}</Select></Field>
   const toggle = (category: VendorCategory) => onChange({ ...fields, categories: fields.categories.includes(category) ? fields.categories.filter((item) => item !== category) : [...fields.categories, category] })
   const count = (value: string) => Math.max(0, Math.min(99, Math.trunc(Number(value) || 0)))
   return <>
-    <h3 className={`${tw('section-kicker')} sm:col-span-2`}>COMPANY & CONTACT</h3>
-    <div className="sm:col-span-2">{text('name', 'Company name', true)}</div>
-    {text('contactPerson', 'Contact person · optional')}
-    {text('email', 'Email for RFQs and orders', true, 'email')}
-    {text('phone', phoneRequired ? 'Phone' : 'Phone · optional', phoneRequired, 'tel')}
-    {text('alternatePhone', 'Alternate phone · optional', false, 'tel')}
-    {text('gstNumber', 'GST · optional')}
-    {text('city', 'City · optional')}
-    {area('address', 'Address · optional')}
-    {heading('WORK')}
-    <fieldset className="sm:col-span-2"><legend className={tw('field-label')}>Vendor type</legend><div className="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-body">{VENDOR_CATEGORIES.map((category) => <label key={category} className="flex cursor-pointer items-center gap-2"><input type="checkbox" className="accent-accent" checked={fields.categories.includes(category)} onChange={() => toggle(category)} />{category}</label>)}</div>{issues.categories ? <p className="mt-1.5 text-small font-semibold leading-snug text-danger-ink">{issues.categories}</p> : <p className={`${tw('field-hint')} mt-1.5`}>Choose every type that applies.</p>}</fieldset>
-    {area('areaOfWork', 'Area of work · optional', 'For example: plating, powder coating, SS sheets and rods.')}
-    <fieldset className="sm:col-span-2"><legend className={tw('field-label')}>Machines · optional</legend><div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">{VENDOR_MACHINES.map((machine) => <Field key={machine} label={machine}><input className={fieldClass} type="number" inputMode="numeric" min={0} max={99} step={1} placeholder="0" value={fields.machines[machine] || ''} onChange={(event) => onChange({ ...fields, machines: { ...fields.machines, [machine]: count(event.target.value) } })} /></Field>)}</div><p className={`${tw('field-hint')} mt-1.5`}>How many of each machine the vendor runs. Leave blank for none.</p></fieldset>
-    {heading('RATING & NOTES')}
-    <Field label="Preference rank · optional" hint="1 = most preferred"><input className={fieldClass} type="number" inputMode="numeric" min={1} max={999} step={1} value={fields.preferenceRank ?? ''} onChange={(event) => onChange({ ...fields, preferenceRank: event.target.value ? Math.max(1, Math.min(999, Math.trunc(Number(event.target.value)) || 1)) : null })} /></Field>
-    <div className="hidden sm:block" />
-    {rating('qualityRating', 'Quality rating')}
-    {rating('deliveryRating', 'On-time delivery rating')}
-    {area('remarks', 'Remarks · optional')}
+    <Group title="Company and contact" columns={2}>
+      <div className="ui-wide">{text('name', 'Company name', true)}</div>
+      {text('contactPerson', 'Contact person')}
+      {text('email', 'Email for RFQs and orders', true, 'email')}
+      {text('phone', 'Phone', phoneRequired, 'tel')}
+      {text('alternatePhone', 'Alternate phone', false, 'tel')}
+      {text('gstNumber', 'GST')}
+      {text('city', 'City')}
+      {area('address', 'Address')}
+    </Group>
+    <Group title="Work">
+      <fieldset><legend className="mb-2 p-0 text-body font-semibold">Vendor type</legend><div className="flex flex-wrap gap-x-7 gap-y-2.5">{VENDOR_CATEGORIES.map((category) => <Check key={category} checked={fields.categories.includes(category)} onChange={() => toggle(category)}>{category}</Check>)}</div>{issues.categories ? <FieldError>{issues.categories}</FieldError> : <div className="pt-2"><p className="ui-field-hint">Choose every type that applies.</p></div>}</fieldset>
+      {area('areaOfWork', 'Area of work', 'For example: plating, powder coating, SS sheets and rods.')}
+    </Group>
+    <Group title="Machines" line="How many of each machine the vendor runs. Leave blank for none.">
+      <div className="ui-counts">{VENDOR_MACHINES.map((machine) => <Field key={machine} label={machine}><input type="number" inputMode="numeric" min={0} max={99} step={1} placeholder="0" value={fields.machines[machine] || ''} onChange={(event) => onChange({ ...fields, machines: { ...fields.machines, [machine]: count(event.target.value) } })} /></Field>)}</div>
+    </Group>
+    <Group title="Rating and notes" columns={3}>
+      <Field label="Preference rank" optional hint="1 = most preferred"><input type="number" inputMode="numeric" min={1} max={999} step={1} value={fields.preferenceRank ?? ''} onChange={(event) => onChange({ ...fields, preferenceRank: event.target.value ? Math.max(1, Math.min(999, Math.trunc(Number(event.target.value)) || 1)) : null })} /></Field>
+      {rating('qualityRating', 'Quality rating')}
+      {rating('deliveryRating', 'On-time delivery rating')}
+      {area('remarks', 'Remarks')}
+    </Group>
   </>
 }
-
 
 /** `vendors` (the directory, when loaded) lets the form refuse an email another vendor already uses. */
 export function VendorCreateDialog({ onClose, onCreated, vendors }: { onClose: () => void; onCreated: (vendor: Vendor) => void; vendors?: Vendor[] }) {
@@ -96,7 +100,6 @@ export function VendorCreateDialog({ onClose, onCreated, vendors }: { onClose: (
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const checks = useVendorChecks(fields, { phoneRequired: true, vendors })
-  const modal = useModal(onClose, busy)
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (busy) return
@@ -105,18 +108,11 @@ export function VendorCreateDialog({ onClose, onCreated, vendors }: { onClose: (
     setBusy(true)
     try { onCreated(await createVendor(fields)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not add vendor.') } finally { setBusy(false) }
   }
-  return <dialog {...modal} aria-labelledby="new-vendor-title" className={`${dialogClass} h-[90dvh] max-w-[640px] !overflow-hidden`}>
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 flex shrink-0 items-start justify-between gap-4"><div><span className="text-small font-bold text-accent-ink">Supplier directory</span><h2 id="new-vendor-title" className="mt-2 text-head font-bold">Add vendor</h2><p className="mt-2 text-body text-muted">A vendor code is assigned when you save.</p></div><button type="button" className={tw('icon-button')} aria-label="Close add vendor" disabled={busy} onClick={onClose}><X size={18} /></button></div>
-      <form ref={checks.form} noValidate onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1"><fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2"><VendorFields fields={fields} onChange={setFields} phoneRequired issues={checks.shown} /></fieldset></div>
-        <div className="mt-4 shrink-0 border-t border-line pt-4">
-          {(checks.summary || error) && <p role="alert" className="mb-3 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{checks.summary || error}</p>}
-          <div className="flex flex-wrap justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className={tw('button button-primary')} disabled={busy}><BusyIcon busy={busy} icon={Plus} />{busy ? 'Adding…' : 'Add vendor'}</button></div>
-        </div>
-      </form>
-    </div>
-  </dialog>
+  return <Window id="new-vendor" size="l" title="Add vendor" line="A vendor code is assigned when you save." closeLabel="Close add vendor" busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy} busyLabel="Adding…">Add vendor</Button></>}>
+    <fieldset ref={checks.form} disabled={busy}><VendorFields fields={fields} onChange={setFields} phoneRequired issues={checks.shown} /></fieldset>
+    {(checks.summary || error) && <Message>{checks.summary || error}</Message>}
+  </Window>
 }
 
 /**
@@ -139,14 +135,14 @@ export function VendorEditor({ vendor, onSaved, onDelete, vendors }: { vendor: V
     setBusy(true)
     try { onSaved(await saveVendor(vendor, fields)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not update vendor.') } finally { setBusy(false) }
   }
-  return <form ref={checks.form} noValidate className={`${tw('surface')} p-5 md:p-6`} aria-label="Vendor details editor" onSubmit={(event) => void submit(event)}>
-    <h2 className="mb-1 font-bold">Vendor details</h2>
+  return <form noValidate className={`${tw('surface')} max-w-[760px] p-5 md:p-6`} aria-label="Vendor details editor" onSubmit={(event) => void submit(event)}>
+    <h2 className="mb-1 text-head font-semibold">Vendor details</h2>
     <p className="mb-5 text-body text-muted">Changes are saved to the vendor history with your name and the time.</p>
-    <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2"><VendorFields fields={fields} onChange={setFields} phoneRequired={false} issues={checks.shown} /></fieldset>
-    {(checks.summary || error) && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{checks.summary || error}</p>}
+    <fieldset ref={checks.form} disabled={busy} className="grid min-w-0 gap-6"><VendorFields fields={fields} onChange={setFields} phoneRequired={false} issues={checks.shown} /></fieldset>
+    {(checks.summary || error) && <Message className="mt-5">{checks.summary || error}</Message>}
     <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-      {onDelete ? <button type="button" className={`${tw('button status-red')} border-transparent`} disabled={busy} onClick={onDelete}><Trash2 size={16} />Delete vendor</button> : <span />}
-      <div className="flex gap-3"><button className={tw('button button-secondary')} type="button" disabled={!dirty || busy} onClick={() => { setFields(original); setError(''); checks.reset() }}>Reset</button><button className={tw('button button-primary')} disabled={!dirty || busy}><BusyIcon busy={busy} icon={Check} />{busy ? 'Saving…' : 'Save details'}</button></div>
+      {onDelete ? <Button kind="reject" icon={Trash2} disabled={busy} onClick={onDelete}>Delete vendor</Button> : <span />}
+      <div className="flex gap-3"><Button disabled={!dirty || busy} onClick={() => { setFields(original); setError(''); checks.reset() }}>Reset</Button><Button type="submit" kind="main" disabled={!dirty} busy={busy} busyLabel="Saving…">Save details</Button></div>
     </div>
   </form>
 }
@@ -154,13 +150,11 @@ export function VendorEditor({ vendor, onSaved, onDelete, vendors }: { vendor: V
 export function DeleteVendorDialog({ vendor, onClose, onDeleted }: { vendor: Vendor; onClose: () => void; onDeleted: (vendor: Vendor) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const modal = useModal(onClose, busy)
-  return <dialog {...modal} aria-labelledby="delete-vendor-title" className={`${dialogClass} max-w-[480px]`}>
-    <h2 id="delete-vendor-title" className="text-head font-bold">Delete {vendor.name}?</h2>
-    <p className="mt-3 text-body leading-relaxed text-muted">{vendor.code} can no longer be chosen for RFQs or orders. Its details, emails and history are kept, and it stays visible under <b className="text-ink-soft">Deleted</b>.</p>
-    <PersistentMessage scope={`director-delete-vendor-${vendor.code}-error`} text={error} onDismiss={() => setError('')} className="mt-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
-    <div className="mt-6 flex justify-end gap-3"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Cancel</button><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={busy} onClick={async () => { setBusy(true); setError(''); try { onDeleted(await deleteVendor(vendor)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete vendor.') } finally { setBusy(false) } }}><BusyIcon busy={busy} icon={Trash2} />{busy ? 'Deleting…' : 'Delete vendor'}</button></div>
-  </dialog>
+  return <Window id="delete-vendor" question="problem" title={`Delete ${vendor.name}?`} busy={busy} onClose={onClose}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={Trash2} busy={busy} busyLabel="Deleting…" onClick={async () => { setBusy(true); setError(''); try { onDeleted(await deleteVendor(vendor)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete vendor.') } finally { setBusy(false) } }}>Delete vendor</Button></>}>
+    <p>{vendor.code} can no longer be chosen for RFQs or orders. Its details, emails and history are kept, and it stays visible under <b className="text-ink">Deleted</b>.</p>
+    <PersistentMessage scope={`director-delete-vendor-${vendor.code}-error`} text={error} onDismiss={() => setError('')} />
+  </Window>
 }
 
 export function DirectorVendorsPage({ mode = 'director' }: { mode?: 'director' | 'purchase' }) {

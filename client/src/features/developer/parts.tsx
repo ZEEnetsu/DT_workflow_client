@@ -1,10 +1,11 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { Check, Eye, Lock, ShieldCheck, ShieldOff } from 'lucide-react'
+import { Check as Tick, Eye, Lock, ShieldCheck, ShieldOff } from 'lucide-react'
 import { StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import type { LockMode } from '../device/device-identity'
 import { ROLE_LABEL, type AccountLite, type DeviceStatus, type LogRow } from './developer-api'
+import { Check } from '../../shared/ui/Choice'
 
 export const MODE_LABEL: Record<LockMode, string> = { off: 'Off', watch: 'Watch', enforce: 'Enforce' }
 
@@ -53,17 +54,14 @@ export function AccountTicks({ accounts, selected, onChange, selfId, seen = [], 
   const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
   return <div className="grid gap-2">
     {accounts.length > 6 && <input className={tw('field-control')} placeholder="Filter accounts" value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filter accounts" />}
-    <ul className="m-0 grid max-h-72 list-none gap-1 overflow-y-auto p-0" aria-label="Accounts">
+    <ul className="pn-rows max-h-72 overflow-y-auto" aria-label="Accounts">
       {shown.map((account) => {
         const locked = account.roles.includes('developer') && account.id !== selfId
         const on = selected.includes(account.id)
         return <li key={account.id}>
-          <label className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-body transition-colors ${on ? 'border-accent-ink/40 bg-accent-soft' : 'border-line bg-surface hover:bg-surface-hover'} ${locked || disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
-            <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={on} disabled={locked || disabled} onChange={() => toggle(account.id)} />
-            <span className="min-w-0 flex-1"><strong className="block truncate text-ink">{account.displayName}</strong><span className="block truncate text-small text-muted">{account.loginId} · {roleList(account.roles)}{account.status === 'disabled' ? ' · disabled' : ''}</span></span>
-            {seen.includes(account.id) && <span className="rounded-md bg-purple-soft px-1.5 py-0.5 text-small font-extrabold text-purple-ink" title="Signed in on this device">SEEN</span>}
-            {locked && <Lock size={14} className="text-muted" aria-label="Managed on the server" />}
-          </label>
+          <Check className="flex-1" checked={on} disabled={locked || disabled} onChange={() => toggle(account.id)} line={`${account.loginId} · ${roleList(account.roles)}${account.status === 'disabled' ? ' · disabled' : ''}`}><b>{account.displayName}</b></Check>
+          {seen.includes(account.id) && <span className="text-small text-muted">Signed in here</span>}
+          {locked && <Lock size={14} className="text-muted" aria-label="Managed on the server" />}
         </li>
       })}
       {!shown.length && <li className="p-3 text-center text-small text-muted">No matching accounts.</li>}
@@ -71,19 +69,10 @@ export function AccountTicks({ accounts, selected, onChange, selfId, seen = [], 
   </div>
 }
 
-/** A titled card inside a drawer. */
-export function Section({ title, icon, aside, children }: { title: string; icon?: ReactNode; aside?: ReactNode; children: ReactNode }) {
-  return <section className={tw('q-dsection')}>
-    {/* The title is bare text: the recipe pushes the last span (the aside) to the right. */}
-    <h3 className={tw('q-dsection-title')}>{icon}{title}{aside && <span>{aside}</span>}</h3>
-    {children}
-  </section>
-}
-
 /** A Save button that shows a tick for a moment after saving. */
 export function SaveButton({ busy, saved, disabled, label = 'Save', onClick }: { busy: boolean; saved: boolean; disabled?: boolean; label?: string; onClick: () => void }) {
   return <button type="button" className={tw('button button-primary')} disabled={busy || disabled} onClick={onClick}>
-    {saved ? <Check size={15} aria-hidden="true" /> : null}{busy ? 'Saving…' : saved ? 'Saved' : label}
+    {saved ? <Tick size={15} aria-hidden="true" /> : null}{busy ? 'Saving…' : saved ? 'Saved' : label}
   </button>
 }
 

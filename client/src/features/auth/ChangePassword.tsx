@@ -2,7 +2,8 @@ import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, KeyRound, LogOut } from 'lucide-react'
 import { useAuth } from '../../state/auth'
-import { AuthCard, authField, authPrimary, legalLinks } from './AuthCard'
+import { AuthCard, authPrimary, legalLinks } from './AuthCard'
+import { Field, PasswordInput } from '../../shared/ui/Field'
 
 /**
  * Shown instead of the workspace when the account must choose a new password: after a Developer reset, for a new
@@ -33,9 +34,9 @@ export function ChangePasswordScreen() {
     <h1 className="mt-6 text-figure leading-tight font-extrabold tracking-[-.04em]">Choose a new password</h1>
     <p className="mt-3 text-body leading-6 text-muted">Your password was reset, or no longer meets the rules. Choose one only you know before you continue.</p>
     <form onSubmit={submit} className="mt-8 grid gap-4 text-left">
-      <label className="block text-small font-bold text-ink-soft">Current password<input className={`${authField} mt-2`} type="password" required autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} /></label>
-      <label className="block text-small font-bold text-ink-soft">New password<input className={`${authField} mt-2`} type="password" required autoComplete="new-password" maxLength={128} value={next} onChange={(event) => setNext(event.target.value)} /></label>
-      <label className="block text-small font-bold text-ink-soft">New password again<input className={`${authField} mt-2`} type="password" required autoComplete="new-password" maxLength={128} value={repeat} onChange={(event) => setRepeat(event.target.value)} /></label>
+      <Field label="Current password"><PasswordInput required autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} /></Field>
+      <Field label="New password"><PasswordInput required autoComplete="new-password" maxLength={128} value={next} onChange={(event) => setNext(event.target.value)} /></Field>
+      <Field label="New password again"><PasswordInput required autoComplete="new-password" maxLength={128} value={repeat} onChange={(event) => setRepeat(event.target.value)} /></Field>
       <PersistentMessage scope="password-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-small leading-relaxed text-danger-ink" />
       <button disabled={busy} className={`${authPrimary} mt-1`}><span>{busy ? 'Saving…' : 'Save and continue'}</span><ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
       <button type="button" disabled={busy} onClick={() => void logout().catch(() => undefined)} className="mx-auto flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-small font-bold text-muted transition-colors hover:bg-surface-hover hover:text-ink"><LogOut size={14} aria-hidden="true" />Sign out</button>

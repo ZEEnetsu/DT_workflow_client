@@ -51,7 +51,7 @@ describe('vendor profile', () => {
     // Contact, ratings and machines are all visible.
     expect(host.textContent).toContain('Gurmeet Singh')
     expect(host.querySelector('a[href="tel:+919811122233"]')?.textContent).toBe('+91 98111 22233')
-    expect(host.querySelector('figure[aria-label="Quality: 9 out of 10"]')).not.toBeNull()
+    expect(host.querySelector('figure [aria-label="Quality: 9 out of 10"]')).not.toBeNull()
     const tile = (name: string) => [...host.querySelectorAll('dt')].find((item) => item.textContent === name)?.nextElementSibling?.textContent
     expect([tile('VMC'), tile('CNC'), tile('Sheet metal')]).toEqual(['5', '1', '—'])
     // Each part's stage; another vendor's win reads as "Not selected".

@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Check, Lock, RotateCcw, Save, TriangleAlert, Undo2, X } from 'lucide-react'
+import { RotateCcw, Save, Undo2 } from 'lucide-react'
 import { LIMITS, reasonIssue } from '../../domain/input-rules'
-import { dialogClass, useModal } from '../components/Dialog'
 import { BusyIcon, StatusBadge } from '../components/ui'
 import { StatusLine } from '../frame/page-frame'
 import { tw } from '../styles/classes'
 import type { SheetController } from './useSheet'
+import { Window } from '../ui/Window'
+import { Button } from '../ui/Button'
+import { Field } from '../ui/Field'
+import { Message } from '../ui/Message'
+import { Status } from '../ui/Status'
 
 /** What the server will say about the batch reason; nothing while no reason is needed or none is typed yet. */
 export function sheetReasonProblem(sheet: Pick<SheetController, 'reason' | 'summary'>) {
@@ -50,7 +54,6 @@ export function SaveSheetDialog({ sheet, onClose }: { sheet: SheetController; on
   const needsReason = reasonItems.length > 0
   const field = useRef<HTMLTextAreaElement>(null)
   const confirm = useRef<HTMLButtonElement>(null)
-  const modal = useModal(onClose, sheet.saving, needsReason ? field : confirm)
   // The reason's own message shows once Save was pressed, then follows each change.
   const [checked, setChecked] = useState(false)
   const problem = needsReason ? (sheet.reason.trim() ? reasonIssue(sheet.reason) : 'Write why these values are being corrected.') : undefined
@@ -62,42 +65,33 @@ export function SaveSheetDialog({ sheet, onClose }: { sheet: SheetController; on
     if (await sheet.saveAll()) onClose()
   }
 
-  return <dialog {...modal} aria-labelledby="save-sheet-title" className={`${dialogClass} max-w-[620px]`}>
-    <div className={tw('qr-dialog-head')}>
-      <div><small>REVIEW BEFORE SAVING</small><h2 id="save-sheet-title">Save changes</h2><p>{cells} {cells === 1 ? 'cell' : 'cells'} in {rows} {rows === 1 ? 'row' : 'rows'}</p></div>
-      <button type="button" className={tw('icon-button')} aria-label="Close" disabled={sheet.saving} onClick={onClose}><X size={18} /></button>
-    </div>
-    <form className={tw('qr-dialog-body')} onSubmit={(event) => void submit(event)}>
-      <ol className={tw('save-changes')} aria-label="Changes to save">
-        {changes.map((row) => {
-          // The cells the user changed and every overwrite; defaults that follow from them are only counted.
-          const listed = row.changes.filter((change) => change.edited || change.needsReason)
-          const shown = listed.length ? listed : row.changes
-          const followOn = row.changes.filter((change) => !shown.includes(change))
-          return <li key={row.partId}>
-            <strong>{row.partNo}</strong>
-            <ul>{shown.map((change) => <li key={change.field}>
-              <b>{change.field}</b>
-              <span className={tw('save-change-values')}><s title={change.before}>{change.before || '—'}</s><span aria-hidden="true">→</span><span title={change.after}>{change.after || '—'}</span></span>
-              {change.needsReason && <StatusBadge tone="amber">Overwrite</StatusBadge>}
-            </li>)}</ul>
-            {followOn.length > 0 && <small title={followOn.map((change) => change.field).join(', ')}>+ {followOn.length} automatic {followOn.length === 1 ? 'update' : 'updates'}: {followOn.map((change) => change.field).join(', ')}</small>}
-          </li>
-        })}
-      </ol>
-      {resets.length > 0 && <p className={tw('save-warning')}><TriangleAlert size={16} aria-hidden="true" /><span>Changing the route clears quotation, order, material, assignment or operation-plan details on <b>{resets.join(', ')}</b>. The old actions stay in history.</span></p>}
-      {choices.length > 0 && <p className={tw('save-warning')}><Lock size={16} aria-hidden="true" /><span>{choices.length === 1 ? <>Choosing <b>{choices[0]}</b> locks it; only the Director can cancel.</> : <>Choosing these vendors locks the parts; only the Director can cancel: <b>{choices.join(' · ')}</b></>}</span></p>}
-      {needsReason
-        ? <label className={tw('q-field')}>
-          <span>Reason for the overwritten values</span>
-          <textarea ref={field} className={tw('q-textarea')} rows={3} maxLength={LIMITS.reason} aria-label="Reason for changes" aria-invalid={checked && !!problem} aria-describedby={checked && problem ? 'save-sheet-reason-error' : undefined} value={sheet.reason} onChange={(event) => sheet.setReason(event.target.value)} />
-          {checked && problem && <span id="save-sheet-reason-error" role="alert" className="text-small leading-tight text-danger-ink">{problem}</span>}
-        </label>
-        : <p className={tw('save-note')}><Check size={15} aria-hidden="true" />{sheet.sheet === 'Operations' ? 'No reason needed for operation planning edits.' : 'No reason needed: first entries and normal workflow steps.'}</p>}
-      <div className={tw('qr-dialog-foot')}>
-        <button type="button" className={tw('button button-ghost')} disabled={sheet.saving} onClick={onClose}>Keep editing</button>
-        <button ref={confirm} type="submit" className={tw('button button-primary')} disabled={sheet.saving}><BusyIcon busy={sheet.saving} icon={Check} /> {sheet.saving ? 'Saving…' : 'Save changes'}</button>
-      </div>
-    </form>
-  </dialog>
+  return <Window id="save-sheet" title="Save changes" line={`${cells} ${cells === 1 ? 'cell' : 'cells'} in ${rows} ${rows === 1 ? 'row' : 'rows'}`} busy={sheet.saving} initialFocus={needsReason ? field : confirm} onClose={onClose} onSubmit={(event) => void submit(event)}
+    summary={!needsReason && (sheet.sheet === 'Operations' ? 'No reason needed for operation planning edits.' : 'No reason needed: first entries and normal workflow steps.')}
+    actions={<>
+      <Button disabled={sheet.saving} onClick={onClose}>Keep editing</Button>
+      <Button ref={confirm} type="submit" kind="main" busy={sheet.saving} busyLabel="Saving…">Save changes</Button>
+    </>}>
+    <ol className="ui-review" aria-label="Changes to save">
+      {changes.map((row) => {
+        // The cells the user changed and every overwrite; defaults that follow from them are only counted.
+        const listed = row.changes.filter((change) => change.edited || change.needsReason)
+        const shown = listed.length ? listed : row.changes
+        const followOn = row.changes.filter((change) => !shown.includes(change))
+        return <li key={row.partId}>
+          <strong>{row.partNo}</strong>
+          <ul>{shown.map((change) => <li key={change.field}>
+            <span>{change.field}</span>
+            <span className="ui-change"><s>{change.before || '—'}</s><i role="img" aria-label="to" /><b>{change.after || '—'}</b></span>
+            {change.needsReason && <Status signal="todo">Overwrite</Status>}
+          </li>)}</ul>
+          {followOn.length > 0 && <small>+ {followOn.length} automatic {followOn.length === 1 ? 'update' : 'updates'}: {followOn.map((change) => change.field).join(', ')}</small>}
+        </li>
+      })}
+    </ol>
+    {resets.length > 0 && <Message signal="todo" live={false}>Changing the route clears quotation, order, material, assignment or operation-plan details on <b>{resets.join(', ')}</b>. The old actions stay in history.</Message>}
+    {choices.length > 0 && <Message signal="hold" live={false}>{choices.length === 1 ? <>Choosing <b>{choices[0]}</b> locks it; only the Director can cancel.</> : <>Choosing these vendors locks the parts; only the Director can cancel: <b>{choices.join(' · ')}</b></>}</Message>}
+    {needsReason && <Field label="Reason for the overwritten values" error={checked && problem}>
+      <textarea ref={field} rows={3} maxLength={LIMITS.reason} aria-label="Reason for changes" value={sheet.reason} onChange={(event) => sheet.setReason(event.target.value)} />
+    </Field>}
+  </Window>
 }

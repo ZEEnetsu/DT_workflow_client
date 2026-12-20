@@ -9,6 +9,7 @@ import type { PlannedJob } from '../ppc/machine-plan-api'
 import { callPpc, getFloor, markDone, takeJob, undoAction, type FloorPerson, type FloorResult, type FloorView } from './floor-api'
 import { Avatar, CallDialog, DoneDialog, Qty, SignOutDialog, TakeDialog } from './FloorDialogs'
 import { doneBlocker, machineBlocks, machinesOf, nextStep, quickBlocks, type FloorBlock } from './floor-model'
+import { Mark } from '../../shared/ui/Status'
 
 const POLL_MS = 10_000, UNDO_SECONDS = 10
 /** A dialog left open on the shared screen closes by itself after this long without a touch. */
@@ -197,17 +198,17 @@ export function ShopFloorApp() {
       const next = nextStep(view, done.job), where = done.block.title
       return <DoneDialog job={done.job} where={where} machinist={doneMachinist} people={people} next={next} busy={busy} error={dialogError} onClose={() => setDialog(null)}
         onConfirm={(who) => void run(() => markDone({ key: done.job.key, machinistId: who, expectedStatus: done.job.status }),
-          <><ThumbsUp aria-hidden="true" /><b>{done.job.partNo}</b> done {done.block.quick ? `at ${where} by ${people.find((item) => item.id === who)?.name ?? 'them'}` : `on ${where}`}{next.quality ? ' · sent to Quality' : ` · next ${next.text}`}</>)} />
+          <><b>{done.job.partNo}</b> done {done.block.quick ? `at ${where} by ${people.find((item) => item.id === who)?.name ?? 'them'}` : `on ${where}`}{next.quality ? ' · sent to Quality' : ` · next ${next.text}`}</>)} />
     })()}
     {take && <TakeDialog job={take.job} where={take.block.title} people={availablePeople} machineOf={machineOf} busy={busy} error={dialogError} onClose={() => setDialog(null)}
-      onConfirm={(who) => void run(() => takeJob({ key: take.job.key, machinistId: who, expectedStatus: take.job.status }), <><Play aria-hidden="true" /><b>{take.job.partNo}</b> started on {take.block.title}</>)} />}
+      onConfirm={(who) => void run(() => takeJob({ key: take.job.key, machinistId: who, expectedStatus: take.job.status }), <><b>{take.job.partNo}</b> started on {take.block.title}</>)} />}
     {dialog?.kind === 'call' && <CallDialog reasons={view.callReasons} people={people} busy={busy} error={dialogError} machineOf={machineOf} onClose={() => setDialog(null)}
       onSend={(reason, who) => { setBusy(true); setDialogError(''); callPpc({ machinistId: who, reason }).then(() => { setDialog(null); toast(<>PPC alerted · <b>{reason}</b> · {people.find((item) => item.id === who)?.name}</>) }).catch((failure) => setDialogError(errorText(failure))).finally(() => setBusy(false)) }} />}
     {dialog?.kind === 'signout' && <SignOutDialog busy={busy} onClose={() => setDialog(null)} onConfirm={() => void logout()} />}
     {drawing?.drawingId && <PdfViewer attachment={{ id: drawing.drawingId, name: `${drawing.partNo} drawing`, type: 'PDF', attachedAt: '' }} onClose={() => setDrawing(null)} />}
 
-    <div className="sf-toasts" role="status" aria-live="polite">{toasts.map((item) => <div key={item.id} className={`sf-toast${item.warn ? ' warn' : ''}`} style={{ '--t': `${item.seconds}s` } as CSSProperties}>
-      <span>{item.text}</span>{item.eventId && <button type="button" onClick={() => void undo(item)}>Undo</button>}<i />
+    <div className="ui-toasts sf-toasts" role="status" aria-live="polite">{toasts.map((item) => <div key={item.id} className="ui-toast" data-s={item.warn ? 'todo' : 'done'} style={{ '--t': `${item.seconds}s` } as CSSProperties}>
+      <Mark signal={item.warn ? 'todo' : 'done'} /><span>{item.text}</span>{item.eventId && <button type="button" onClick={() => void undo(item)}>Undo</button>}<i />
     </div>)}</div>
   </div>
 }
