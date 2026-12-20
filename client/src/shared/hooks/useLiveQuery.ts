@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createLoadedAt } from './loaded-at'
 
 const POLL_MS = 30_000
 
@@ -13,6 +14,7 @@ export function useLiveQuery<T>(load: () => Promise<T>, { busy = false, interval
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+  const [loadedAt] = useState(createLoadedAt)
   const loader = useRef(load)
   loader.current = load
   const paused = useRef(busy)
@@ -33,6 +35,7 @@ export function useLiveQuery<T>(load: () => Promise<T>, { busy = false, interval
     try {
       const next = await loader.current()
       if (ticket !== generation.current) return
+      loadedAt.touch()
       const text = JSON.stringify(next)
       if (quiet && text === seen.current) { showError(''); return }
       seen.current = text
@@ -72,5 +75,5 @@ export function useLiveQuery<T>(load: () => Promise<T>, { busy = false, interval
     }
   }, [refresh, interval])
 
-  return { data, error, loading, updatedAt, refresh, replace }
+  return { data, error, loading, updatedAt, loadedAt, refresh, replace }
 }

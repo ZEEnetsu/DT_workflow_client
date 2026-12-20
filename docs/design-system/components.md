@@ -66,9 +66,12 @@ In every mockup since 2026-12-19, and in the app since 2026-12-20. It goes befor
 
 ## 7 Sheet
 
-- Panel with a toolbar (title, count, search, Filter, Download), filter chips, the table and the page row.
-- Heading row 36px on `sunken`, stays in view. Rows 40px, 12px cell padding, `line` between rows. The part column stays in view when scrolling sideways.
-- Group rows are 40px on `sunken` and fold. Ticked rows use `selected`, and the toolbar changes to their actions.
+- **One line on top** (`SheetPage`): tabs on the left; search 200px with the `/` key, Filter, Download and ⋯ on the right. The open tab already names the page, so the title is for screen readers only. A page without tabs shows one quiet line there instead. Below 900px tabs and tools take two lines, below 640px search fills the line and Download shows only its icon.
+- A list that is one part of a page uses the same line with its title (`ListHeader`, `.sp-list`).
+- Heading row 36px, stays in view. Rows 40px, list rows 46px, `hair` between rows. The Part column is 216px (148px on a phone, without the picture) and stays in view when scrolling sideways.
+- **Group rows** (`GroupRow`) are 46px, name in weight 600 and a quiet note, and fold with the arrow. `useFolds` remembers which are folded; Download unfolds every group first, so Excel still gets all rows.
+- **Ticked rows:** "3 selected", their actions and Clear selection take the place of the tabs (`picked`).
+- **Bottom line:** "1 to 50 of 64 parts", Rows, page numbers with gaps (1 … 5 6 7 … 12) and "Updated 10:42 AM" from the last load. Only the time redraws when a sync brings nothing new.
 - Current cell: 2px `accent-ink` edge. Changed cell: small corner mark, weight 600. Error cell: `fill`, a red line and `problem-ink`, with the message in a hint. Locked cell: `muted`, with the reason in a hint.
 - Unsaved changes show a bar at the bottom: how many, how many need fixing, Undo, Discard, Review and save.
 - States: loading lines, empty with the next step, no match with Clear, failed with Try again.
@@ -105,11 +108,14 @@ In every mockup since 2026-12-19, and in the app since 2026-12-20. It goes befor
 
 - The Workbench, picked by the user on 2026-12-20. It replaces the old sidebar and top bar. Full description: `pages/app-frame.md`.
 - Header 46px, menu 236px or 64px as icons, right side 400px, status line 36px.
+- **Search** (Ctrl K or the magnifier): one window, 560px, with groups Pages, Orders, Parts, Vendors. The words may come in any order; names that start with the word come first. Arrow keys and Enter open, Esc closes. Ctrl K does nothing while another window is open.
+- **Right side button** (`useSideButton`): only on pages that have details. On Part planning it opens the selected part, else the last one, else the first in view.
+- **Order picker** (`OrderPick`): the order or model in the header, a list of 360px with search and a foot link such as View all batches. On a phone it sits in the open-pages list and opens from the bottom.
 
 ## 11 Tabs
 
-- Line tabs, 42px, with a 2px `accent-ink` line. A count gets a signal only when someone must act.
-- The switch is for two or three views of the same thing.
+- Line tabs, 42px, with a 2px `accent-ink` line. A count gets a signal only when someone must act (`CountTabs`). Arrow keys move between tabs.
+- The switch is for two or three views of the same thing, such as Sheet and Timeline or Comfortable and Compact. Everywhere else the grey switch was replaced in step 5.
 
 ## 12 Window
 

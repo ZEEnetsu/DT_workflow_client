@@ -12,6 +12,8 @@ import { NoticeEmailStatus } from './NoticeEmail'
 import { ApproveDialog, RejectDialog } from './RevisionDialogs'
 import { choiceKey, droppedCad, effectOf, OUTCOME_LABEL, type RevisionChoice, type RevisionChoices } from './revision-effects'
 import { ChoiceCard, Check } from '../../shared/ui/Choice'
+import { CountTabs } from '../../shared/ui/CountTabs'
+import { Tag } from '../../shared/ui/Status'
 
 /** Tells the sidebar's count that a request was decided here. */
 export const REVISIONS_CHANGED = 'denso:revisions-changed'
@@ -85,7 +87,7 @@ function PendingCard({ request, open, onToggle, onDecided, onDialog }: { request
       <button type="button" className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border-0 bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--focus-line)]" aria-expanded={open} onClick={onToggle}>
         <Identity request={request} />
         <span className="flex shrink-0 items-center gap-3">
-          <StatusBadge tone="amber">Rev {request.rev}</StatusBadge>
+          <Tag>Rev {request.rev}</Tag>
           {!open && <span className="text-small font-semibold text-muted">{request.requestedBy} · {shortDate(request.requestedAt)}</span>}
           <ChevronDown size={18} className={`text-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
         </span>
@@ -111,7 +113,7 @@ function DecidedCard({ request, emails, highlight, onSettled }: { request: Revis
   const look = STATUS_LOOK[request.status]
   const Icon = look.icon
   return <article id={`revision-${request.id}`} className={`${tw('surface')} grid scroll-mt-6 grid-cols-[minmax(0,1fr)] gap-3 px-5 py-4 max-[640px]:px-3.5 ${highlight ? 'ring-2 ring-[var(--accent)]' : ''}`} aria-label={`Rev ${request.rev} of ${request.partNo}`}>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><Identity request={request} /><StatusBadge tone="neutral">Rev {request.rev}</StatusBadge><StatusBadge tone={look.tone}>{request.status}</StatusBadge></div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><Identity request={request} /><Tag>Rev {request.rev}</Tag><StatusBadge tone={look.tone}>{request.status}</StatusBadge></div>
     <p className="m-0 text-body leading-relaxed break-words text-ink-soft">{request.reason} <span className="text-muted">· {request.requestedBy}, {shortDate(request.requestedAt)}</span></p>
     {request.decidedAt && <p className="m-0 flex items-start gap-1.5 text-body text-ink-soft"><Icon size={14} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 break-words">{request.decisionReason && <>{request.decisionReason} </>}<span className="text-muted">{request.decisionReason && '· '}{request.decidedBy}, {shortDateTime(request.decidedAt)}</span></span></p>}
     {request.filesKept && <FileCompare request={request} />}
@@ -154,10 +156,8 @@ export function RevisionsPage() {
     <PageHeading eyebrow="DIRECTOR / REVISIONS" title="Drawing revisions" />
     <div className="mb-4 empty:hidden"><PersistentMessage scope="director-revisions-notice" text={message?.text} kind={message?.tone === 'error' ? 'error' : 'success'} onDismiss={() => setMessage(null)} /></div>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div className={tw('segmented')} role="tablist" aria-label="Revision requests">
-        <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => setParams({}, { replace: true })}>Pending <span>{data?.pending.length ?? 0}</span></button>
-        <button type="button" role="tab" aria-selected={tab === 'decided'} onClick={() => setParams({ tab: 'decided' }, { replace: true })}>Decided <span>{data?.decided.length ?? 0}</span></button>
-      </div>
+      <CountTabs label="Revision requests" value={tab} onChange={(key) => setParams(key === 'pending' ? {} : { tab: key }, { replace: true })}
+        tabs={[{ key: 'pending', label: 'Pending', count: data?.pending.length ?? 0, signal: 'todo' }, { key: 'decided', label: 'Decided', count: data?.decided.length ?? 0 }]} />
       <SearchBox value={search} onChange={setSearch} placeholder="Search part, model or Designer" />
     </div>
     {!data ? list.error

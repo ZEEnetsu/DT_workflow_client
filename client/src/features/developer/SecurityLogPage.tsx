@@ -9,6 +9,7 @@ import { tw } from '../../shared/styles/classes'
 import { istDateTime, loadAccounts, loadLog, setRules, type Account, type LogRow } from './developer-api'
 import { EVENT_LABEL, eventSummary } from './parts'
 import { Select } from '../../shared/ui/Select'
+import { CountTabs } from '../../shared/ui/CountTabs'
 
 const GROUPS: { key: string; label: string; types?: string[] }[] = [
   { key: 'all', label: 'All' },
@@ -59,7 +60,7 @@ export function SecurityLogPage() {
         title="Events"
         count={page?.total ?? 0}
         download={{ name: 'Security log' }}
-        tabs={<div className={tw('segmented')} role="tablist" aria-label="Event kind">{GROUPS.map((item) => <button key={item.key} type="button" role="tab" aria-selected={group === item.key} onClick={() => pick(() => setGroup(item.key))}>{item.label}</button>)}</div>}
+        tabs={<CountTabs label="Event kind" value={group} onChange={(key) => pick(() => setGroup(key))} tabs={GROUPS} />}
         search={<Select className={`${tw('field-control')} max-w-72`} aria-label="Account" value={userId} onChange={(event) => pick(() => setUserId(event.target.value))}>
           <option value="">All accounts</option>
           {accounts.map((account) => <option key={account.id} value={account.id}>{account.loginId} · {account.displayName}</option>)}

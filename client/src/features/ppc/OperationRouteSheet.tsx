@@ -392,7 +392,7 @@ export function OperationPlanningPage() {
           })}</tbody>
         </table>{!paging.rows.length && <div className="p-8 text-center text-body text-muted">{all.length ? 'No parts match this search or filter.' : 'No in-house parts are ready for operation planning on this order.'}</div>}</ScrollableTable>
         <DragOverlay dropAnimation={reducedMotion ? null : { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }}>{dragged && draggedStep && <div className={`route-card--lifted flex min-h-[120px] w-[200px] flex-col rounded-xl border px-3 py-2.5 shadow-[0_28px_60px_-22px_#06132cbb] ${cardTone[cardState(draggedStep, jobOf(dragged, draggedStep))]}`}><span className="text-small font-extrabold">OP{activeDrag.index + 1}</span><WorkFace step={draggedStep} plan={plan} job={jobOf(dragged, draggedStep)} state={cardState(draggedStep, jobOf(dragged, draggedStep))} /></div>}</DragOverlay>
-      </DndContext><Pagination {...paging} />
+      </DndContext><Pagination {...paging} noun="parts" />
     </section>
     {history && <SheetHistoryPanel sheet="PPC" fields={(field) => /^Operation ([1-9]|10) (machine|operation|hr\/part)$/.test(field)} onJump={(id) => { const part = all.find((item) => item.id === id); if (part) { setSearch(part.partNo); setHistory(false) } }} onClose={() => setHistory(false)} />}
     {review && <SaveReview rows={changed} plan={plan} busy={busy} error={error} onSave={() => void save()} onClose={() => setReview(false)} />}

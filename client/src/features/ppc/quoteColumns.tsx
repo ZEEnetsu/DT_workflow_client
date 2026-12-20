@@ -146,7 +146,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     get: winnerOf,
     set: (part, value) => withVendor(part, { winningVendorCode: String(value) || undefined }),
     display: (part) => winnerOf(part)
-      ? <StatusBadge tone={part.ppc.vendor?.orderSentAt ? 'green' : 'purple'}>{vendors.find((vendor) => vendor.code === winnerOf(part))?.name ?? winnerOf(part)}</StatusBadge>
+      ? <StatusBadge tone={part.ppc.vendor?.orderSentAt ? 'green' : 'amber'}>{vendors.find((vendor) => vendor.code === winnerOf(part))?.name ?? winnerOf(part)}</StatusBadge>
       : <span className={tw('muted-cell')} data-export="skip">{direct(part) ? 'Choose the vendor' : 'Choose winner'}</span>,
   }
 

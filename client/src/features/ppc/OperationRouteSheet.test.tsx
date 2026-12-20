@@ -203,7 +203,7 @@ it('lets a waiting operation of a started part change machine while its operatio
 it('shows work-state colors and filters by operation without saving', async () => {
   await render()
   expect(cell(0).dataset.cardState).toBe('Idle')
-  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.startsWith('Filters'))!.click())
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.startsWith('Filter'))!.click())
   const operation = document.querySelector<HTMLElement>('section[aria-label="Operation"]')!
   await act(async () => [...operation.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.includes('VMC'))!.click())
   expect(host.querySelector('[aria-label="Active filters"]')?.textContent).toContain('Operation: VMC')

@@ -174,7 +174,7 @@ export function AssemblyPage() {
       {visible.length
         ? <BuildMatrix assemblies={paging.rows} machines={machines} canBuild={canBuild} onOpen={setOpenKey} onBuild={(assembly, cell, action) => setBuilding({ key: assembly.key, serial: cell.serial, action })} />
         : <div className={tw('empty-table')}>{narrowed ? <>No assemblies match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'This order has no MFG parts yet.'}</div>}
-      <Pagination {...paging} />
+      <Pagination {...paging} noun="assemblies" />
     </section>
     <PersistentMessage scope="assembly-board-error" text={board.error} className={tw('inline-error')} />
     <PersistentMessage scope="assembly-gone" text={gone} onDismiss={() => setGone('')} closeLabel="Dismiss" className={tw('asm-gone')} />

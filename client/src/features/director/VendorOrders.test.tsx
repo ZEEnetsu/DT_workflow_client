@@ -61,7 +61,7 @@ describe('Director vendor orders', () => {
     expect([...host.querySelectorAll('h3')].map((item) => item.textContent)).toEqual(['Purchase orders', 'Chosen, not ordered', 'Open RFQs'])
     const po = host.querySelector('article[aria-label^="PO-26-00007"]')!
     expect(po.textContent).toContain('Apex · ordered 10 Oct 2026')
-    expect([...po.querySelectorAll('li')].map((item) => item.querySelector('[class*="rounded-md"]')?.textContent)).toEqual(['Ordered', 'Delayed', 'Received'])
+    expect([...po.querySelectorAll('li')].map((item) => item.querySelector('.ui-status')?.textContent)).toEqual(['Ordered', 'Delayed', 'Received'])
     expect(button('Cancel order', po)).toBeTruthy()
     expect(button('Cancel selection')).toBeTruthy()
     expect(button('Withdraw RFQ')).toBeTruthy()

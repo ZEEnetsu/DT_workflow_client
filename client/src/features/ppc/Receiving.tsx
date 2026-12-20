@@ -26,14 +26,16 @@ import { lockedColumns, ppcColumns } from "./columns";
 import { QualityCell } from "./QualityCell";
 import { ReorderBadge } from "./ReorderBadge";
 import { PartOpenButton } from './PartOpenButton'
-import { DueChip, DueDay, QueueTabs } from "./stage-ui";
+import { DueChip, DueDay } from "./stage-ui";
 import { ArrivalDialog } from './ArrivalDialog'
+import { CountTabs } from '../../shared/ui/CountTabs'
+import type { Signal } from '../../shared/ui/Status'
 
 /** The receipt queues, then the purchase orders the Director cancelled: a separate, read-only list. */
 type ReceivingTab = DeliveryTab | "cancelled";
 const RECEIVING_TABS: readonly ReceivingTab[] = [...DELIVERY_TABS, "cancelled"];
 const RECEIVING_TAB_LABEL: Record<ReceivingTab, string> = { ...DELIVERY_TAB_LABEL, cancelled: "Cancelled" };
-const TAB_TONES: Partial<Record<ReceivingTab, string>> = { open: "q-tone-awaiting", late: "q-tone-reject", soon: "q-tone-rework", received: "q-tone-ok" };
+const TAB_SIGNAL: Partial<Record<ReceivingTab, Signal>> = { late: "problem", soon: "todo" };
 type EmailStatus = NonNullable<Cancellation["email"]>["status"];
 const EMAIL_STATUS: Record<EmailStatus, { label: string; tone: "blue" | "green" | "red" | "amber" }> = {
   pending: { label: "Sending", tone: "blue" }, sent: { label: "Sent", tone: "green" }, failed: { label: "Not sent", tone: "red" }, uncertain: { label: "Check mailbox", tone: "amber" },
@@ -80,7 +82,7 @@ export function ReceivingPage() {
   const cancelled = cancelledOrders(state.parts, machineCode);
   const shownCancelled = cancelled.filter((line) => !query || `${line.part.partNo} ${line.part.partName} ${line.order.flow.poNumber ?? ""} ${vendorName(line.cancellation.vendorCode)}`.toLowerCase().includes(query));
   const counts = { ...Object.fromEntries(DELIVERY_TABS.map((key) => [key, base.filter((part) => inDeliveryTab(stateOf(part), key)).length])), cancelled: shownCancelled.length } as Record<ReceivingTab, number>;
-  const tones = { ...TAB_TONES, ...(cancelled.some((line) => line.cancellation.email?.status === "failed") ? { cancelled: "q-tone-reject" } : {}) };
+  const signals: typeof TAB_SIGNAL = { ...TAB_SIGNAL, ...(cancelled.some((line) => line.cancellation.email?.status === "failed") ? { cancelled: "problem" } : {}) };
   // A PO heading always speaks for the whole order; the rows under it follow the queue tab.
   const activeFiltered = queue ? base.filter((part) => inDeliveryTab(stateOf(part), queue)) : [];
   const activePaging = usePagination(activeFiltered, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}`);
@@ -135,7 +137,7 @@ export function ReceivingPage() {
         title="Receipt tracking"
         count={rows.length}
         download={{ name: `${queue ? "Vendor - Receiving" : "Cancelled orders"} ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
-        tabs={<QueueTabs label="Receiving queues" tabs={RECEIVING_TABS} labels={RECEIVING_TAB_LABEL} counts={counts} tones={tones} value={tab} onChange={setTab} />}
+        tabs={<CountTabs label="Receiving queues" tabs={RECEIVING_TABS.map((key) => ({ key, label: RECEIVING_TAB_LABEL[key], count: counts[key], signal: signals[key] }))} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, PO or vendor" />}
         filters={queue ? filters : undefined}
         actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
@@ -183,7 +185,7 @@ export function ReceivingPage() {
           ? <>No orders match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(""); filters.clear(); setTab("all"); }}>Show all</button></>
           : <>No purchase orders sent on this machine yet. <Link className={tw("text-link")} to="/ppc/orders">Purchase orders</Link></>}</div>}
       </ScrollableTable> : <CancelledOrders lines={cancelPaging.rows} total={cancelled.length} vendorName={vendorName} />}
-      <Pagination {...paging} />
+      <Pagination {...paging} noun="parts" />
     </section>
     {history && <SheetHistoryPanel sheet="PPC" onJump={(partId, field) => { setSearch(""); filters.clear(); setTab("all"); setJump({ id: partId, field }); }} onClose={() => setHistory(false)} />}
     {arrivalPart && <ArrivalDialog part={arrivalPart} onClose={() => setArrivalId(null)} />}

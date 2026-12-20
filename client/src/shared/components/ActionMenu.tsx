@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { MoreVertical, type LucideIcon } from 'lucide-react'
+import { ChevronDown, MoreVertical, type LucideIcon } from 'lucide-react'
 import { tw } from '../styles/classes'
 import { Popup } from '../ui/Popup'
 
@@ -18,7 +18,7 @@ export interface ActionItem {
  * Actions behind one ⋮ button. ↑ ↓ Home End move between items, Enter chooses, Escape closes and returns focus to
  * the button; a click outside closes it. An action that isn't possible stays visible with its reason.
  */
-export function ActionMenu({ label, items, icon: TriggerIcon = MoreVertical, look = 'table-action' }: { label: string; items: ActionItem[]; icon?: LucideIcon; /** Recipe of the button. */ look?: string }) {
+export function ActionMenu({ label, items, icon: TriggerIcon = MoreVertical, look = 'table-action', text }: { label: string; items: ActionItem[]; icon?: LucideIcon; /** Recipe of the button. */ look?: string; /** A grey button with this word instead of the dots. */ text?: string }) {
   const [open, setOpen] = useState<false | 'first' | 'last'>(false)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -54,9 +54,9 @@ export function ActionMenu({ label, items, icon: TriggerIcon = MoreVertical, loo
   const firstDanger = items.findIndex((item) => item.danger)
 
   return <>
-    <button ref={button} type="button" className={tw(look)} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!open} aria-controls={open ? id : undefined}
-      onClick={() => open ? close() : setOpen('first')} onKeyDown={onTriggerKey}><TriggerIcon size={look === 'head-menu' ? 14 : 16} aria-hidden="true" /></button>
-    {open && <Popup anchor={button.current} align="end" width={208} ref={menu} id={id} role="menu" aria-label={label} tabIndex={-1} onClose={() => close(false)} onKeyDown={onMenuKey}>
+    <button ref={button} type="button" className={text ? `${tw('button button-secondary')} ui-btn` : tw(look)} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!open} aria-controls={open ? id : undefined}
+      onClick={() => open ? close() : setOpen('first')} onKeyDown={onTriggerKey}>{text ? <>{text}<ChevronDown size={16} aria-hidden="true" className="ui-btn-more" /></> : <TriggerIcon size={look === 'head-menu' ? 14 : 16} aria-hidden="true" />}</button>
+    {open && <Popup anchor={button.current} align={text ? 'start' : 'end'} width={208} ref={menu} id={id} role="menu" aria-label={label} tabIndex={-1} onClose={() => close(false)} onKeyDown={onMenuKey}>
       <div className="ui-pop-list">{items.map((item, index) => {
         const Icon = item.icon
         return <div key={item.label} role="none">

@@ -41,9 +41,6 @@ const dueLock = (part: Part) =>
     ? "Received: the due date no longer changes."
     : null);
 const muted = <span className={tw("muted-cell")}>—</span>;
-const routeChip = (route: string) => (
-  <span className={tw(`route-chip route-${route.toLowerCase()}`)}>{route}</span>
-);
 const materialBadge = (status: string) => (
   <StatusBadge tone={status === "Received" ? "green" : "amber"}>{status}</StatusBadge>
 );
@@ -115,7 +112,7 @@ export function priorityDisplay(part: Part) {
       title={part.batchPriority ? `Designer: ${part.priority} · changed by PPC for this batch` : undefined}
     >
       <PriorityBadge priority={partPriority(part)} />
-      {part.batchPriority && <span className={tw("priority-ppc-tag")}>PPC</span>}
+      {part.batchPriority && <small>PPC</small>}
     </span>
   );
 }
@@ -153,8 +150,7 @@ export function ppcColumns(): SheetColumn[] {
                   ? { route: "In-house", material: defaultMaterialFlow() }
                   : { route: "Unassigned" },
           },
-    display: (part) => routeChip(part.ppc.route),
-    renderOption: routeChip,
+    ask: { value: "Unassigned", label: "Choose route" },
   },
   materialText(
     "supplier",

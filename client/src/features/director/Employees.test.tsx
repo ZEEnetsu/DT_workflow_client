@@ -55,7 +55,7 @@ describe('employee records page', () => {
   it('shows the sheet headers, the Active, On hold and Deleted tabs, and one action button per row', async () => {
     await renderPage()
     expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['EMP Id', 'Name', 'Role', 'Email', 'Phone no.', 'Address', 'Status', 'ActionsActions'])
-    expect([...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Active 1', 'On hold 1', 'Deleted 1'])
+    expect([...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Active1', 'On hold1', 'Deleted1'])
     expect(rows()).toEqual(['EMP-001'])
     const row = host.querySelector('tbody tr')!
     expect(row.querySelector('a[href="mailto:asha@example.com"]')).not.toBeNull()
@@ -65,7 +65,7 @@ describe('employee records page', () => {
     const menu = await menuFor('Asha Patil')
     expect([...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(['View details', 'Edit', 'Put on hold', 'Delete'])
     await act(async () => menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-    await click(buttonIn(host, 'Deleted 1'))
+    await click(buttonIn(host, 'Deleted1'))
     expect(rows()).toEqual(['EMP-003'])
     expect([...(await menuFor('Meena Joshi')).querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(['View details', 'Restore'])
   })
@@ -132,7 +132,7 @@ describe('employee records page', () => {
 
   it('shows every detail and the history of one employee in a side panel', async () => {
     await renderPage()
-    await click(buttonIn(host, 'On hold 1'))
+    await click(buttonIn(host, 'On hold1'))
     await click([...(await menuFor('Ravi Kumar')).querySelectorAll('button')].find((item) => item.textContent === 'View details'))
     const panel = document.querySelector('[role="dialog"][aria-label="Ravi Kumar details"]')!
     expect(panel.textContent).toContain('EMP-002')

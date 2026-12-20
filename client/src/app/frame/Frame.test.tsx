@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StatusLine, useUnsaved } from '../../shared/frame/page-frame'
 import { useOnChange } from '../../shared/hooks/useOnChange'
+import { SidePanel, useSideButton } from '../../shared/ui/SidePanel'
+import { FindWindow, findIn, type FindGroup } from './Find'
 import { Frame } from './Frame'
 import { menuFor, pageOf, type MenuCounts } from './menu'
 import { useTabs, type StoredDrafts } from './useFrame'
@@ -20,6 +22,8 @@ function Page({ name }: { name: string }) {
   const { search, state } = useLocation()
   const [text, setText] = useState('')
   const [order, setOrder] = useState('A')
+  const [part, setPart] = useState(false)
+  useSideButton('part details', name === 'Production planning' ? () => setPart(true) : undefined)
   useUnsaved(text !== '', () => setText(''))
   useOnChange([order], () => setText(''))
   useEffect(() => { timers(`${name} on`); return () => { timers(`${name} off`) } }, [name])
@@ -27,13 +31,20 @@ function Page({ name }: { name: string }) {
     <input aria-label={`${name} note`} value={text} onChange={(event) => setText(event.target.value)} />
     <button onClick={() => setOrder('B')}>Other order</button>
     <StatusLine>{name} rows</StatusLine>
+    {part && <SidePanel label="Part" onClose={() => setPart(false)}><p>Guide plate</p></SidePanel>}
   </section>
 }
+
+const opened = vi.fn()
+const findGroups = (open: (page: string) => void): FindGroup[] => [
+  { label: 'Pages', brief: true, items: menu.flatMap((group) => group.pages.map((item) => ({ key: item.to, label: item.label, line: group.label, icon: item.icon, go: () => open(item.to) }))) },
+  { label: 'Orders', atFirst: 1, items: ['5069 Bolt press', '5070 Feeder'].map((label) => ({ key: label, label, line: 'Order #1', icon: menu[0].icon, go: () => opened(label) })) },
+]
 
 function Harness({ stored = () => undefined }: { stored?: StoredDrafts }) {
   const pages = [...menu.flatMap((group) => group.pages), { to: '/batches', label: 'All batches', icon: menu[0].icon, passing: true }]
   const tabs = useTabs(pages, 'u1.ppc', '/ppc', stored)
-  return <Frame menu={menu} counts={counts} home="/ppc" theme="light" onTheme={() => {}} order="A" tabs={{ ...tabs, label: (page) => pageOf(pages, page)! }} outside={<p>Access denied</p>}>
+  return <Frame menu={menu} counts={counts} home="/ppc" theme="light" onTheme={() => {}} order="A" find={(close) => <FindWindow groups={findGroups(tabs.open)} onClose={close} />} tabs={{ ...tabs, label: (page) => pageOf(pages, page)! }} outside={<p>Access denied</p>}>
     {(location) => <Routes location={location}>{pages.map((page) => <Route key={page.to} path={page.to} element={<Page name={page.label} />} />)}</Routes>}
   </Frame>
 }
@@ -44,7 +55,7 @@ const render = async (path = '/ppc', stored?: StoredDrafts) => {
 }
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-  localStorage.clear(); sessionStorage.clear(); timers.mockClear()
+  localStorage.clear(); sessionStorage.clear(); timers.mockClear(); opened.mockClear()
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true }
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false }
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
@@ -153,7 +164,67 @@ describe('open pages', () => {
   })
 })
 
+describe('find', () => {
+  const key = (name: string, more: KeyboardEventInit = {}) => act(async () => { (document.activeElement ?? document).dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...more })) })
+  const found = () => [...document.querySelectorAll('[role="option"]')].map((node) => node.querySelector('.ui-opt-text > span')?.textContent)
+  const write = (value: string) => act(async () => {
+    const input = document.querySelector<HTMLInputElement>('.fr-find input')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+
+  it('opens with Ctrl K, finds by any word and opens with Enter', async () => {
+    await render()
+    await key('k', { ctrlKey: true })
+    expect(document.querySelector('.fr-find')?.getAttribute('aria-label')).toBe('Find')
+    expect(found()).toContain('Operation planning')
+    expect(found().filter((label) => label?.startsWith('50'))).toEqual(['5069 Bolt press'])
+    await write('receive vendor')
+    expect(found()).toEqual(['Vendor - Receiving'])
+    await write('zzz')
+    expect(document.querySelector('.fr-find [role="status"]')?.textContent).toBe('Nothing matches “zzz”.')
+    await write('50')
+    expect(found()).toEqual(['5069 Bolt press', '5070 Feeder'])
+    expect(document.querySelector('[role="option"] mark')?.textContent).toBe('50')
+    await key('ArrowDown')
+    expect(document.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain('5070')
+    await key('Enter')
+    expect(opened).toHaveBeenCalledWith('5070 Feeder')
+    expect(document.querySelector('.fr-find')).toBeNull()
+    await press(button('Find, Ctrl K'))
+    await write('purchase')
+    await key('Enter')
+    expect(front()).toBe('Purchase orders')
+  })
+
+  it('waits while another window asks something', async () => {
+    await render()
+    await open('/ppc/orders')
+    await type('Purchase orders note', 'x')
+    await press(button('Close Purchase orders'))
+    await key('k', { ctrlKey: true })
+    expect(document.querySelector('.fr-find')).toBeNull()
+  })
+
+  it('puts names that start with the word first', () => {
+    const item = (label: string) => ({ key: label, label, icon: menu[0].icon, go: () => {} })
+    expect(findIn([{ label: 'Parts', items: [item('Base plate'), item('Plate holder')] }], 'plate')[0].items.map((hit) => hit.label)).toEqual(['Plate holder', 'Base plate'])
+  })
+})
+
 describe('frame', () => {
+  it('opens and closes the details on the right from the header, on pages that have some', async () => {
+    await render()
+    const toggle = button('Show part details')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await press(toggle)
+    expect(host.querySelector('.fr-side')!.textContent).toBe('Guide plate')
+    await press(button('Hide part details'))
+    expect(host.querySelector('.fr-side')!.textContent).toBe('')
+    await open('/ppc/orders')
+    expect(button('Show part details')).toBeUndefined()
+  })
+
   it('shows every page under its heading with what waits there, or the headings as icons', async () => {
     localStorage.setItem('dt.frame.menu', 'open')
     await render()

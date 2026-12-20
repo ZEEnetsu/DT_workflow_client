@@ -15,7 +15,7 @@ function TestSheet() {
   return <section><input aria-label="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
     <ListHeader title="Parts" download={{ name: 'Parts', prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }} />
     <table><thead><tr><th>Part</th></tr></thead><tbody>{paging.rows.map((item) => <tr key={item}><td>{item}</td></tr>)}</tbody></table>
-    <Pagination {...paging} />
+    <Pagination {...paging} noun="parts" />
   </section>
 }
 beforeEach(() => {
@@ -43,5 +43,5 @@ it('pages filtered rows and downloads every filtered row even when viewing page 
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   expect(document.querySelectorAll('tbody tr')).toHaveLength(1)
-  expect(document.querySelector('[aria-label="Sheet pages"]')?.textContent).toContain('1–1 of 1')
+  expect(document.querySelector('[aria-label="Sheet pages"]')?.textContent).toContain('1 to 1 of 1 part')
 })

@@ -348,7 +348,7 @@ describe('Quality returns page', () => {
     const labels = () => [...host.querySelectorAll('article')].map((item) => item.getAttribute('aria-label'))
     // The delayed rework leads, the rest oldest first.
     expect(labels()).toEqual(['5070-001-001 rework Delayed', '5070-001-001 rework At vendor', '5070-001-001 rework Received'])
-    await click(button('Filters'))
+    await click(button('Filter'))
     const status = document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Status"]')!
     expect([...status.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['At vendor', 'Delayed', 'Received'])
     await click([...status.querySelectorAll('button')].find((item) => item.textContent?.startsWith('Delayed')))

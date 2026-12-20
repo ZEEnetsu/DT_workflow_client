@@ -21,6 +21,8 @@ import { assemblyLabel } from '../../domain/orders'
 import { batchFileLabel } from '../../domain/batches'
 import { useQualityView, type Density } from './useQualityView'
 import { usePickedBatch } from '../../shared/hooks/usePickedBatch'
+import { CountTabs } from '../../shared/ui/CountTabs'
+import type { Signal } from '../../shared/ui/Status'
 
 const qualityFilterFields = (parts: readonly QualityBoardPart[]): FilterField<QualityBoardPart>[] => {
   const assemblies = new Map(parts.map((part) => [`${part.machineCode}:${part.assemblyCode}`, `${assemblyLabel(part.machineCode, part.assemblyCode)} · ${part.assemblyName}`]))
@@ -34,14 +36,8 @@ const matches = (part: QualityBoardPart, query: string) => !query
   || `${part.partNo} ${part.partName} ${assemblyLabel(part.machineCode, part.assemblyCode)} ${part.assemblyName} ${part.vendorName ?? ''} ${part.material}`.toLowerCase().includes(query)
 const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 
-/** Queue tabs, one per piece-bar colour: the only way to narrow the sheet by status. Counts are parts in scope after search and filters. */
-function QueueTabs({ tab, counts, onChange }: { tab: QualityTab; counts: Record<QualityTab, number>; onChange: (tab: QualityTab) => void }) {
-  return <div className={tw('q-tabs')} role="tablist" aria-label="Inspection queues">{QUALITY_TABS.map((key) =>
-    <button key={key} type="button" role="tab" aria-selected={tab === key} aria-controls="q-sheet" className={tw('qr-tab')} onClick={() => onChange(key)}>
-      {key !== 'all' && <i className={tw(`q-dot q-seg-${key}`)} aria-hidden="true" />}{TAB_LABEL[key]}<span className={tw(`qr-tab-count ${counts[key] && key !== 'all' ? `q-tone-${key}` : 'qr-tone-none'}`)}>{counts[key]}</span>
-    </button>)}
-  </div>
-}
+/** The colours of the piece bar: the numbers say what the bar shows. */
+const TAB_SIGNAL: Partial<Record<QualityTab, Signal>> = { awaiting: 'active', rework: 'rework', reject: 'problem' }
 
 function DensityToggle({ density, onChange }: { density: Density; onChange: (density: Density) => void }) {
   return <div className={tw('q-density')} role="group" aria-label="Row density">
@@ -163,7 +159,7 @@ export function QualityPage() {
         title="Inspection sheet"
         count={scoped.length}
         download={{ name: `Quality inspection ${machine === 'all' ? 'all batches' : batchFileLabel(machines, machine)}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
-        tabs={<QueueTabs tab={view.tab} counts={counts} onChange={pickTab} />}
+        tabs={<CountTabs label="Inspection queues" value={view.tab} onChange={pickTab} tabs={QUALITY_TABS.map((key) => ({ key, label: TAB_LABEL[key], count: counts[key], signal: TAB_SIGNAL[key] }))} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no., name, assembly or vendor  ( / )" />}
         filters={filters}
         meta={<>
@@ -178,7 +174,7 @@ export function QualityPage() {
       {!sections.length && <div className={tw('empty-table')}>{narrowed
         ? <>No parts match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear(); pickTab('all') }}>Clear search, filters and queue</button></>
         : machines.length ? 'No drawing-ready MFG parts on this machine yet.' : 'No active machines.'}</div>}
-      <Pagination {...paging} />
+      <Pagination {...paging} noun="parts" />
     </section>
 
     {selected && <InspectionDrawer part={selected} arrivedByNext={open!.byNext} next={next} onNext={() => next && openPart(next.id, true)}

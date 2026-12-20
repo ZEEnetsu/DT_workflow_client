@@ -1,37 +1,36 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { Check as Tick, Eye, Lock, ShieldCheck, ShieldOff } from 'lucide-react'
+import { Check as Tick, Lock } from 'lucide-react'
 import { StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import type { LockMode } from '../device/device-identity'
 import { ROLE_LABEL, type AccountLite, type DeviceStatus, type LogRow } from './developer-api'
 import { Check } from '../../shared/ui/Choice'
+import { Mark, Note, type Signal } from '../../shared/ui/Status'
 
 export const MODE_LABEL: Record<LockMode, string> = { off: 'Off', watch: 'Watch', enforce: 'Enforce' }
 
+const MODE_SIGNAL: Record<LockMode, Signal> = { off: 'problem', watch: 'todo', enforce: 'done' }
+
 /** The lock mode, with its consequence in a tooltip; links to the settings. */
 export function ModeBadge({ mode }: { mode: LockMode }) {
-  const Icon = mode === 'enforce' ? ShieldCheck : mode === 'watch' ? Eye : ShieldOff
-  const tone = mode === 'enforce' ? 'bg-positive-soft text-positive-ink' : mode === 'watch' ? 'bg-warning-soft text-warning-ink' : 'bg-danger-soft text-danger-ink'
   const title = mode === 'enforce' ? 'Every account signs in only on its approved devices.' : mode === 'watch' ? 'Devices are recorded; nobody is blocked yet.' : 'The device lock is off.'
-  return <Link to="/developer/settings" title={title} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-small font-extrabold ${tone} focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]`}>
-    <Icon size={14} aria-hidden="true" />Device lock: {MODE_LABEL[mode]}
-  </Link>
+  return <Link to="/developer/settings" title={title} className="ui-status" data-s={MODE_SIGNAL[mode]}><Mark signal={MODE_SIGNAL[mode]} /><span>Device lock: {MODE_LABEL[mode]}</span></Link>
 }
 
 /** The Watch / Off reminder above device and account lists. */
 export function ModeNotice({ mode }: { mode: LockMode }) {
   if (mode === 'enforce') return null
-  return <p role="note" className={`mb-4 rounded-xl p-4 text-body leading-relaxed ${mode === 'watch' ? 'bg-warning-soft text-warning-ink' : 'bg-danger-soft text-danger-ink'}`}>
+  return <Note signal={MODE_SIGNAL[mode]}>
     {mode === 'watch'
-      ? <>Watch mode: devices are recorded and nobody is blocked. Approve each account's devices, then switch to Enforce in <Link to="/developer/settings" className="font-bold underline">Security settings</Link>.</>
-      : <>The device lock is off: any browser can sign in. Turn it on in <Link to="/developer/settings" className="font-bold underline">Security settings</Link>.</>}
-  </p>
+      ? <>Watch mode: devices are recorded and nobody is blocked. Approve each account's devices, then switch to Enforce in <Link to="/developer/settings" className="font-semibold underline">Security settings</Link>.</>
+      : <>The device lock is off: any browser can sign in. Turn it on in <Link to="/developer/settings" className="font-semibold underline">Security settings</Link>.</>}
+  </Note>
 }
 
 const STATUS: Record<DeviceStatus, { label: string; tone: 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'purple' }> = {
-  seen: { label: 'Seen', tone: 'purple' }, pending: { label: 'Pending', tone: 'blue' }, approved: { label: 'Approved', tone: 'green' },
-  changed: { label: 'Changed', tone: 'amber' }, revoked: { label: 'Revoked', tone: 'red' },
+  seen: { label: 'Seen', tone: 'blue' }, pending: { label: 'Pending', tone: 'amber' }, approved: { label: 'Approved', tone: 'green' },
+  changed: { label: 'Changed', tone: 'amber' }, revoked: { label: 'Revoked', tone: 'neutral' },
 }
 export const DeviceStatusBadge = ({ status }: { status: DeviceStatus }) => <StatusBadge tone={STATUS[status].tone}>{STATUS[status].label}</StatusBadge>
 
@@ -96,13 +95,13 @@ export const EVENT_LABEL: Record<string, { label: string; tone: 'neutral' | 'blu
   EmailChanged: { label: 'Email changed', tone: 'blue' },
   AccountRulesChanged: { label: 'Sign-in rules', tone: 'blue' },
   DeviceRequested: { label: 'Device request', tone: 'blue' },
-  DeviceSeen: { label: 'Device seen', tone: 'purple' },
+  DeviceSeen: { label: 'Device seen', tone: 'blue' },
   DeviceChanged: { label: 'Device changed', tone: 'amber' },
   DeviceApproved: { label: 'Device approved', tone: 'green' },
   DeviceRenamed: { label: 'Device renamed', tone: 'neutral' },
   DeviceRevoked: { label: 'Device revoked', tone: 'red' },
   DeviceAccountsChanged: { label: 'Device accounts', tone: 'blue' },
-  SecuritySettingsChanged: { label: 'Settings changed', tone: 'purple' },
+  SecuritySettingsChanged: { label: 'Settings changed', tone: 'blue' },
 }
 
 const list = (value: unknown) => Array.isArray(value) ? value.join(', ') : ''

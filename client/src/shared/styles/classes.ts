@@ -5,8 +5,8 @@ const fieldControl = 'min-h-9 w-full max-w-full rounded-lg border border-transpa
 const badge = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-body leading-tight font-medium'
 const tableAction = 'mx-auto grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-transparent p-0 text-soft transition-colors hover:enabled:bg-fill hover:enabled:text-ink disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink'
 // The thead is moved down by ScrollableTable while the page scrolls; it layers above pinned body cells.
-const tableHead = '[&_thead]:relative [&_thead]:z-[5] [&_thead]:bg-surface [&_th]:sticky [&_th]:top-0 [&_th]:z-[2] [&_th]:h-9 [&_th]:border-b [&_th]:border-hair [&_th]:bg-surface [&_th]:px-3 [&_th]:text-small [&_th]:font-medium [&_th]:text-muted'
-const tableBody = '[&_td]:scroll-mt-9 [&_td]:h-[var(--row)] [&_td]:border-b [&_td]:border-hair [&_td]:bg-surface [&_td]:px-3 [&_td]:text-soft [&_tbody_tr:last-child_td]:border-b-0 [&_tbody_tr:hover_td]:bg-hover'
+const tableHead = '[&_thead]:relative [&_thead]:z-[5] [&_thead]:bg-surface [&_th]:sticky [&_th]:top-0 [&_th]:z-[2] [&_th]:h-[var(--row-head)] [&_th]:border-b [&_th]:border-hair [&_th]:bg-surface [&_th]:px-2 [&_th]:text-small [&_th]:font-medium [&_th]:text-muted'
+const tableBody = '[&_td]:scroll-mt-9 [&_td]:h-[var(--row)] [&_td]:border-b [&_td]:border-hair [&_td]:bg-surface [&_td]:px-2 [&_td]:text-soft [&_tbody_tr:last-child_td]:border-b-0 [&_tbody_tr:hover_td]:bg-[color-mix(in_srgb,var(--hover)_75%,var(--surface))]'
 const tableBase = `w-full min-w-[920px] border-separate border-spacing-0 whitespace-nowrap text-left text-body ${tableHead} ${tableBody}`
 const stickyCol = 'sticky left-0 z-[3] bg-surface  group-data-[scrolled=true]/table:after:pointer-events-none group-data-[scrolled=true]/table:after:absolute group-data-[scrolled=true]/table:after:inset-y-0 group-data-[scrolled=true]/table:after:left-full group-data-[scrolled=true]/table:after:w-7 group-data-[scrolled=true]/table:after:bg-gradient-to-r group-data-[scrolled=true]/table:after:from-[var(--pin-fade)] group-data-[scrolled=true]/table:after:to-transparent max-[640px]:h-[60px] max-[640px]:min-w-[112px]'
 const focusable = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink'
@@ -113,11 +113,9 @@ const recipes = {
   // overflow-clip keeps rounded corners without breaking the table's sticky part-number column.
   'table-surface': 'overflow-clip',
   'surface-topline': 'flex items-start justify-between gap-5 px-5 pt-5 pb-4 [&_h2]:mt-1.5 [&_h2]:mb-1 [&_h2]:text-head [&_h2]:font-bold [&_h2]:tracking-tight [&_h2]:text-ink [&_p]:m-0 [&_p]:text-small [&_p]:leading-relaxed [&_p]:text-muted max-[640px]:px-3.5 max-[640px]:pt-4 max-[640px]:pb-3 max-[640px]:[&_h2]:text-head',
-  'list-toolbar': 'flex min-h-[52px] items-center justify-between gap-3 px-5 py-2 max-[1050px]:items-start max-[640px]:flex-col max-[640px]:items-stretch max-[640px]:px-3',
-  segmented: 'flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-fill p-[3px] [scrollbar-width:none] [&_button]:shrink-0 [&_button]:cursor-pointer [&_button]:whitespace-nowrap [&_button]:rounded-md [&_button]:border-0 [&_button]:bg-transparent [&_button]:min-h-[30px] [&_button]:px-3 [&_button]:text-body [&_button]:text-soft [&_button]:hover:text-ink [&_button[aria-selected=true]]:bg-[var(--seg-on)] [&_button[aria-selected=true]]:font-semibold [&_button[aria-selected=true]]:text-ink [&_button_span]:ml-1.5 [&_button_span]:text-small [&_button_span]:font-normal [&_button_span]:text-muted [&_button[aria-selected=true]_span]:text-soft',
   // On phones the header's buttons share each row evenly.
   'toolbar-button': 'max-[640px]:flex-[1_1_auto]',
-  'search-box': 'flex h-9 min-w-0 max-w-[320px] flex-[1_1_220px] items-center gap-2 rounded-lg border border-transparent bg-fill px-2.5 text-muted transition-[background-color,border-color] hover:bg-fill-2 focus-within:border-accent-ink focus-within:bg-surface focus-within:shadow-[var(--ring)] max-[640px]:h-11 max-[640px]:max-w-none [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-body [&_input]:text-ink [&_input]:outline-none [&_input]:placeholder:text-muted max-[640px]:[&_input]:text-head',
+  'search-box': 'flex h-9 min-w-0 max-w-[320px] flex-[1_1_220px] items-center gap-2 rounded-lg border border-transparent bg-fill px-2.5 text-muted transition-[background-color,border-color] hover:bg-fill-2 focus-within:border-accent-ink focus-within:bg-surface focus-within:shadow-[var(--ring)] max-[640px]:h-11 max-[640px]:max-w-none [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-body [&_input]:text-ink [&_input]:outline-none [&_input]:placeholder:text-muted max-[640px]:[&_input]:text-head [&_kbd]:font-sans [&_kbd]:text-small [&_kbd]:text-muted',
   'toolbar-select': `h-9 max-w-[190px] cursor-pointer rounded-lg border border-transparent bg-fill px-2.5 text-body text-ink transition-colors hover:bg-fill-2 max-[640px]:h-11 ${focusable}`,
   button,
   'button-primary': 'bg-accent text-accent-on hover:enabled:bg-accent-hover disabled:bg-fill',
@@ -127,7 +125,6 @@ const recipes = {
   'button-rework': 'bg-fill text-rework-ink hover:enabled:bg-fill-2',
   'button-reject': 'bg-fill text-problem-ink hover:enabled:bg-fill-2',
   'button-delete': 'bg-problem-solid text-problem-on hover:enabled:brightness-95 disabled:bg-fill',
-  'list-meta': 'flex min-h-9 items-center justify-between gap-3 px-5 text-small text-muted [&_b]:font-semibold [&_b]:text-soft max-[640px]:flex-col max-[640px]:items-start max-[640px]:px-3 max-[640px]:py-2',
   'source-files': 'text-right max-[640px]:text-left',
   'count-chip': 'inline-block min-w-5 px-1 text-center text-body font-normal tabular-nums text-muted',
   'table-window': 'group/table relative min-w-0',
@@ -176,9 +173,9 @@ const recipes = {
   'open-action': `mx-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 text-body font-semibold text-accent-ink transition-colors hover:bg-fill ${focusable}`,
   // Group rows are 40px, shorter than part rows (60px, sized for the preview picture). Their label sits in a
   // pinned span so it stays in view while the sheet scrolls sideways.
-  'assembly-group-row': '[&>td]:!h-[46px] [&>td]:!bg-surface [&>td]:border-b [&>td]:border-hair [&>td]:px-3 [&>td]:pb-2 [&>td]:align-bottom [&>td]:text-ink [&>td>span>span:last-child]:text-body [&>td>span>span:last-child]:text-muted',
+  'assembly-group-row': '[&>td]:!h-[var(--row-group)] [&>td]:!bg-surface [&>td]:border-b [&>td]:border-hair [&>td]:px-3 [&>td]:pb-2 [&>td]:align-bottom [&>td]:text-ink [&>td>span>span:last-child]:text-body [&>td>span>span:last-child]:text-muted',
   // Receiving: one heading per purchase order; a delayed PO gets a red tick.
-  'po-group-row': '[&>td]:!h-[46px] [&>td]:!bg-surface [&>td]:border-b [&>td]:border-hair [&>td]:px-3 [&>td]:pb-2 [&>td]:align-bottom [&>td]:text-ink data-[late=true]:[&>td>span]:before:mr-2.5 data-[late=true]:[&>td>span]:before:inline-block data-[late=true]:[&>td>span]:before:size-2 data-[late=true]:[&>td>span]:before:rounded-full data-[late=true]:[&>td>span]:before:bg-problem-solid',
+  'po-group-row': '[&>td]:!h-[var(--row-group)] [&>td]:!bg-surface [&>td]:border-b [&>td]:border-hair [&>td]:px-3 [&>td]:pb-2 [&>td]:align-bottom [&>td]:text-ink data-[late=true]:[&>td>span]:before:mr-2.5 data-[late=true]:[&>td>span]:before:inline-block data-[late=true]:[&>td>span]:before:size-2 data-[late=true]:[&>td>span]:before:rounded-full data-[late=true]:[&>td>span]:before:bg-problem-solid',
   'group-row-label': 'sticky left-3 inline-flex items-center whitespace-nowrap [&>strong]:mr-3 [&>strong]:text-body [&>strong]:font-semibold',
   'po-group-meta': 'mr-3 inline-flex items-center gap-2 align-middle text-small text-muted',
   // Receiving: the agreed day, struck through once the vendor gave a revised one.
@@ -198,7 +195,6 @@ const recipes = {
   'status-pill': badge,
   'route-chip': badge,
   'type-badge': `${badge}`,
-  'machine-status': badge,
   'status-neutral': '!px-0 text-soft',
   'status-blue': '!px-0 text-active-ink',
   'status-green': '!px-0 text-done-ink',
@@ -210,9 +206,6 @@ const recipes = {
   'route-in-house': '!px-0 text-soft',
   'type-mfg': '!px-0 text-soft',
   'type-std': '!px-0 text-soft',
-  'machine-active': '!px-0 text-active-ink before:size-2 before:rounded-full before:bg-active-solid',
-  'machine-completed': '!px-0 text-done-ink before:size-2 before:rounded-full before:bg-done-solid',
-  'machine-on-hold': 'bg-hold-soft font-semibold text-hold-ink before:size-2 before:rounded-sm before:bg-hold-solid',
   'table-action': tableAction,
   // A row's actions behind one ⋮ button (shared/components/ActionMenu.tsx), in a fixed layer above the page.
   'action-menu': 'fixed z-[60] grid rounded-xl bg-surface p-[5px] text-ink shadow-[var(--float)] outline-none motion-safe:animate-[menu-in_140ms_var(--ease)]',
@@ -221,45 +214,16 @@ const recipes = {
   'attachment-link': `inline-flex max-w-[170px] cursor-pointer items-center gap-1.5 overflow-hidden border-0 bg-transparent py-1 text-body font-semibold text-ellipsis text-accent-ink hover:enabled:underline [&>svg]:shrink-0 [&>span]:truncate disabled:cursor-default disabled:text-muted ${focusable}`,
   'muted-cell': 'text-muted',
   // Part picture: a 64 × 48 frame that sets the 60px sheet row height (48px plus 6px above and below).
-  'part-preview': `grid h-8 w-11 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-md border-0 bg-[var(--photo)] p-0.5 [&_img]:size-full [&_img]:object-contain ${focusable}`,
+  'part-preview': `grid h-8 w-10 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-md border-0 bg-[var(--photo)] p-0.5 [&_img]:size-full [&_img]:object-contain ${focusable}`,
   'empty-table': 'px-5 py-11 text-center text-body text-muted',
-  'machine-picker': 'relative z-40 min-w-[180px] max-w-[375px] flex-1',
-  'machine-trigger': `flex min-h-[54px] w-full cursor-pointer items-center gap-2.5 rounded-2xl border-0 bg-surface p-1.5 pr-3 text-left text-ink shadow-[var(--shadow-card)] ring-1 ring-line transition-[box-shadow] duration-200 hover:ring-[var(--focus-line)] aria-expanded:ring-[var(--focus-line)] aria-expanded:shadow-[var(--shadow-panel)] [&>svg]:shrink-0 [&>svg]:text-muted [&>svg]:transition-transform max-[640px]:min-h-[48px] max-[640px]:[&>span:nth-child(3)]:hidden ${focusable}`,
   'machine-code-mark': 'grid h-[39px] min-w-[57px] shrink-0 place-items-center rounded-xl bg-accent text-body font-extrabold text-accent-on max-[640px]:h-[34px] max-[640px]:min-w-[47px] max-[640px]:text-small',
-  'machine-current': 'min-w-0 flex-1 [&_small]:block [&_small]:text-small [&_small]:font-extrabold [&_small]:text-muted [&_strong]:mt-0.5 [&_strong]:block [&_strong]:truncate [&_strong]:text-small max-[640px]:[&_strong]:text-small',
   'chevron-up': 'rotate-180',
   'chevron-normal': '',
-  'machine-menu': 'absolute top-[calc(100%+8px)] left-0 w-[max(100%,365px)] rounded-xl bg-surface p-2 shadow-[var(--float)] max-[640px]:w-[min(365px,calc(100vw-26px))]',
   'machine-search': 'flex h-10 items-center gap-2 rounded-lg bg-fill px-2.5 text-muted [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-body [&_input]:text-ink [&_input]:outline-none',
-  'machine-options': 'mt-2 grid max-h-80 gap-1 overflow-y-auto',
-  'machine-option': `flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-surface p-2 text-left text-ink hover:bg-surface-hover [&>svg]:shrink-0 [&>svg]:text-accent-ink ${focusable}`,
   selected: 'bg-surface-hover',
-  'machine-option-code': 'w-10 shrink-0 text-small font-extrabold text-accent-ink',
-  'machine-option-name': 'flex min-w-0 flex-1 items-center justify-between gap-2 [&_strong]:truncate [&_strong]:text-small',
-  'machine-empty': 'px-2 py-4 text-small text-muted',
   // Batch picker (shared/components/BatchPicker.tsx): one line per batch, `3-BPM5069 │ 5069 │ name ×3`, in the top bar or a page bar.
-  'batch-picker-top': 'relative z-40 min-w-[180px] max-w-[440px] flex-1',
-  'batch-picker-bar': 'relative w-[min(440px,100%)] shrink-0 max-[640px]:w-full',
-  'batch-trigger': `grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-0 text-left text-ink transition-[box-shadow,background-color] duration-200 [&>svg]:text-muted [&>svg]:transition-transform aria-expanded:[&>svg]:rotate-180 aria-expanded:[&>svg]:text-accent-ink motion-reduce:transition-none motion-reduce:[&>svg]:transition-none ${focusable}`,
-  'batch-trigger-top': 'min-h-[54px] rounded-2xl bg-surface px-3 py-1.5 shadow-[var(--shadow-card)] ring-1 ring-line hover:ring-[var(--focus-line)] aria-expanded:shadow-[var(--shadow-panel)] aria-expanded:ring-[var(--focus-line)] max-[640px]:min-h-[48px] max-[640px]:px-2.5',
-  'batch-trigger-bar': 'min-h-11 rounded-lg bg-transparent px-2.5 py-1.5 hover:bg-fill aria-expanded:bg-fill',
-  'batch-current': 'grid min-w-0 gap-1',
-  'batch-line': 'flex min-w-0 items-center gap-2 whitespace-nowrap text-body leading-tight max-[640px]:text-small',
   'batch-serial': 'inline-flex min-w-0 shrink-0 items-center text-small font-semibold tabular-nums text-soft',
-  'batch-sep': 'shrink-0 font-normal not-italic text-muted/60',
-  'batch-model': 'shrink-0 font-extrabold text-ink-soft tabular-nums',
   // The serial already carries the model code, so phones drop the separate model column.
-  'batch-wide-only': 'max-[640px]:hidden',
-  'batch-name': 'min-w-0 truncate font-semibold text-ink',
-  'batch-count': 'shrink-0 text-small tabular-nums text-muted',
-  'batch-meta': 'flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-small font-medium text-muted [&>span]:truncate',
-  'batch-internal': 'inline-flex shrink-0 items-center text-small text-soft',
-  'batch-all': 'inline-flex shrink-0 items-center text-body font-bold text-ink',
-  'batch-menu': 'absolute top-[calc(100%+8px)] left-0 z-40 grid w-[min(460px,calc(100vw-24px))] gap-1 rounded-xl bg-surface p-2 text-ink shadow-[var(--float)] motion-safe:animate-[menu-in_140ms_var(--ease)]',
-  'batch-list': 'grid max-h-[400px] content-start gap-0.5 overflow-y-auto overscroll-contain',
-  'batch-option': `grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-3 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-ink transition-[background-color,opacity] hover:bg-fill focus-visible:bg-fill aria-[current=true]:bg-selected data-[dim=true]:opacity-45 [&>svg]:text-accent-ink ${focusable}`,
-  'batch-footer': 'flex min-h-9 flex-wrap items-center justify-between gap-2 px-2 pt-1 text-small text-muted',
-  'batch-view-all': `ml-auto inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-body font-semibold text-accent-ink transition-colors hover:bg-fill ${focusable}`,
   'file-upload-button': `inline-flex min-h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-dashed border-field bg-transparent px-2 text-body text-accent-ink transition-colors hover:bg-fill ${focusable}`,
   replace: 'border-transparent bg-transparent p-1 text-small text-muted hover:text-accent-ink',
   // Production planning's Next step: an icon that never shrinks and a label that truncates, up to 230 px.
@@ -345,7 +309,7 @@ const recipes = {
   'cell-pending': '[tbody_tr_&]:![background-image:linear-gradient(135deg,var(--accent-ink)_6px,transparent_6.5px)] [tbody_tr_&]:!bg-no-repeat !font-semibold !text-ink',
   'cell-invalid': '[tbody_tr_&]:!bg-fill [tbody_tr_&]:![background-image:linear-gradient(135deg,var(--problem-solid)_6px,transparent_6.5px)] [tbody_tr_&]:!bg-no-repeat !text-problem-ink',
   'cell-flash': '[tbody_tr_&]:!bg-accent-soft',
-  'cell-locked': 'inline-flex items-center gap-1 text-muted [&_svg]:shrink-0',
+  'cell-locked': 'inline-flex items-center gap-1.5 text-muted [&_svg]:shrink-0 [&_svg]:text-field',
   'cell-editor': 'h-8 w-full min-w-[96px] rounded-md border-0 bg-surface px-2 text-body tabular-nums text-ink outline-2 outline-accent-ink',
   'cell-error': 'mt-0.5 block max-w-[240px] whitespace-normal text-small leading-tight font-semibold text-problem-ink',
   'pending-file': 'max-w-[110px] truncate text-small font-bold text-ink',
@@ -371,9 +335,6 @@ const recipes = {
   'quote-group-head': '!text-center border-l border-line-soft',
   'quote-slot': 'border-l border-line-soft',
   // Sheet header: title row, toolbar (tabs, search, Filters), active filter chips, then list-meta.
-  'list-head': 'flex flex-wrap items-center justify-between gap-3 px-5 py-3 [&_h2]:m-0 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-1.5 [&_h2]:text-head [&_h2]:font-semibold [&_h2]:text-ink max-[640px]:px-3',
-  'list-head-actions': 'flex flex-wrap items-center justify-end gap-2 max-[640px]:w-full max-[640px]:justify-start',
-  'toolbar-left': 'flex min-w-0 flex-1 flex-wrap items-center gap-2 max-[640px]:[&>label]:w-full max-[640px]:[&>label]:min-w-0',
   'filter-chips': 'flex flex-wrap items-center gap-1.5 px-5 py-1.5 max-[640px]:px-3',
   'filter-chip': 'max-w-full min-w-0 gap-1.5 !py-0.5 pr-0.5 [&_button]:grid [&_button]:size-5 [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-inherit [&_button:hover]:bg-surface',
   'filter-panel': 'fixed z-50 flex w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl bg-surface p-2 text-ink shadow-[var(--float)]',
@@ -442,8 +403,6 @@ const recipes = {
   'vp-activity-blue': 'bg-accent-soft text-accent-ink',
   'vp-activity-red': 'bg-danger-soft text-danger-ink',
   'vp-activity-amber': 'bg-warning-soft text-warning-ink',
-  'vp-tabs': 'flex gap-1 overflow-x-auto border-b border-line px-3 pt-2 [&>*]:shrink-0',
-  'vp-tab': `relative inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-t-lg border-0 bg-transparent px-3.5 py-3 text-body font-bold whitespace-nowrap text-muted transition-colors hover:text-ink aria-selected:text-accent-ink after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:scale-x-0 after:rounded-full after:bg-accent after:transition-transform after:duration-300 aria-selected:after:scale-x-100 ${focusable}`,
   'vp-filter': `cursor-pointer rounded-full border border-line bg-surface px-3 py-1.5 text-small font-bold text-ink-soft transition-colors hover:border-accent-ink hover:text-accent-ink aria-pressed:border-accent-ink aria-pressed:bg-accent aria-pressed:text-accent-on ${focusable}`,
   'vp-part': 'grid grid-cols-[minmax(0,1.3fr)_110px_minmax(300px,1fr)_auto] items-center gap-4 rounded-xl bg-surface p-3.5 ring-1 ring-line transition-[box-shadow] duration-200 hover:shadow-[var(--shadow-card)] data-[archived=true]:bg-surface-soft max-[1100px]:grid-cols-[minmax(0,1fr)_auto] max-[1100px]:[&>ol]:col-span-2 max-[1100px]:[&>a]:row-start-1 max-[1100px]:[&>a]:col-start-2 max-[1100px]:[&>div:nth-child(2)]:hidden',
   // Every step's track is out of flow and the first hides its own: a state rule alone would give the first step an in-flow ::before.
@@ -506,11 +465,6 @@ const recipes = {
   'q-empty': 'm-0 rounded-xl bg-surface-soft p-6 text-center text-body text-muted',
   // Quality piece bar (PieceBar.tsx): sweeps in when it appears, re-flows as live counts change; To inspect shimmers.
   'q-start': `inline-flex min-h-12 cursor-pointer items-center justify-center gap-2.5 whitespace-nowrap rounded-xl border-0 bg-accent px-5 text-body font-extrabold text-accent-on transition-[filter,opacity] hover:enabled:brightness-125 disabled:cursor-default disabled:bg-positive-soft disabled:text-positive-ink disabled:shadow-none [&>span]:grid [&>span]:h-6 [&>span]:min-w-6 [&>span]:place-items-center [&>span]:rounded-full [&>span]:bg-white/20 [&>span]:px-1.5 [&>span]:text-small [&>span]:tabular-nums max-[640px]:w-full ${focusable}`,
-  'q-tone-awaiting': 'bg-accent-soft text-accent-ink',
-  'q-tone-rework': 'bg-warning-soft text-warning-ink',
-  'q-tone-reject': 'bg-danger-soft text-danger-ink',
-  'q-tone-pending': 'bg-neutral-soft text-neutral-ink',
-  'q-tone-ok': 'bg-positive-soft text-positive-ink',
   // Queue tabs wrap rather than scroll, so Done never hides off the edge.
   'q-tabs': 'flex min-w-0 max-w-full flex-wrap gap-0.5 rounded-lg bg-fill p-[3px] max-[640px]:w-full',
   'q-density': `inline-flex gap-1 rounded-xl bg-surface p-1 shadow-[var(--shadow-card)] ring-1 ring-line [&>button]:inline-flex [&>button]:min-h-9 [&>button]:cursor-pointer [&>button]:items-center [&>button]:gap-1.5 [&>button]:rounded-lg [&>button]:border-0 [&>button]:bg-transparent [&>button]:px-3 [&>button]:text-small [&>button]:font-bold [&>button]:text-muted [&>button:hover]:text-ink [&>button[aria-pressed=true]]:bg-accent-soft [&>button[aria-pressed=true]]:text-accent-ink [&>button:focus-visible]:outline-2 [&>button:focus-visible]:outline-offset-2 [&>button:focus-visible]:outline-[var(--focus-line)]`,
@@ -650,14 +604,6 @@ const recipes = {
   // PPC Quality returns: tabs with tone counts, then a card per return (accent bar by stage, inspector stamp,
   // findings, steppers) on the page background.
   'qr-list': 'mb-5 overflow-clip',
-  'qr-tabs': 'flex min-w-0 max-w-full gap-0.5 overflow-x-auto rounded-lg bg-fill p-[3px] [scrollbar-width:none] [&>*]:shrink-0 max-[640px]:w-full',
-  'qr-tab': `inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-body text-soft transition-colors hover:text-ink aria-selected:bg-[var(--seg-on)] aria-selected:font-semibold aria-selected:text-ink [&>svg]:shrink-0 ${focusable}`,
-  'qr-tab-count': 'text-small font-normal tabular-nums',
-  'qr-tone-confirm': 'bg-purple-soft text-purple-ink',
-  'qr-tone-rework': 'bg-warning-soft text-warning-ink',
-  'qr-tone-reorder': 'bg-danger-soft text-danger-ink',
-  'qr-tone-closed': 'bg-positive-soft text-positive-ink',
-  'qr-tone-none': 'bg-neutral-soft text-neutral-ink',
   'qr-grid': 'mb-6 grid grid-cols-[repeat(auto-fill,minmax(min(100%,500px),1fr))] gap-4 max-[640px]:gap-3',
   'qr-card': "relative flex min-w-0 flex-col overflow-clip rounded-2xl bg-surface shadow-[var(--shadow-card)] ring-1 ring-line transition-[box-shadow] duration-200 before:absolute before:inset-x-0 before:top-0 before:h-1 before:content-[''] hover:shadow-[var(--shadow-panel)] hover:ring-[var(--focus-line)] motion-reduce:transition-none data-[kind=confirm]:before:bg-purple-ink data-[kind=rework]:before:bg-warning data-[kind=reorder]:before:bg-danger data-[kind=closed]:before:bg-positive-ink",
   'qr-card-head': 'flex items-start gap-3.5 px-4 pt-5 pb-3 max-[640px]:gap-3 max-[640px]:px-3.5',

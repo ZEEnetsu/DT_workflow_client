@@ -1,9 +1,9 @@
-import { StatusBadge } from '../../shared/components/ui'
-import { tw } from '../../shared/styles/classes'
+import { Nil } from '../../shared/ui/Status'
 
+/** How far from its day a standard part came, or still is: "+3 days" is late, "−2 days" was early. */
 export function StdDelayBadge({ days }: { days?: number }) {
-  if (days === undefined) return <span className={tw('muted-cell')}>—</span>
-  if (days === 0) return <StatusBadge tone="green">On time</StatusBadge>
+  if (days === undefined) return <Nil />
+  if (days === 0) return <span className="ui-delay">On time</span>
   const count = Math.abs(days)
-  return <StatusBadge tone={days > 0 ? 'red' : 'green'}>{days > 0 ? '+' : '−'}{count} {count === 1 ? 'day' : 'days'}</StatusBadge>
+  return <span className="ui-delay" data-s={days > 2 ? 'problem' : days > 0 ? 'todo' : undefined}>{days > 0 ? '+' : '−'}{count} {count === 1 ? 'day' : 'days'}</span>
 }

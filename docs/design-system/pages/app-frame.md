@@ -73,6 +73,7 @@ When the menu lies over the page: 280px wide at most, rows 44px, the page behind
 ## Behaviour
 
 - **Menu button:** switches between the whole menu and icons. The hint says what will happen.
+- **Search** in the header, Ctrl K: pages of the menu, orders, the parts of the open order and vendors, only where the role may read them, and only from what the app already loads. Built 2026-12-21.
 - **Right side button** in the header, beside search: "Show part details" or "Hide part details". It brings back what was open last, also a second page. It is hidden on pages without parts.
 - A press on a **part name** opens the right side too. The sheet stays where it was.
 - **Part details** follow the selected row. On Purchase orders they follow the open PO.

@@ -5,6 +5,9 @@
 
 /* Button: while it works, the spinner stands where the label was. */
 .ui-btn { position: relative; }
+.ui-btn > svg { margin-left: -3px; }
+.ui-btn > .ui-btn-more { margin: 0 -3px 0 0; }
+.ui-count { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--surface); font-size: var(--text-small); font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
 .ui-btn[aria-busy='true'] { cursor: progress; }
 .ui-btn[aria-busy='true'] > :not(.ui-btn-spin, .sr-only) { visibility: hidden; }
 .ui-btn-spin { position: absolute; inset: 0; margin: auto; color: var(--soft); animation: ui-spin .8s linear infinite; }
@@ -82,12 +85,15 @@ input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-o
 .ui-opt[aria-selected='true'] > svg:last-child, .ui-opt[aria-pressed='true'] > svg:last-child { color: var(--accent-ink); }
 .ui-opt-text { flex: 1; min-width: 0; }
 .ui-opt-text > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-opt-text > span > b { margin-right: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ui-opt-text small { display: block; color: var(--muted); font-size: var(--text-small); }
 .ui-opt[aria-selected='true'] .ui-opt-text > span, .ui-opt[aria-pressed='true'] .ui-opt-text > span { font-weight: 600; }
 .ui-opt mark { background: none; color: var(--accent-ink); font-weight: 700; }
 .ui-opt[aria-disabled='true'], .ui-opt:disabled { cursor: not-allowed; }
 .ui-opt:is([aria-disabled='true'], :disabled) .ui-opt-text > span { color: var(--muted); }
 .ui-opt[data-s], .ui-opt[data-s] > svg { color: var(--s-ink); }
+.ui-opt[data-dim] { opacity: .55; }
+.ui-pop-foot { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 12px; padding: 6px 8px 6px 14px; border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--text-small); }
 .ui-opt > b { color: var(--muted); font-size: var(--text-small); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Calendar and times */

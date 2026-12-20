@@ -20,7 +20,9 @@ export function ScrollableTable({ children }: { children: React.ReactNode }) {
     if (!element) return
     setHasOverflow(element.scrollWidth > element.clientWidth + 1)
     setScrolled(element.scrollLeft > 0)
-    setAtEnd(element.scrollLeft + element.clientWidth >= element.scrollWidth - 1)
+    setAtEnd(element.scrollLeft + element.clientWidth >= element.scrollWidth - 8)
+    element.parentElement?.style.setProperty('--bar-x', `${element.offsetWidth - element.clientWidth}px`)
+    element.parentElement?.style.setProperty('--bar-y', `${element.offsetHeight - element.clientHeight}px`)
   }, [])
 
   useEffect(() => {

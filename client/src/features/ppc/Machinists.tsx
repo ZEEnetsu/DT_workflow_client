@@ -19,6 +19,7 @@ import { Check } from '../../shared/ui/Choice'
 import { Button } from '../../shared/ui/Button'
 import { Field, FieldError } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
+import { CountTabs } from '../../shared/ui/CountTabs'
 
 const labels = { name: 'Name', code: 'Machinist ID', skills: 'Skills', phone: 'Phone', email: 'Email', accountLoginId: 'Account login ID', status: 'Status', assignments: 'Assigned parts', employeeId: 'Employee ID' }
 const filterFields: FilterField<Machinist>[] = [{ key: 'skills', label: 'Skills', values: (person) => person.skills, order: MACHINIST_SKILLS }]
@@ -130,7 +131,7 @@ export function MachinistsPage() {
           title="Machinists"
           count={counts[view]}
           download={{ name: view === 'deleted' ? 'Deleted machinists' : 'Machinists' }}
-          tabs={<div className={tw('segmented')} role="tablist" aria-label="Machinist status">{(['active', 'deleted'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Deleted'} <span>{counts[item]}</span></button>)}</div>}
+          tabs={<CountTabs label="Machinist status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'deleted', label: 'Deleted', count: counts.deleted }]} />}
           search={<SearchBox value={search} onChange={setSearch} placeholder="Search name, ID, phone or email" />}
           filters={filters}
         />

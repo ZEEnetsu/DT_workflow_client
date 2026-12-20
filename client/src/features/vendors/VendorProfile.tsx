@@ -4,19 +4,20 @@ import { orderLabel } from '../../domain/orders'
 import { Link, useSearchParams } from 'react-router'
 import {
   ArrowLeft, ArrowUpRight, Award, Ban, Building2, Check, ClipboardList, Copy, Factory, FilePenLine, FileSignature, History, IndianRupee, Mail, MapPin, MessageSquareQuote,
-  PackageCheck, Pencil, Phone, ReceiptText, Send, Smartphone, Trash2, Trophy, Truck, Undo2, UserRound,
+  Pencil, Phone, ReceiptText, Send, Smartphone, Trash2, Trophy, Truck, Undo2, UserRound,
 } from 'lucide-react'
 import type { EmailLog, Vendor } from '../../domain/types'
 import { ratingLabel, VENDOR_MACHINES } from '../../domain/vendor-fields'
 import { EmailHistory } from '../../shared/components/EmailRecordCard'
 import { RecordHistory } from '../../shared/components/HistoryChange'
-import { money, shortDate, StatusBadge } from '../../shared/components/ui'
+import { DirectOrderBadge, money, shortDate, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { DeleteVendorDialog, fieldLabels, VendorEditor } from '../director/Vendors'
 import { getVendorProfile, type VendorPartActivity, type VendorProfileData } from '../director/vendors-api'
 import { MachineTiles, OrderDay, PartPipeline, RatingGauge, STAGE_TONE, stageOf, type Stage } from './VendorVisuals'
 import { useOnChange } from '../../shared/hooks/useOnChange'
 import { Select } from '../../shared/ui/Select'
+import { CountTabs } from '../../shared/ui/CountTabs'
 
 type Tab = 'parts' | 'mail' | 'history' | 'edit'
 const STAGES: Stage[] = ['Chosen', 'Asked', 'Quoted', 'Won', 'Not selected', 'Ordered', 'Delayed', 'Received', 'Cancelled']
@@ -197,7 +198,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
         <section className={tw('vp-card')} aria-label="Work">
           <h2 className={tw('vp-card-title')}><ClipboardList size={16} /> Work</h2>
           <dl className="m-0 grid gap-3 text-body">
-            <div><dt className={tw('field-label')}>Vendor type</dt><dd className="m-0 mt-1.5 flex flex-wrap gap-1.5">{vendor.categories?.length ? vendor.categories.map((category) => <StatusBadge key={category} tone={category === 'Job work' ? 'blue' : category === 'Other job work' ? 'purple' : category === 'Hardware' ? 'green' : 'neutral'}>{category}</StatusBadge>) : <em className="text-muted">Not set</em>}</dd></div>
+            <div><dt className={tw('field-label')}>Vendor type</dt><dd className="m-0 mt-1 text-ink">{vendor.categories?.length ? vendor.categories.join(', ') : <em className="text-muted">Not set</em>}</dd></div>
             <div><dt className={tw('field-label')}>Area of work</dt><dd className="m-0 mt-1 text-ink">{vendor.areaOfWork || <em className="text-muted">Not recorded</em>}</dd></div>
             {vendor.remarks && <div><dt className={tw('field-label')}>Remarks</dt><dd className={tw('vp-quote')}>{vendor.remarks}</dd></div>}
           </dl>
@@ -219,10 +220,10 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
     </div>
 
     <section className={`${tw('surface')} overflow-hidden`} aria-label="Vendor records">
-      <div className={tw('vp-tabs')} role="tablist" aria-label="Vendor records">
-        {([['parts', 'Parts & quotes', parts.length, PackageCheck], ['mail', 'Mail history', data.emails.length, Mail], ...(director ? [['history', 'Change history', data.history.length, History], ...(vendor.deletedAt ? [] : [['edit', 'Edit details', undefined, Pencil]])] : [])] as [Tab, string, number | undefined, typeof Mail][]).map(([key, label, count, Icon]) =>
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tw('vp-tab')} onClick={() => setTab(key)}><Icon size={15} />{label}{count !== undefined && <span className={tw('count-chip')}>{count}</span>}</button>)}
-      </div>
+      <div className="px-5 pt-2 max-[640px]:px-3"><CountTabs<Tab> label="Vendor records" value={tab} onChange={setTab} tabs={[
+        { key: 'parts', label: 'Parts & quotes', count: parts.length }, { key: 'mail', label: 'Mail history', count: data.emails.length },
+        ...(director ? [{ key: 'history' as const, label: 'Change history', count: data.history.length }, ...(vendor.deletedAt ? [] : [{ key: 'edit' as const, label: 'Edit details' }])] : []),
+      ]} /></div>
       <div className="p-5 max-[640px]:p-3">
         {tab === 'parts' && <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -235,7 +236,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
             const stageName = stageOf(part)
             return <li key={part.key} className={tw('vp-part')} data-archived={!!part.archived}>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2"><strong className="text-body text-accent-ink">{part.partNo}</strong><StatusBadge tone={STAGE_TONE[stageName]}>{stageName}</StatusBadge>{part.sourcing === 'Direct' && <StatusBadge tone="purple">Direct order</StatusBadge>}{part.archived && <span className="inline-flex" title={part.archivedAt ? `Archived ${shortDate(part.archivedAt)}` : undefined}><StatusBadge>{part.archiveReason === 'Cancelled' ? 'Archived' : `Archived · ${part.archiveReason ?? 'Re-ordered'}`}</StatusBadge></span>}</div>
+                <div className="flex flex-wrap items-center gap-2"><strong className="text-body text-accent-ink">{part.partNo}</strong><StatusBadge tone={STAGE_TONE[stageName]}>{stageName}</StatusBadge>{part.sourcing === 'Direct' && <DirectOrderBadge />}{part.archived && <span className="inline-flex" title={part.archivedAt ? `Archived ${shortDate(part.archivedAt)}` : undefined}><StatusBadge>{part.archiveReason === 'Cancelled' ? 'Archived' : `Archived · ${part.archiveReason ?? 'Re-ordered'}`}</StatusBadge></span>}</div>
                 <p className="m-0 mt-1 truncate text-body font-semibold text-ink">{part.partName}</p>
                 <p className="m-0 mt-0.5 text-small text-muted">{orderLabel(part.machineCode)} · {part.machineName} · {part.assemblyName} · Qty {part.quantity}</p>
               </div>

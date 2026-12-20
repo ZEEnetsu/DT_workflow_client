@@ -300,7 +300,7 @@ describe('cancellations on Receiving and the part panel', () => {
 describe('inhouse - receiving', () => {
   it('sorts in-house parts into material queues and marks late material', async () => {
     await render(<MachiningPage />, '/ppc/machining?part=mfg-01')
-    const count = (label: string) => tab(label).querySelector('span')?.textContent
+    const count = (label: string) => tab(label).querySelector('b')?.textContent
     expect([count('To order'), count('Awaiting material'), count('Late material'), count('Received'), count('All')]).toEqual(['1', '1', '1', '1', '3'])
     expect(host.textContent).toContain('inhouse - receiving')
     expect(host.querySelector('[data-cell="mfg-01::material.assignedMachinist"]')).toBeNull()

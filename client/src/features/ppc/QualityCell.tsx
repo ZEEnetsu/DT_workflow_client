@@ -25,7 +25,7 @@ export function QualityCell({ part }: { part: Part }) {
       {shown.map((chip) => (
         <StatusBadge key={chip.label} tone={chip.tone}>{chip.label}</StatusBadge>
       ))}
-      {more > 0 && <StatusBadge>+{more}</StatusBadge>}
+      {more > 0 && <span className="text-small text-muted">+{more}</span>}
     </span>
   );
 }

@@ -179,7 +179,7 @@ export function OrderPage() {
         </table>
         {!visible.length && <div className={tw("empty-table")}>{vendorParts.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'No vendor-route parts yet.'}</div>}
       </ScrollableTable>
-      <Pagination {...paging} />
+      <Pagination {...paging} noun="parts" />
     </section>
     {ordering && <DirectOrderDialog parts={ordering} vendors={state.vendors} blocker={sendBlocker(mail)} onClose={() => setOrdering(null)} onOrder={async (order) => {
       await directOrder(ordering.map((part) => part.id), order)

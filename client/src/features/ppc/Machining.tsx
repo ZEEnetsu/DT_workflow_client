@@ -23,9 +23,11 @@ import { useDemo } from "../../state/store";
 import { lockedColumns, ppcColumns } from "./columns";
 import { QualityCell } from "./QualityCell";
 import { PartOpenButton } from './PartOpenButton'
-import { DueChip, QueueTabs } from "./stage-ui";
+import { DueChip } from "./stage-ui";
+import { CountTabs } from "../../shared/ui/CountTabs";
+import type { Signal } from "../../shared/ui/Status";
 
-const TAB_TONES: Partial<Record<MachiningTab, string>> = { order: "q-tone-rework", awaiting: "q-tone-awaiting", late: "q-tone-reject", received: "q-tone-ok" };
+const TAB_SIGNAL: Partial<Record<MachiningTab, Signal>> = { order: "todo", late: "problem" };
 
 const fields: FilterField<Part>[] = [
   { key: "assembly", label: "Assembly", values: (part) => part.assemblyName },
@@ -104,7 +106,7 @@ export function MachiningPage() {
         title="Raw material receiving"
         count={rows.length}
         download={{ name: `inhouse - receiving ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
-        tabs={<QueueTabs label="In-house queues" tabs={MACHINING_TABS} labels={MACHINING_TAB_LABEL} counts={counts} tones={TAB_TONES} value={tab} onChange={setTab} />}
+        tabs={<CountTabs label="In-house queues" tabs={MACHINING_TABS.map((key) => ({ key, label: MACHINING_TAB_LABEL[key], count: counts[key], signal: TAB_SIGNAL[key] }))} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part or supplier" />}
         filters={filters}
         actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
@@ -146,7 +148,7 @@ export function MachiningPage() {
           ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(""); filters.clear(); setTab("all"); }}>Show all</button></>
           : <>No in-house parts on this machine. Route parts in-house on <Link className={tw("text-link")} to="/ppc">Production planning</Link>.</>}</div>}
       </ScrollableTable>
-      <Pagination {...paging} />
+      <Pagination {...paging} noun="parts" />
     </section>
     {history && <SheetHistoryPanel sheet="PPC" onJump={(partId, field) => { setSearch(""); filters.clear(); setTab("all"); setJump({ id: partId, field }); }} onClose={() => setHistory(false)} />}
   </>;

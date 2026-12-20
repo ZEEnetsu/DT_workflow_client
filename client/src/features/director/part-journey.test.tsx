@@ -145,7 +145,7 @@ describe('Director part journey sheet', () => {
     expect([...host.querySelectorAll('tr[data-part]')].map((item) => item.getAttribute('data-part'))).toEqual(['5069-002-001'])
     expect(host.textContent).toContain('1 of 3 parts')
     await type(host.querySelector<HTMLInputElement>('input[aria-label="Search part no. or name"]')!, '')
-    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filters'))
+    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filter'))
     const attention = document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Attention"]')!
     expect([...attention.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['Vendor late', 'Re-order', 'None'])
     await click([...attention.querySelectorAll('button')].find((item) => item.textContent?.startsWith('Vendor late')))
@@ -159,7 +159,7 @@ describe('Director part journey sheet', () => {
     await open()
     expect(host.textContent).toContain('No phase plan yet. Set the days for each phase to see which parts run late.')
     expect([...host.querySelectorAll('button')].some((item) => item.textContent === 'Set phase plan')).toBe(true)
-    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filters'))
+    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filter'))
     expect(document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Delay"]')).toBeNull()
   })
 
@@ -230,7 +230,7 @@ describe('Part journey against the phase plan', () => {
 
   it('filters by how late each part runs', async () => {
     await open(planned)
-    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filters'))
+    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Filter'))
     const delay = document.querySelector('[role="dialog"][aria-label="Filters"] section[aria-label="Delay"]')!
     expect([...delay.querySelectorAll('button')].map((item) => item.querySelector('span')?.textContent)).toEqual(['On plan', 'Late over 2 days'])
     await click([...delay.querySelectorAll('button')].find((item) => item.textContent?.startsWith('On plan')))

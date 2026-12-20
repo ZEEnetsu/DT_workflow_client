@@ -185,12 +185,9 @@ it('saves a stock-only sheet correction without requiring a reason', async () =>
 it('names each STD category in plain words: a type is not a warning', async () => {
   const lines = (['ELEC', 'PNEU', 'MECH'] as const).map((category, index) => ({ ...data.lines[0], id: `line-${index}`, part: { ...data.lines[0].part, id: `catalog-${index}`, partNo: `5069-001-00${index + 1}`, category } }))
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
-  const chips = [...document.querySelectorAll('tbody td:nth-child(11) .inline-flex')]
-  expect(chips.map((chip) => [chip.textContent, chip.className])).toEqual([
-    ['ELEC', expect.not.stringContaining('bg-')],
-    ['PNEU', expect.not.stringContaining('bg-')],
-    ['MECH', expect.not.stringContaining('bg-')],
-  ])
+  const cells = [...document.querySelectorAll('tbody td:nth-child(11)')]
+  expect(cells.map((cell) => cell.textContent)).toEqual(['ELEC', 'PNEU', 'MECH'])
+  expect(cells.some((cell) => cell.querySelector('.ui-status, .ui-mark'))).toBe(false)
 })
 
 it('filters unreceived and partially received parts without hiding Pending orders', async () => {
@@ -205,7 +202,7 @@ it('filters unreceived and partially received parts without hiding Pending order
     part(4, { orderQty: 0, receivedQty: 0 }),
   ]
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
-  await act(async () => [...document.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Filters'))!.click())
+  await act(async () => [...document.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Filter'))!.click())
   const status = document.querySelector('section[aria-label="Status"]')!
   const option = (label: string) => [...status.querySelectorAll('button')].find((button) => button.querySelector('span')?.textContent === label) as HTMLButtonElement
   expect(option('Pending orders')).toBeTruthy()

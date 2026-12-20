@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { ListFilter, Search, X } from 'lucide-react'
 import { tw } from '../styles/classes'
 import { Popup } from '../ui/Popup'
 
@@ -75,7 +75,7 @@ export function useListFilters<T>(fields: readonly FilterField<T>[], rows: reado
   }
 }
 
-/** "Filters" button; its panel lists every field's values as toggles with counts. */
+/** "Filter" button with how many are set; its panel lists every field's values as toggles with counts. */
 export function FiltersButton<T>({ filters }: { filters: ListFilters<T> }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
@@ -90,8 +90,8 @@ export function FiltersButton<T>({ filters }: { filters: ListFilters<T> }) {
   }, [open])
   if (!filters.groups.length) return null
   return <>
-    <button ref={trigger} type="button" className={tw('button button-secondary toolbar-button')} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}>
-      <SlidersHorizontal size={15} aria-hidden="true" />Filters{filters.active > 0 && <span className={tw('count-chip')}>{filters.active}</span>}
+    <button ref={trigger} type="button" className={`${tw('button button-secondary toolbar-button')} ui-btn`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}>
+      <ListFilter size={16} aria-hidden="true" />Filter{filters.active > 0 && <b className="ui-count">{filters.active}</b>}
     </button>
     {open && <Popup anchor={trigger.current} align="end" width={300} role="dialog" aria-label="Filters" onClose={() => setOpen(false)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
       <div className="ui-pop-head"><b>Filters</b>{filters.active > 0 && <button type="button" className="ui-msg-act" onClick={() => filters.clear()}>Clear all</button>}<button type="button" className="ui-msg-act ui-pop-done" onClick={close}>Done</button></div>

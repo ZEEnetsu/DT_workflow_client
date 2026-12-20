@@ -2,7 +2,7 @@ import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
 import { Boxes, FileText, History, ImageOff, Lock, Maximize2, PencilLine, ScanSearch, SkipForward, Stamp, TriangleAlert, X } from 'lucide-react'
 import { DEFECTS, isEditable, isLocked, lockLabel, openLots, pieces, stampDay, STATUS_TONE, sumSegments, VERDICT_KEYS, VERDICT_LABEL } from '../../domain/quality'
-import type { DefectCategory, LotSource, QualityBoardLot, QualityBoardPart, QualityFindingView, QualityVerdictView, VerdictPayload } from '../../domain/types'
+import type { DefectCategory, QualityBoardLot, QualityBoardPart, QualityFindingView, QualityVerdictView, VerdictPayload } from '../../domain/types'
 import { assemblyLabel } from '../../domain/orders'
 import { QualityRequestError, qualityPhotoUrl, saveVerdict } from '../../lib/quality-api'
 import { attachmentUrl } from '../../lib/storage'
@@ -14,8 +14,8 @@ import { tw } from '../../shared/styles/classes'
 import { PieceStack } from './PieceBar'
 import { VerdictForm } from './VerdictForm'
 import { useUnsaved } from '../../shared/frame/page-frame'
+import { Tag } from '../../shared/ui/Status'
 
-const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'In-house machining': 'blue', 'Rework return': 'amber', 'Assembly issue': 'red' }
 type Photo = { name: string; url: string }
 
 /** "OK 3 · Rework 1 · by Quality Lead · 15 Oct" with each count in its colour. */
@@ -186,7 +186,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
             <div className={tw('q-lot-card')}>
               <div className={tw('q-lot-head')}>
                 <strong>Round {lot.round}</strong>
-                <StatusBadge tone={SOURCE_TONE[lot.source]}>{lot.source}</StatusBadge>
+                <Tag>{lot.source}</Tag>
                 <span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span>
                 <span className={tw('q-lot-when')}>Received {shortDate(lot.deliveredAt)}{lot.vendorName ? ` · ${lot.vendorName}` : ''}</span>
               </div>
@@ -215,7 +215,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
         <h3 className={tw('q-dsection-title')}><History size={16} aria-hidden="true" />Superseded inspections<span className={tw('count-chip')}>{part.supersededLots.length}</span></h3>
         <ol className={tw('q-lots')}>{part.supersededLots.map((lot) => <li key={lot.id} className={tw('q-lot')}>
           <span className={tw('q-lot-round')} aria-hidden="true">{lot.round}</span>
-          <div className={tw('q-lot-card')}><div className={tw('q-lot-head')}><strong>Round {lot.round}</strong><StatusBadge tone="neutral">{lot.supersededByRev ? 'Obsolete' : 'Superseded'}</StatusBadge><span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span></div>
+          <div className={tw('q-lot-card')}><div className={tw('q-lot-head')}><strong>Round {lot.round}</strong><Tag>{lot.supersededByRev ? 'Obsolete' : 'Superseded'}</Tag><span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span></div>
             <p className="mt-2 text-small text-muted">{lot.supersededByRev ? `Drawing Rev ${lot.supersededByRev} made these pieces obsolete.` : 'A later machining operation requires a new inspection. Earlier results remain here for history.'}</p>
             {lot.verdict ? <VerdictStamp verdict={lot.verdict} /> : <p className="mt-2 text-small text-muted">No verdict was recorded.</p>}
           </div>

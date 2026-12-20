@@ -97,7 +97,7 @@ const type = async (control: HTMLInputElement | HTMLTextAreaElement, value: stri
 const submit = () => click(dialog()!.querySelector('button[type="submit"]'))
 const chooseOrder = async (name: string) => {
   await click(host.querySelector('[aria-label^="Batch:"]'))
-  await click([...document.querySelectorAll('[role="dialog"][aria-label="Choose a batch"] button')].find((item) => item.textContent?.includes(name)))
+  await click([...document.querySelectorAll('[role="listbox"][aria-label="Batches"] [role="option"]')].find((item) => item.textContent?.includes(name)))
 }
 
 describe('Assembly build matrix', () => {
@@ -122,7 +122,7 @@ describe('Assembly build matrix', () => {
 
     // The Status filter can pick out flagged assemblies.
     await chooseOrder('Bolt Press')
-    await click(button('Filters'))
+    await click(button('Filter'))
     await click([...document.querySelectorAll('[role="dialog"][aria-label="Filters"] button')].find((item) => item.textContent?.startsWith('With issue')))
     expect([...host.querySelectorAll('tbody tr')].map((item) => item.querySelector('strong')?.textContent)).toEqual(['Clamp'])
   })

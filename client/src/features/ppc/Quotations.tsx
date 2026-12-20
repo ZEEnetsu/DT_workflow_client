@@ -188,7 +188,7 @@ export function QuotationPage() {
         </table>
         {!visible.length && <div className={tw("empty-table")}>{vendorParts.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'No vendor-route parts yet.'}</div>}
       </ScrollableTable>
-      <Pagination {...paging} />
+      <Pagination {...paging} noun="parts" />
     </section>
     {showHistory && <SheetHistoryPanel sheet="PPC" fields={isQuoteField} onJump={jumpToCell} onClose={() => setShowHistory(false)} />}
     {review && <VendorSendReview kind={review.kind} groups={sendGroups(review.kind, review.parts)} vendors={state.vendors} onClose={() => setReview(null)} onConfirm={async (terms) => { if (review.single) { const sent = await (review.kind === 'rfq' ? sendRfqForPart(review.single, demoUsers.ppc, terms) : sendOrderForPart(review.single, demoUsers.ppc, terms)); if (!sent) throw new Error('Vendor mail was not sent. Review the result on this sheet.') } else await sendAllPending(review.kind, undefined, terms) }} />}

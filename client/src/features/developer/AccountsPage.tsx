@@ -21,6 +21,7 @@ import { Field } from '../../shared/ui/Field'
 import { Check } from '../../shared/ui/Choice'
 import { Section } from '../../shared/ui/Details'
 import { DetailsDrawer } from '../../shared/ui/SidePanel'
+import { CountTabs } from '../../shared/ui/CountTabs'
 
 const loadBoth = () => Promise.all([loadAccounts(), loadOverview()]).then(([accounts, overview]) => ({ accounts, overview }))
 
@@ -54,7 +55,7 @@ export function AccountsPage() {
         title="Accounts"
         count={counts.active}
         download={{ name: view === 'disabled' ? 'Disabled accounts' : 'Accounts' }}
-        tabs={<div className={tw('segmented')} role="tablist" aria-label="Account status">{(['active', 'disabled'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Disabled'} <span>{counts[item]}</span></button>)}</div>}
+        tabs={<CountTabs label="Account status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'disabled', label: 'Disabled', count: counts.disabled }]} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search login ID, name or role" />}
       />
       {query.loading && !query.data ? <p role="status" className="p-8 text-center text-body text-muted">Loading accounts…</p> : <ScrollableTable><table className={tw('data-table')}>
@@ -127,7 +128,7 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
   }
   const devices = overview.devices.filter((device) => device.status !== 'revoked' || deviceIds.includes(device.id))
 
-  return <><DetailsDrawer label={`Account ${account.loginId}`} title={account.displayName} closeLabel="Close account" onClose={onClose}
+  return <><DetailsDrawer label={`Account ${account.loginId}`} title={account.displayName} closeLabel="Close account" className="!w-[min(480px,100vw)]" onClose={onClose}
     line={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{account.loginId} · {roleList(account.roles)} · created {istDateTime(account.createdAt)}<StatusBadge tone={account.status === 'active' ? 'green' : 'neutral'}>{account.status === 'active' ? 'Active' : 'Disabled'}</StatusBadge></span>}>
         <PersistentMessage scope={`developer-account-${account.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
         <PersistentMessage scope={`developer-account-${account.id}-notice`} text={message} kind="success" onDismiss={() => setMessage('')} className="rounded-xl bg-positive-soft p-3 text-body text-positive-ink" />

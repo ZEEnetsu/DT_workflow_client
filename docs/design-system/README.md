@@ -2,7 +2,7 @@
 
 The single source for the redesign and re-theme. Any session that builds a redesigned screen works from this folder.
 
-**Status:** being built since 2026-12-20, on the git branch `redesign/workbench`. The user approved the plan for the whole app: foundation first, then one role after the other, with a review by the user after each. Built so far: theme, frame, shared components for sheets, and Part planning. Every other page has the new theme and frame, but still its old layout
+**Status:** being built since 2026-12-20, on the git branch `redesign/workbench`. The user approved the plan for the whole app: foundation first, then one role after the other, with a review by the user after each. Built so far: theme, frame, all shared components (step 5 made them match the mockup to the pixel), Part planning and Developer > Devices. Every other page has the new theme, frame, rows, status signs and line tabs, but still its old layout until its role's step. Next: step 6, PPC
 
 ## Files
 
@@ -156,7 +156,8 @@ The code is in `client/src/shared/ui/`, with the styles in `styles/ui.css` and `
 
 These older copies are still there and go when their page is rebuilt:
 
-- `BatchPicker`, `ModelPicker`, `StdOrderPicker` and `MachineSwitcher` have their own popup.
+- `MachineSwitcher` in Machine planning has its own popup. `BatchPicker`, `ModelPicker` and `StdOrderPicker` use the shared `OrderPick` since step 5.
+- Pages not rebuilt yet still use `StatCard`, `PageHeading`, `ListHeader` or `ScrollableTable`. `client/src/app/old-parts.test.ts` lists them by step and fails when a rebuilt page uses one again.
 - `MachineJobDrawer` and `InspectionDrawer` have their own layout.
 - `OfflineField` in `StdOfflineEdit.tsx` uses the plain browser date field.
 - The larger upload area comes with Design control.
@@ -260,3 +261,9 @@ Measured in `client/src` on 2026-12-19, before any change:
 | 2026-12-20 | Today's status words stay. "Delayed" is not renamed to "Ordered". |
 | 2026-12-20 | All shared components are finished and used across the app before the next pages are rebuilt, after the user asked about the other components. |
 | 2026-12-20 | Cancel, Back and Keep in a window are plain grey buttons, as in `components.html`. `components.md` said quiet and was corrected. |
+| 2026-12-21 | The app must look exactly like `workbench.html` and `components.html`. Each step is measured side by side with the mockup at the same window size. |
+| 2026-12-21 | Pages are rebuilt role by role, with a review after each: 6 PPC, 7 Director, 8 Designer and Electrical, 9 Purchase, 10 Quality and Assembly, 11 Developer and shared, 12 job floor and login. |
+| 2026-12-21 | PPC Purchase orders becomes one sheet like Part planning, with tabs To send, Sent, All. |
+| 2026-12-21 | Search in the header (Ctrl K) finds pages, orders, parts of the open order and vendors where the role may read them, from data the page already loads. No server change. |
+| 2026-12-21 | Line tabs with counts replace the grey switch on every page. The switch stays only for two or three views of the same thing, such as Sheet and Timeline. |
+| 2026-12-21 | Excel stays as it was: step 5 changed no column or value. Where the screen text changed, `data-export-value` keeps the old text, such as "THIS DEVICE" and the assembly rows. |

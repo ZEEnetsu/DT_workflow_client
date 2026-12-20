@@ -26,7 +26,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
 })
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
-const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim() === label || item.getAttribute('aria-label') === label || item.textContent?.startsWith(`${label} `))!
+const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim() === label || item.getAttribute('aria-label') === label || item.textContent?.replace(/\d+$/, '') === label)!
 const click = async (element: Element | undefined) => { await act(async () => (element as HTMLElement).click()) }
 const type = async (input: HTMLInputElement, value: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) }) }
 const submit = async (dialog: Element) => { await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
@@ -65,7 +65,7 @@ describe('PPC machinist directory', () => {
     expect(table()).toContain('Arvind Patel')
     expect(table()).not.toContain('Sanjay Kumar')
     await type(search, '')
-    await click(button('Filters'))
+    await click(button('Filter'))
     await click([...document.querySelectorAll('[role="dialog"][aria-label="Filters"] button')].find((item) => item.textContent?.startsWith('CNC')))
     expect(table()).toContain('Sanjay Kumar')
     expect(table()).not.toContain('Arvind Patel')

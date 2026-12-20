@@ -9,6 +9,7 @@ import { PageHeading, SearchBox, shortDate, StatCard, StatusBadge } from '../../
 import { tw } from '../../shared/styles/classes'
 import { MachineDialog } from '../machines/MachineDialog'
 import { listShopMachines, type ShopMachineEntry } from '../machines/machines-api'
+import { CountTabs } from '../../shared/ui/CountTabs'
 
 const filterFields: FilterField<ShopMachineEntry>[] = [{ key: 'type', label: 'Type', values: (machine) => [machine.type], order: OPERATION_TYPES }]
 const typeRank = (type: string) => (OPERATION_TYPES as readonly string[]).indexOf(type)
@@ -65,7 +66,7 @@ export function DirectorMachinesPage() {
           title="Machines"
           count={counts[view]}
           download={{ name: view === 'Active' ? 'Machines' : 'Machines out of service' }}
-          tabs={<div className={tw('segmented')} role="tablist" aria-label="Machine availability">{(['Active', 'Out of service'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item} <span>{counts[item]}</span></button>)}</div>}
+          tabs={<CountTabs label="Machine availability" value={view} onChange={setView} tabs={(['Active', 'Out of service'] as const).map((key) => ({ key, label: key, count: counts[key] }))} />}
           search={<SearchBox value={search} onChange={setSearch} placeholder="Search code, type or machinist" />}
           filters={filters}
         />

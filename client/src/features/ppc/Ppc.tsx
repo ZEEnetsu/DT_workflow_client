@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { History, Route as RouteIcon, Truck, Users } from "lucide-react";
 import { demoUsers } from "../../data/demo";
@@ -13,9 +13,6 @@ import { deliveryDelay, effectiveDue } from "../../domain/receiving";
 import type { Part, VendorFlow } from "../../domain/types";
 import { useListFilters, type FilterField } from "../../shared/components/Filters";
 import { Pagination, usePagination } from "../../shared/components/Pagination";
-import { RevisionPendingTag } from "../../shared/components/Revision";
-import { ScrollableTable } from "../../shared/components/ScrollableTable";
-import { AttachmentButton } from "../../shared/components/ui";
 import { useOnChange } from "../../shared/hooks/useOnChange";
 import { SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
@@ -24,10 +21,12 @@ import { SortHead, useSheetSort, type SortColumn } from "../../shared/sheet/sort
 import { splitKey, useSheet, type SheetController } from "../../shared/sheet/useSheet";
 import { tw } from "../../shared/styles/classes";
 import { CountTabs } from "../../shared/ui/CountTabs";
+import { DrawingCell } from "../../shared/ui/DrawingCell";
 import { PartCell, PART_COLUMNS } from "../../shared/ui/PartCell";
 import { SheetPage } from "../../shared/ui/SheetPage";
-import { useDetailsBeside } from "../../shared/ui/SidePanel";
-import { Delay, Note, Status } from "../../shared/ui/Status";
+import { GroupRow, SheetState, SheetTable, useFolds } from "../../shared/ui/SheetTable";
+import { useDetailsBeside, useSideButton } from "../../shared/ui/SidePanel";
+import { Delay, Nil, Note, Status } from "../../shared/ui/Status";
 import { statusSignal } from "../../shared/ui/signals";
 import { useAuth } from "../../state/auth";
 import { useDemo } from "../../state/store";
@@ -37,7 +36,7 @@ import { PartDrawer } from "./PartDrawer";
 
 const ROUTES = ["Unassigned", "In-house", "Vendor"];
 const PRIORITIES = ["Urgent", "High", "Normal"];
-const none = <span className="text-muted">—</span>;
+const none = <Nil />;
 /** A vendor part's order, for the delivery columns; other routes have none. */
 const vendorFlowOf = (part: Part) => part.ppc.route === "Vendor" ? part.ppc.vendor : undefined;
 const receivedOn = (flow?: VendorFlow) => flow?.deliveryStatus === "Received" ? flow.receivedDate : undefined;
@@ -84,9 +83,9 @@ const sortColumns: Record<string, SortColumn<Part>> = {
 };
 
 export function PpcPage() {
-  const { state, refresh } = useDemo();
+  const { state, refresh, loadedAt } = useDemo();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<PlanTab>("all");
   const [search, setSearch] = useState("");
   // What stands beside the sheet: one part's details or the sheet history. A ?part= link opens its part.
@@ -106,7 +105,10 @@ export function PpcPage() {
   const sorted = !!sort.by;
   const visible = sort.apply(filters.apply(searched));
   const paging = usePagination(visible, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}|${sort.by?.key}${sort.by?.down}`);
+  const folds = useFolds(paging.exporting || sorted);
   const groups = sorted ? [{ key: "", code: "", name: "", parts: paging.rows }] : groupPartsByAssembly(paging.rows);
+  // The heading counts the whole assembly, also the parts on the next page.
+  const sizeOf = useMemo(() => new Map(groupPartsByAssembly(visible).map((group) => [group.key, group.parts.length])), [visible]);
   const selected = ready.find((part) => part.id === openPart);
   // A completed order's planning is read-only.
   const lock = orderLock(state.machines, machineCode);
@@ -118,7 +120,7 @@ export function PpcPage() {
   const sheet = useSheet({
     sheet: "PPC",
     user: demoUsers.ppc,
-    rows: groups.flatMap((group) => group.parts),
+    rows: groups.flatMap((group) => folds.isOpen(group.key) ? group.parts : []),
     columns: [routeColumn, priorityColumn],
     allColumns: columns,
   });
@@ -129,6 +131,7 @@ export function PpcPage() {
     if (index < 0) return;
     const targetPage = Math.floor(index / paging.size) + 1;
     if (paging.page !== targetPage) { paging.setPage(targetPage); return; }
+    folds.open(groupPartsByAssembly([visible[index]])[0].key);
     sheet.revealCell(jump.id, jump.field);
     setJump(null);
   }, [jump, visible]);
@@ -141,12 +144,17 @@ export function PpcPage() {
   // A ?part= link followed while the page is open already.
   const linked = searchParams.get("part");
   useOnChange([linked], () => { if (linked) openDetails(linked); });
+  // A link is followed once; the same link works again later.
+  useEffect(() => { if (linked) setSearchParams((params) => { params.delete("part"); return params; }, { replace: true }); }, [linked]);
 
+  const lastOpen = useRef(openPart);
   const openDetails = (id: string) => { setShowHistory(false); setOpenPart(id); };
   /** Details that stand beside the sheet follow the row the user works in. */
   const follow = (id: string) => { if (beside && openPart && openPart !== id) setOpenPart(id); };
   const activePart = sheet.active ? splitKey(sheet.active).partId : null;
   useOnChange([activePart], () => { if (activePart) follow(activePart); });
+  if (openPart) lastOpen.current = openPart;
+  useSideButton("part details", visible.length ? () => openDetails((visible.find((part) => part.id === activePart) ?? visible.find((part) => part.id === lastOpen.current) ?? visible[0]).id) : undefined);
 
   const showAll = () => { setTab("all"); setSearch(""); filters.clear(); };
   const jumpToCell = (id: string, field: string) => { showAll(); sort.set("", null); setJump({ id, field }); };
@@ -170,10 +178,12 @@ export function PpcPage() {
       ]} />}
       search={{ value: search, onChange: setSearch, placeholder: "Search parts" }}
       filters={filters}
+      loadedAt={loadedAt}
       download={{ name: `Production planning ${batchFileLabel(state.machines, machineCode)}`, blocked: sheet.summary.cells ? "Save or discard your changes first" : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
     >
-      <ScrollableTable>
-        <table className={`${tw("data-table")} pp-table`} {...sheet.tableProps}>
+      <SheetTable width={1280} {...sheet.tableProps} state={!visible.length && <SheetState noun="parts" filtered={!!ready.length} onShowAll={showAll} title={awaitingDrawing ? "No parts to plan yet" : "No MFG parts yet"}>
+        {awaitingDrawing ? `${awaitingDrawing} ${awaitingDrawing === 1 ? "part waits" : "parts wait"} for a drawing from the Designer. They appear here as soon as the PDF is added.` : undefined}
+      </SheetState>}>
           <thead><tr>
             <SortHead sort={sort} name="part" label="Part" className="ui-part-col" columns={PART_COLUMNS} />
             <SheetHeader sheet={sheet} column={routeColumn} sort={sort} />
@@ -182,7 +192,7 @@ export function PpcPage() {
             <SortHead sort={sort} name="next" label="Next step" />
             <SortHead sort={sort} name="quantity" label="Per machine" className={tw("number-col")} />
             <SortHead sort={sort} name="batch" label="Batch qty" className={tw("number-col")} />
-            <SortHead sort={sort} name="due" label="Delivery due" className="pp-apart" />
+            <SortHead sort={sort} name="due" label="Delivery due" className="ui-apart" />
             <SortHead sort={sort} name="received" label="Received on" />
             <SortHead sort={sort} name="delay" label="Delay" />
             <SortHead sort={sort} name="material" label="Material" />
@@ -190,25 +200,19 @@ export function PpcPage() {
           </tr></thead>
           <tbody>
             {groups.flatMap((group) => [
-              ...(sorted || !group.parts.length ? [] : [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}>
-                <td colSpan={12}><span className={tw("group-row-label")}>
-                  <strong>{group.name}</strong>
-                  <span>{assemblyLabel(machineCode, group.code)}, {group.parts.length} {group.parts.length === 1 ? "part" : "parts"}</span>
-                </span></td>
-              </tr>]),
-              ...group.parts.map((part) => <PartRow key={part.id} {...{ part, sheet, routeColumn, priorityColumn, sorted, refresh }}
+              ...(sorted || !group.parts.length ? [] : [<GroupRow key={`assembly-${group.key}`} columns={12} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
+                note={`${assemblyLabel(machineCode, group.code)}, ${sizeOf.get(group.key)} ${sizeOf.get(group.key) === 1 ? "part" : "parts"}`}
+                exportAs={`${assemblyLabel(machineCode, group.code)} · ${group.name} · ${sizeOf.get(group.key)} ${sizeOf.get(group.key) === 1 ? "part" : "parts"}`} />]),
+              ...(folds.isOpen(group.key) ? group.parts : []).map((part) => <PartRow key={part.id} {...{ part, sheet, routeColumn, priorityColumn, sorted, refresh }}
                 open={openPart === part.id} onOpen={openDetails} onFollow={follow} />),
             ])}
           </tbody>
-        </table>
-        {!visible.length && <div className={tw("empty-table")}>
-          {ready.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={showAll}>Show all parts</button></>
-            : awaitingDrawing ? `No parts to plan yet. ${awaitingDrawing} ${awaitingDrawing === 1 ? "part waits" : "parts wait"} for a drawing from the Designer.`
-            : "No MFG parts yet."}
-        </div>}
-      </ScrollableTable>
+      </SheetTable>
     </SheetPage>
-    <Pagination {...paging} noun="parts" selected={sheet.selectionCount} />
+    <Pagination {...paging} noun="parts" selection={{
+      count: sheet.selectionCount, onClear: sheet.clearSelection,
+      choose: sheet.selectionColumn && { label: `Choose a ${sheet.selectionColumn.label.toLowerCase()}`, onSelect: sheet.chooseForSelection },
+    }} />
     <SheetSaveActions sheet={sheet} />
     {showHistory && <SheetHistoryPanel sheet="PPC" onJump={jumpToCell} onClose={() => setShowHistory(false)} />}
     {selected && <PartDrawer key={selected.id} part={selected} onClose={() => setOpenPart(null)} />}
@@ -223,8 +227,6 @@ function PartRow({ part, sheet, routeColumn, priorityColumn, sorted, open, onOpe
   const flow = vendorFlowOf(part);
   const status = ppcStatus(part);
   const review = state.drawingReview?.[part.id];
-  const replaced = review?.replaceCount ?? 0;
-  const pending = state.revisions?.[part.id]?.pending;
   return <tr className={tw(`part-row ${open ? "selected-row" : ""}`)} data-selected={open ? "true" : "false"} onClick={() => onFollow(part.id)}>
     <td className="ui-part-col"><PartCell part={part} assembly={sorted} onOpen={() => onOpen(part.id)} /></td>
     <SheetCell sheet={sheet} part={part} column={routeColumn} />
@@ -236,24 +238,13 @@ function PartRow({ part, sheet, routeColumn, priorityColumn, sorted, open, onOpe
     <td><NextStepCell part={part} changed={sheet.candidateOf(part).ppc.route !== part.ppc.route} onOpen={onOpen} /></td>
     <td className={tw("number-col quantity-cell")}>{part.quantity}</td>
     <td className={tw("number-col quantity-cell")}>{requiredPieces(part)}</td>
-    <td className="pp-apart">{flow && effectiveDue(flow) ? dueDisplay(flow, { chip: false }) : none}</td>
+    <td className="ui-apart">{flow && effectiveDue(flow) ? dueDisplay(flow, { chip: false }) : none}</td>
     <td className="tabular-nums">{receivedOn(flow) ? dayLabel(receivedOn(flow)!) : none}</td>
     <td><Delay days={flow ? deliveryDelay(flow) : undefined} closed={flow?.deliveryStatus === "Received"} /></td>
     <td>{part.material || none}</td>
     <td>
-      <span className="ui-file" data-new={review?.needsReview || undefined}>
-        <AttachmentButton
-          attachment={part.drawing}
-          label="View PDF"
-          onViewed={() => { void fetch(`/api/parts/${encodeURIComponent(part.id)}/drawing-review`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ drawingId: part.drawing?.id }) }).then((response) => { if (response.ok) return refresh(); throw new Error('Could not record the drawing review.') }).catch(() => undefined) }}
-        />
-        {review?.needsReview && <i role="img" aria-label="Not viewed since the last change" title="Not viewed since the last change" data-export="skip" />}
-      </span>
-      {(!!part.drawing?.rev || pending || replaced > 0) && <small className="pp-file-note">
-        {!!part.drawing?.rev && <span>Rev {part.drawing.rev}</span>}
-        <RevisionPendingTag pending={pending} />
-        {replaced > 0 && <span>Replaced {replaced === 1 ? "once" : `${replaced} times`}</span>}
-      </small>}
+      <DrawingCell drawing={part.drawing} pending={state.revisions?.[part.id]?.pending} replaced={review?.replaceCount} isNew={review?.needsReview}
+        onViewed={() => { void fetch(`/api/parts/${encodeURIComponent(part.id)}/drawing-review`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ drawingId: part.drawing?.id }) }).then((response) => { if (response.ok) return refresh(); throw new Error('Could not record the drawing review.') }).catch(() => undefined) }} />
     </td>
   </tr>;
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ChevronsLeft, ChevronsRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { StatusLine } from '../frame/page-frame'
 import { Select } from '../ui/Select'
 
@@ -18,29 +18,44 @@ export function usePagination<T>(items: readonly T[], scope: string, defaultSize
   return {
     rows: exporting ? [...items] : items.slice((page - 1) * size, page * size),
     page, pages, size, total: items.length, setPage, setSize,
+    /** The Excel file is being read from the table: every row has to be in it. */
+    exporting,
     prepareDownload: () => flushSync(() => setExporting(true)),
     finishDownload: () => flushSync(() => setExporting(false)),
   }
 }
 
-/** `selected` cells, when there are several, take the place of the row count. */
-export function Pagination({ page, pages, size, total, setPage, setSize, noun = '', selected = 0 }: ReturnType<typeof usePagination<unknown>> & { noun?: string; selected?: number }) {
+/** The page numbers to show: all of them, or the first, the last and those around the current one. */
+export function pageNumbers(page: number, pages: number): (number | 'gap')[] {
+  if (pages <= 7) return Array.from({ length: pages }, (_, index) => index + 1)
+  const near = new Set([1, pages, page - 1, page, page + 1, ...(page <= 3 ? [2, 3, 4] : []), ...(page >= pages - 2 ? [pages - 1, pages - 2, pages - 3] : [])])
+  const shown = [...near].filter((item) => item >= 1 && item <= pages).sort((a, b) => a - b)
+  return shown.flatMap((item, index) => index && item - shown[index - 1] > 1 ? ['gap' as const, item] : [item])
+}
+
+/** Several chosen cells take the place of the row count, with one choice for all of them. */
+export interface CellSelection { count: number; choose?: { label: string; onSelect: () => void }; onClear: () => void }
+
+/** The line below a sheet: which rows are shown, how many on a page, and the pages. */
+export function Pagination({ page, pages, size, total, setPage, setSize, noun = 'rows', selection }: Omit<ReturnType<typeof usePagination<unknown>>, 'exporting'> & { noun?: string; selection?: CellSelection }) {
   const first = total ? (page - 1) * size + 1 : 0
   const last = Math.min(total, page * size)
-  const button = 'grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-soft transition-colors hover:enabled:bg-fill hover:enabled:text-ink disabled:cursor-default disabled:opacity-35 max-[640px]:size-10'
-  return <StatusLine><nav className="flex min-h-9 flex-wrap items-center gap-x-5 gap-y-1 text-small text-muted" aria-label="Sheet pages">
-    <span aria-live="polite">{selected > 1 ? <><b className="font-semibold text-ink">{selected}</b> cells selected</> : <>{first}–{last} of {total}{noun && ` ${noun}`}</>}</span>
-    {pages > 1 && <div className="flex items-center gap-0.5">
-      <button type="button" className={button} aria-label="First page" disabled={page <= 1} onClick={() => setPage(1)}><ChevronsLeft size={15} /></button>
-      <button type="button" className={button} aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={15} /></button>
-      <span className="min-w-16 px-1 text-center tabular-nums">Page {page} of {pages}</span>
-      <button type="button" className={button} aria-label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight size={15} /></button>
-      <button type="button" className={button} aria-label="Last page" disabled={page >= pages} onClick={() => setPage(pages)}><ChevronsRight size={15} /></button>
-    </div>}
-    <label className="flex items-center gap-1.5 max-[640px]:hidden">Rows
-      <Select className="min-h-7 cursor-pointer rounded-md border-0 bg-transparent px-1 text-small text-ink hover:bg-fill" aria-label="Rows per page" value={size} onChange={(event) => setSize(Number(event.target.value))}>
+  const several = selection && selection.count > 1
+  return <StatusLine><nav className="ui-foot" aria-label="Sheet pages">
+    {several ? <div className="ui-foot-pick"><span aria-live="polite"><b>{selection.count}</b> cells selected</span>
+      {selection.choose && <button type="button" onClick={selection.choose.onSelect}>{selection.choose.label}</button>}
+      <button type="button" onClick={selection.onClear}>Clear</button>
+    </div> : <span aria-live="polite">{total > 0 && `${first} to ${last} of `}{total} {total === 1 ? noun.replace(/ies$/, 'y').replace(/s$/, '') : noun}</span>}
+    <label className="ui-foot-size">Rows
+      <Select aria-label="Rows per page" value={size} onChange={(event) => setSize(Number(event.target.value))}>
         {SIZES.map((count) => <option key={count} value={count}>{count}</option>)}
       </Select>
     </label>
+    {pages > 1 && <div className="ui-foot-pages">
+      <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={15} aria-hidden="true" /></button>
+      {pageNumbers(page, pages).map((item, index) => item === 'gap' ? <i key={`gap-${index}`} aria-hidden="true">…</i>
+        : <button key={item} type="button" aria-label={`Page ${item}`} aria-current={item === page ? 'page' : undefined} onClick={() => setPage(item)}>{item}</button>)}
+      <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight size={15} aria-hidden="true" /></button>
+    </div>}
   </nav></StatusLine>
 }

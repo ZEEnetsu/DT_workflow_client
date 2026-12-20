@@ -68,9 +68,11 @@ const row = (partNo: string) => openButton(partNo)?.closest('tr') as HTMLTableRo
 const sheetParts = () => [...host.querySelectorAll('button[data-open-part]')].map((item) => item.textContent)
 const group = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('button[data-group]')].find((item) => item.textContent?.includes(text))
 const tab = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent?.startsWith(label))
-const switcher = () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
-const menu = () => host.querySelector<HTMLElement>('[role="dialog"][aria-label="Choose a batch"]')
-const options = () => [...menu()!.querySelectorAll<HTMLButtonElement>('button[data-option]')]
+const switcher = () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"][aria-label^="Batch:"]')!
+const menu = () => document.querySelector<HTMLElement>('[role="listbox"][aria-label="Batches"]')?.closest<HTMLElement>('.ui-pop') ?? null
+const options = () => [...menu()!.querySelectorAll<HTMLElement>('[role="option"]')]
+/** The option the arrow keys stand on; the focus stays in the search. */
+const marked = () => menu()!.querySelector('[role="option"][data-on]')?.textContent
 const drawer = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label^="Inspect"]')
 const key = (target: Element, name: string) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true })) })
 const type = async (control: HTMLInputElement | HTMLTextAreaElement, value: string) => {
@@ -98,27 +100,26 @@ describe('Quality inspection sheet', () => {
     expect(host.querySelector('[aria-label="Pieces by stage"]')).toBeNull()
     expect(host.querySelector('button[data-seg]')).toBeNull()
     // The queue is not also a filter.
-    await click(button('Filters'))
+    await click(button('Filter'))
     const filters = document.querySelector('[role="dialog"][aria-label="Filters"]')!
     expect([...filters.querySelectorAll('section')].map((item) => item.getAttribute('aria-label'))).not.toContain('Status')
-    await click(button('Filters'))
+    await click(button('Filter'))
     // No side card: one batch dropdown above the sheet, All orders pinned, then the newest batches with their work as badges.
     expect(host.querySelector('nav[aria-label="Machines"]')).toBeNull()
     expect(switcher().getAttribute('aria-label')).toBe('Batch: All orders. Change batch')
     await click(switcher())
-    expect(menu()!.textContent).toContain('Recent orders')
-    expect(options().map((item) => item.querySelector('b')?.textContent ?? item.querySelector('[data-batch-serial]')?.textContent)).toEqual(['ALL', '1-BP5069', '1-RS5070'])
+    expect(options().map((item) => item.querySelector('b')?.textContent ?? item.querySelector('.ui-opt-text > span')?.textContent)).toEqual(['All orders', '1-BP5069', '1-RS5070'])
     expect(options().map((item) => item.querySelector('[aria-label$="to inspect"]')?.getAttribute('aria-label') ?? null)).toEqual(['1 to inspect', '1 to inspect', null])
-    // Each batch leads with the machine name, then a concise serial/order/client line.
-    expect(options()[1].textContent).toContain('Bolt Press1 machine1-BP5069Order #1')
+    // Each batch leads with its serial and the machine name, then one line about the order.
+    expect(options()[1].textContent).toContain('1-BP5069Bolt PressOrder #1, 1 machine')
     expect(options()[1].textContent).toContain('Tata Motors')
     expect(options()[2].textContent).toContain('Internal')
     expect(menu()!.querySelector('a')?.getAttribute('href')).toBe('/batches?back=%2F')
-    expect(options()[0].getAttribute('aria-current')).toBe('true')
+    expect(options()[0].getAttribute('aria-selected')).toBe('true')
     // Options name the machine and its work waiting: no bars or OK share.
     expect(menu()!.querySelector('[role="img"]')).toBeNull()
     expect(menu()!.textContent).not.toContain('% OK')
-    await key(menu()!, 'Escape')
+    await key(menu()!.querySelector('input')!, 'Escape')
     expect(menu()).toBeNull()
     // Groups with work to inspect start open; Head and Rotary Station start folded.
     expect([group('Bolt Press'), group('Base frame'), group('Head'), group('Rotary Station')].map((item) => item?.getAttribute('aria-expanded'))).toEqual(['true', 'true', 'false', 'false'])
@@ -126,7 +127,7 @@ describe('Quality inspection sheet', () => {
     expect(group('Bolt Press')!.querySelector('[role="img"]')).toBeNull()
     expect(group('Bolt Press')!.textContent).not.toContain('%')
     // Sheet counts appear once: no "x of y parts" until the sheet is narrowed.
-    expect(host.querySelector('#q-sheet')!.textContent).not.toMatch(/\d+ of \d+ parts/)
+    expect(host.querySelector('#q-sheet')!.textContent).not.toMatch(/(?<!to )\d+ of \d+ parts/)
     expect(sheetParts()).toEqual(['5069-001-001', '5069-001-002'])
     expect(row('5069-001-001')!.dataset.state).toBe('inspect')
     // Not arrived: dimmed in part-number order, with its stage and due day.
@@ -288,7 +289,7 @@ describe('Quality inspection sheet', () => {
     expect(sheetParts()).toEqual(['5069-002-002', '5070-001-001'])
     await click(switcher())
     expect([...menu()!.querySelectorAll('[aria-label$="matching part"], [aria-label$="matching parts"]')].map((item) => item.getAttribute('aria-label'))).toEqual(['2 matching parts', '1 matching part', '1 matching part'])
-    await key(menu()!, 'Escape')
+    await key(menu()!.querySelector('input')!, 'Escape')
     expect(host.querySelector('#q-sheet')!.textContent).toContain('2 of 5 parts')
     await click(tab('Reject'))
     expect(sheetParts()).toEqual(['5069-002-002'])
@@ -370,7 +371,7 @@ describe('Quality inspection sheet', () => {
     const search = menu()!.querySelector('input')!
     expect(document.activeElement).toBe(search)
     await type(search, 'rotary')
-    expect(options().map((item) => item.querySelector('[data-batch-serial]')?.textContent)).toEqual(['1-RS5070'])
+    expect(options().map((item) => item.querySelector('b')?.textContent)).toEqual(['1-RS5070'])
     // Enter takes the first match, closes the list and hands focus back to the dropdown.
     await key(search, 'Enter')
     expect(menu()).toBeNull()
@@ -380,15 +381,14 @@ describe('Quality inspection sheet', () => {
     expect(group('5070-001')).toBeDefined()
 
     await click(switcher())
-    await key(menu()!.querySelector('input')!, 'ArrowDown')
-    expect(document.activeElement?.textContent).toContain('All orders')
-    await key(document.activeElement!, 'ArrowDown')
-    expect(document.activeElement?.textContent).toContain('Bolt Press')
-    await key(document.activeElement!, 'ArrowUp')
-    await key(document.activeElement!, 'ArrowUp')
+    expect(marked()).toContain('Rotary Station')
+    await key(menu()!.querySelector('input')!, 'ArrowUp')
+    expect(marked()).toContain('Bolt Press')
+    await key(menu()!.querySelector('input')!, 'ArrowUp')
+    expect(marked()).toContain('All orders')
     expect(document.activeElement).toBe(menu()!.querySelector('input'))
     await type(menu()!.querySelector('input')!, 'zzz')
-    expect(menu()!.textContent).toContain('No batch matches “zzz”.')
+    expect(menu()!.textContent).toContain('Nothing matches “zzz”.')
     await key(menu()!.querySelector('input')!, 'Escape')
     expect(menu()).toBeNull()
     expect(document.activeElement).toBe(switcher())

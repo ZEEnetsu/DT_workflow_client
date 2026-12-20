@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
 
 /** The seven signals. Each has its own colour and its own shape, so colour is never the only difference. */
 export type Signal = 'idle' | 'todo' | 'active' | 'hold' | 'rework' | 'problem' | 'done'
@@ -37,8 +38,16 @@ export function Status({ signal, children, note }: { signal: Signal; children: R
  * more than two days late is a problem.
  */
 export function Delay({ days, closed = false }: { days?: number; closed?: boolean }) {
-  if (days === undefined) return <span className="text-muted">—</span>
+  if (days === undefined) return <Nil />
   return <span className="ui-delay" data-s={closed || !days ? undefined : days > 2 ? 'problem' : 'todo'}>{days ? `${days} ${days === 1 ? 'day' : 'days'} late` : 'On time'}</span>
+}
+
+/** No value. Excel gets an empty cell for it. */
+export const Nil = () => <span className="ui-nil">–</span>
+
+/** A word about a thing that says nothing about where it stands: its kind, its revision. */
+export function Tag({ children, icon: Icon, title }: { children: ReactNode; icon?: LucideIcon; title?: string }) {
+  return <span className="ui-tag" title={title}>{Icon && <Icon size={13} aria-hidden="true" />}{children}</span>
 }
 
 /** One fact about the whole page, e.g. why nothing can be edited. */

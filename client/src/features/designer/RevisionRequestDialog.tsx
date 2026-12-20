@@ -6,13 +6,12 @@ import type { Part, RevisionStage } from '../../domain/types'
 import { uploadFileIssue } from '../../lib/attachment-upload'
 import { requestRevision } from '../../lib/revisions-api'
 import { REVISION_STAGE_TONE } from '../../shared/components/Revision'
-import { AttachmentButton } from '../../shared/components/ui'
+import { AttachmentButton, StatusBadge } from '../../shared/components/ui'
 import { Window } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
 import { FileField } from '../../shared/ui/File'
 import { Field } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
-import { Status, TONE_SIGNAL } from '../../shared/ui/Status'
 
 type Slot = 'drawing' | 'step' | 'dxf'
 const SLOTS: { key: Slot; type: 'PDF' | 'STEP' | 'DXF'; label: string; accept: string }[] = [
@@ -83,7 +82,7 @@ export function RevisionRequestDialog({ part, onClose, onRequested }: { part: Pa
       {stages.length > 0 && <ul className="pn-rows">
         {stages.map((item) => <li key={item.orderCode}>
           <div><b>{orderLabel(item.orderCode)}</b><small>{item.detail}</small></div>
-          {item.stage && <span><Status signal={TONE_SIGNAL[REVISION_STAGE_TONE[item.stage]]}>{item.stage}</Status></span>}
+          {item.stage && <span><StatusBadge tone={REVISION_STAGE_TONE[item.stage]}>{item.stage}</StatusBadge></span>}
         </li>)}
       </ul>}
     </section>

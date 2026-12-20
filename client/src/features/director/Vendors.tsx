@@ -19,6 +19,7 @@ import { Button } from '../../shared/ui/Button'
 import { Field, FieldError } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
 import { Check } from '../../shared/ui/Choice'
+import { CountTabs } from '../../shared/ui/CountTabs'
 
 const emptyForm: NewVendor = { name: '', email: '', phone: '', gstNumber: '', city: '', address: '', categories: [], contactPerson: '', alternatePhone: '', preferenceRank: null, machines: {}, qualityRating: null, deliveryRating: null, areaOfWork: '', remarks: '' }
 export const fieldLabels: Record<string, string> = {
@@ -188,7 +189,7 @@ export function DirectorVendorsPage({ mode = 'director' }: { mode?: 'director' |
         title="Suppliers"
         count={counts.active}
         download={{ name: view === 'deleted' ? 'Deleted vendors' : 'Vendors' }}
-        tabs={<div className={tw('segmented')} role="tablist" aria-label="Vendor status">{(['active', 'deleted'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item === 'active' ? 'Active' : 'Deleted'} <span>{counts[item]}</span></button>)}</div>}
+        tabs={<CountTabs label="Vendor status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'deleted', label: 'Deleted', count: counts.deleted }]} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search vendor, contact, city, or work" />}
         filters={filters}
         meta={<span><b>{visible.length}</b> of {view === 'deleted' ? counts.deleted : counts.active} vendors</span>}

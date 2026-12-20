@@ -7,6 +7,7 @@ import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
 import { DropdownMenu } from '../components/Dropdown'
 import { SortHead, type HeadSort } from './sort'
+import { Nil } from '../ui/Status'
 import { canEdit, cellKey, type SheetColumn, type SheetController } from './useSheet'
 
 /**
@@ -39,12 +40,12 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   const active = editable && sheet.active === key
   const editing = sheet.editing?.key === key ? sheet.editing : null
   const value = column.get(candidate)
-  const display = column.display?.(candidate) ?? (value || <span className={tw('muted-cell')}>—</span>)
+  const display = column.ask?.value === value && !lock ? <span className="ui-ask" data-export-value={value}>{column.ask.label}</span> : column.display?.(candidate) ?? (value || <Nil />)
   const title = issue ?? lock ?? (pending ? pendingColumns.map((item) => `${item.label} was: ${item.get(part) || '—'}`).join('\n') : undefined)
   const tint = sheet.flash === key ? 'cell-flash' : issue ? 'cell-invalid' : sheet.isSelected(key) && sheet.selectionCount > 1 ? 'cell-selected' : pending ? 'cell-pending' : ''
 
   let content: ReactNode
-  if (!applies) content = <span className={tw('muted-cell')}>—</span>
+  if (!applies) content = <Nil />
   else if (editing?.mode === 'input') content = <input
     autoFocus
     className={tw('cell-editor')}
@@ -74,7 +75,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   // A locked file cell says so itself: its file still opens, and it may offer a revision.
   else if (lock && column.kind !== 'file') content = <span className={tw('cell-locked')}>{display}<Lock size={12} aria-hidden="true" /></span>
   else if (column.kind === 'file') content = children
-  else if (column.kind === 'select') content = <span className="ui-pick">{display}<ChevronDown size={14} aria-hidden="true" /></span>
+  else if (column.kind === 'select') content = <span className="ui-pick">{display}<ChevronDown size={13} aria-hidden="true" /></span>
   else content = display
 
   const acceptsDrop = column.kind === 'file' && applies && !lock

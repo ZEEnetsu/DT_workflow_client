@@ -13,6 +13,7 @@ import { safeBack } from '../../shared/hooks/usePickedBatch'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
+import { Tag } from '../../shared/ui/Status'
 
 const clientOf = (batch: Batch) => batch.internal ? 'Internal' : batch.company ?? ''
 const batchFilterFields: FilterField<Batch>[] = [
@@ -63,8 +64,8 @@ export function AllBatchesPage() {
               <td><span className={tw('part-code')}>{line.model}</span><span className="ml-1.5 text-small font-semibold text-muted">#{line.orderNo}</span></td>
               <td><strong className="text-ink">{batch.name}</strong></td>
               <td className={tw('number-col quantity-cell')}>{line.count}</td>
-              <td>{batch.internal ? <StatusBadge tone="purple">Internal</StatusBadge> : batch.company ? <span className="text-ink">{batch.company}</span> : <span className={tw('muted-cell')}>—</span>}</td>
-              <td><StatusBadge tone={batch.status === 'Active' ? 'blue' : batch.status === 'On hold' ? 'amber' : 'green'}>{batch.status}</StatusBadge></td>
+              <td>{batch.internal ? <Tag>Internal</Tag> : batch.company ? <span className="text-ink">{batch.company}</span> : <span className={tw('muted-cell')}>—</span>}</td>
+              <td><StatusBadge tone={batch.status === 'Active' ? 'blue' : 'green'}>{batch.status}</StatusBadge></td>
               <td className={tw('action-col')}><button type="button" className={tw('table-action')} aria-label={`Pick batch ${line.text}`} onClick={(event) => { event.stopPropagation(); pick(batch.code) }}><ArrowUpRight size={15} aria-hidden="true" /></button></td>
             </tr>
           })}</tbody>

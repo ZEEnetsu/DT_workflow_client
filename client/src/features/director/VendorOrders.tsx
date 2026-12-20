@@ -12,7 +12,6 @@ import { Button } from '../../shared/ui/Button'
 import { Field } from '../../shared/ui/Field'
 import { Message, Loading } from '../../shared/ui/Message'
 import { Check } from '../../shared/ui/Choice'
-import { Status, TONE_SIGNAL } from '../../shared/ui/Status'
 import { MailPreview } from '../../shared/ui/Details'
 import {
   cancelVendorOrder, dismissCancelRequest, previewCancellation, vendorOrders,
@@ -90,7 +89,7 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
     <fieldset aria-label="Parts to cancel"><ul className="pn-rows">
       {group.lines.map((line) => <li key={line.partId}>
         <Check checked={picked.has(line.partId)} disabled={!line.action || busy} onChange={() => toggle(line.partId)} line={`${line.partName} · ${pcs(line.quantity)}`}><b>{line.partNo}</b></Check>
-        <span className="ml-auto"><Status signal={TONE_SIGNAL[STAGE_TONE[line.stage]]}>{line.stage}</Status></span>
+        <span className="ml-auto"><StatusBadge tone={STAGE_TONE[line.stage]}>{line.stage}</StatusBadge></span>
       </li>)}
     </ul></fieldset>
     <Field label="Reason" optional hint="Kept internal. The vendor does not see it." error={checked.reason && reasonProblem}>

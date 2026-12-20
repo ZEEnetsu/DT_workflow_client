@@ -181,7 +181,7 @@ describe('Director vendors', () => {
     expect(host.querySelector('tbody tr')!.textContent).toContain('Balwinder')
     // Filters: OR within a field, AND across fields, shown as removable chips.
     const button = (label: string, scope: ParentNode = document) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(label))!
-    await act(async () => button('Filters').click())
+    await act(async () => button('Filter').click())
     const panel = () => document.querySelector('[role="dialog"][aria-label="Filters"]')!
     const type_ = panel().querySelector('section[aria-label="Type"]')!
     await act(async () => button('Other job work', type_).click())

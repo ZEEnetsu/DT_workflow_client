@@ -9,6 +9,7 @@ import { tw } from '../../shared/styles/classes'
 import { VendorEditor } from '../director/Vendors'
 import { getVendorProfile } from '../director/vendors-api'
 import { useOnChange } from '../../shared/hooks/useOnChange'
+import { Tag } from '../../shared/ui/Status'
 
 function Detail({ label, value }: { label: string; value?: string | number | null }) {
   return <div className="min-w-0"><dt className={tw('field-label')}>{label}</dt><dd className="mt-1 break-words text-body font-semibold text-ink">{value || <span className="font-normal text-muted">Not provided</span>}</dd></div>
@@ -30,7 +31,7 @@ export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string;
   const machines = VENDOR_MACHINES.filter((machine) => vendor.machines?.[machine]).map((machine) => `${machine} × ${vendor.machines?.[machine]}`)
   return <>
     <PageHeading eyebrow={`PURCHASE / VENDORS / ${vendor.code}`} title={vendor.name} aside={back} />
-    <div className="mb-4 flex flex-wrap items-center gap-2"><StatusBadge tone={vendor.deletedAt ? 'red' : 'green'}>{vendor.deletedAt ? `Deleted ${shortDate(vendor.deletedAt)}` : 'Active vendor'}</StatusBadge>{vendor.canEdit && <StatusBadge tone="blue">Purchase Major can edit</StatusBadge>}</div>
+    <div className="mb-4 flex flex-wrap items-center gap-2"><StatusBadge tone={vendor.deletedAt ? 'red' : 'green'}>{vendor.deletedAt ? `Deleted ${shortDate(vendor.deletedAt)}` : 'Active vendor'}</StatusBadge>{vendor.canEdit && <Tag>Purchase Major can edit</Tag>}</div>
     <PersistentMessage scope={`purchase-vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={`${tw('surface')} p-5`} aria-label="Company and contact"><h2 className="mb-4 font-bold">Company and contact</h2><dl className="grid gap-4 sm:grid-cols-2">

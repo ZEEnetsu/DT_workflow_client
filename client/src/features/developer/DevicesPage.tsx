@@ -1,12 +1,11 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Ban, CheckCheck, Lock, LogOut, MonitorSmartphone, ShieldCheck } from 'lucide-react'
+import { Ban, CheckCheck, Lock, LogOut, ShieldCheck } from 'lucide-react'
 import { FINGERPRINT_KEYS, FINGERPRINT_LABELS, LOCKING_KEYS } from '../../domain/device-proof'
 import { fieldClass } from '../../shared/components/Dialog'
-import { ListHeader } from '../../shared/components/ListHeader'
-import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { BusyIcon, PageHeading, SearchBox, StatusBadge } from '../../shared/components/ui'
+import { BusyIcon, StatusBadge } from '../../shared/components/ui'
+import { StatusLine } from '../../shared/frame/page-frame'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
@@ -20,15 +19,26 @@ import { Facts, Section } from '../../shared/ui/Details'
 import { DetailsDrawer } from '../../shared/ui/SidePanel'
 import { Button } from '../../shared/ui/Button'
 import { Check } from '../../shared/ui/Choice'
+import { CountTabs } from '../../shared/ui/CountTabs'
+import { SheetPage } from '../../shared/ui/SheetPage'
+import { SheetState, SheetTable } from '../../shared/ui/SheetTable'
+import { Nil } from '../../shared/ui/Status'
 
 const TABS = [
-  { key: 'pending', label: 'Pending', match: (device: DeviceRow) => device.status === 'pending' },
-  { key: 'changed', label: 'Needs re-approval', match: (device: DeviceRow) => device.status === 'changed' },
-  { key: 'seen', label: 'Seen in Watch', match: (device: DeviceRow) => device.status === 'seen' },
-  { key: 'approved', label: 'Approved', match: (device: DeviceRow) => device.status === 'approved' },
-  { key: 'revoked', label: 'Revoked', match: (device: DeviceRow) => device.status === 'revoked' },
+  { key: 'pending', label: 'Pending', signal: 'todo', match: (device: DeviceRow) => device.status === 'pending' },
+  { key: 'changed', label: 'Needs re-approval', signal: 'todo', match: (device: DeviceRow) => device.status === 'changed' },
+  { key: 'seen', label: 'Seen in Watch', signal: undefined, match: (device: DeviceRow) => device.status === 'seen' },
+  { key: 'approved', label: 'Approved', signal: undefined, match: (device: DeviceRow) => device.status === 'approved' },
+  { key: 'revoked', label: 'Revoked', signal: undefined, match: (device: DeviceRow) => device.status === 'revoked' },
 ] as const
 type Tab = (typeof TABS)[number]['key']
+const EMPTY: Record<Tab, { title: string; text?: string }> = {
+  pending: { title: 'No device is waiting', text: 'A new browser asks for approval from the sign-in page.' },
+  changed: { title: 'No approved device has changed' },
+  seen: { title: 'No device seen yet', text: 'Devices that sign in during Watch mode appear here.' },
+  approved: { title: 'No approved devices yet' },
+  revoked: { title: 'No revoked devices' },
+}
 const LOCKING = new Set<string>(LOCKING_KEYS)
 
 /** Every browser that asked for, or was given, access: approve, re-approve, assign accounts, revoke. */
@@ -54,46 +64,50 @@ export function DevicesPage() {
   const open = data?.devices.find((device) => device.id === openId)
   const done = (message: string, next?: Overview) => { setNotice(message); if (next) query.replace(() => next); else void query.refresh() }
 
+  const all = data?.devices.filter(TABS.find((item) => item.key === tab)!.match).length ?? 0
+
   return <>
-    <PageHeading eyebrow="DEVELOPER / ACCESS" title="Devices" aside={data && <ModeBadge mode={data.mode} />} />
-    {data && <ModeNotice mode={data.mode} />}
-    <PersistentMessage scope="developer-devices-query" text={query.error} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope="developer-devices-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
-    <section className={tw('surface table-surface')}>
-      <ListHeader
-        title="Devices"
-        count={data?.devices.length ?? 0}
-        download={{ name: `Devices ${tab}` }}
-        actions={tab === 'seen' && counts.seen > 0 ? <button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setBulk(true) }}><CheckCheck size={16} />Approve as seen</button> : undefined}
-        tabs={<div className={tw('segmented')} role="tablist" aria-label="Device status">{TABS.map((item) => <button key={item.key} type="button" role="tab" aria-selected={tab === item.key} onClick={() => setParams({ tab: item.key }, { replace: true })}>{item.label} <span>{counts[item.key]}</span></button>)}</div>}
-        search={<SearchBox value={search} onChange={setSearch} placeholder="Search name, code, IP or account" />}
-      />
-      {query.loading && !data ? <p role="status" className="p-8 text-center text-body text-muted">Loading devices…</p> : <ScrollableTable><table className={tw('data-table')}>
+    <SheetPage
+      title="Devices"
+      line={data && <ModeBadge mode={data.mode} />}
+      notices={<>
+        {data && <ModeNotice mode={data.mode} />}
+        <PersistentMessage scope="developer-devices-query" text={data && query.error} />
+        <PersistentMessage scope="developer-devices-notice" text={notice} kind="success" onDismiss={() => setNotice('')} />
+      </>}
+      tabs={<CountTabs<Tab> label="Device status" value={tab} onChange={(key) => setParams({ tab: key }, { replace: true })}
+        tabs={TABS.map((item) => ({ key: item.key, label: item.label, count: counts[item.key], signal: item.signal }))} />}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search name, code, IP or account' }}
+      download={{ name: `Devices ${tab}` }}
+      actions={tab === 'seen' && counts.seen > 0 && <Button kind="main" icon={CheckCheck} onClick={() => { setNotice(''); setBulk(true) }}>Approve as seen</Button>}
+      loadedAt={query.loadedAt}
+    >
+      <SheetTable list width={980} state={!rows.length && <SheetState noun="devices" loading={query.loading && !data} error={data ? null : query.error} onRetry={() => void query.refresh()}
+        filtered={all > 0} onShowAll={() => setSearch('')} title={EMPTY[tab].title}>{EMPTY[tab].text}</SheetState>}>
         <thead><tr>
-          <th className={tw('sticky-col sticky-head')}>{tab === 'pending' ? 'Code' : 'Device'}</th>
+          <th className="ui-name-col">{tab === 'pending' ? 'Code' : 'Device'}</th>
           <th>{tab === 'pending' ? 'Requested by' : tab === 'seen' ? 'Signed in as' : 'Accounts'}</th>
           <th>{tab === 'changed' ? 'What changed' : 'Browser'}</th>
           <th>IP</th>
           <th>{tab === 'pending' ? 'Requested' : tab === 'revoked' ? 'Revoked' : 'Last seen'}</th>
-          <th className={tw('action-col')} data-export="skip">Open</th>
+          <th className="ui-go" data-export="skip"><span className="sr-only">Open</span></th>
         </tr></thead>
-        <tbody>{rows.map((device) => <tr key={device.id} className="cursor-pointer" onClick={() => setOpenId(device.id)}>
-          <td className={tw('sticky-col sticky-body')}>
-            {tab === 'pending' ? <span className="font-mono text-read font-extrabold text-accent-ink">{device.requestCode}</span> : <strong>{deviceName(device)}</strong>}
-            {device.id === data?.currentDeviceId && <span className="ml-2 rounded-md bg-accent-soft px-1.5 py-0.5 text-small font-extrabold text-accent-ink">THIS DEVICE</span>}
-            {device.unused && <span className="ml-2 rounded-md bg-warning-soft px-1.5 py-0.5 text-small font-extrabold text-warning-ink" title="No sign-in for 30 days or more">UNUSED 30+ DAYS</span>}
+        <tbody>{rows.map((device) => <tr key={device.id} data-open="" data-selected={openId === device.id || undefined} onClick={() => setOpenId(device.id)}>
+          <td className="ui-name-col">
+            <strong data-export-value={`${tab === 'pending' ? device.requestCode : deviceName(device)}${device.id === data?.currentDeviceId ? ' THIS DEVICE' : ''}`}>{tab === 'pending' ? device.requestCode : deviceName(device)}</strong>
+            {(device.id === data?.currentDeviceId || device.unused) && <small data-export="skip" title={device.unused ? 'No sign-in for 30 days or more' : undefined}>{[device.id === data?.currentDeviceId && 'This device', device.unused && 'Unused 30+ days'].filter(Boolean).join(', ')}</small>}
           </td>
           <td>{tab === 'pending'
-            ? <><strong>{device.requesterName}</strong>{device.requesterNote && <span className="block text-small text-muted">{device.requesterNote}</span>}</>
+            ? <>{device.requesterName}{device.requesterNote && <small>{device.requesterNote}</small>}</>
             : (tab === 'seen' ? device.seenAccountIds : device.accountIds).map((id) => nameOf.get(id)).filter(Boolean).join(', ') || <span className="text-muted">None</span>}</td>
           <td>{tab === 'changed' ? device.changes.filter((change) => change.locking).map((change) => `${change.label}: ${change.from} → ${change.to}`).join('; ') : device.summary}</td>
-          <td className="font-mono text-small">{device.lastIp ?? '—'}</td>
-          <td>{istDateTime(tab === 'pending' ? device.createdAt : tab === 'revoked' ? device.revokedAt : device.lastSeenAt)}</td>
-          <td className={tw('action-col')}><button type="button" className={tw('table-action')} aria-label={`Open ${deviceName(device)}`} onClick={(event) => { event.stopPropagation(); setOpenId(device.id) }}><MonitorSmartphone size={15} /></button></td>
+          <td className="tabular-nums">{device.lastIp ?? <Nil />}</td>
+          <td className="tabular-nums">{istDateTime(tab === 'pending' ? device.createdAt : tab === 'revoked' ? device.revokedAt : device.lastSeenAt)}</td>
+          <td className="ui-go" data-export="skip"><button type="button" className="ui-link" aria-label={`Open ${deviceName(device)}`} onClick={(event) => { event.stopPropagation(); setOpenId(device.id) }}>Open</button></td>
         </tr>)}</tbody>
-      </table></ScrollableTable>}
-      {data && !rows.length && <p className="p-8 text-center text-body text-muted">{search ? 'No matching devices.' : tab === 'pending' ? 'No device is waiting. A new browser asks for approval from the sign-in page.' : tab === 'changed' ? 'No approved device has changed.' : tab === 'seen' ? 'Devices that sign in during Watch mode appear here.' : tab === 'revoked' ? 'No revoked devices.' : 'No approved devices yet.'}</p>}
-    </section>
+      </SheetTable>
+    </SheetPage>
+    {data && <StatusLine><p className="ui-foot" role="status">{rows.length === all ? '' : `${rows.length} of `}{all} {all === 1 ? 'device' : 'devices'}</p></StatusLine>}
     {open && data && <DeviceDrawer key={open.id} device={open} overview={data} onBusy={setBusy} onClose={() => setOpenId(null)} onDone={done} />}
     {bulk && data && <ApproveSeenDialog overview={data} onClose={() => setBulk(false)} onDone={(next, count) => { setBulk(false); done(`${count} device${count === 1 ? '' : 's'} approved for the accounts seen on them.`, next) }} />}
   </>
@@ -126,7 +140,7 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
   }
   const verb = device.status === 'changed' ? 'Re-approve' : device.status === 'revoked' ? 'Approve again' : 'Approve'
 
-  return <><DetailsDrawer label={`Device ${deviceName(device)}`} title={deviceName(device)} closeLabel="Close device" onClose={onClose}
+  return <><DetailsDrawer label={`Device ${deviceName(device)}`} title={deviceName(device)} closeLabel="Close device" className="!w-[min(480px,100vw)]" onClose={onClose}
     line={<>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">{device.summary}{device.requestCode ? ` · code ${device.requestCode}` : ''}<DeviceStatusBadge status={device.status} /></span>
       {/* Unnamed devices go by the requester's name, so this line gives only what the title doesn't. */}

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowUpRight, CornerUpLeft, Cog, MoreHorizontal, Route as RouteIcon, Truck, type LucideIcon } from "lucide-react";
+import { CornerUpLeft, Cog, Route as RouteIcon, Truck, type LucideIcon } from "lucide-react";
 import { dayLabel, istToday } from "../../domain/days";
 import { emailPartIds } from "../../domain/mail";
 import { isDirect, partPriority, requiredPieces, winningQuote } from "../../domain/model";
@@ -18,6 +18,7 @@ import { DrawingVersions, RevisionPendingTag } from "../../shared/components/Rev
 import { AttachmentButton, money, PriorityBadge, shortDate, shortDateTime } from "../../shared/components/ui";
 import { tw } from "../../shared/styles/classes";
 import { CountTabs } from "../../shared/ui/CountTabs";
+import { Facts } from "../../shared/ui/Details";
 import { PanelHead, SidePanel } from "../../shared/ui/SidePanel";
 import { Mark, Note, Status, type Signal } from "../../shared/ui/Status";
 import { statusSignal } from "../../shared/ui/signals";
@@ -109,13 +110,13 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
               <Status signal={statusSignal(status.label, status.tone)}>{status.label}</Status>
               <RevisionPendingTag pending={revisions?.pending} />
             </div>
-            <dl className="pn-dl">
-              <dt>Order</dt><dd>{orderLabel(part.machineCode)}</dd>
-              <dt>Batch qty</dt><dd><b>{requiredPieces(part)}</b>{units > 1 && <>, {part.quantity} for each of {units} machines</>}</dd>
-              <dt>Priority</dt><dd><PriorityBadge priority={partPriority(part)} />{part.batchPriority && <small> The Designer set {part.priority}</small>}</dd>
-              {part.material && <><dt>Material</dt><dd>{part.material}</dd></>}
-              <dt>Drawing</dt><dd className="flex items-center gap-2"><AttachmentButton attachment={part.drawing} label="View PDF" />{!!part.drawing?.rev && <small>Rev {part.drawing.rev}</small>}</dd>
-            </dl>
+            <Facts items={[
+              ["Order", orderLabel(part.machineCode)],
+              ["Batch qty", <>{requiredPieces(part)} {requiredPieces(part) === 1 ? "piece" : "pieces"}{units > 1 && `, ${part.quantity} for each of ${units} machines`}</>],
+              ["Priority", <><PriorityBadge priority={partPriority(part)} />{part.batchPriority && <small> The Designer set {part.priority}</small>}</>],
+              part.material && ["Material", part.material],
+              part.drawing ? !!part.drawing.rev && ["Drawing", `Rev ${part.drawing.rev}`] : ["Drawing", "Not attached"],
+            ]} />
           </section>
           {part.ppc.route === "Unassigned" && <Note signal="todo">{part.rerouteRev ? `The drawing changed to Rev ${part.rerouteRev}. ` : "No route yet. "}Choose Vendor or In-house in the Route column, then save.</Note>}
           {steps.length > 0 && <section className="pn-sec" aria-label="Progress">
@@ -133,9 +134,10 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
             : part.quality && <section className="pn-sec" aria-label="Quality"><h3>Quality</h3><p>Not with Quality yet</p></section>}
         </>}
       </div>
-      {first && <footer className="pn-foot">
-        {more.length > 0 && <ActionMenu label={`More pages for ${part.partNo}`} icon={MoreHorizontal} look="page-menu" items={more.map((page) => ({ label: page.label, icon: page.icon, onSelect: () => navigate(page.to) }))} />}
-        <Link className={tw("button button-primary")} to={first.to}>{first.label} <ArrowUpRight size={15} aria-hidden="true" /></Link>
+      {(first || part.drawing) && <footer className="pn-foot">
+        {more.length > 0 && <ActionMenu label={`More pages for ${part.partNo}`} text="More" items={more.map((page) => ({ label: page.label, icon: page.icon, onSelect: () => navigate(page.to) }))} />}
+        {part.drawing && <AttachmentButton attachment={part.drawing} label="Drawing" look="button" />}
+        {first && <Link className={`${tw("button button-primary")} ui-btn`} to={first.to}>{first.label}</Link>}
       </footer>}
     </div>
   </SidePanel>;
@@ -153,11 +155,11 @@ function VendorOrder({ part, flow, vendorName }: { part: Part; flow: VendorFlow;
   return <section className="pn-sec" aria-label="Vendor order">
     <h3>Vendor order <ReorderBadge part={part} /></h3>
     {cancelRequest.note}
-    <dl className="pn-dl">
-      <dt>Vendor code</dt><dd>{winner ?? quiet(direct ? "Choose on Purchase orders" : "Not chosen yet")}</dd>
-      <dt>Price per piece</dt><dd>{price ? money(price) : quiet("No price yet")}</dd>
-      {agreed && agreed !== effectiveDue(flow) && <><dt>First agreed for</dt><dd>{dayLabel(agreed)}</dd></>}
-    </dl>
+    <Facts items={[
+      ["Vendor code", winner ?? quiet(direct ? "Choose on Purchase orders" : "Not chosen yet")],
+      ["Price per piece", price ? money(price) : quiet("No price yet")],
+      agreed && agreed !== effectiveDue(flow) && ["First agreed for", dayLabel(agreed)],
+    ]} />
     {!direct && !winner && flow.selectedVendorCodes.length > 0 && <ul className="pn-rows" aria-label="Quotations">
       {flow.selectedVendorCodes.map((code) => {
         const quoted = flow.quotes.find((item) => item.vendorCode === code)?.price;
@@ -207,7 +209,7 @@ function InHouse({ part }: { part: Part }) {
       })}</ol>
       <p>{formatWorkMinutes(plan.knownHours * 60)} known batch time{plan.missing ? `, ${plan.missing} ${plan.missing === 1 ? "estimate" : "estimates"} missing` : ""}</p>
     </>}
-    {assigned && <dl className="pn-dl"><dt>Machinist</dt><dd>{assigned}{removed && <small> removed</small>}</dd></dl>}
+    {assigned && <Facts items={[["Machinist", <>{assigned}{removed && <small> removed</small>}</>]]} />}
   </section>;
 }
 
@@ -226,7 +228,7 @@ function Quality({ part, ledger }: { part: Part; ledger: PieceLedger }) {
   return <section className="pn-sec" aria-label="Quality">
     <h3>Quality <small className="text-body font-normal text-soft tabular-nums">{Math.max(0, Math.min(ledger.ok, ledger.required))} of {ledger.required} OK</small></h3>
     <PieceStack totals={sumSegments([{ ledger }])} />
-    <dl className="pn-dl">{rows.map(([label, value]) => <div key={label} className="contents"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <Facts items={rows} />
   </section>;
 }
 

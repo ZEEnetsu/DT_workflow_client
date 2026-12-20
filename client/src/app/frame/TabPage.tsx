@@ -1,5 +1,7 @@
 import { Activity, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import type { Location } from 'react-router'
+import { PanelRight } from 'lucide-react'
 import { PageFrameContext, type PageFrame, type Unsaved } from '../../shared/frame/page-frame'
 import { useOnChange } from '../../shared/hooks/useOnChange'
 import { useRemembered } from './useFrame'
@@ -10,7 +12,7 @@ const MIN_SIDE = 320, MIN_PAGE = 440
  * One open page with its details on the right and its status line. In the background it keeps what the user typed,
  * filtered and scrolled to; its timers, requests and shortcuts stop until it is in front again.
  */
-export function TabPage({ tab, visible, front, location, order, roomForSide, report, children }: {
+export function TabPage({ tab, visible, front, location, order, roomForSide, headSlot, report, children }: {
   tab: string
   visible: boolean
   front: RefObject<string | undefined>
@@ -18,15 +20,17 @@ export function TabPage({ tab, visible, front, location, order, roomForSide, rep
   /** The order or model in the header: a change of it starts the page at the top. */
   order: string
   roomForSide: boolean
+  /** Where the header keeps the button for the right side. */
+  headSlot: HTMLElement | null
   report: (tab: string, id: string, unsaved: Unsaved | null) => void
   children: ReactNode
 }) {
   return <Activity mode={visible ? 'visible' : 'hidden'}>
-    <TabBody {...{ tab, visible, front, location, order, roomForSide, report }}>{children}</TabBody>
+    <TabBody {...{ tab, visible, front, location, order, roomForSide, headSlot, report }}>{children}</TabBody>
   </Activity>
 }
 
-function TabBody({ tab, visible, front, location, order, roomForSide, report, children }: Parameters<typeof TabPage>[0]) {
+function TabBody({ tab, visible, front, location, order, roomForSide, headSlot, report, children }: Parameters<typeof TabPage>[0]) {
   const main = useRef<HTMLElement>(null)
   const panes = useRef<HTMLDivElement>(null)
   const scroll = useRef(0)
@@ -44,16 +48,25 @@ function TabBody({ tab, visible, front, location, order, roomForSide, report, ch
       setSide((current) => current?.id === id ? null : current)
     }
   }, [])
+  const [offer, setOffer] = useState<{ what: string; show: () => void } | null>(null)
+  const offerSide = useCallback((what: string, show: () => void) => {
+    const mine = { what, show }
+    setOffer(mine)
+    return () => setOffer((current) => current === mine ? null : current)
+  }, [])
   const frame = useMemo<PageFrame>(() => ({
-    tab, visible, statusSlot, sideSlot, roomForSide, openSide,
+    tab, visible, statusSlot, sideSlot, roomForSide, openSide, offerSide,
     isCurrent: () => front.current === tab,
     report: (id, unsaved) => report(tab, id, unsaved),
-  }), [tab, visible, statusSlot, sideSlot, roomForSide, openSide, front, report])
+  }), [tab, visible, statusSlot, sideSlot, roomForSide, openSide, offerSide, front, report])
 
   useLayoutEffect(() => { if (main.current && scroll.current) main.current.scrollTop = scroll.current }, [])
   useOnChange([location.pathname, order], () => main.current?.scrollTo?.({ top: 0, behavior: 'instant' }))
 
+  const text = `${side ? 'Hide' : 'Show'} ${offer?.what ?? 'the details'}`
   return <PageFrameContext.Provider value={frame}>
+    {headSlot && visible && roomForSide && (side || offer) && createPortal(<button type="button" className="fr-btn" aria-expanded={!!side} aria-label={text} title={text}
+      onClick={() => side ? replaced.current?.close() : offer?.show()}><PanelRight size={18} aria-hidden="true" /></button>, headSlot)}
     <div className="fr-tabpage">
       <div ref={panes} className="fr-panes" data-side={side ? 'open' : undefined}>
         <main ref={main} className="fr-page" onScroll={(event) => { scroll.current = event.currentTarget.scrollTop }}>{children}</main>

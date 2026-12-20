@@ -48,7 +48,7 @@ const names = () => [...host.querySelectorAll('.ui-part-text button')].map((item
 
 describe('Production planning sheet', () => {
   it('opens the route list with one press, and a second press closes it', async () => {
-    const cell = routes().find((item) => item.textContent === 'Unassigned')!
+    const cell = routes().find((item) => item.textContent === 'Choose route')!
     await press(cell)
     expect(list()).not.toBeNull()
     await press(cell)
@@ -60,7 +60,7 @@ describe('Production planning sheet', () => {
   })
 
   it('opens one list for every cell of a drag and fills them all', async () => {
-    const [first, second, third] = routes().filter((item) => item.textContent === 'Unassigned')
+    const [first, second, third] = routes().filter((item) => item.textContent === 'Choose route')
     await fire(first, 'mousedown')
     for (const cell of [second, third]) await fire(cell, 'mouseover')
     expect(list()).toBeNull()
@@ -98,8 +98,20 @@ describe('Production planning sheet', () => {
   it('selects a whole column from its heading menu', async () => {
     await press(heading('Route').querySelector('[aria-haspopup="menu"]')!)
     await press([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === 'Select the whole column')!)
-    const open = routes().filter((item) => item.textContent === 'Unassigned').length
+    const open = routes().filter((item) => item.textContent === 'Choose route').length
     expect(document.querySelector('[aria-label="Sheet pages"]')?.textContent).toContain(`${open} cells selected`)
+  })
+
+  it('folds an assembly, and the Excel file still has all of its parts', async () => {
+    const all = names()
+    await press(host.querySelector('.ui-group-row button')!)
+    expect(names().length).toBeLessThan(all.length)
+    let cells = 0
+    vi.stubGlobal('fetch', vi.fn(async (_: string, init?: RequestInit) => { cells = JSON.parse(String(init?.body)).rows.filter((row: object) => 'cells' in row).length; return new Response('{}', { status: 500 }) }))
+    await press(document.querySelector('button[title^="Download"]')!)
+    await settle()
+    expect(cells).toBe(all.length)
+    expect(names().length).toBeLessThan(all.length)
   })
 
   it('filters by its tabs and keeps every Excel column of the merged cells', async () => {

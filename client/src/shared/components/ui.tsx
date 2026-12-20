@@ -1,12 +1,14 @@
 import { tw } from '../styles/classes'
 import { useEffect, useRef, useState } from 'react'
-import { FileText, LoaderCircle, Paperclip, Search, Zap, type LucideIcon } from 'lucide-react'
+import { File as FileSheet, LoaderCircle, Paperclip, Search, Zap, type LucideIcon } from 'lucide-react'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
 import type { Attachment, Change, Part, Priority, Vendor } from '../../domain/types'
 import type { VendorCategory } from '../../domain/vendor-fields'
 import { useAuth } from '../../state/auth'
 import { PdfViewer } from './PdfViewer'
 import { Viewer } from '../ui/Viewer'
+import { Nil, Status, Tag, type Tone } from '../ui/Status'
+import { statusSignal } from '../ui/signals'
 
 export function money(value: string | number | undefined) {
   if (value === undefined || value === '') return '—'
@@ -35,24 +37,25 @@ export function initials(name: string) {
   return name.split(' ').slice(0, 2).map((word) => word[0]).join('').toUpperCase()
 }
 
+/** Urgent has a flag, High is bold, Normal stays quiet. */
 export function PriorityBadge({ priority }: { priority: Priority }) {
-  return <span className={tw(`priority priority-${priority.toLowerCase()}`)}><span className={tw("priority-dot")} />{priority}</span>
+  return <span className="ui-prio" data-p={priority}>{priority}</span>
 }
 
-export function StatusBadge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'purple' }) {
-  return <span className={tw(`status-pill status-${tone}`)}>{children}</span>
+/** A status by the tone its domain code gives it: the same shape and word as everywhere else. */
+export function StatusBadge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: Tone }) {
+  return <Status signal={statusSignal(typeof children === 'string' ? children : '', tone)}>{children}</Status>
 }
 
 /** A part ordered from one vendor without quotations: the lightning mark the Purchase orders page uses. */
 export function DirectOrderBadge({ label = 'Direct order' }: { label?: string }) {
-  return <span className={`${tw('status-pill status-purple')} gap-1`}><Zap size={11} aria-hidden="true" />{label}</span>
+  return <Tag icon={Zap}>{label}</Tag>
 }
 
-const VENDOR_TYPE_TONES: Record<VendorCategory, 'blue' | 'purple' | 'neutral' | 'green'> = { 'Job work': 'blue', 'Other job work': 'purple', 'Raw material': 'neutral', Hardware: 'green' }
-/** A vendor's register types as badges; a dash for vendors saved before types existed. */
+/** A vendor's register types; a dash for vendors saved before types existed. */
 export function VendorTypes({ vendor }: { vendor: Pick<Vendor, 'categories'> }) {
-  if (!vendor.categories?.length) return <span className={tw('muted-cell')}>—</span>
-  return <span className="inline-flex gap-1">{vendor.categories.map((category) => <StatusBadge key={category} tone={VENDOR_TYPE_TONES[category]}>{category}</StatusBadge>)}</span>
+  if (!vendor.categories?.length) return <Nil />
+  return <span className="ui-words">{vendor.categories.map((category: VendorCategory) => <span key={category}>{category}</span>)}</span>
 }
 
 export interface RecordEvent { id: string; actor: string; role?: string; at: string; reason: string; changes: { field: string; before: unknown; after: unknown }[] }
@@ -125,7 +128,7 @@ export function SearchBox({ value, onChange, placeholder = 'Search part no., nam
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [slash])
-  return <label className={tw("search-box")}><Search size={16} aria-hidden="true" /><input ref={input} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} /></label>
+  return <label className={tw("search-box")}><Search size={16} aria-hidden="true" /><input ref={input} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />{slash && !value && <kbd aria-hidden="true">/</kbd>}</label>
 }
 
 export { Field } from '../ui/Field'
@@ -146,7 +149,8 @@ export function FilePreviewDialog({ attachment, url, stepText = '', binary = fal
   </Viewer>
 }
 
-export function AttachmentButton({ attachment, label, onViewed, attention }: { attachment?: Attachment; label?: string; onViewed?: () => void; attention?: boolean }) {
+/** A file in a cell or a list: a press opens it. `isNew` marks one that nobody has opened since it changed. */
+export function AttachmentButton({ attachment, label, onViewed, isNew = true, look = 'link' }: { attachment?: Attachment; label?: string; onViewed?: () => void; isNew?: boolean; /** `button` in a row of buttons. */ look?: 'link' | 'button' }) {
   const { has } = useAuth()
   const [viewOnlyOpen, setViewOnlyOpen] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -158,7 +162,7 @@ export function AttachmentButton({ attachment, label, onViewed, attention }: { a
     return () => URL.revokeObjectURL(previewUrl)
   }, [previewUrl])
   if (!attachment) return <span className={tw("muted-cell")}>Not attached</span>
-  return <><button className={`${tw("attachment-link")} ${attention ? 'font-bold' : ''}`} type="button" disabled={loading} onClick={async () => {
+  return <><button className={look === 'button' ? `${tw('button button-secondary')} ui-btn` : 'ui-file-btn'} data-seen={isNew ? undefined : ''} type="button" disabled={loading} onClick={async () => {
     if (attachment.type === 'PDF' && !has('drawings:download')) { setViewOnlyOpen(true); return }
     try {
       setLoading(true)
@@ -176,7 +180,7 @@ export function AttachmentButton({ attachment, label, onViewed, attention }: { a
     } catch (error) { window.alert(error instanceof Error ? error.message : 'Unable to open this file.') }
     finally { setLoading(false) }
   }} title={attachment.name} data-export-value={attachment.name}>
-    {attachment.type === 'PDF' ? <FileText size={15} /> : <Paperclip size={15} />}
+    {attachment.type === 'PDF' ? <FileSheet size={15} aria-hidden="true" /> : <Paperclip size={15} aria-hidden="true" />}
     <span>{label ?? (attachment.type === 'PDF' ? 'View PDF' : `${attachment.type} file`)}</span>
   </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} onViewed={onViewed} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} binary={binary} onClose={() => setPreviewUrl(null)} />}</>
 }

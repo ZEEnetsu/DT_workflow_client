@@ -105,7 +105,7 @@ export function readTable(table: HTMLTableElement): ExportTable {
   bodyRows.forEach((row, r) => {
     // An assembly or purchase-order heading: one cell across the table.
     if (row.cells.length === 1 && row.cells[0].colSpan > 1) {
-      const group = readText(row.cells[0])
+      const group = row.cells[0].getAttribute('data-export-value') ?? readText(row.cells[0])
       if (group) rows.push({ group })
       return
     }

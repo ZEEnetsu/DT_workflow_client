@@ -197,7 +197,8 @@ describe('role routes and visible controls', () => {
     const seed = createSeedState()
     const page = renderRoute('/ppc', profile, { ...seed, parts: seed.parts.filter((part) => part.machineCode !== seed.selectedMachineCode), awaitingDrawings: { [seed.selectedMachineCode]: 4 } })
     expect(page).toContain('4 more parts wait for a drawing from the Designer')
-    expect(page).toContain('No parts to plan yet. 4 parts wait for a drawing from the Designer.')
+    expect(page).toContain('No parts to plan yet')
+    expect(page).toContain('4 parts wait for a drawing from the Designer. They appear here as soon as the PDF is added.')
   })
 
   it('gives the Director the Employees and Machines pages, and nobody else', () => {
@@ -445,7 +446,7 @@ describe('models and their orders', () => {
 
   it('gives the Designer the model and its one parts list, and PPC the order and its copies', () => {
     const designer = renderRoute('/designer', profile, withModels())
-    expect(designer).toContain('aria-label="Select model"')
+    expect(designer).toContain('Change model"')
     expect(designer).toContain('title="Model 5069: Bolt Press Machine"')
     expect(designer).toContain('(model list)')
     expect(designer).not.toContain('No open orders on this model')

@@ -15,6 +15,8 @@ export interface PageFrame {
   roomForSide: boolean
   /** Only one thing stands there: opening another closes it through `onReplaced`. */
   openSide: (id: string, label: string, onReplaced: () => void) => () => void
+  /** Puts a button into the header that opens the page's details, e.g. "part details". */
+  offerSide: (what: string, show: () => void) => () => void
 }
 export interface Unsaved { discard?: () => void }
 
@@ -37,7 +39,7 @@ export function useUnsaved(dirty: boolean, discard?: () => void) {
 }
 
 /** Puts its content into the line at the bottom of the frame; without a frame it stays where it is. */
-export function StatusLine({ side = 'start', children }: { side?: 'start' | 'end'; children: ReactNode }) {
+export function StatusLine({ side = 'start', children }: { /** `note` stands between the two. */ side?: 'start' | 'note' | 'end'; children: ReactNode }) {
   const frame = usePageFrame()
   if (!frame || typeof document === 'undefined') return <>{children}</>
   return frame.statusSlot && frame.visible ? createPortal(<div className="fr-stat-part" data-side={side}>{children}</div>, frame.statusSlot) : null

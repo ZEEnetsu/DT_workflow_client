@@ -28,6 +28,7 @@ import { RevisionRequestDialog } from './RevisionRequestDialog'
 import { withdrawRevision } from '../../lib/revisions-api'
 import { DrawingVersions, REVISION_STAGE_TONE } from '../../shared/components/Revision'
 import { useOnChange } from '../../shared/hooks/useOnChange'
+import { CountTabs } from '../../shared/ui/CountTabs'
 
 type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
 
@@ -122,9 +123,7 @@ export function DesignerPage() {
         title="Design lists"
         count={list.length}
         download={{ name: `${modelCodeOf(machineCode)} ${kind === 'MERGED' ? 'merged' : kind} list`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
-        tabs={<div className={tw("segmented")} role="tablist" aria-label="Design lists">
-          <button type="button" role="tab" aria-selected="true">MFG list <span>{mfg.length}</span></button>
-        </div>}
+        tabs={<CountTabs label="Design lists" tabs={[{ key: 'MFG', label: 'MFG list', count: mfg.length }]} value="MFG" onChange={() => undefined} />}
         search={<SearchBox value={search} onChange={setSearch} />}
         filters={filters}
         actions={<>
@@ -172,7 +171,7 @@ export function DesignerPage() {
         </table>
         {!visible.length && <div className={tw("empty-table")}>{list.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : `No ${kind === 'MERGED' ? '' : `${kind} `}parts yet.`}</div>}
       </ScrollableTable>
-      <Pagination {...paging} />
+      <Pagination {...paging} noun="parts" />
     </section>
     <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
     {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}

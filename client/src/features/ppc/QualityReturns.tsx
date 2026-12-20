@@ -14,8 +14,11 @@ import { tw } from '../../shared/styles/classes'
 import { useDemo } from '../../state/store'
 import { ClosedCard, ConfirmCard, ReorderCard, ReworkCard, type CardContext, type Photo } from './ReturnCard'
 import { ConfirmReturnDialog, ReworkDatesDialog, ReworkReasonDialog } from './ReturnDialogs'
+import { CountTabs } from '../../shared/ui/CountTabs'
+import type { Signal } from '../../shared/ui/Status'
 
-const TAB_ICON = { confirm: Stamp, rework: Wrench, reorder: RotateCcw, closed: CircleCheck } as const
+/** The number is loud where PPC has to act. */
+const TAB_SIGNAL: Partial<Record<ReturnTab, Signal>> = { confirm: 'todo', reorder: 'todo' }
 const EMPTY: Record<ReturnTab, string> = {
   confirm: 'Nothing to confirm',
   rework: 'No pieces at a vendor for rework',
@@ -145,12 +148,7 @@ export function QualityReturnsPage() {
       <ListHeader
         title="Returns"
         count={items.length}
-        tabs={<div className={tw('qr-tabs')} role="tablist" aria-label="Return stages">{RETURN_TABS.map((key) => {
-          const Icon = TAB_ICON[key]
-          return <button key={key} type="button" role="tab" id={`qr-tab-${key}`} aria-selected={tab === key} aria-controls="qr-panel" className={tw('qr-tab')} onClick={() => choose(key)}>
-            <Icon size={15} aria-hidden="true" />{RETURN_TAB_LABEL[key]}<span className={tw(`qr-tab-count ${board[key].length ? `qr-tone-${key}` : 'qr-tone-none'}`)}>{board[key].length}</span>
-          </button>
-        })}</div>}
+        tabs={<CountTabs label="Return stages" value={tab} onChange={choose} tabs={RETURN_TABS.map((key) => ({ key, label: RETURN_TAB_LABEL[key], count: board[key].length, signal: TAB_SIGNAL[key] }))} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, vendor or PO" />}
         filters={filters}
         meta={<span><b>{visible.length}</b> of {items.length} · {shownMachines} {shownMachines === 1 ? 'order' : 'orders'}</span>}
@@ -158,13 +156,13 @@ export function QualityReturnsPage() {
     </section>
 
     {visible.length
-      ? <div id="qr-panel" role="tabpanel" aria-labelledby={`qr-tab-${tab}`} className={tw('qr-grid')}>{visible.map((item) =>
+      ? <div id="qr-panel" role="tabpanel" aria-label={RETURN_TAB_LABEL[tab]} className={tw('qr-grid')}>{visible.map((item) =>
         item.kind === 'confirm' ? <ConfirmCard key={item.key} item={item} ctx={ctx} onConfirm={() => setConfirmTarget({ key: item.key, partNo: item.part.partNo })} />
           : item.kind === 'rework' ? <ReworkCard key={item.key} item={item} ctx={ctx} onMove={(status) => move(item, status)} onDates={() => setDating({ key: item.key, partNo: item.part.partNo })} />
           : item.kind === 'reorder' ? <ReorderCard key={item.key} item={item} ctx={ctx} onStart={() => void run(item.key, () => startReorder(item.part.id, { qualityRevision: item.part.quality!.revision, revision: item.part.revision ?? 0 }), `Re-order started for ${pieces(item.startable)} of ${item.part.partNo}.`)} />
           : <ClosedCard key={item.key} item={item} ctx={ctx} />)}
       </div>
-      : <div id="qr-panel" role="tabpanel" aria-labelledby={`qr-tab-${tab}`} className={tw('qr-empty')}>{items.length
+      : <div id="qr-panel" role="tabpanel" aria-label={RETURN_TAB_LABEL[tab]} className={tw('qr-empty')}>{items.length
         ? <span>No returns match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></span>
         : <><CircleCheck size={30} aria-hidden="true" /><strong>{EMPTY[tab]}</strong></>}</div>}
 

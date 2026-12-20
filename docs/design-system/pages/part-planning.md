@@ -136,6 +136,8 @@ Material stays in the sheet.
 - Widths: about 1420px for all columns. On a 1440px screen Material and Drawing are reached by scrolling, and a soft shadow on the right shows that there is more. On 1920px everything fits.
 - The save bar appears below the page numbers only while there are changes. "N cells selected" takes the place of "1 to 50 of 64 parts", so nothing moves.
 - Sorting: first press up, second press down, third press back to assemblies.
+- Assembly rows fold with their arrow. Download unfolds them first, so Excel keeps every part, and the assembly rows read as before ("5070-001 · Main frame · 3 parts").
+- The side button in the header opens the selected part, the last one opened, or the first one in view. A link with `?part=` opens that part once and is then dropped from the address.
 - Phone: Part column 148px without the picture. Lists and filters open from the bottom, the drawer fills the screen, rows are 48px high. One tap opens a list, and a tap on a locked cell says why it is locked. Page numbers are hidden while cells are selected.
 
 ## States in the mockup

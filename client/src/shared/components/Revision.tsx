@@ -1,6 +1,7 @@
 import { ArrowRight, History } from 'lucide-react'
 import type { Attachment, DrawingVersion, PendingRevision, RevisionStage } from '../../domain/types'
-import { AttachmentButton, shortDate, StatusBadge } from './ui'
+import { AttachmentButton, shortDate } from './ui'
+import { Tag } from '../ui/Status'
 
 export const REVISION_STAGE_TONE: Record<RevisionStage, 'blue' | 'green' | 'amber' | 'purple'> = {
   'RFQ sent': 'purple', 'Vendor chosen': 'purple', 'PO sent': 'blue', 'Partially received': 'amber', Received: 'green', 'Pieces received': 'green', 'In machining': 'amber', Machined: 'green',
@@ -8,14 +9,14 @@ export const REVISION_STAGE_TONE: Record<RevisionStage, 'blue' | 'green' | 'ambe
 
 /** The drawing's revision number, once it was revised. */
 export function RevBadge({ rev }: { rev?: number }) {
-  return rev ? <StatusBadge tone="blue">Rev {rev}</StatusBadge> : null
+  return rev ? <Tag>Rev {rev}</Tag> : null
 }
 
 /** A revision waits for the Director. It only informs: the current drawing stays in use. */
 export function RevisionPendingTag({ pending }: { pending?: Pick<PendingRevision, 'rev'> & Partial<PendingRevision> }) {
   if (!pending) return null
   const title = pending.requestedBy ? `${pending.requestedBy} · ${shortDate(pending.requestedAt!)}: ${pending.reason}` : 'Waiting for the Director. The current drawing stays in use.'
-  return <span className="inline-flex" title={title}><StatusBadge tone="amber">Rev {pending.rev} pending</StatusBadge></span>
+  return <Tag title={title}>Rev {pending.rev} pending</Tag>
 }
 
 /** The files of one drawing version, each opening its own preview. */

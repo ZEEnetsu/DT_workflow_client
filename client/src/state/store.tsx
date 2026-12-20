@@ -8,6 +8,7 @@ import { deliveryNote, reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail,
 import { useAuth } from './auth'
 import { messageKey } from '../shared/components/message-storage'
 import { saveServerParts, workflowState } from '../lib/workflow-api'
+import { createLoadedAt, type LoadedAt } from '../shared/hooks/loaded-at'
 import type { AppState, BatchMailResponse, DemoUser, Part, Vendor } from '../domain/types'
 import type { VendorMailTerms } from '../domain/vendor-terms'
 type TermsByVendor = Record<string, VendorMailTerms>
@@ -43,6 +44,8 @@ interface DemoContextValue {
   state: AppState
   ready: boolean
   loadError: string | null
+  /** When `state` was last fetched, also when nothing in it was new. */
+  loadedAt: LoadedAt
   refresh: () => Promise<void>
   notice: Notice
   notify: (kind: 'success' | 'error', text: string) => void
@@ -93,6 +96,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const [state, setState] = useState<AppState>(initialState ?? emptyWorkspace)
   const [ready, setReady] = useState(initialReady)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadedAt] = useState(createLoadedAt)
   const [notice, setNotice] = useState<Notice>(null)
   const [drafts, setDrafts] = useState(emptyDrafts)
   const [sending, setSending] = useState<Record<string, 'rfq' | 'order'>>({})
@@ -111,6 +115,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const seen = useRef('')
   const apply = (remote: AppState) => {
     seen.current = JSON.stringify(remote)
+    loadedAt.touch()
     const preferred = readStored('denso-selected-machine')
     const selectedMachineCode = remote.machines.some((machine) => machine.code === preferred) ? preferred! : remote.selectedMachineCode
     // The Designer keeps its own model; it starts on the selected order's model.
@@ -159,7 +164,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     const sync = () => {
       if (document.visibilityState !== 'visible' || busy.current || Date.now() - last < 1000) return
       last = Date.now()
-      workflowState().then((remote) => { if (!busy.current && JSON.stringify(remote) !== seen.current) apply(remote) }).catch(() => undefined)
+      workflowState().then((remote) => { if (busy.current) return; loadedAt.touch(); if (JSON.stringify(remote) !== seen.current) apply(remote) }).catch(() => undefined)
     }
     const timer = window.setInterval(sync, 30_000)
     window.addEventListener('focus', sync)
@@ -424,7 +429,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const clearPatches = (sheet: SheetId) => setDrafts((current) => ({ ...current, [sheet]: emptyDraft() }))
 
   return <DemoContext.Provider value={{
-    state: scope === 'model' ? designState : state, ready, loadError, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => { setNotice(null); if (auth.profile) try { sessionStorage.removeItem(messageKey(auth.profile.user.id, 'global-toast')) } catch { /* In-memory dismissal still works. */ } },
+    state: scope === 'model' ? designState : state, ready, loadError, loadedAt, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => { setNotice(null); if (auth.profile) try { sessionStorage.removeItem(messageKey(auth.profile.user.id, 'global-toast')) } catch { /* In-memory dismissal still works. */ } },
     dismissBatchResult: () => { setBatchResult(null); if (auth.profile) try { sessionStorage.removeItem(messageKey(auth.profile.user.id, 'batch-result')) } catch { /* In-memory dismissal still works. */ } },
     savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, directOrder, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending,
     scope, selectMachine: scope === 'model' ? selectModel : selectOrder, selectModel, selectOrder,

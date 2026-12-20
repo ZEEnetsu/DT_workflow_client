@@ -8,6 +8,17 @@ import { tw } from '../styles/classes'
 /** Details stand beside the page here, so a press on another row can change them. Otherwise they cover the page. */
 export const useDetailsBeside = () => !!usePageFrame()?.roomForSide
 
+/**
+ * A button in the header opens these details, and closes them again. Without `show` there is nothing to open now.
+ */
+export function useSideButton(what: string, show?: () => void) {
+  const offer = usePageFrame()?.offerSide
+  const latest = useRef(show)
+  latest.current = show
+  const can = !!show
+  useEffect(() => can ? offer?.(what, () => latest.current?.()) : undefined, [offer, what, can])
+}
+
 /** The head of details: what it is, one quiet line, and close. */
 export function PanelHead({ title, line, closeLabel, onClose }: { title: string; line?: ReactNode; closeLabel: string; onClose: () => void }) {
   return <header className="pn-head">
@@ -20,7 +31,7 @@ export function PanelHead({ title, line, closeLabel, onClose }: { title: string;
 export function SidePanel({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const frame = usePageFrame()
   // A server render (the screen tests) has no place beside the page either.
-  if (!frame?.roomForSide || typeof document === 'undefined') return <Drawer label={label} onClose={onClose}>{children}</Drawer>
+  if (!frame?.roomForSide || typeof document === 'undefined') return <Drawer label={label} onClose={onClose} className="!w-[min(480px,100vw)]">{children}</Drawer>
   return <Beside label={label} onClose={onClose}>{children}</Beside>
 }
 

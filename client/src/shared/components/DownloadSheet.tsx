@@ -37,7 +37,7 @@ export function DownloadSheetButton({ name, blocked, prepareDownload, finishDown
   }
   return <>
     <PersistentMessage scope={`download-${name}-error`} text={error} onDismiss={() => setError(null)} />
-    <button className={tw('button button-secondary toolbar-button')} type="button" disabled={busy || !!blocked} title={blocked ?? 'Download this sheet as Excel, as shown'} onClick={(event) => void download(event)}>
+    <button className={`${tw('button button-secondary toolbar-button')} ui-btn`} type="button" disabled={busy || !!blocked} title={blocked ?? 'Download this sheet as Excel, as shown'} onClick={(event) => void download(event)}>
       <BusyIcon busy={busy} icon={Download} /> {busy ? 'Downloading…' : 'Download'}
     </button>
   </>

@@ -18,6 +18,7 @@ import { Toast } from '../shared/ui/Toast'
 import { useAuth } from '../state/auth'
 import { countCells, useDemo, type SheetId } from '../state/store'
 import { Frame, SinglePageFrame, type Picker, type Theme } from './frame/Frame'
+import { FindAnything } from './frame/FindAnything'
 import { EXTRA_PAGES, menuFor, pageOf, type MenuGroup } from './frame/menu'
 import { useMenuCounts } from './frame/useMenuCounts'
 import { useTabs } from './frame/useFrame'
@@ -147,5 +148,6 @@ function Workbench({ menu, home, owner, theme, onTheme }: { menu: MenuGroup[]; h
   }
   const draw = (at: typeof location): ReactNode => <Pages home={home} location={at} />
 
-  return <Frame {...{ menu, counts, home, theme, onTheme, picker }} tabs={{ ...tabs, label: (page) => pageOf(pages, page)! }} order={`${state.selectedMachineCode}|${std.code}`} outside={draw(location)}>{draw}</Frame>
+  return <Frame {...{ menu, counts, home, theme, onTheme, picker }} tabs={{ ...tabs, label: (page) => pageOf(pages, page)! }} order={`${state.selectedMachineCode}|${std.code}`} outside={draw(location)}
+    find={(close) => <FindAnything {...{ menu, counts }} page={tabs.page} open={tabs.open} onClose={close} />}>{draw}</Frame>
 }

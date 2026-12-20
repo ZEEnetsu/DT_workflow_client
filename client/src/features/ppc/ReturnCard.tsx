@@ -5,14 +5,14 @@ import { dayLabel, daysBetween, validDay } from '../../domain/days'
 import { orderQuantity, partPriority, requiredPieces } from '../../domain/model'
 import { isBackward, pcs, pieces, REORDER_STEPS, reorderProgress, RETURN_STEPS, VERDICT_KEYS, VERDICT_LABEL, type ClosedItem, type ConfirmItem, type ReorderItem, type ReworkItem } from '../../domain/quality'
 import { reworkDue, reworkStage } from '../../domain/receiving'
-import type { InspectionLot, LotSource, Part, ReturnStatus, ReworkBatch, Verdict } from '../../domain/types'
+import type { InspectionLot, Part, ReturnStatus, ReworkBatch, Verdict } from '../../domain/types'
 import { BusyIcon, PartPreview, PriorityBadge, shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { FindingView } from '../quality/InspectionDrawer'
 import { DueChip } from './stage-ui'
+import { Tag } from '../../shared/ui/Status'
 
 export type Photo = { name: string; url: string }
-const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'In-house machining': 'blue', 'Rework return': 'amber', 'Assembly issue': 'red' }
 
 /** What every card needs from the page: names, the request in flight, the photo viewer and machine-aware links. */
 export interface CardContext {
@@ -71,7 +71,7 @@ function PageLink({ to, part, ctx, icon: Icon, next = false, children }: { to: s
 export function ConfirmCard({ item, ctx, onConfirm }: { item: ConfirmItem; ctx: CardContext; onConfirm: () => void }) {
   const { part, lot } = item
   return <article className={tw('qr-card')} data-kind="confirm" aria-label={`${part.partNo} round ${lot.round}`}>
-    <PartHead part={part} ctx={ctx} tag={<StatusBadge tone={SOURCE_TONE[lot.source]}>Round {lot.round} · {lot.source}</StatusBadge>} aside={<Pieces count={lot.qty} />} />
+    <PartHead part={part} ctx={ctx} tag={<Tag>Round {lot.round} · {lot.source}</Tag>} aside={<Pieces count={lot.qty} />} />
     <div className={tw('qr-body')}>
       <VendorLine code={lot.vendorCode} poNumber={lot.poNumber} ctx={ctx} />
       <InspectorStamp verdict={lot.verdict!} />

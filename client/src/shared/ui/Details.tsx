@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react'
-import { Mark, type Signal } from './Status'
+import { Mark, Nil, type Signal } from './Status'
 
 /** One part of a panel or a window, under its heading. */
 export function Section({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return <section className="pn-sec"><h3>{title}{aside}</h3>{children}</section>
 }
 
-/** What is known about one thing: the name of each fact on the left, the fact on the right. */
-export function Facts({ items, className = '' }: { items: readonly (readonly [label: ReactNode, value: ReactNode] | false | null | undefined)[]; className?: string }) {
-  return <dl className={`pn-dl ${className}`}>{items.map((item, index) => item && <div key={index}><dt>{item[0]}</dt><dd>{item[1] || '—'}</dd></div>)}</dl>
+/** What is known about one thing: the quiet name of each fact, and the fact below it. Two beside each other where there is room. */
+export function Facts({ items, className = '' }: { items: readonly (readonly [label: ReactNode, value: ReactNode] | false | '' | null | undefined)[]; className?: string }) {
+  return <dl className={`pn-dl ${className}`}>{items.map((item, index) => item && <div key={index}><dt>{item[0]}</dt><dd>{item[1] || <Nil />}</dd></div>)}</dl>
 }
 
 /** Two to four numbers that belong together, e.g. ordered, received and pending. */

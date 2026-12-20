@@ -104,7 +104,7 @@ describe('Director machine directory', () => {
     expect([...host.querySelectorAll('tbody tr')].map((row) => row.querySelector('td')?.textContent)).toEqual(['VMC-1', 'CNC-1'])
     expect(host.querySelector('tbody')?.textContent).toContain('No machinist yet')
     expect(host.textContent).toContain('Without a machinist')
-    await act(async () => buttonIn(host, 'Out of service 1').click())
+    await act(async () => buttonIn(host, 'Out of service1').click())
     expect(host.querySelector('tbody')?.textContent).toContain('Shared · whoever is free')
     await act(async () => buttonIn(host, 'Add machine').click())
     const code = dialog().querySelector<HTMLInputElement>('input:not([type])')!

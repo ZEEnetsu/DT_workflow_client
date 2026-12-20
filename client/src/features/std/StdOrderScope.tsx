@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, Search } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useAuth } from '../../state/auth'
-import { tw } from '../../shared/styles/classes'
+import { OrderPick } from '../../shared/components/OrderPick'
 import { listStdOrders, type StdOrder } from './std-api'
 import { usePageFrame, useUnsaved } from '../../shared/frame/page-frame'
 
@@ -83,42 +82,8 @@ export function useStdDirty(dirty: boolean, discard?: () => void) {
 /** The role-scoped STD order picker in the same header position as the PPC batch picker. */
 export function StdOrderPicker() {
   const { orders, code, select } = useStdOrder()
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const root = useRef<HTMLDivElement>(null)
-  const search = useRef<HTMLInputElement>(null)
   const current = orders.find((order) => order.code === code)
-  const matches = orders.filter((order) => `${order.code} ${order.name} ${order.status}`.toLowerCase().includes(query.toLowerCase()))
-  useEffect(() => {
-    if (!open) return
-    const outside = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', outside)
-    document.addEventListener('keydown', escape)
-    return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape) }
-  }, [open])
-  const onMenuKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-std-option]')]
-    const index = options.indexOf(event.target as HTMLButtonElement)
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      const next = event.key === 'ArrowDown' ? index + 1 : index - 1
-      if (next < 0) search.current?.focus()
-      else options[Math.min(next, options.length - 1)]?.focus()
-    } else if (event.key === 'Enter' && event.target === search.current && options[0]) { event.preventDefault(); options[0].click() }
-  }
-  return <div className="fr-pick" ref={root}>
-    <button type="button" className="fr-pick-btn" aria-label={`Machine order: ${current?.code ?? 'none'}. Change order`} title={current ? `${current.code}: ${current.name} ×${current.machineCount}` : undefined} aria-expanded={open} onClick={() => { setOpen(!open); setQuery('') }}>
-      <b>{current?.code ?? 'No order'}</b>{current && <span>{current.name}</span>}
-      <ChevronDown size={16} aria-hidden="true" />
-    </button>
-    {open && <div className={tw('batch-menu')} role="dialog" aria-label="Choose a STD machine order" onKeyDown={onMenuKey}>
-      <label className={tw('machine-search')}><Search size={15} /><input ref={search} autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search order or machine" aria-label="Search STD machine orders" /></label>
-      <div className={tw('batch-list')}>{matches.map((order) => <button key={order.code} data-std-option type="button" className={tw('batch-option')} aria-current={order.code === code ? 'true' : undefined} onClick={() => { select(order.code); setOpen(false) }}>
-        <span className={tw('batch-current')}><span className={tw('batch-line')}><b className={tw('batch-serial')}>{order.code}</b><strong className={tw('batch-name')}>{order.name}</strong><span className={tw('batch-count')}>×{order.machineCount}</span></span><small className={tw('batch-meta')}>{order.status}</small></span>
-        {order.code === code && <Check size={16} />}
-      </button>)}</div>
-      {!matches.length && <p className={tw('machine-empty')}>No orders match.</p>}
-    </div>}
-  </div>
+  return <OrderPick code={current?.code ?? 'No order'} name={current?.name} says={`Machine order: ${current?.code ?? 'none'}. Change order`} title={current && `${current.code}: ${current.name} ×${current.machineCount}`}
+    label="STD machine orders" placeholder="Search order or machine" value={code} onSelect={select}
+    options={orders.map((order) => ({ value: order.code, code: order.code, label: order.name, note: `${order.machineCount} ${order.machineCount === 1 ? 'machine' : 'machines'}, ${order.status}` }))} />
 }

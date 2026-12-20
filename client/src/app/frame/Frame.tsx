@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, type Location } from 'react-router'
-import { ChevronDown, Menu, Moon, Sun, X } from 'lucide-react'
+import { ChevronDown, Menu, Moon, Search, Sun, X } from 'lucide-react'
 import { AccountMenu } from '../../features/auth/AccountMenu'
 import { NotificationBell } from '../../features/notifications/NotificationBell'
 import { ChevronMark } from '../../shared/components/Brand'
@@ -33,7 +33,7 @@ function ThemeSwitch({ theme, onToggle, label }: { theme: Theme; onToggle: (orig
   </button>
 }
 
-export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker, order, children, outside }: {
+export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker, order, find, children, outside }: {
   menu: readonly MenuGroup[]
   tabs: ReturnType<typeof useTabs> & { label: (page: string) => MenuPage }
   counts: MenuCounts
@@ -43,6 +43,8 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
   picker?: Picker
   /** The chosen order: a change of it starts the pages at the top. */
   order: string
+  /** The window that finds a page, part, order or vendor. */
+  find: (close: () => void) => ReactNode
   /** Draws the page for a location; every open page has its own. */
   children: (location: Location) => ReactNode
   /** A page without a tab: an address that moved, or one this account can't open. */
@@ -53,6 +55,8 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
   const [nav, setNav] = useRemembered('dt.frame.menu', typeof window !== 'undefined' && window.innerWidth < 1280 ? 'icons' : 'open')
   const [over, setOver] = useState(false)
   const [closing, setClosing] = useState<string | null>(null)
+  const [finding, setFinding] = useState(false)
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   const burger = useRef<HTMLButtonElement>(null)
   const rail = useRef<HTMLElement>(null)
   const full = over || (width === 'desk' && nav === 'open')
@@ -65,6 +69,17 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [over])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+      event.preventDefault()
+      // A window that is open has to be answered first.
+      if (!document.querySelector('dialog[open]')) setFinding(true)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
 
   const toggleMenu = () => width === 'desk' ? setNav(nav === 'open' ? 'icons' : 'open') : setOver(!over)
   const ask = (key: string) => losesOnClose(key) ? setClosing(key) : close(key)
@@ -92,7 +107,11 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
           {picker?.node}
           <OpenPages {...{ tabs, page, label, isUnsaved, open, ask }} />
         </>}
-      <div className="fr-tools"><NotificationBell /><AnyUnsavedContext value={anyUnsaved}><AccountMenu /></AnyUnsavedContext></div>
+      <div className="fr-tools">
+        <span ref={setHeadSlot} className="contents" />
+        <button type="button" className="fr-btn" aria-label="Find, Ctrl K" title="Find (Ctrl K)" aria-haspopup="dialog" onClick={() => setFinding(true)}><Search size={18} aria-hidden="true" /></button>
+        <NotificationBell /><AnyUnsavedContext value={anyUnsaved}><AccountMenu /></AnyUnsavedContext>
+      </div>
     </header>
     <nav ref={rail} id="app-menu" className="fr-rail" aria-label="Main menu">
       <div className="fr-list">
@@ -113,11 +132,12 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
     </nav>
     {over && <button type="button" className="fr-scrim" tabIndex={-1} aria-label="Close the menu" onClick={() => setOver(false)} />}
     <div className="fr-main" inert={over}>
-      {tabs.filter((tab) => tab.live).map((tab) => <TabPage key={`${tab.page}:${tab.instance}`} tab={tab.page} visible={tab.page === page} front={front} location={tab.location} order={order} roomForSide={width === 'desk'} report={report}>
+      {tabs.filter((tab) => tab.live).map((tab) => <TabPage key={`${tab.page}:${tab.instance}`} tab={tab.page} visible={tab.page === page} front={front} location={tab.location} order={order} roomForSide={width === 'desk'} headSlot={headSlot} report={report}>
         {children(tab.location)}
       </TabPage>)}
       {!page && <main className="fr-page">{outside}</main>}
     </div>
+    {finding && find(() => setFinding(false))}
     {closing && <DiscardDialog name={label(closing).label} onKeep={() => setClosing(null)} onDiscard={() => { setClosing(null); close(closing) }} />}
   </div>
 }
@@ -144,7 +164,7 @@ function PhonePages({ tabs, page, label, isUnsaved, open, ask, picker }: PagesPr
   const [shown, setShown] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useDismiss(root, shown, () => setShown(false))
-  useEffect(() => setShown(false), [page])
+  useEffect(() => setShown(false), [page, picker?.chosen])
   const name = page ? label(page).label : 'Open pages'
   return <div ref={root} className="fr-pages">
     <button type="button" className="fr-open" aria-expanded={shown} aria-haspopup="dialog" aria-label={`${tabs.length} open pages. Now ${name}`} onClick={() => setShown(!shown)}>
@@ -194,7 +214,8 @@ function useDismiss(root: React.RefObject<HTMLElement | null>, open: boolean, cl
   latest.current = close
   useEffect(() => {
     if (!open) return
-    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) latest.current() }
+    // The order's list lies in the top layer, outside of this popup.
+    const outside = (event: PointerEvent) => { const target = event.target as Element; if (!root.current?.contains(target) && !target.closest?.('.ui-pop')) latest.current() }
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); latest.current() } }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', escape)

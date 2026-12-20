@@ -226,7 +226,7 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
           </tr></Fragment>
         })}</tbody>
       </table>{!visible.length && <div className={tw('empty-table')}>No STD parts match.</div>}</ScrollableTable>
-      <Pagination {...paging} />
+      <Pagination {...paging} noun="parts" />
     </section>
     {history && <section className={`${tw('surface')} mt-4 p-4`} aria-label="STD sheet history"><div className="flex justify-between"><h2 className="font-bold">Sheet history</h2><button type="button" className={tw('icon-button')} aria-label="Close history" onClick={() => setHistory(false)}><X size={17} /></button></div><ul className="mt-3 max-h-72 space-y-2 overflow-y-auto text-small text-muted">{data.events.slice(0, 100).map((event) => <li key={event.id}>{showDateTime(event.at)} · {event.actor} · {event.reason ?? event.changes.map((change) => change.field).join(', ')}</li>)}</ul></section>}
     {review && <Window title="Review STD changes" line={`${cells} ${cells === 1 ? 'cell' : 'cells'} in ${pending.length} ${pending.length === 1 ? 'part' : 'parts'}, saved together`} busy={busy} onClose={() => setReview(false)}
@@ -256,7 +256,7 @@ function StdCell({ line, keyName, value, mobileDescription, raw, pending, select
     tabIndex={allowed ? 0 : undefined} onMouseDown={(event) => { if (allowed && event.button === 0) { event.preventDefault(); mark(event) } }} onMouseEnter={extend} onDoubleClick={() => begin()} onKeyDown={(event) => { if (!allowed || editing) return; if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); begin() } }}>
     {editing && keyName !== 'category' && keyName !== 'purchaseUserId'
       ? <input autoFocus className={tw('cell-editor')} type={keyName === 'inStock' || keyName === 'reqQtyPerMachine' ? 'number' : 'text'} min={0} step={1} value={editValue} aria-label={`${keyName} for ${line.part.partNo}`} onChange={(event) => setEditValue(event.target.value)} onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onBlur={() => commit(editValue)} onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); cancel() } else if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); commit(editValue) } }} />
-      : keyName === 'category' ? <StatusBadge>{value || '—'}</StatusBadge> : keyName === 'modelNo' || keyName === 'description' || isLabelKey(keyName) ? <StdTruncatedText text={value} kind={keyName === 'shortForm' ? 'short' : keyName === 'remarks' ? 'remarks' : keyName === 'modelNo' ? 'model' : 'description'} /> : value || '—'}
+      : keyName === 'category' ? (value || '—') : keyName === 'modelNo' || keyName === 'description' || isLabelKey(keyName) ? <StdTruncatedText text={value} kind={keyName === 'shortForm' ? 'short' : keyName === 'remarks' ? 'remarks' : keyName === 'modelNo' ? 'model' : 'description'} /> : value || '—'}
     {keyName === 'modelNo' && mobileDescription !== undefined && <span data-export="skip" className="hidden max-[900px]:block"><StdTruncatedText text={mobileDescription} kind="description-compact" /></span>}
     {editing && options.length > 0 && <DropdownMenu anchor={cell.current} label={`${keyName} for ${line.part.partNo}`} value={raw} options={options} onSelect={commit} onClose={cancel} />}
   </td>

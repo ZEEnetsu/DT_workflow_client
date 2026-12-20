@@ -101,7 +101,7 @@
   --t-small: 12px; --t-body: 13px; --t-read: 14px; --t-head: 16px; --t-title: 20px; --t-page: 26px;
   --r-badge: 5px; --r-control: 7px; --r-panel: 10px;
   --fast: 120ms; --med: 220ms; --slow: 280ms; --ease: cubic-bezier(.2, .8, .2, 1);
-  --row: 44px;
+  --row: 40px; --row-head: 36px; --row-group: 46px; --row-list: 46px;
   --seg-on: var(--surface); --photo: var(--fill);
   --ring: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 24%, transparent);
   --hair: color-mix(in srgb, var(--line) 62%, transparent);

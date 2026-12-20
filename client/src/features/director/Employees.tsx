@@ -17,6 +17,7 @@ import { Window, Group, Changes } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
 import { Field } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
+import { CountTabs } from '../../shared/ui/CountTabs'
 
 type View = 'Active' | 'On hold' | 'Deleted'
 type Act = 'hold' | 'activate' | 'delete' | 'restore'
@@ -194,7 +195,7 @@ export function EmployeesPage() {
           title="Employees"
           count={counts[view]}
           download={{ name: view === 'Active' ? 'Employees' : view === 'On hold' ? 'Employees on hold' : 'Deleted employees' }}
-          tabs={<div className={tw('segmented')} role="tablist" aria-label="Employee status">{(['Active', 'On hold', 'Deleted'] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)}>{item} <span>{counts[item]}</span></button>)}</div>}
+          tabs={<CountTabs label="Employee status" value={view} onChange={setView} tabs={(['Active', 'On hold', 'Deleted'] as const).map((key) => ({ key, label: key, count: counts[key] }))} />}
           search={<SearchBox value={search} onChange={setSearch} placeholder="Search EMP Id, name, role, email or phone" />}
           filters={filters}
         />

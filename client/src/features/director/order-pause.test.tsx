@@ -127,10 +127,10 @@ describe('Director delete and restore', () => {
     const rows = () => [...host.querySelectorAll('tbody tr')].map((tr) => tr.getAttribute('aria-label') ?? tr.querySelector('td')?.textContent)
     expect(rows()).toEqual(['Model 5069 Bolt Press Machine', '5069 · #1'])
     const badge = [...host.querySelectorAll('tbody span')].find((span) => span.textContent === 'On hold')!
-    expect(badge.className).toContain('todo')
+    expect(badge.closest('.ui-status')?.getAttribute('data-s')).toBe('hold')
     expect(host.textContent).toContain('1 more on hold')
     const tabs = [...host.querySelectorAll('[role="tab"]')]
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Projects 1', 'Deleted 1'])
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Projects1', 'Deleted1'])
     await click(tabs[1] as HTMLElement)
     expect(rows()).toEqual(['Model 5070 Rotary Station', '5070 · #1'])
     expect(host.querySelector('tbody')!.textContent).toContain('Deleted 28 Oct')

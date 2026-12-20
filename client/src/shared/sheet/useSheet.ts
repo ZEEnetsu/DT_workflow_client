@@ -28,6 +28,8 @@ export interface SheetColumn {
   /** A message renders the cell locked with that tooltip; `saved` is the row as stored, without pending edits. */
   lockReason?: (part: Part, saved: Part) => string | null
   display?: (part: Part) => ReactNode
+  /** This value means that nobody has chosen yet: the cell asks for it. Excel keeps the value. */
+  ask?: { value: string; label: string }
   /** Class recipe names for the cell. */
   className?: string
   fileType?: Attachment['type']
@@ -677,6 +679,10 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
     issueAt: (key: string) => issueByCell[key], active, editing, flash,
     isSelected: (key: string) => selectedSet.has(key), selectionCount: selectedKeys.length,
     cellMouseDown, cellMouseEnter, cellDoubleClick, selectColumn,
+    /** One list for all chosen cells, when they stand in one column; and back to a single cell. */
+    chooseForSelection: () => openList.current(),
+    selectionColumn: selectedKeys.length > 1 && oneColumn(selectedKeys) && isList(selectedKeys[0]) ? columnByKey(splitKey(selectedKeys[0]).column) : undefined,
+    clearSelection: () => { if (active) collapse(active) },
     startEdit, setEditValue: (value: string) => { if (editingRef.current) setEditing({ ...editingRef.current, value }) },
     commitEdit, chooseOption, cancelEdit, setCell,
     summary, reason, setReason,
