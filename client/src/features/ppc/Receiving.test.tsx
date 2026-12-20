@@ -117,13 +117,15 @@ describe('Receiving', () => {
 
   it('shows Order date, Due date, Status and Receiving date, and works out Delayed from the due day', async () => {
     await render(<ReceivingPage />)
-    expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['Part no.', 'Preview', 'Part name', 'Drawing', 'Assembly', 'Priority', 'Qty', 'Batch qty', 'Order date', 'Due date', 'Status', 'Received / PO', 'Leftover returned', 'Receiving date', 'Quality', 'Open'])
+    // Where a part stands comes first; the order's details follow. Excel keeps every column.
+    expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['Part', 'Status', 'Due date', 'Received / PO', 'Receiving date', 'Quality', 'Leftover returned', 'Priority', 'Qty', 'Batch qty', 'Order date', 'Assembly', 'Drawing', 'Arrivals'])
+    const dates = (id: string) => [cells(id)[10], cells(id)[2], cells(id)[1]]
     // Order date 1 Oct, due 5 Oct and past it: Delayed, with the days late; nothing received yet.
-    expect(cells('mfg-03').slice(8, 11)).toEqual(['1 Oct', expect.stringMatching(/^5 Oct\d+d late$/), 'Delayed'])
+    expect(dates('mfg-03')).toEqual(['1 Oct', expect.stringMatching(/^5 Oct\d+d late$/), 'Delayed'])
     expect(tab('Delayed').textContent).toBe('Delayed1')
     await act(async () => tab('Received').click())
-    expect(cells('mfg-04').slice(8, 11)).toEqual(['1 Oct', '5 Oct', 'Received'])
-    expect(cells('mfg-04')[13]).toBe('6 Oct')
+    expect(dates('mfg-04')).toEqual(['1 Oct', '5 Oct', 'Received'])
+    expect(cells('mfg-04')[4]).toBe('6 Oct')
     // The order date is the server's; a received order keeps its due date.
     expect(row('mfg-04')!.querySelector('[data-cell="mfg-04::vendor.orderDate"]')).toBeNull()
     expect(row('mfg-04')!.querySelector('[data-cell="mfg-04::vendor.revisedDate"]')?.getAttribute('title')).toBe('Received: the due date no longer changes.')
@@ -131,7 +133,7 @@ describe('Receiving', () => {
 
   it('heads a purchase order with the range its lines are due in', async () => {
     await render(<ReceivingPage />)
-    expect(host.querySelector('tr[data-late]')!.textContent).toContain('Due 5 Oct 2026 – 20 Jan 2099')
+    expect(host.querySelector('.ui-group-row')!.textContent).toContain('Due 5 Oct 2026 – 20 Jan 2099')
   })
 
   it('takes a revised due date: the agreed day stays, struck through, and the order is no longer Delayed', async () => {
@@ -218,7 +220,7 @@ describe('cancellations on Receiving and the part panel', () => {
     expect(host.querySelector('[data-cell]')).toBeNull()
     expect([...host.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['PO no.', 'Part', 'Vendor', 'Cancelled qty', 'Cancelled on', 'By', 'Reason', 'Email'])
     const cancelled = host.querySelector('[data-cancelled-row="mfg-06:2026-10-12T05:00:00.000Z"]')!
-    expect([...cancelled.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual(['PO-26-00007', expect.stringContaining('Guard bracket'), 'Apex Precision Works', '6', '12 Oct', 'Anita Rao', 'Drawing revised', 'Not sent Retry'])
+    expect([...cancelled.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual(['PO-26-00007', expect.stringContaining('Guard bracket'), 'Apex Precision Works', '6', '12 Oct', 'Anita Rao', 'Drawing revised', 'Not sentRetry'])
     expect(host.querySelectorAll('[data-cancelled-row]')).toHaveLength(1)
     await act(async () => cancelled.querySelector<HTMLButtonElement>('button[aria-label^="Retry the cancellation email"]')!.click())
     expect(fetcher.mock.calls.find(([url]) => url === '/api/cancellations/dispatches/d1/retry')?.[1]).toMatchObject({ method: 'POST' })
@@ -302,7 +304,7 @@ describe('inhouse - receiving', () => {
     await render(<MachiningPage />, '/ppc/machining?part=mfg-01')
     const count = (label: string) => tab(label).querySelector('b')?.textContent
     expect([count('To order'), count('Awaiting material'), count('Late material'), count('Received'), count('All')]).toEqual(['1', '1', '1', '1', '3'])
-    expect(host.textContent).toContain('inhouse - receiving')
+    expect(host.querySelector('h1')?.textContent).toBe('In-house - Receiving')
     expect(host.querySelector('[data-cell="mfg-01::material.assignedMachinist"]')).toBeNull()
     expect(host.querySelector('[data-part-row="mfg-01"]')?.getAttribute('data-selected')).toBe('true')
     expect(host.querySelector('[data-part-row="mfg-01"]')?.textContent).toContain('Material late')

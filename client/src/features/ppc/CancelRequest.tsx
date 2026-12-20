@@ -12,10 +12,15 @@ import { Window } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
 import { Field } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
+import type { PartFlag } from '../../shared/ui/PartCell'
 
 const requestOf = (part: Part) => part.ppc.route === 'Vendor' ? part.ppc.vendor?.cancelRequest : undefined
 
 /** PPC's open request to cancel the line, on the rows that list it; the tooltip says who asked and why. */
+export function cancelRequestFlag(part: Part): PartFlag | null {
+  const request = requestOf(part)
+  return request ? { label: 'Cancellation requested', signal: 'todo', title: `${request.by} · ${shortDate(request.at)}: ${request.reason}` } : null
+}
 export function CancelRequestBadge({ part }: { part: Part }) {
   const request = requestOf(part)
   if (!request) return null

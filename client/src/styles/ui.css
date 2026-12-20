@@ -113,6 +113,8 @@
 .ui-group-row [aria-expanded='false'] > svg { rotate: -90deg; }
 .ui-group-row strong { font-weight: 600; }
 .ui-group-row button > span { color: var(--muted); }
+.ui-group-due { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--text-body); white-space: nowrap; }
+.ui-group-due > * { color: var(--ink); }
 
 /* More columns follow on the right: a soft edge beside the scroll bars */
 [data-overflow]::after { content: ''; position: absolute; z-index: 6; inset: 0 var(--bar-x, 0px) var(--bar-y, 0px) auto; width: 16px; background: linear-gradient(to left, color-mix(in srgb, var(--ink) 12%, transparent), transparent); opacity: 0; transition: opacity var(--med) var(--ease); pointer-events: none; }
@@ -181,6 +183,8 @@ th.ui-name-col { z-index: 4 !important; }
 .ui-prio + small { display: inline; margin-left: 6px; color: var(--muted); font-size: var(--text-small); }
 .ui-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-size: var(--text-body); font-weight: 500; white-space: nowrap; }
 .ui-tag > svg { flex: none; color: var(--muted); }
+.ui-flags { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.ui-flags > [data-s] { color: var(--s-ink); font-weight: 600; }
 .ui-words { display: inline-flex; flex-wrap: wrap; gap: 0 5px; }
 .ui-words > :not(:last-child)::after { content: ','; }
 

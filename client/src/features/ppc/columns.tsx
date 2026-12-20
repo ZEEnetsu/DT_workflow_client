@@ -56,7 +56,7 @@ export function dueDisplay(flow: VendorFlow, { chip = true }: { chip?: boolean }
   const agreed = agreedDue(flow);
   if (!chip) return <span className="pp-due">{dayLabel(due)}{agreed && agreed !== due && <small title="The date first agreed with the vendor">was {dayLabel(agreed)}</small>}</span>;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
       {agreed && agreed !== due && (
         <s className={tw("due-struck")} title="Agreed with the vendor">{dayLabel(agreed)}</s>
       )}
