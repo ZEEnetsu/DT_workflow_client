@@ -185,6 +185,14 @@ th.ui-name-col { z-index: 4 !important; }
 .ui-tag > svg { flex: none; color: var(--muted); }
 .ui-flags { display: flex; flex-wrap: wrap; gap: 0 10px; }
 .ui-flags > [data-s] { color: var(--s-ink); font-weight: 600; }
+/* A vendor in a cell: the name, its details button, one quiet line */
+.ui-vendor { display: grid; min-width: 0; max-width: 232px; line-height: 1.3; }
+.ui-vendor > span { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ui-vendor strong { overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ui-vendor > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The best of several values, such as the lowest price */
+.ui-best { display: inline-flex; align-items: center; gap: 5px; color: var(--s-ink); font-weight: 600; }
+.ui-best > .ui-mark { width: 13px; height: 13px; }
 .ui-words { display: inline-flex; flex-wrap: wrap; gap: 0 5px; }
 .ui-words > :not(:last-child)::after { content: ','; }
 

@@ -15,7 +15,6 @@ const WAITING = new Set([
   // Step 6 PPC
   'ppc/OperationRouteSheet.tsx',
   'ppc/Orders.tsx',
-  'ppc/Quotations.tsx',
   // Step 7 Director
   'director/Director.tsx',
   'director/Employees.tsx',

@@ -202,7 +202,7 @@ export function ReceivingPage() {
               <td className="ui-num">{requiredPieces(part)}</td>
               <td>{day(part.ppc.vendor?.orderDate)}</td>
               <td>{part.assemblyName}</td>
-              <td><DrawingCell drawing={part.drawing} /></td>
+              <td><DrawingCell drawing={part.drawing} nameOnly /></td>
               <td className="ui-go" data-export="skip"><button type="button" className="ui-link" disabled={blocked} title={drafts.PPC.patches[part.id] ? "Save or discard this row’s pending changes first." : undefined} onClick={(event) => { event.stopPropagation(); setArrivalId(part.id); }}>{pending ? "Add arrival" : "Arrival history"}</button></td>
             </tr>;
           }),

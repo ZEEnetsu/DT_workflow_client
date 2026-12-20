@@ -1,6 +1,6 @@
-import { tw } from '../../shared/styles/classes'
 import type { Part, Vendor, VendorFlow } from '../../domain/types'
-import { DirectOrderBadge, money, shortDate, StatusBadge } from '../../shared/components/ui'
+import { DirectOrderBadge, money, shortDate } from '../../shared/components/ui'
+import { Mark, Nil } from '../../shared/ui/Status'
 import type { SheetColumn } from '../../shared/sheet/useSheet'
 import { vendorPickerOrder } from '../../domain/vendor-fields'
 import { cancelledEarlier, CHOSEN_VENDOR_LOCK, chosenVendor, isDirect, tidyDirect } from '../../domain/model'
@@ -47,10 +47,13 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
   // cancelled on this part before is tagged, in the cell and among the options.
   const vendorChip = (code: string, part?: Part, withDetails = false) => {
     const vendor = vendors.find((item) => item.code === code)
-    if (!vendor) return <span className={tw('muted-cell')}>No vendor</span>
-    const chip = <span className={tw('quote-vendor')}><strong>{vendor.name}</strong><small>{vendorDetailLine(vendor)}</small></span>
-    const tag = part && cancelledEarlier(part, code) ? <StatusBadge tone="amber">Cancelled earlier</StatusBadge> : null
-    return withDetails || tag ? <span className="flex flex-wrap items-start gap-2">{chip}{tag}{withDetails && <VendorInfoButton vendor={vendor} />}</span> : chip
+    if (!vendor) return <span className="text-muted">No vendor</span>
+    const line = vendorDetailLine(vendor)
+    return <span className="ui-vendor">
+      <span><strong title={vendor.name}>{vendor.name}</strong>{withDetails && <VendorInfoButton vendor={vendor} />}</span>
+      <small title={line}>{line}</small>
+      {part && cancelledEarlier(part, code) && <small className="ui-flags"><span data-s="todo">Cancelled earlier</span></small>}
+    </span>
   }
   const vendorLabel = (code: string) => {
     const vendor = vendors.find((item) => item.code === code)
@@ -103,7 +106,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
       while (codes.length && !codes[codes.length - 1]) codes.pop()
       return withVendor(part, { selectedVendorCodes: codes })
     },
-    display: (part) => slotCode(part, slot) ? vendorChip(slotCode(part, slot), part, true) : <span className={tw('muted-cell')} data-export="skip">Select vendor</span>,
+    display: (part) => slotCode(part, slot) ? vendorChip(slotCode(part, slot), part, true) : <span className="text-muted" data-export="skip">Select vendor</span>,
   })
 
   const priceColumn = (slot: number): SheetColumn => ({
@@ -128,9 +131,10 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     },
     display: (part) => {
       const price = quoteOf(part, slotCode(part, slot))?.price
-      if (!price) return <span className={tw('muted-cell')}>—</span>
+      if (!price) return <Nil />
+      // The lowest of several prices: a done mark, and the word for screen readers only.
       return Number(price) === lowestPrice(part) && codesOf(part).filter(Boolean).length > 1
-        ? <StatusBadge tone="green">{money(price)}</StatusBadge>
+        ? <span className="ui-best" data-s="done" title="Lowest price"><Mark signal="done" /><span className="sr-only">Lowest: </span>{money(price)}</span>
         : money(price)
     },
   })
@@ -142,12 +146,12 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     // Only vendors with a recorded price can win.
     options: (part) => ['', ...codesOf(part).filter((code) => code && quoteOf(part, code)?.price)],
     optionLabel: (code) => code ? vendorLabel(code) : 'No winner yet',
-    renderOption: (code, part) => code ? vendorChip(code, part) : <span className={tw('muted-cell')}>No winner yet</span>,
+    renderOption: (code, part) => code ? vendorChip(code, part) : <span className="text-muted">No winner yet</span>,
     get: winnerOf,
     set: (part, value) => withVendor(part, { winningVendorCode: String(value) || undefined }),
     display: (part) => winnerOf(part)
-      ? <StatusBadge tone={part.ppc.vendor?.orderSentAt ? 'green' : 'amber'}>{vendors.find((vendor) => vendor.code === winnerOf(part))?.name ?? winnerOf(part)}</StatusBadge>
-      : <span className={tw('muted-cell')} data-export="skip">{direct(part) ? 'Choose the vendor' : 'Choose winner'}</span>,
+      ? <strong className="font-semibold text-ink">{vendors.find((vendor) => vendor.code === winnerOf(part))?.name ?? winnerOf(part)}</strong>
+      : <span className="text-muted" data-export="skip">{direct(part) ? 'Choose the vendor' : 'Choose winner'}</span>,
   }
 
   const deliveryColumn: SheetColumn = {
@@ -168,7 +172,7 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     },
     display: (part) => {
       const date = quoteOf(part, dueCode(part))?.expectedDate
-      return date ? shortDate(date) : <span className={tw('muted-cell')}>Add date</span>
+      return date ? shortDate(date) : <span className="text-muted" data-export="skip">Add date</span>
     },
   }
 

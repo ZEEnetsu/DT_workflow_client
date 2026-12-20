@@ -119,10 +119,12 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
 }
 
 /** Heading of a column that can be edited: a press sorts, and its menu also selects the whole column. */
-export function SheetHeader({ sheet, column, label = column.label, className = '', sort, ...cell }: {
+export function SheetHeader({ sheet, column, label = column.label, exportAs, className = '', sort, ...cell }: {
   sheet: SheetController
   column: SheetColumn
   label?: string
+  /** The column's name in Excel when the heading on screen is shorter. */
+  exportAs?: string
   sort?: HeadSort
   className?: string
   rowSpan?: number
@@ -130,7 +132,7 @@ export function SheetHeader({ sheet, column, label = column.label, className = '
 }) {
   const numeric = column.className?.split(' ').includes('number-col')
   if (sort) return <SortHead {...cell} sort={sort} name={column.key} label={label} className={`${numeric ? tw('number-col') : ''} ${className && tw(className)}`} onSelectColumn={() => sheet.selectColumn(column.key)} />
-  return <th {...cell} className={tw(`sheet-head ${numeric ? 'number-col' : ''} ${className}`)} title={`Select every ${column.label} cell`} onClick={() => sheet.selectColumn(column.key)}>{label}</th>
+  return <th {...cell} className={tw(`sheet-head ${numeric ? 'number-col' : ''} ${className}`)} title={`Select every ${column.label} cell`} onClick={() => sheet.selectColumn(column.key)}>{exportAs ? <span data-export-value={exportAs}>{label}</span> : label}</th>
 }
 
 /** List-meta text while several cells are selected. */

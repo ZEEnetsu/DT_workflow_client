@@ -186,10 +186,8 @@ describe('role routes and visible controls', () => {
     expect(designer.indexOf('Select every Part no. cell')).toBeLessThan(designer.indexOf('Select every Preview cell'))
     // Planning has one Part column; Excel still gets the number, the picture and the name on their own.
     expect(renderRoute('/ppc')).toContain('data-export-columns="Part no.|Preview|Part name|Assembly"')
-    for (const route of ['/ppc/quotations', '/ppc/orders']) {
-      const page = renderRoute(route)
-      expect(page).toMatch(/Part no\.<\/th><th[^>]*>Preview<\/th>/)
-    }
+    expect(renderRoute('/ppc/quotations')).toContain('data-export-columns="Part no.|Preview|Part name"')
+    expect(renderRoute('/ppc/orders')).toMatch(/Part no\.<\/th><th[^>]*>Preview<\/th>/)
   })
 
   it('tells PPC how many imported parts still wait for a drawing', () => {
@@ -298,7 +296,8 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('href="/ppc/quotations"')
     expect(page).toContain('href="/ppc/vendors"')
     expect(page).toContain('Get quotation')
-    for (const slot of [1, 2, 3, 4, 5]) expect(page).toContain(`>Vendor ${slot}</th>`)
+    // Each slot is one short heading on screen; Excel keeps "Vendor 1 · Vendor" and "Vendor 1 · Unit price ₹".
+    for (const slot of [1, 2, 3, 4, 5]) expect(page).toContain(`<span data-export-value="Vendor ${slot} · Vendor">Vendor ${slot}</span></th>`)
     // Seeded vendor-route parts: 5069-003-001 has vendors chosen, 5069-002-002 already has an RFQ out.
     expect(page).toContain('data-cell="mfg-03::vendor.0"')
     // 5069-003-001 has two chosen vendors with no RFQ yet; 5069-002-002 already emailed both of its vendors.

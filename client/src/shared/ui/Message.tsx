@@ -3,7 +3,7 @@ import { I } from './icons'
 import { Mark, type Signal } from './Status'
 
 /** Something the page or a window has to say: the shape, what happened, then what to do. A problem is read out at once. */
-export function Message({ signal = 'problem', title, children, action, onClose, closeLabel = 'Dismiss message', id, className = '', live = true }: {
+export function Message({ signal = 'problem', title, children, action, onClose, closeLabel = 'Dismiss message', id, label, className = '', live = true }: {
   signal?: Signal
   title?: ReactNode
   children?: ReactNode
@@ -11,11 +11,13 @@ export function Message({ signal = 'problem', title, children, action, onClose, 
   onClose?: () => void
   closeLabel?: string
   id?: string
+  /** A name for the message when its title does not say enough. */
+  label?: string
   className?: string
   /** Off for a fact that is simply there, such as a rule in a form. */
   live?: boolean
 }) {
-  return <div id={id} className={`ui-msg ${className}`} data-s={signal} role={!live ? 'note' : signal === 'problem' || signal === 'todo' ? 'alert' : 'status'}>
+  return <div id={id} aria-label={label} className={`ui-msg ${className}`} data-s={signal} role={!live ? 'note' : signal === 'problem' || signal === 'todo' ? 'alert' : 'status'}>
     <Mark signal={signal} />
     <div>{title && <b>{title}</b>}{children}</div>
     {action && <button type="button" className="ui-msg-act" onClick={action.onSelect}>{action.label}</button>}

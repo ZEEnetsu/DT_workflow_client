@@ -161,7 +161,7 @@ export function MachiningPage() {
               <td><PriorityBadge priority={partPriority(part)} /></td>
               <td className="ui-num">{part.quantity}</td>
               <td className="ui-num">{requiredPieces(part)}</td>
-              <td><DrawingCell drawing={part.drawing} /></td>
+              <td><DrawingCell drawing={part.drawing} nameOnly /></td>
             </tr>;
           }),
         ])}</tbody>
