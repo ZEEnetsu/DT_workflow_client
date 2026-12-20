@@ -247,7 +247,7 @@ describe('role routes and visible controls', () => {
     // Raw material cells live on inhouse - receiving, on the same PPC sheet.
     const machining = renderRoute('/ppc/machining')
     expect(machining).toContain('data-cell="mfg-01::material.supplier"')
-    expect(machining).toContain('Sheet history')
+    expect(machining).toContain('aria-label="More for In-house - Receiving"')
     expect(machining).not.toContain('data-cell="mfg-01::material.assignedMachinist"')
   })
 
@@ -273,13 +273,13 @@ describe('role routes and visible controls', () => {
       : part
     const state = { ...seed, parts: seed.parts.map(sent('mfg-05', '2026-10-05', 'Ordered')).map(sent('mfg-04', '2099-01-20', 'Ordered')) }
     const page = renderRoute('/ppc/receiving?part=mfg-05', profile, state)
-    expect(page).toContain('PPC / Receive / 5069')
+    expect(front(page)).toBe('Vendor - Receiving')
     expect(page).toContain('PO-26-00011')
     expect(page).toContain('Meridian Toolcraft')
     expect(page).toContain('0 of 10 pcs received')
     expect(page).toMatch(/d late</)
-    // Order Date, Due Date, Status, quantity progress and Receiving Date are visible on the sheet.
-    expect(page).toMatch(/>Order date<\/th>.*>Due date<\/th>.*>Status<\/th>.*>Received \/ PO<\/th>.*>Receiving date<\/th>/)
+    // Status, Due Date, quantity progress, Receiving Date and Order Date are visible on the sheet.
+    expect(page).toMatch(/>Status<\/th>.*>Due date<\/th>.*>Received \/ PO<\/th>.*>Receiving date<\/th>.*>Order date<\/th>/)
     expect(page).toContain('1 Oct')
     expect(page).not.toContain('data-cell="mfg-05::vendor.orderDate"')
     expect(page).toContain('data-cell="mfg-05::vendor.revisedDate"')
@@ -290,7 +290,7 @@ describe('role routes and visible controls', () => {
     expect(page).toMatch(/data-selected="true" data-part-row="mfg-05"/)
     // One part is past its due day: the Vendor - Receiving count is red.
     expect(menuLink(page, '/ppc/receiving')).toMatch(/Vendor - Receiving<\/span><b class="fr-nb" data-alert="true" aria-label="1 waiting">1<\/b>$/)
-    expect(renderRoute('/ppc/receiving')).toContain('No purchase orders sent on this machine yet.')
+    expect(renderRoute('/ppc/receiving')).toContain('No purchase orders sent on this machine yet')
   })
 
   it('shows the quotation sheet with its vendor slots', () => {

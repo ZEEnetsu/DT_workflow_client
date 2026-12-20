@@ -159,7 +159,7 @@ export function ReceivingPage() {
       ]}
       loadedAt={loadedAt}
     >
-      {queue ? <SheetTable width={1560} {...sheet.tableProps} state={!groups.length && <SheetState noun="parts" filtered={rows.length > 0} onShowAll={showAll} title="No purchase orders sent on this order yet">
+      {queue ? <SheetTable width={1560} {...sheet.tableProps} state={!groups.length && <SheetState noun="parts" filtered={rows.length > 0} onShowAll={showAll} title="No purchase orders sent on this machine yet">
         Send them from <Link className="ui-link" to="/ppc/orders">Purchase orders</Link>.
       </SheetState>}>
         <thead><tr>
