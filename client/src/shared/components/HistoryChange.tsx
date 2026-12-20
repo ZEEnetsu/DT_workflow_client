@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Clock3, History } from 'lucide-react'
+import { I } from '../ui/icons'
 import { readableChanges, type ReadableChange, type ValueKind } from '../../domain/history'
 import { activityForPart } from '../../domain/model'
 import type { AppState, Part } from '../../domain/types'
@@ -21,7 +21,7 @@ export function HistoryChangeRow({ change, part, onJump }: { change: ReadableCha
     <span className="hs-where">{part && <b>{part}</b>}{change.label}</span>
     <span className="hs-values">
       <HistoryValue value={change.before} kind={change.kind} side="before" />
-      <ArrowRight size={13} aria-label="changed to" />
+      <I.move size={13} aria-label="changed to" />
       <HistoryValue value={change.after} kind={change.kind} side="after" />
     </span>
     {change.note && <span className="hs-note">“{change.note}”</span>}
@@ -96,10 +96,10 @@ export const partHistoryEntries = (state: AppState, part: Part) => activityForPa
 /** Everything saved on one part, newest first, in plain words; `bare` leaves out the heading (a tab names it). */
 export function PartHistory({ state, part, bare = false }: { state: AppState; part: Part; bare?: boolean }) {
   const entries = partHistoryEntries(state, part)
-  const timeline = entries.length ? <HistoryTimeline entries={entries} scroll={!bare} /> : <div className={tw('empty-history')}><Clock3 size={18} /> No changes recorded yet. The first saved edit will appear here.</div>
+  const timeline = entries.length ? <HistoryTimeline entries={entries} scroll={!bare} /> : <div className={tw('empty-history')}><I.clock size={18} /> No changes recorded yet. The first saved edit will appear here.</div>
   if (bare) return timeline
   return <div className={tw('history-block')}>
-    <div className={tw('section-label')}><History size={15} /> Change history <span className={tw('count-chip')}>{entries.length}</span></div>
+    <div className={tw('section-label')}><I.history size={15} /> Change history <span className={tw('count-chip')}>{entries.length}</span></div>
     {timeline}
   </div>
 }

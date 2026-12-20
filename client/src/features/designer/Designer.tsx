@@ -1,6 +1,6 @@
 import { tw } from '../../shared/styles/classes'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { FileCheck2, FilePenLine, FilePlus2, History, Info, Layers3, Pencil, Plus, Trash2, Undo2, UploadCloud, X } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { demoUsers } from '../../data/demo'
 import { designerFilterFields, selectDesignerParts, type ListView } from './designer-list'
 import { groupPartsByAssembly } from '../../domain/grouping'
@@ -111,11 +111,11 @@ export function DesignerPage() {
 
   return <>
     <PageHeading eyebrow={`ENGINEERING / MODEL ${modelCodeOf(machineCode)}`} title="Design control" />
-    {model && !model.openOrders.length && <p className={`${tw('mail-banner')} mb-4`} role="status"><Info size={14} aria-hidden="true" /> No open orders on this model: changes apply to future orders only.</p>}
+    {model && !model.openOrders.length && <p className={`${tw('mail-banner')} mb-4`} role="status"><I.info size={14} aria-hidden="true" /> No open orders on this model: changes apply to future orders only.</p>}
     <div className={tw("stat-grid")}>
-      <StatCard icon={<Layers3 size={19} />} label="MFG parts" value={mfg.length} detail="Manufacturing list" />
-      <StatCard icon={<FileCheck2 size={19} />} label="Drawings attached" value={mfg.filter((part) => !!part.drawing).length} detail="Available to PPC" tone="green" />
-      <StatCard icon={<FilePlus2 size={19} />} label="Pending drawings" value={mfg.filter((part) => !part.drawing).length} detail="Designer action needed" tone="amber" animatedPending />
+      <StatCard icon={<I.layers size={19} />} label="MFG parts" value={mfg.length} detail="Manufacturing list" />
+      <StatCard icon={<I.file size={19} />} label="Drawings attached" value={mfg.filter((part) => !!part.drawing).length} detail="Available to PPC" tone="green" />
+      <StatCard icon={<I.file size={19} />} label="Pending drawings" value={mfg.filter((part) => !part.drawing).length} detail="Designer action needed" tone="amber" animatedPending />
     </div>
 
     <section className={tw("surface table-surface")}>
@@ -128,7 +128,7 @@ export function DesignerPage() {
         filters={filters}
         actions={<>
           <SheetSaveActions sheet={sheet} />
-          <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={panel?.kind === 'history'} onClick={() => setPanel(panel?.kind === 'history' ? null : { kind: 'history' })}><History size={16} /> Sheet history</button>
+          <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={panel?.kind === 'history'} onClick={() => setPanel(panel?.kind === 'history' ? null : { kind: 'history' })}><I.history size={16} /> Sheet history</button>
           {kind !== 'MERGED' && <a className={tw("button button-secondary toolbar-button")} href={`/api/imports/templates/${kind}`}>Download {kind} template</a>}
           {kind !== 'MERGED' && <details className="relative z-20" onToggle={(event) => {
             const box = event.currentTarget
@@ -141,8 +141,8 @@ export function DesignerPage() {
               {([['5069', 'Bolt Press Machine'], ['5070', 'Rotary Indexing Station']] as const).map(([code, name]) => <a key={code} className="block rounded-lg px-3 py-2.5 text-small font-semibold text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent-ink focus-visible:bg-accent-soft focus-visible:text-accent-ink focus-visible:outline-none" href={`/api/imports/samples/${code}/${kind}`} onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Download {code} {kind} · {name}</a>)}
             </div>
           </details>}
-          <button className={tw("button button-secondary toolbar-button")} type="button" onClick={() => setAdding(true)}><Plus size={16} /> Add part</button>
-          {kind !== 'MERGED' && <button className={tw("button button-primary toolbar-button")} type="button" disabled={importPhase !== 'idle' && importPhase !== 'review'} onClick={() => uploadInput.current?.click()}><BusyIcon busy={importPhase === 'checking'} icon={UploadCloud} /> {importPhase === 'checking' ? 'Checking…' : `Upload ${kind} list`}</button>}
+          <button className={tw("button button-secondary toolbar-button")} type="button" onClick={() => setAdding(true)}><I.plus size={16} /> Add part</button>
+          {kind !== 'MERGED' && <button className={tw("button button-primary toolbar-button")} type="button" disabled={importPhase !== 'idle' && importPhase !== 'review'} onClick={() => uploadInput.current?.click()}><BusyIcon busy={importPhase === 'checking'} icon={I.up} /> {importPhase === 'checking' ? 'Checking…' : `Upload ${kind} list`}</button>}
           {kind !== 'MERGED' && <input ref={uploadInput} className={tw("sr-only")} type="file" accept=".xlsx,.xls" aria-label={`Select ${kind} Excel list`} onChange={async (event) => {
             const file = event.target.files?.[0]
             if (file) {
@@ -197,7 +197,7 @@ export function DesignerPage() {
 const fileValue = (value: unknown) => value instanceof File ? value : undefined
 
 function RowButton({ part, open, onToggle, mobile = false }: { part: Part; open: boolean; onToggle: (id: string) => void; mobile?: boolean }) {
-  return <button className={tw(mobile ? 'mobile-row-action' : 'table-action')} type="button" data-export="skip" aria-label={`${open ? 'Close' : 'Open'} ${part.partNo} row`} title={open ? 'Close part history' : 'Open part history'} aria-expanded={open} onMouseDown={(event) => event.stopPropagation()} onClick={() => onToggle(part.id)}>{open ? <X size={mobile ? 14 : 15} /> : <Pencil size={mobile ? 14 : 15} />}</button>
+  return <button className={tw(mobile ? 'mobile-row-action' : 'table-action')} type="button" data-export="skip" aria-label={`${open ? 'Close' : 'Open'} ${part.partNo} row`} title={open ? 'Close part history' : 'Open part history'} aria-expanded={open} onMouseDown={(event) => event.stopPropagation()} onClick={() => onToggle(part.id)}>{open ? <I.x size={mobile ? 14 : 15} /> : <I.edit size={mobile ? 14 : 15} />}</button>
 }
 
 /** The drawing while it is locked: what locks it, the request waiting for the Director, and the earlier drawings. */
@@ -221,13 +221,13 @@ function DrawingPanel({ part, onRevise }: { part: Part; onRevise: () => void }) 
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <h3 className="m-0 text-body font-extrabold text-ink">Drawing · Rev {part.drawing.rev ?? 0}</h3>
       <AttachmentButton attachment={part.drawing} />
-      {!pending && !!part.drawingLock && <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={onRevise}><FilePenLine size={15} aria-hidden="true" />Request revision</button>}
+      {!pending && !!part.drawingLock && <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={onRevise}><I.turn size={15} aria-hidden="true" />Request revision</button>}
     </div>
     {!!part.drawingStages?.length && <ul className="m-0 grid list-none gap-1.5 p-0" aria-label="Orders with this drawing">{part.drawingStages.map((item) => <li key={item.orderCode} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-ink-soft"><b className="text-ink">{orderLabel(item.orderCode)}</b>{item.stage && <StatusBadge tone={REVISION_STAGE_TONE[item.stage]}>{item.stage}</StatusBadge>}<span className="min-w-0 break-words">{item.detail}</span></li>)}</ul>}
     {pending && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-warning-soft px-3.5 py-3 text-body text-warning-ink" role="group" aria-label={`Rev ${pending.rev} request`}>
       <p className="m-0 min-w-[200px] flex-1 break-words"><b>Rev {pending.rev} is waiting for the Director</b> · {pending.reason}<span className="block text-small">{pending.requestedBy}, {shortDate(pending.requestedAt)}</span></p>
-      {asking ? <span className="ml-auto flex flex-wrap items-center gap-2"><button type="button" className={tw('button button-ghost')} disabled={busy} onClick={() => setAsking(false)}>Keep it</button><button type="button" className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} disabled={busy} onClick={() => void withdraw()}><BusyIcon busy={busy} icon={Trash2} size={14} />Withdraw and delete its files</button></span>
-        : <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={() => setAsking(true)}><Undo2 size={15} aria-hidden="true" />Withdraw request</button>}
+      {asking ? <span className="ml-auto flex flex-wrap items-center gap-2"><button type="button" className={tw('button button-ghost')} disabled={busy} onClick={() => setAsking(false)}>Keep it</button><button type="button" className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} disabled={busy} onClick={() => void withdraw()}><BusyIcon busy={busy} icon={I.trash} size={14} />Withdraw and delete its files</button></span>
+        : <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={() => setAsking(true)}><I.back size={15} aria-hidden="true" />Withdraw request</button>}
     </div>}
     {error && <p role="alert" className={tw('q-error')}>{error}</p>}
     <DrawingVersions versions={part.revisions} />
@@ -237,9 +237,9 @@ function DrawingPanel({ part, onRevise }: { part: Part; onRevise: () => void }) 
 function PartPanel({ part, onClose, onDelete, onRevise, deleteBlocked }: { part: Part; onClose: () => void; onDelete: () => void; onRevise: () => void; deleteBlocked: boolean }) {
   const { state } = useDemo()
   return <section className={tw("surface editor-surface")} data-row-editor aria-label={`Part ${part.partNo}`}>
-    <div className={tw("editor-header")}><div><div className={tw("section-kicker")}>DESIGNER / PART HISTORY</div><h2>{part.partNo} <span>· {part.partName}</span></h2><p>{part.assemblyName} · {part.quantity} required · {part.material}</p></div><button className={tw("icon-button")} type="button" onClick={onClose} aria-label="Close part history"><X size={18} /></button></div>
+    <div className={tw("editor-header")}><div><div className={tw("section-kicker")}>DESIGNER / PART HISTORY</div><h2>{part.partNo} <span>· {part.partName}</span></h2><p>{part.assemblyName} · {part.quantity} required · {part.material}</p></div><button className={tw("icon-button")} type="button" onClick={onClose} aria-label="Close part history"><I.x size={18} /></button></div>
     <DrawingPanel part={part} onRevise={onRevise} />
     <PartHistory state={state} part={part} />
-    <div className="mt-4 flex justify-end border-t border-line pt-4"><button className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} type="button" disabled={deleteBlocked} title={deleteBlocked ? 'Save or discard sheet changes first.' : undefined} onClick={onDelete}><Trash2 size={16} />Delete from an order…</button></div>
+    <div className="mt-4 flex justify-end border-t border-line pt-4"><button className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} type="button" disabled={deleteBlocked} title={deleteBlocked ? 'Save or discard sheet changes first.' : undefined} onClick={onDelete}><I.trash size={16} />Delete from an order…</button></div>
   </section>
 }

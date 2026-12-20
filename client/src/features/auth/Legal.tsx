@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { useAuth } from '../../state/auth'
 
 export type LegalDoc = 'privacy' | 'terms'
@@ -79,7 +79,7 @@ export function LegalPage({ doc }: { doc: LegalDoc }) {
       </ol>
       <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-5 text-small leading-5 text-muted">
         <span>Questions? Contact the administrator who issued your account.</span>
-        <Link to="/" className="group inline-flex items-center gap-1.5 font-bold text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]"><ArrowLeft size={14} className="transition-transform group-hover:-translate-x-0.5 motion-reduce:transition-none" />{status === 'signed-in' ? 'Back to workspace' : 'Back to sign in'}</Link>
+        <Link to="/" className="group inline-flex items-center gap-1.5 font-bold text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]"><I.moveLeft size={14} className="transition-transform group-hover:-translate-x-0.5 motion-reduce:transition-none" />{status === 'signed-in' ? 'Back to workspace' : 'Back to sign in'}</Link>
       </div>
     </article>
   </main>

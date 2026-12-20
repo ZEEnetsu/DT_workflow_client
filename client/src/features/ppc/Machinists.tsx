@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { Machinist } from '../../domain/types'
 import { PageHeading, SearchBox, shortDate } from '../../shared/components/ui'
 import { RecordHistory } from '../../shared/components/HistoryChange'
@@ -88,7 +88,7 @@ function ConfirmDialog({ machinist, mode, assigned, machines, onClose, onDone }:
   const [error, setError] = useState('')
   const deleting = mode === 'delete'
   return <Window question={deleting ? 'problem' : 'todo'} title={deleting ? `Delete ${machinist.name}?` : `Restore ${machinist.name}?`} line={[machinist.code, machinist.phone, machinist.email].filter(Boolean).join(' · ')} busy={busy} onClose={onClose}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind={deleting ? 'delete' : 'main'} icon={deleting ? Trash2 : RotateCcw} busy={busy} busyLabel={deleting ? 'Deleting…' : 'Restoring…'} onClick={async () => { setBusy(true); setError(''); try { onDone(await (deleting ? removeMachinist : restoreMachinist)(machinist)) } catch (failure) { setError(failure instanceof Error ? failure.message : `Could not ${mode} the machinist.`) } finally { setBusy(false) } }}>{deleting ? 'Delete machinist' : 'Restore machinist'}</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind={deleting ? 'delete' : 'main'} icon={deleting ? I.trash : I.back} busy={busy} busyLabel={deleting ? 'Deleting…' : 'Restoring…'} onClick={async () => { setBusy(true); setError(''); try { onDone(await (deleting ? removeMachinist : restoreMachinist)(machinist)) } catch (failure) { setError(failure instanceof Error ? failure.message : `Could not ${mode} the machinist.`) } finally { setBusy(false) } }}>{deleting ? 'Delete machinist' : 'Restore machinist'}</Button></>}>
     <p>{deleting
       ? <>They move to <b className="text-ink">Deleted</b> and can be restored later.{assigned ? ` The ${assigned} ${assigned === 1 ? 'part' : 'parts'} already assigned keep this name.` : ''}{machines.length ? ` They run ${machines.join(', ')}: ${machines.length === 1 ? 'its work shows' : 'their work shows'} “Machinist is unavailable” in Machine planning until PPC picks someone else in Machine settings.` : ''} The history is kept.</>
       : <>They return to the active directory with the same machinist ID and details.</>}</p>
@@ -122,7 +122,7 @@ export function MachinistsPage() {
   const open = (person: Machinist, mode: 'delete' | 'restore') => { setNotice(''); setConfirming({ machinist: person, mode }) }
   const contact = (value: string | undefined, href: string) => value ? <a className="font-semibold text-accent-ink underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]" href={href}>{value}</a> : <span className={tw('muted-cell')}>—</span>
   return <>
-    <PageHeading eyebrow="PPC / DIRECTORY" title="Machinist directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><Plus size={16} />Add machinist</button>} />
+    <PageHeading eyebrow="PPC / DIRECTORY" title="Machinist directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><I.plus size={16} />Add machinist</button>} />
     <PersistentMessage scope="machinists-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
     <PersistentMessage scope="machinists-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     {loading ? <p role="status" className="p-6 text-muted">Loading machinists…</p> : <>
@@ -145,8 +145,8 @@ export function MachinistsPage() {
           <td>{contact(person.email, `mailto:${person.email ?? ''}`)}</td>
           <td>{person.removedAt ? `${shortDate(person.removedAt)} · ${person.removedBy ?? ''}` : `${shortDate(person.addedAt)} · ${person.addedBy}`}</td>
           <td className={tw('action-col')} data-export="skip">{person.removedAt
-            ? <button type="button" className={tw('table-action')} aria-label={`Restore ${person.name}`} title={`Restore ${person.name}`} onClick={() => open(person, 'restore')}><RotateCcw size={15} /></button>
-            : <span className="flex justify-center gap-1.5"><button type="button" className={tw('table-action')} aria-label={`Edit ${person.name}`} title={`Edit ${person.name}`} onClick={() => { setNotice(''); setEditing(person) }}><Pencil size={15} /></button><button type="button" className={`${tw('table-action')} !bg-danger-soft !text-danger-ink`} aria-label={`Delete ${person.name}`} title={`Delete ${person.name}`} onClick={() => open(person, 'delete')}><Trash2 size={15} /></button></span>}</td>
+            ? <button type="button" className={tw('table-action')} aria-label={`Restore ${person.name}`} title={`Restore ${person.name}`} onClick={() => open(person, 'restore')}><I.back size={15} /></button>
+            : <span className="flex justify-center gap-1.5"><button type="button" className={tw('table-action')} aria-label={`Edit ${person.name}`} title={`Edit ${person.name}`} onClick={() => { setNotice(''); setEditing(person) }}><I.edit size={15} /></button><button type="button" className={`${tw('table-action')} !bg-danger-soft !text-danger-ink`} aria-label={`Delete ${person.name}`} title={`Delete ${person.name}`} onClick={() => open(person, 'delete')}><I.trash size={15} /></button></span>}</td>
         </tr>)}</tbody></table></ScrollableTable>
         {!visible.length && <p className="p-8 text-center text-body text-muted">{query || filters.active ? 'No matching machinists.' : view === 'deleted' ? 'No deleted machinists.' : 'No machinists yet. Add the first one.'}</p>}
       </section>

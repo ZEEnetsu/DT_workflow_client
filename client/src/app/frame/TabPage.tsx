@@ -1,7 +1,7 @@
 import { Activity, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { Location } from 'react-router'
-import { PanelRight } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { PageFrameContext, type PageFrame, type Unsaved } from '../../shared/frame/page-frame'
 import { useOnChange } from '../../shared/hooks/useOnChange'
 import { useRemembered } from './useFrame'
@@ -66,7 +66,7 @@ function TabBody({ tab, visible, front, location, order, roomForSide, headSlot, 
   const text = `${side ? 'Hide' : 'Show'} ${offer?.what ?? 'the details'}`
   return <PageFrameContext.Provider value={frame}>
     {headSlot && visible && roomForSide && (side || offer) && createPortal(<button type="button" className="fr-btn" aria-expanded={!!side} aria-label={text} title={text}
-      onClick={() => side ? replaced.current?.close() : offer?.show()}><PanelRight size={18} aria-hidden="true" /></button>, headSlot)}
+      onClick={() => side ? replaced.current?.close() : offer?.show()}><I.fold size={18} aria-hidden="true" /></button>, headSlot)}
     <div className="fr-tabpage">
       <div ref={panes} className="fr-panes" data-side={side ? 'open' : undefined}>
         <main ref={main} className="fr-page" onScroll={(event) => { scroll.current = event.currentTarget.scrollTop }}>{children}</main>

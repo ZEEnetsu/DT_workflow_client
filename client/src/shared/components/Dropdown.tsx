@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, Search } from 'lucide-react'
+import { I } from '../ui/icons'
 import { Hit } from '../ui/Hit'
 import { Popup } from '../ui/Popup'
 
@@ -78,7 +78,7 @@ export function DropdownMenu({ anchor, options, find, value, label, note, search
 
   const active = shown[highlight] ? `${id}-${highlight}` : undefined
   return <Popup anchor={anchor} width={width} anchorCloses={anchorCloses} onClose={onClose} onKeyDown={onKeyDown}>
-    {search && <label className="ui-pop-search"><Search size={15} aria-hidden="true" />
+    {search && <label className="ui-pop-search"><I.search size={15} aria-hidden="true" />
       <input ref={input} role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={active} aria-label={`Search ${label.toLowerCase()}`} placeholder={placeholder} autoComplete="off" value={query}
         onChange={(event) => { setQuery(event.target.value); setHighlight(0) }} /></label>}
     <div ref={list} id={`${id}-list`} className="ui-pop-list" role="listbox" aria-label={label} tabIndex={-1} aria-activedescendant={search ? undefined : active}>
@@ -90,7 +90,7 @@ export function DropdownMenu({ anchor, options, find, value, label, note, search
           <div id={`${id}-${index}`} data-index={index} role="option" aria-selected={selected} aria-disabled={option.disabled || undefined} data-on={index === highlight || undefined} data-dim={option.dim || undefined} className="ui-opt"
             onMouseEnter={() => setHighlight(index)} onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)}>
             <span className="ui-opt-text"><span>{option.code && <b><Hit text={option.code} query={text} /></b>}{renderOption ? renderOption(option.value) : <Hit text={option.label} query={text} />}</span>{option.note && <small>{option.note}</small>}</span>{option.extra}
-            {selected && <Check size={15} aria-hidden="true" />}
+            {selected && <I.check size={15} aria-hidden="true" />}
           </div>
         </div>
       })}

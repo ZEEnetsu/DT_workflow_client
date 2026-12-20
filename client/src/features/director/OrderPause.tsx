@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState, type FormEvent } from 'react'
-import { CirclePause, Play, RotateCcw, Trash2 } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { tw } from '../../shared/styles/classes'
 import { orderLabel } from '../../domain/orders'
 import { LIMITS, reasonIssue } from '../../domain/input-rules'
@@ -27,15 +27,15 @@ export function PauseBanner({ project, busy, canResume, canRestore, onAct }: {
   const held = project.status === 'On hold'
   if (!held && project.status !== 'Deleted') return null
   const pause = openPause(project, held ? 'hold' : 'delete')
-  const Icon = held ? CirclePause : Trash2
+  const Icon = held ? I.pause : I.trash
   return <section aria-label={held ? 'Order on hold' : 'Order deleted'} className={`mb-5 flex flex-wrap items-center gap-3 rounded-xl p-4 text-body ${held ? 'bg-warning-soft text-warning-ink' : 'bg-danger-soft text-danger-ink'}`}>
     <Icon size={18} aria-hidden="true" className="shrink-0" />
     <p className="min-w-[220px] flex-1 leading-relaxed">
       <b>{held ? 'On hold' : 'Deleted'}</b>{pause && <> {held ? 'since' : 'on'} {when(pause.at)} by {pause.by}: {pause.reason}</>}.{' '}
       {held ? 'Every team sees it read-only; PPC can still record deliveries.' : 'No team sees it now. Everything is kept, so restoring carries on where it left off.'}
     </p>
-    {held ? canResume && <button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => onAct('resume')}><Play size={15} /> Resume</button>
-      : canRestore && <button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => onAct('restore')}><RotateCcw size={15} /> Restore</button>}
+    {held ? canResume && <button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => onAct('resume')}><I.play size={15} /> Resume</button>
+      : canRestore && <button type="button" className={tw('button button-primary')} disabled={busy} onClick={() => onAct('restore')}><I.back size={15} /> Restore</button>}
   </section>
 }
 
@@ -70,8 +70,8 @@ export function PauseDialog({ project, action, onClose, onDone }: { project: Pro
 
   return <Window id="order-pause" title={deleting ? `Delete ${order}?` : `Put ${order} on hold?`} line={project.name} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button>{deleting
-      ? <Button type="submit" kind="delete" icon={Trash2} busy={busy} busyLabel="Deleting…">Delete order</Button>
-      : <Button type="submit" kind="main" icon={CirclePause} busy={busy} busyLabel="Saving…">Put on hold</Button>}</>}>
+      ? <Button type="submit" kind="delete" icon={I.trash} busy={busy} busyLabel="Deleting…">Delete order</Button>
+      : <Button type="submit" kind="main" icon={I.pause} busy={busy} busyLabel="Saving…">Put on hold</Button>}</>}>
     <Effects>
       {deleting ? <>
         <Effect signal="problem">The order leaves every team's lists. Nothing is lost: restore it from <b>Deleted</b> on the Projects list.</Effect>

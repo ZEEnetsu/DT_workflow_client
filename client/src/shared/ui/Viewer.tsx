@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, Download, Maximize, Minus, Plus, RotateCw, X, type LucideIcon } from 'lucide-react'
+import { I, type IconType } from './icons'
 import { useModal } from '../components/Dialog'
 import { tw } from '../styles/classes'
 
@@ -8,7 +8,7 @@ const ZOOM = [1, 1.25, 1.5, 2, 3, 4]
 const START = { zoom: 0, turns: 0, x: 0, y: 0 }
 const stop = (event: SyntheticEvent) => event.stopPropagation()
 
-function Tool({ name, icon: Icon, onClick, off }: { name: string; icon: LucideIcon; onClick: () => void; off?: boolean }) {
+function Tool({ name, icon: Icon, onClick, off }: { name: string; icon: IconType; onClick: () => void; off?: boolean }) {
   return <button type="button" className={tw('icon-button')} aria-label={name} title={name} disabled={off} onClick={onClick}><Icon size={17} aria-hidden="true" /></button>
 }
 
@@ -84,19 +84,19 @@ export function Viewer({ label, name, line, closeLabel = 'Close file preview', d
     <header className="ui-viewer-bar">
       <div><h2 title={name}>{name}</h2>{line && <p>{line}</p>}</div>
       {pages && <span className="ui-viewer-tools" role="group" aria-label="Pages">
-        <Tool name="Previous page" icon={ChevronLeft} off={busy || pages.now <= 1} onClick={() => go(-1)} />
+        <Tool name="Previous page" icon={I.left} off={busy || pages.now <= 1} onClick={() => go(-1)} />
         <output>{pages.count ? `Page ${pages.now} of ${pages.count}` : 'Loading…'}</output>
-        <Tool name="Next page" icon={ChevronRight} off={busy || pages.now >= pages.count} onClick={() => go(1)} />
+        <Tool name="Next page" icon={I.right} off={busy || pages.now >= pages.count} onClick={() => go(1)} />
       </span>}
       {(picture || pages) && <span className="ui-viewer-tools" role="group" aria-label="Size">
-        <Tool name="Zoom out" icon={Minus} off={!picture || view.zoom === 0} onClick={() => zoom(-1)} />
+        <Tool name="Zoom out" icon={I.minus} off={!picture || view.zoom === 0} onClick={() => zoom(-1)} />
         <output>{view.zoom ? `${scale * 100}%` : 'Fit'}</output>
-        <Tool name="Zoom in" icon={Plus} off={!picture || view.zoom === ZOOM.length - 1} onClick={() => zoom(1)} />
-        <Tool name="Fit to window" icon={Maximize} off={!picture || !moved} onClick={() => setView(START)} />
-        <Tool name="Turn" icon={RotateCw} off={!picture} onClick={turn} />
+        <Tool name="Zoom in" icon={I.plus} off={!picture || view.zoom === ZOOM.length - 1} onClick={() => zoom(1)} />
+        <Tool name="Fit to window" icon={I.fit} off={!picture || !moved} onClick={() => setView(START)} />
+        <Tool name="Turn" icon={I.turn} off={!picture} onClick={turn} />
       </span>}
-      {download && <a className={tw('button button-secondary')} href={download} download={name}><Download size={15} aria-hidden="true" />Download</a>}
-      <button ref={close} type="button" className={tw('icon-button')} aria-label={closeLabel} title={closeLabel} onClick={onClose}><X size={18} aria-hidden="true" /></button>
+      {download && <a className={tw('button button-secondary')} href={download} download={name}><I.get size={15} aria-hidden="true" />Download</a>}
+      <button ref={close} type="button" className={tw('icon-button')} aria-label={closeLabel} title={closeLabel} onClick={onClose}><I.x size={18} aria-hidden="true" /></button>
     </header>
     <div ref={pane} className="ui-viewer-pane" aria-busy={busy} data-zoomed={view.zoom ? '' : undefined} {...(picture ? drag : {})}>
       {picture ? <img src={picture.src} alt={picture.alt} draggable={false} onLoad={picture.onLoad} onError={picture.onError} data-turned={view.turns % 2 ? '' : undefined}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { LoaderCircle } from 'lucide-react'
+import { I } from '../ui/icons'
 import type { Attachment } from '../../domain/types'
 import { Message } from '../ui/Message'
 import { Viewer } from '../ui/Viewer'
@@ -52,6 +52,6 @@ export function PdfViewer({ attachment, onClose, onViewed }: { attachment: Attac
     pages={error && !pageCount ? undefined : { now: page, count: pageCount, go: setPage }}
     picture={!error && !loading && image ? { src: image.url, alt: `${attachment.name}, page ${page}`, onLoad: () => { if (!viewed.current) { viewed.current = true; onViewed?.() } }, onError: () => setError('The drawing page could not be displayed. Please try again.') } : undefined}>
     {error ? <div className="max-w-md p-4"><Message action={{ label: 'Try again', onSelect: () => setRetry((value) => value + 1) }}>{error}</Message></div>
-      : <p role="status" className="flex items-center gap-2 text-muted"><LoaderCircle size={17} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />Preparing drawing…</p>}
+      : <p role="status" className="flex items-center gap-2 text-muted"><I.spin size={17} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />Preparing drawing…</p>}
   </Viewer>
 }

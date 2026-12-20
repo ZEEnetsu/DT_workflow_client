@@ -1,5 +1,5 @@
 import { useId, type FormEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
-import { X } from 'lucide-react'
+import { I } from './icons'
 import { useModal } from '../components/Dialog'
 import { tw } from '../styles/classes'
 import { Mark, type Signal } from './Status'
@@ -38,7 +38,7 @@ export function Window({ id, title, line, size = 'm', question, busy = false, in
     <header className="ui-win-head">
       {question && <span className="ui-win-mark"><Mark signal={question} /></span>}
       <div><h2 id={name}>{title}</h2>{line && <p>{line}</p>}</div>
-      {!question && <button type="button" className={tw('icon-button')} aria-label={closeLabel} disabled={busy} onClick={onClose}><X size={18} aria-hidden="true" /></button>}
+      {!question && <button type="button" className={tw('icon-button')} aria-label={closeLabel} disabled={busy} onClick={onClose}><I.x size={18} aria-hidden="true" /></button>}
     </header>
     <div className="ui-win-body">{children}</div>
     {(actions || summary) && <footer className="ui-win-foot">{summary && <div className="ui-win-sum">{summary}</div>}<div className="ui-win-actions">{actions}</div></footer>}

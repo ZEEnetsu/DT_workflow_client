@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { I } from './icons'
 import { Mark, type Signal } from './Status'
 
 /**
@@ -17,6 +17,6 @@ export function Toast({ signal, children, action, onClose, seconds = 6 }: { sign
   return <div className="ui-toast" data-s={signal} role={stays ? 'alert' : 'status'} onMouseEnter={hold} onMouseLeave={start} onFocus={hold} onBlur={start}>
     <Mark signal={signal} /><span>{children}</span>
     {action && <button type="button" onClick={action.onSelect}>{action.label}</button>}
-    <button type="button" aria-label="Dismiss message" title="Dismiss message" onClick={onClose}><X size={16} aria-hidden="true" /></button>
+    <button type="button" aria-label="Dismiss message" title="Dismiss message" onClick={onClose}><I.x size={16} aria-hidden="true" /></button>
   </div>
 }

@@ -67,3 +67,8 @@ it('uses no old parts on a page that was rebuilt', () => {
 it('takes a page off the waiting list once it is rebuilt', () => {
   expect([...WAITING].filter((name) => !oldIn(files.find((file) => file.name === name)?.text ?? '').length)).toEqual([])
 })
+
+it('draws every icon from the mockup set in shared/ui/icons', () => {
+  const all = readdirSync(join(__dirname, '..'), { recursive: true, withFileTypes: true }).filter((file) => file.isFile() && /\.tsx?$/.test(file.name))
+  expect(all.filter((file) => readFileSync(join(file.parentPath, file.name), 'utf8').includes(['lucide', 'react'].join('-'))).map((file) => file.name)).toEqual([])
+})

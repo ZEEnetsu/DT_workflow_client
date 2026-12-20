@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Send } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { emailIssue } from '../../domain/input-rules'
 import { mailNotice, sendBlocker, type MailStatus } from '../../lib/api'
 import { stdDay } from './std-flow'
@@ -49,7 +49,7 @@ export function StdMailReview({ kind, lines, data, mailStatus, onClose, onConfir
   const word = kind === 'RFQ' ? 'RFQ' : 'PO'
   return <Window id="std-mail-review" size="l" title={`Review ${kind === 'RFQ' ? 'RFQs' : 'purchase orders'}`} line={`${recipients.length} vendor ${recipients.length === 1 ? 'email' : 'emails'} · ${lines.length} ${lines.length === 1 ? 'part' : 'parts'}`} closeLabel="Close mail review" busy={busy} onClose={onClose}
     summary="One email per vendor. Nothing is sent until you confirm."
-    actions={<><Button disabled={busy} onClick={onClose}>Back</Button><Button kind="main" icon={Send} disabled={!!blocker || invalidTerms} busy={busy} busyLabel="Sending…" onClick={() => void submit()}>{`Send ${word}s`}</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Back</Button><Button kind="main" icon={I.send} disabled={!!blocker || invalidTerms} busy={busy} busyLabel="Sending…" onClick={() => void submit()}>{`Send ${word}s`}</Button></>}>
     {mailNotice(mailStatus) && <Message signal="idle">{mailNotice(mailStatus)?.text}</Message>}
     {recipients.map(([code, parts]) => {
       const vendor = data.vendors.find((item) => item.code === code), name = vendor?.name ?? code

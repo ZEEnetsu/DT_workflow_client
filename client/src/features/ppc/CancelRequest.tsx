@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useRef, useState, type FormEvent } from 'react'
-import { Ban } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { cancellable } from '../../domain/model'
 import { LIMITS, reasonIssue } from '../../domain/input-rules'
 import type { Part } from '../../domain/types'
@@ -68,7 +68,7 @@ export function useCancelRequest(part: Part, vendorName: string) {
   const request = requestOf(part)
   const active = state.machines.some((machine) => machine.code === part.machineCode && machine.status === 'Active')
   const button = !request && active && cancellable(part) && has('parts.planning:write')
-    ? <Button icon={Ban} onClick={() => setAsking(true)}>Request cancellation</Button>
+    ? <Button icon={I.ban} onClick={() => setAsking(true)}>Request cancellation</Button>
     : null
   const note = request
     ? <Message signal="todo" live={false}><b>Cancellation requested</b> by {request.by} on {shortDate(request.at)}: {request.reason}</Message>

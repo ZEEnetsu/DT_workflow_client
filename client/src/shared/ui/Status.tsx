@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { LucideIcon } from 'lucide-react'
+import type { IconType } from './icons'
 
 /** The seven signals. Each has its own colour and its own shape, so colour is never the only difference. */
 export type Signal = 'idle' | 'todo' | 'active' | 'hold' | 'rework' | 'problem' | 'done'
@@ -46,7 +46,7 @@ export function Delay({ days, closed = false }: { days?: number; closed?: boolea
 export const Nil = () => <span className="ui-nil">–</span>
 
 /** A word about a thing that says nothing about where it stands: its kind, its revision. */
-export function Tag({ children, icon: Icon, title }: { children: ReactNode; icon?: LucideIcon; title?: string }) {
+export function Tag({ children, icon: Icon, title }: { children: ReactNode; icon?: IconType; title?: string }) {
   return <span className="ui-tag" title={title}>{Icon && <Icon size={13} aria-hidden="true" />}{children}</span>
 }
 

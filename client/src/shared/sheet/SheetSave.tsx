@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { RotateCcw, Save, Undo2 } from 'lucide-react'
+import { I } from '../ui/icons'
 import { LIMITS, reasonIssue } from '../../domain/input-rules'
 import { BusyIcon, StatusBadge } from '../components/ui'
 import { StatusLine } from '../frame/page-frame'
@@ -39,10 +39,10 @@ export function SheetSaveActions({ sheet }: { sheet: SheetController }) {
   return <StatusLine side="end"><div className={tw('sheet-save')} role="group" aria-label="Unsaved sheet changes">
     <span className={tw('sheet-save-count')}><i aria-hidden="true" />{cells} unsaved</span>
     {issueCount > 0 && <StatusBadge tone="red">{issueCount} to fix</StatusBadge>}
-    <button className={tw('sheet-save-ghost')} type="button" disabled={!sheet.canUndo} onClick={sheet.undo} title="Undo last edit (Ctrl+Z)"><Undo2 size={15} aria-hidden="true" /><span>Undo</span></button>
-    <button className={tw('sheet-save-ghost')} type="button" onClick={sheet.discard}><RotateCcw size={15} aria-hidden="true" /><span>Discard</span></button>
+    <button className={tw('sheet-save-ghost')} type="button" disabled={!sheet.canUndo} onClick={sheet.undo} title="Undo last edit (Ctrl+Z)"><I.back size={15} aria-hidden="true" /><span>Undo</span></button>
+    <button className={tw('sheet-save-ghost')} type="button" onClick={sheet.discard}><I.back size={15} aria-hidden="true" /><span>Discard</span></button>
     <button className={tw('button button-primary')} type="button" disabled={issueCount > 0 || sheet.saving} title={issueCount ? 'Fix the highlighted cells first' : 'Review and save (Ctrl+S)'} onClick={() => setReviewing(true)}>
-      <BusyIcon busy={sheet.saving} icon={Save} /> {sheet.saving ? 'Saving…' : `Save (${cells})`}
+      <BusyIcon busy={sheet.saving} icon={I.save} /> {sheet.saving ? 'Saving…' : `Save (${cells})`}
     </button>
     {reviewing && <SaveSheetDialog sheet={sheet} onClose={() => setReviewing(false)} />}
   </div></StatusLine>

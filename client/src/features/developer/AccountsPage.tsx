@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
-import { KeyRound, Lock, LogOut, Plus, ShieldCheck, Trash2, UserCog } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { emailIssue } from '../../domain/input-rules'
 import { fieldClass } from '../../shared/components/Dialog'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -46,7 +46,7 @@ export function AccountsPage() {
   const approvedDevices = (account: Account) => account.deviceIds.map((id) => devices.get(id)).filter((device) => device?.status === 'approved')
 
   return <>
-    <PageHeading eyebrow="DEVELOPER / ACCESS" title="Accounts" aside={<>{query.data && <ModeBadge mode={query.data.overview.mode} />}<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setCreating(true) }}><Plus size={16} />New account</button></>} />
+    <PageHeading eyebrow="DEVELOPER / ACCESS" title="Accounts" aside={<>{query.data && <ModeBadge mode={query.data.overview.mode} />}<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setCreating(true) }}><I.plus size={16} />New account</button></>} />
     {query.data && <ModeNotice mode={query.data.overview.mode} />}
     <PersistentMessage scope="developer-accounts-query" text={query.error} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
     <PersistentMessage scope="developer-accounts-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
@@ -72,7 +72,7 @@ export function AccountsPage() {
               {account.mustChangePassword && <StatusBadge tone="amber">New password due</StatusBadge>}
               {!account.lockedUntil && !account.mustChangePassword && <StatusBadge tone={account.status === 'active' ? 'green' : 'neutral'}>{account.status === 'active' ? 'Active' : 'Disabled'}</StatusBadge>}
             </div></td>
-            <td className={tw('action-col')}><button type="button" className={tw('table-action')} aria-label={`Open ${account.loginId}`} onClick={(event) => { event.stopPropagation(); setOpenId(account.id) }}><UserCog size={15} /></button></td>
+            <td className={tw('action-col')}><button type="button" className={tw('table-action')} aria-label={`Open ${account.loginId}`} onClick={(event) => { event.stopPropagation(); setOpenId(account.id) }}><I.user size={15} /></button></td>
           </tr>
         })}</tbody>
       </table></ScrollableTable>}
@@ -132,7 +132,7 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
     line={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{account.loginId} · {roleList(account.roles)} · created {istDateTime(account.createdAt)}<StatusBadge tone={account.status === 'active' ? 'green' : 'neutral'}>{account.status === 'active' ? 'Active' : 'Disabled'}</StatusBadge></span>}>
         <PersistentMessage scope={`developer-account-${account.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
         <PersistentMessage scope={`developer-account-${account.id}-notice`} text={message} kind="success" onDismiss={() => setMessage('')} className="rounded-xl bg-positive-soft p-3 text-body text-positive-ink" />
-        {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-small text-muted"><Lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your profile, roles, password reset, status and deletion are managed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
+        {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-small text-muted"><I.lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your profile, roles, password reset, status and deletion are managed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
 
         {!developer && <Section title="Profile">
           <Field label="Name"><input className={fieldClass} maxLength={80} value={displayName} disabled={!!busy} onChange={(event) => setDisplayName(event.target.value)} /></Field>
@@ -195,9 +195,9 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
           </Field>
           <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} disabled={!!busy} />
           <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutAccount(account.id); setMessage(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended.`) })}><BusyIcon busy={busy === 'signout'} icon={LogOut} />Sign out everywhere</button>
-            <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('status', () => setStatus(account.id, account.status === 'active' ? 'disabled' : 'active'), account.status === 'active' ? 'Account disabled and signed out.' : 'Account enabled.')}><BusyIcon busy={busy === 'status'} icon={ShieldCheck} />{account.status === 'active' ? 'Disable' : 'Enable'}</button>
-            <button type="button" className={tw('button button-primary')} disabled={!!busy} onClick={() => void run('reset', async () => { await resetPassword(account.id, password, mustChangePassword); setPassword('') }, mustChangePassword ? 'Password reset: the account is unlocked, signed out, and chooses a new password at the next sign-in.' : 'Password set: the account is unlocked and signed out. They can keep this password at the next sign-in.')}><BusyIcon busy={busy === 'reset'} icon={KeyRound} />Reset password</button>
+            <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutAccount(account.id); setMessage(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended.`) })}><BusyIcon busy={busy === 'signout'} icon={I.out} />Sign out everywhere</button>
+            <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('status', () => setStatus(account.id, account.status === 'active' ? 'disabled' : 'active'), account.status === 'active' ? 'Account disabled and signed out.' : 'Account enabled.')}><BusyIcon busy={busy === 'status'} icon={I.shieldOk} />{account.status === 'active' ? 'Disable' : 'Enable'}</button>
+            <button type="button" className={tw('button button-primary')} disabled={!!busy} onClick={() => void run('reset', async () => { await resetPassword(account.id, password, mustChangePassword); setPassword('') }, mustChangePassword ? 'Password reset: the account is unlocked, signed out, and chooses a new password at the next sign-in.' : 'Password set: the account is unlocked and signed out. They can keep this password at the next sign-in.')}><BusyIcon busy={busy === 'reset'} icon={I.key} />Reset password</button>
           </div>
         </Section>}
 
@@ -211,10 +211,10 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
         {!developer && <Section title="Danger zone">
           {account.status === 'active' ? <>
             <p className="m-0 text-small text-muted">Disable the account first to delete it.</p>
-            <div className="flex justify-end"><button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('status', () => setStatus(account.id, 'disabled'), 'Account disabled and signed out.')}><BusyIcon busy={busy === 'status'} icon={ShieldCheck} />Disable account</button></div>
+            <div className="flex justify-end"><button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('status', () => setStatus(account.id, 'disabled'), 'Account disabled and signed out.')}><BusyIcon busy={busy === 'status'} icon={I.shieldOk} />Disable account</button></div>
           </> : <>
             <p className="m-0 text-small text-muted">Permanently remove this account. Business history and the security log stay.</p>
-            <div className="flex justify-end"><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={!!busy} onClick={() => setDeleting(true)}><Trash2 size={15} />Delete account</button></div>
+            <div className="flex justify-end"><button type="button" className={`${tw('button status-red')} border-transparent`} disabled={!!busy} onClick={() => setDeleting(true)}><I.trash size={15} />Delete account</button></div>
           </>}
         </Section>}
   </DetailsDrawer>
@@ -278,7 +278,7 @@ function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account
       setBusy(true); setError('')
       try { await deleteAccount(account.id); onDeleted() } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete the account.') } finally { setBusy(false) }
     }}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="delete" icon={Trash2} disabled={!confirmed} busy={busy} busyLabel="Deleting…">Delete account</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="delete" icon={I.trash} disabled={!confirmed} busy={busy} busyLabel="Deleting…">Delete account</Button></>}>
     <p id="delete-account-description" className="text-soft">Permanently delete <strong className="break-all text-ink">{account.loginId}</strong> ({account.displayName})? Sessions, device links and password history will be removed. Business history and the security log stay. This cannot be undone.</p>
     <Field label={`Type ${account.loginId} to confirm`}><input autoComplete="off" spellCheck={false} value={confirmation} disabled={busy} onChange={(event) => setConfirmation(event.target.value)} /></Field>
     <PersistentMessage scope={`developer-account-${account.id}-delete-error`} text={error} onDismiss={() => setError('')} />

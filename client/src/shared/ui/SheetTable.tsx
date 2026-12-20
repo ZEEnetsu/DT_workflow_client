@@ -1,5 +1,5 @@
 import { useState, type ComponentProps, type ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { I } from './icons'
 import { ScrollableTable } from '../components/ScrollableTable'
 import { tw } from '../styles/classes'
 import { Button } from './Button'
@@ -55,7 +55,7 @@ export function GroupRow({ name, note, columns, open, onToggle, exportAs, childr
   children?: ReactNode
 }) {
   return <tr className="ui-group-row"><td colSpan={columns} data-export-value={exportAs}><span>
-    <button type="button" aria-expanded={open} onClick={onToggle}><ChevronDown size={16} aria-hidden="true" /><strong>{name}</strong>{note && <span>{note}</span>}</button>
+    <button type="button" aria-expanded={open} onClick={onToggle}><I.down size={16} aria-hidden="true" /><strong>{name}</strong>{note && <span>{note}</span>}</button>
     {children}
   </span></td></tr>
 }

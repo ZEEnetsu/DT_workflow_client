@@ -1,6 +1,6 @@
 import { tw } from '../styles/classes'
 import { useRef, type ReactNode } from 'react'
-import { ChevronDown, Lock } from 'lucide-react'
+import { I } from '../ui/icons'
 import { uploadFileIssue } from '../../lib/attachment-upload'
 import { acceptsFile } from '../../lib/storage'
 import { useDemo } from '../../state/store'
@@ -73,9 +73,9 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     onBlur={() => sheet.commitEdit()}
   />
   // A locked file cell says so itself: its file still opens, and it may offer a revision.
-  else if (lock && column.kind !== 'file') content = <span className={tw('cell-locked')}>{display}<Lock size={12} aria-hidden="true" /></span>
+  else if (lock && column.kind !== 'file') content = <span className={tw('cell-locked')}>{display}<I.lock size={12} aria-hidden="true" /></span>
   else if (column.kind === 'file') content = children
-  else if (column.kind === 'select') content = <span className="ui-pick">{display}<ChevronDown size={13} aria-hidden="true" /></span>
+  else if (column.kind === 'select') content = <span className="ui-pick">{display}<I.down size={13} aria-hidden="true" /></span>
   else content = display
 
   const acceptsDrop = column.kind === 'file' && applies && !lock

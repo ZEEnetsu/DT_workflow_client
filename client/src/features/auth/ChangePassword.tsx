@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, KeyRound, LogOut } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { useAuth } from '../../state/auth'
 import { AuthCard, authPrimary, legalLinks } from './AuthCard'
 import { Field, PasswordInput } from '../../shared/ui/Field'
@@ -30,7 +30,7 @@ export function ChangePasswordScreen() {
   }
 
   return <AuthCard kicker="DENSO TECH / ACCOUNT" label="Choose a new password" footer={<>Signed in as <strong className="text-ink-soft">{profile?.user.loginId}</strong>. {legalLinks}</>}>
-    <span className="mx-auto grid size-16 place-items-center rounded-xl bg-accent-soft text-accent-ink shadow-[var(--shadow-card)]" aria-hidden="true"><KeyRound size={30} strokeWidth={2.1} /></span>
+    <span className="mx-auto grid size-16 place-items-center rounded-xl bg-accent-soft text-accent-ink shadow-[var(--shadow-card)]" aria-hidden="true"><I.key size={30} /></span>
     <h1 className="mt-6 text-figure leading-tight font-extrabold tracking-[-.04em]">Choose a new password</h1>
     <p className="mt-3 text-body leading-6 text-muted">Your password was reset, or no longer meets the rules. Choose one only you know before you continue.</p>
     <form onSubmit={submit} className="mt-8 grid gap-4 text-left">
@@ -38,8 +38,8 @@ export function ChangePasswordScreen() {
       <Field label="New password"><PasswordInput required autoComplete="new-password" maxLength={128} value={next} onChange={(event) => setNext(event.target.value)} /></Field>
       <Field label="New password again"><PasswordInput required autoComplete="new-password" maxLength={128} value={repeat} onChange={(event) => setRepeat(event.target.value)} /></Field>
       <PersistentMessage scope="password-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-small leading-relaxed text-danger-ink" />
-      <button disabled={busy} className={`${authPrimary} mt-1`}><span>{busy ? 'Saving…' : 'Save and continue'}</span><ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
-      <button type="button" disabled={busy} onClick={() => void logout().catch(() => undefined)} className="mx-auto flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-small font-bold text-muted transition-colors hover:bg-surface-hover hover:text-ink"><LogOut size={14} aria-hidden="true" />Sign out</button>
+      <button disabled={busy} className={`${authPrimary} mt-1`}><span>{busy ? 'Saving…' : 'Save and continue'}</span><I.move size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
+      <button type="button" disabled={busy} onClick={() => void logout().catch(() => undefined)} className="mx-auto flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-small font-bold text-muted transition-colors hover:bg-surface-hover hover:text-ink"><I.out size={14} aria-hidden="true" />Sign out</button>
     </form>
   </AuthCard>
 }

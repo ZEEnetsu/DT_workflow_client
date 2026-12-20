@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Boxes, CircleCheckBig, Hammer, PackageCheck, RefreshCw, TriangleAlert } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { ASSEMBLY_STATUSES, assemblyKpis, WITH_ISSUE, type StackSegment } from '../../domain/assembly'
 import { assemblyLabel } from '../../domain/orders'
 import { batchFileLabel } from '../../domain/batches'
@@ -128,13 +128,13 @@ export function AssemblyPage() {
 
   const paging = usePagination(visible, `${order?.code ?? ''}|${search}|${JSON.stringify(filters.selected)}`)
   const heading = <PageHeading eyebrow="ASSEMBLY / BUILD BOARD" title="Assembly board" aside={data && <button type="button" className={tw('button button-secondary q-touch')} disabled={board.loading} onClick={() => void board.refresh()} title={board.updatedAt ? `Updated ${board.updatedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : undefined}>
-    <RefreshCw size={15} aria-hidden="true" className={board.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
+    <I.turn size={15} aria-hidden="true" className={board.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
   </button>} />
 
   if (!data) return <>
     {heading}
     {board.error
-      ? <section className={`${tw('surface')} p-8 text-center`}><p role="alert" className="text-body text-danger-ink">{board.error}</p><button type="button" className={`${tw('button button-secondary q-touch')} mt-4`} onClick={() => void board.refresh()}><RefreshCw size={15} aria-hidden="true" />Try again</button></section>
+      ? <section className={`${tw('surface')} p-8 text-center`}><p role="alert" className="text-body text-danger-ink">{board.error}</p><button type="button" className={`${tw('button button-secondary q-touch')} mt-4`} onClick={() => void board.refresh()}><I.turn size={15} aria-hidden="true" />Try again</button></section>
       : <div className="grid gap-4" role="status" aria-label="Loading assembly board">
         <div className="h-18 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />
         <div className={tw('q-kpis')}>{Array.from({ length: 5 }, (_, index) => <div key={index} className="h-[143px] animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />)}</div>
@@ -151,11 +151,11 @@ export function AssemblyPage() {
     {heading}
     <OrderSwitcher orders={orders} selected={order.code} onSelect={chooseOrder} />
     <div className={tw('q-kpis')}>
-      <StatCard icon={<Boxes size={19} />} label="Collecting parts" value={kpis.collecting} detail={`Of ${kpis.builds} machine builds`} tone="purple" />
-      <StatCard icon={<PackageCheck size={19} />} label="Ready to build" value={kpis.ready} detail={`${assemblies.reduce((sum, item) => sum + item.free, 0)} kits free`} tone="blue" animatedPending />
-      <StatCard icon={<Hammer size={19} />} label="In build" value={kpis.building} detail={`${kpis.flagged} flagged`} tone="amber" />
-      <StatCard icon={<CircleCheckBig size={19} />} label="Completed" value={kpis.completed} detail={`Of ${kpis.builds} machine builds`} tone="green" />
-      <StatCard icon={<TriangleAlert size={19} />} label="Open issues" value={kpis.issues} detail={kpis.issueDetail} tone="red" />
+      <StatCard icon={<I.box size={19} />} label="Collecting parts" value={kpis.collecting} detail={`Of ${kpis.builds} machine builds`} tone="purple" />
+      <StatCard icon={<I.box size={19} />} label="Ready to build" value={kpis.ready} detail={`${assemblies.reduce((sum, item) => sum + item.free, 0)} kits free`} tone="blue" animatedPending />
+      <StatCard icon={<I.tool size={19} />} label="In build" value={kpis.building} detail={`${kpis.flagged} flagged`} tone="amber" />
+      <StatCard icon={<I.okCircle size={19} />} label="Completed" value={kpis.completed} detail={`Of ${kpis.builds} machine builds`} tone="green" />
+      <StatCard icon={<I.warn size={19} />} label="Open issues" value={kpis.issues} detail={kpis.issueDetail} tone="red" />
     </div>
 
     <section className={tw('surface q-list')}>

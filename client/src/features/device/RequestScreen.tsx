@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Check, Copy, MonitorX, RefreshCw, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import { AuthCard, authField as field, authPrimary as primary, legalLinks } from '../auth/AuthCard'
 import { useDevice, type DeviceCheck } from './DeviceContext'
 
@@ -15,7 +15,7 @@ const TONES: Record<Tone, { mark: string; ring: string }> = {
 }
 
 /** The device mark; rings spread from it while the screen waits on the Developer. */
-function Mark({ icon: Icon, tone, waiting }: { icon: typeof ShieldAlert; tone: Tone; waiting: boolean }) {
+function Mark({ icon: Icon, tone, waiting }: { icon: IconType; tone: Tone; waiting: boolean }) {
   return <div className="relative mx-auto grid size-20 place-items-center" aria-hidden="true">
     {waiting && <>
       <span className={`absolute inset-0 rounded-full ${TONES[tone].ring} motion-safe:animate-device-ping`} />
@@ -42,7 +42,7 @@ function CodeTiles({ code }: { code: string }) {
         : <span key={index} className="grid h-14 w-11 place-items-center rounded-xl border border-line bg-surface-soft font-mono text-figure font-extrabold text-ink shadow-[inset_0_-2px_0_var(--line)] max-[420px]:h-12 max-[420px]:w-9 max-[420px]:text-title">{char}</span>)}
     </div>
     <button type="button" onClick={() => void copy()} className="mx-auto mt-3 flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-small font-bold text-accent-ink transition-colors hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]">
-      {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy code'}
+      {copied ? <I.check size={14} aria-hidden="true" /> : <I.copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy code'}
     </button>
   </div>
 }
@@ -82,17 +82,17 @@ export function RequestScreen({ onContinue }: { onContinue?: () => void }) {
   }
 
   if (check.status === 'failed') return <Frame>
-    <Mark icon={MonitorX} tone="danger" waiting={false} />
+    <Mark icon={I.ban} tone="danger" waiting={false} />
     <h1 className="mt-6 text-figure leading-tight font-extrabold tracking-[-.04em]">Can't check this device</h1>
     <p className="mt-3 text-body leading-6 text-muted">{check.error}</p>
     <div className="mt-7 grid gap-3">
-      <button type="button" className={primary} onClick={() => void recheck()}><span>Try again</span><RefreshCw size={17} /></button>
+      <button type="button" className={primary} onClick={() => void recheck()}><span>Try again</span><I.turn size={17} /></button>
       {onContinue && <button type="button" className="cursor-pointer rounded-xl px-4 py-2.5 text-small font-bold text-accent-ink hover:bg-accent-soft" onClick={onContinue}>Continue to sign-in</button>}
     </div>
   </Frame>
 
   if (state === 'revoked') return <Frame>
-    <Mark icon={ShieldX} tone="danger" waiting={false} />
+    <Mark icon={I.ban} tone="danger" waiting={false} />
     <h1 className="mt-6 text-figure leading-tight font-extrabold tracking-[-.04em]">This device was revoked</h1>
     <p className="mt-3 text-body leading-6 text-muted">It can no longer open the workflow. Ask your Developer if you still need access from this computer.</p>
   </Frame>
@@ -101,7 +101,7 @@ export function RequestScreen({ onContinue }: { onContinue?: () => void }) {
     const { code, codeExpiresAt } = check.device
     const changed = state === 'changed'
     return <Frame>
-      <Mark icon={changed ? ShieldAlert : ShieldCheck} tone={changed ? 'warning' : 'accent'} waiting />
+      <Mark icon={changed ? I.shield : I.shieldOk} tone={changed ? 'warning' : 'accent'} waiting />
       <h1 className="mt-6 text-figure leading-tight font-extrabold tracking-[-.04em]">{changed ? 'This device changed' : 'Waiting for approval'}</h1>
       <p className="mt-3 text-body leading-6 text-muted">{changed
         ? 'Something about this computer changed since it was approved, such as its graphics card or processor. Send this code to your Developer to approve it again.'
@@ -112,14 +112,14 @@ export function RequestScreen({ onContinue }: { onContinue?: () => void }) {
   }
 
   return <Frame>
-    <Mark icon={ShieldAlert} tone="accent" waiting={false} />
+    <Mark icon={I.shield} tone="accent" waiting={false} />
     <h1 className="mt-6 text-figure leading-tight font-extrabold tracking-[-.04em]">This device isn't approved</h1>
     <p className="mt-3 text-body leading-6 text-muted">Ask your Developer for access. Tell them who you are; you'll get a code to read out to them.</p>
     <form onSubmit={submit} className="mt-8 grid gap-4 text-left">
       <label className="block text-small font-bold text-ink-soft">Your name<input className={`${field} mt-2`} required maxLength={60} autoComplete="name" placeholder="e.g. Ravi Kumar" value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label className="block text-small font-bold text-ink-soft">Note <span className="font-semibold text-muted">(optional)</span><input className={`${field} mt-2`} maxLength={200} placeholder="e.g. PPC desk 2, first floor" value={note} onChange={(event) => setNote(event.target.value)} /></label>
       <PersistentMessage scope="device-request-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-small leading-relaxed text-danger-ink" />
-      <button disabled={busy} className={`${primary} mt-1`}><span>{busy ? 'Sending…' : 'Request approval'}</span><ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
+      <button disabled={busy} className={`${primary} mt-1`}><span>{busy ? 'Sending…' : 'Request approval'}</span><I.move size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
     </form>
   </Frame>
 }

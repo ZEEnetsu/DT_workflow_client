@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { I } from './icons'
 import { Drawer } from '../components/Drawer'
 import { usePageFrame } from '../frame/page-frame'
 import { tw } from '../styles/classes'
@@ -23,7 +23,7 @@ export function useSideButton(what: string, show?: () => void) {
 export function PanelHead({ title, line, closeLabel, onClose }: { title: string; line?: ReactNode; closeLabel: string; onClose: () => void }) {
   return <header className="pn-head">
     <div className="min-w-0 flex-1"><h2 title={title}>{title}</h2>{line && <p>{line}</p>}</div>
-    <button type="button" className={tw('page-menu')} aria-label={closeLabel} title="Close (Esc)" onClick={onClose}><X size={18} aria-hidden="true" /></button>
+    <button type="button" className={tw('page-menu')} aria-label={closeLabel} title="Close (Esc)" onClick={onClose}><I.x size={18} aria-hidden="true" /></button>
   </header>
 }
 

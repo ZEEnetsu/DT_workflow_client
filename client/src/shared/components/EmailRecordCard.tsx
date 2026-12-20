@@ -1,25 +1,25 @@
 import { useState } from 'react'
 import { orderLabel } from '../../domain/orders'
-import { AlertTriangle, Ban, Check, ChevronDown, Copy, FilePenLine, FileText, Lock, MailCheck, MailQuestion, MailX, Package, Paperclip, ReceiptText, Send } from 'lucide-react'
+import { I, type IconType } from '../ui/icons'
 import { emailFacts, pricedOrder } from '../../domain/mail'
 import type { EmailLog } from '../../domain/types'
 import { tw } from '../styles/classes'
 import { money, shortDate } from './ui'
 
-const DELIVERY: Record<NonNullable<EmailLog['mode']>, { label: string; detail: string; tone: string; icon: typeof MailCheck }> = {
-  google: { label: 'Delivered', detail: 'Sent through Gmail', tone: 'mail-delivery-ok', icon: MailCheck },
-  preview: { label: 'Preview only', detail: 'Saved on the server, not delivered', tone: 'mail-delivery-warn', icon: MailQuestion },
-  simulated: { label: 'Simulated', detail: 'No external delivery', tone: 'mail-delivery-warn', icon: MailQuestion },
-  sample: { label: 'Sample', detail: 'Demo record, no email was sent', tone: 'mail-delivery-muted', icon: MailQuestion },
+const DELIVERY: Record<NonNullable<EmailLog['mode']>, { label: string; detail: string; tone: string; icon: IconType }> = {
+  google: { label: 'Delivered', detail: 'Sent through Gmail', tone: 'mail-delivery-ok', icon: I.mail },
+  preview: { label: 'Preview only', detail: 'Saved on the server, not delivered', tone: 'mail-delivery-warn', icon: I.mail },
+  simulated: { label: 'Simulated', detail: 'No external delivery', tone: 'mail-delivery-warn', icon: I.mail },
+  sample: { label: 'Sample', detail: 'Demo record, no email was sent', tone: 'mail-delivery-muted', icon: I.mail },
 }
 /** The Director's cancellation notices name parts and quantities only: no prices, dates or files. */
 const isNotice = (email: Pick<EmailLog, 'kind'>) => email.kind === 'CANCEL' || email.kind === 'WITHDRAW'
-const KIND_LOOK: Record<EmailLog['kind'], { icon: typeof Send; tone: string }> = {
-  RFQ: { icon: Send, tone: 'mail-icon-rfq' },
-  ORDER: { icon: ReceiptText, tone: 'mail-icon-order' },
-  CANCEL: { icon: Ban, tone: 'mail-icon-cancel' },
-  WITHDRAW: { icon: MailX, tone: 'mail-icon-withdraw' },
-  REVISION: { icon: FilePenLine, tone: 'mail-icon-rfq' },
+const KIND_LOOK: Record<EmailLog['kind'], { icon: IconType; tone: string }> = {
+  RFQ: { icon: I.send, tone: 'mail-icon-rfq' },
+  ORDER: { icon: I.cart, tone: 'mail-icon-order' },
+  CANCEL: { icon: I.ban, tone: 'mail-icon-cancel' },
+  WITHDRAW: { icon: I.mail, tone: 'mail-icon-withdraw' },
+  REVISION: { icon: I.turn, tone: 'mail-icon-rfq' },
 }
 const dateTime = (iso: string) => `${shortDate(iso)} · ${new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso))}`
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -28,7 +28,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   const [done, setDone] = useState(false)
   return <button type="button" className={tw('mail-copy')} aria-label={`Copy ${label}`} title={`Copy ${label}`}
     onClick={() => { void navigator.clipboard?.writeText(value).then(() => { setDone(true); setTimeout(() => setDone(false), 1400) }) }}>
-    {done ? <Check size={12} /> : <Copy size={12} />}
+    {done ? <I.check size={12} /> : <I.copy size={12} />}
   </button>
 }
 
@@ -51,7 +51,7 @@ export function EmailRecordCard({ email, vendor }: { email: EmailLog; vendor?: s
       <div><span>{order ? 'Order total' : 'Parts'}</span><strong className="tabular-nums">{order ? total : plural(facts.lines.length || (email.partIds?.length ?? 1), 'part')}</strong><small>{plural(totalQty || 0, 'piece')}{facts.machineCode ? ` · ${orderLabel(facts.machineCode)}` : ''}</small></div>
       <div><span>Delivery</span><strong className={`${tw(delivery.tone)} !flex items-center gap-1.5`}><DeliveryIcon size={14} />{delivery.label}</strong><small>{delivery.detail}</small></div>
     </div>
-    {email.redirectedTo && <p className={tw('mail-banner')}><AlertTriangle size={14} /> Test switch was on: this went to {email.redirectedTo}, not to the vendor.</p>}
+    {email.redirectedTo && <p className={tw('mail-banner')}><I.warn size={14} /> Test switch was on: this went to {email.redirectedTo}, not to the vendor.</p>}
     {facts.lines.length > 0 && <div className="overflow-x-auto">
       <table className={tw('mail-table')}>
         <thead><tr><th>#</th><th>Part</th><th>Assembly</th><th className="text-right">Qty</th>{priced && <><th className="text-right">Unit price</th><th className="text-right">Amount</th></>}{order && <th>Delivery</th>}</tr></thead>
@@ -67,11 +67,11 @@ export function EmailRecordCard({ email, vendor }: { email: EmailLog; vendor?: s
       </table>
     </div>}
     {!isNotice(email) && <div className="flex flex-wrap items-center gap-2">
-      <span className={tw('mail-label')}><Paperclip size={13} /> Files</span>
+      <span className={tw('mail-label')}><I.clip size={13} /> Files</span>
       {email.links?.length
-        ? email.links.map((link) => <a key={link.url} className={tw('mail-chip')} href={link.url} target="_blank" rel="noreferrer"><FileText size={13} />{link.label}</a>)
-        : withheld ? <span className={tw('mail-chip')}><Lock size={13} /> Drawing links withheld · download rights needed</span>
-          : email.attachmentNames.map((name) => <span key={name} className={tw('mail-chip')}><FileText size={13} />{name}</span>)}
+        ? email.links.map((link) => <a key={link.url} className={tw('mail-chip')} href={link.url} target="_blank" rel="noreferrer"><I.file size={13} />{link.label}</a>)
+        : withheld ? <span className={tw('mail-chip')}><I.lock size={13} /> Drawing links withheld · download rights needed</span>
+          : email.attachmentNames.map((name) => <span key={name} className={tw('mail-chip')}><I.file size={13} />{name}</span>)}
     </div>}
     <div className={tw('mail-foot')}>
       <span className="min-w-0 truncate" title={email.subject}>{email.subject}</span>
@@ -96,10 +96,10 @@ export function EmailHistory({ emails, vendorName }: { emails: EmailLog[]; vendo
         <span className={`${tw('mail-icon')} ${tw(tone)}`}><Icon size={16} /></span>
         <span className="min-w-0 flex-1">
           <span className={tw('mail-title')}>{order ? <>Purchase order <b>{email.poNumber ?? ''}</b></> : email.kind === 'CANCEL' ? <>Order cancelled <b>{email.poNumber ?? ''}</b></> : email.kind === 'WITHDRAW' ? 'Quotation request withdrawn' : email.kind === 'REVISION' ? <>Revised drawing{email.rev ? ` Rev ${email.rev}` : ''} <b>{email.poNumber ?? ''}</b></> : 'Request for quotation'}</span>
-          <span className={tw('mail-sub')}><span className="truncate">{vendorName(email.vendorCode)}</span><span><Package size={12} />{plural(parts, 'part')}</span>{order && facts.orderTotal !== undefined && <span className="font-bold text-ink-soft">{money(facts.orderTotal)}</span>}</span>
+          <span className={tw('mail-sub')}><span className="truncate">{vendorName(email.vendorCode)}</span><span><I.box size={12} />{plural(parts, 'part')}</span>{order && facts.orderTotal !== undefined && <span className="font-bold text-ink-soft">{money(facts.orderTotal)}</span>}</span>
         </span>
         <time className={tw('mail-when')} dateTime={email.at}>{shortDate(email.at)}<small>{new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(email.at))}</small></time>
-        <ChevronDown size={16} className={`shrink-0 text-muted transition-transform duration-300 ${expanded ? 'rotate-180' : ''}`} />
+        <I.down size={16} className={`shrink-0 text-muted transition-transform duration-300 ${expanded ? 'rotate-180' : ''}`} />
       </button>
       <div className={tw('mail-reveal')}><div className="min-h-0">{expanded && <EmailRecordCard email={email} vendor={vendorName(email.vendorCode)} />}</div></div>
     </li>

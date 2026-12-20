@@ -1,7 +1,7 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Ban, CheckCheck, Lock, LogOut, ShieldCheck } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { FINGERPRINT_KEYS, FINGERPRINT_LABELS, LOCKING_KEYS } from '../../domain/device-proof'
 import { fieldClass } from '../../shared/components/Dialog'
 import { BusyIcon, StatusBadge } from '../../shared/components/ui'
@@ -79,7 +79,7 @@ export function DevicesPage() {
         tabs={TABS.map((item) => ({ key: item.key, label: item.label, count: counts[item.key], signal: item.signal }))} />}
       search={{ value: search, onChange: setSearch, placeholder: 'Search name, code, IP or account' }}
       download={{ name: `Devices ${tab}` }}
-      actions={tab === 'seen' && counts.seen > 0 && <Button kind="main" icon={CheckCheck} onClick={() => { setNotice(''); setBulk(true) }}>Approve as seen</Button>}
+      actions={tab === 'seen' && counts.seen > 0 && <Button kind="main" icon={I.check} onClick={() => { setNotice(''); setBulk(true) }}>Approve as seen</Button>}
       loadedAt={query.loadedAt}
     >
       <SheetTable list width={980} state={!rows.length && <SheetState noun="devices" loading={query.loading && !data} error={data ? null : query.error} onRetry={() => void query.refresh()}
@@ -147,13 +147,13 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
       <span className="block">{device.name && device.requesterName ? `Requested by ${device.requesterName}${device.requesterNote ? ` — ${device.requesterNote}` : ''}` : device.requesterNote ?? `First seen ${istDateTime(device.createdAt)}`}</span>
     </>}
     foot={device.status !== 'revoked' && <>
-      {approved && <Button icon={LogOut} disabled={!!busy} busy={busy === 'signout'} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutDevice(device.id); onDone(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended on ${deviceName(device)}.`) })}>Sign out device</Button>}
-      <Button kind="reject" icon={Ban} disabled={!!busy} onClick={() => setConfirmRevoke(true)}>{device.status === 'pending' ? 'Reject request' : 'Revoke device'}</Button>
+      {approved && <Button icon={I.out} disabled={!!busy} busy={busy === 'signout'} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutDevice(device.id); onDone(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended on ${deviceName(device)}.`) })}>Sign out device</Button>}
+      <Button kind="reject" icon={I.ban} disabled={!!busy} onClick={() => setConfirmRevoke(true)}>{device.status === 'pending' ? 'Reject request' : 'Revoke device'}</Button>
     </>}>
         <PersistentMessage scope={`developer-device-${device.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
 
         {device.status === 'changed' && <Section title="What changed since approval">
-          <Changes label="What changed" items={device.changes.map((change) => ({ name: <>{change.locking && <Lock size={12} className="mr-1.5 inline text-todo-ink" aria-label="Locks the device" />}{change.label}</>, before: change.from || '—', after: change.to }))} />
+          <Changes label="What changed" items={device.changes.map((change) => ({ name: <>{change.locking && <I.lock size={12} className="mr-1.5 inline text-todo-ink" aria-label="Locks the device" />}{change.label}</>, before: change.from || '—', after: change.to }))} />
           <p className="m-0 text-small text-muted">Only the locked items send a device back. Re-approve if this is the same computer (a new graphics driver, a CPU upgrade); revoke it if not.</p>
         </Section>}
 
@@ -164,7 +164,7 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
             : <>
               <span className={tw('field-label')}>Accounts that may sign in here</span>
               <AccountTicks accounts={overview.accounts} selected={accounts} onChange={setAccounts} selfId={profile?.user.id} seen={device.seenAccountIds} />
-              <div className="flex justify-end"><button type="button" className={tw('button button-primary')} disabled={!!busy || !name.trim()} onClick={() => void run('approve', () => approveDevice(device.id, name, accounts), `${name.trim()} approved${accounts.length ? '' : ' (no accounts yet)'}.`)}><BusyIcon busy={busy === 'approve'} icon={ShieldCheck} />{busy === 'approve' ? 'Saving…' : verb}</button></div>
+              <div className="flex justify-end"><button type="button" className={tw('button button-primary')} disabled={!!busy || !name.trim()} onClick={() => void run('approve', () => approveDevice(device.id, name, accounts), `${name.trim()} approved${accounts.length ? '' : ' (no accounts yet)'}.`)}><BusyIcon busy={busy === 'approve'} icon={I.shieldOk} />{busy === 'approve' ? 'Saving…' : verb}</button></div>
             </>}
         </Section>
 
@@ -176,7 +176,7 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
 
         <Section title="Fingerprint">
           <Facts items={[
-            ...FINGERPRINT_KEYS.map((key) => [<>{FINGERPRINT_LABELS[key]}{LOCKING.has(key) && <Lock size={12} className="ml-1.5 inline" aria-label="Locks the device" />}</>, device.fingerprint[key]] as const),
+            ...FINGERPRINT_KEYS.map((key) => [<>{FINGERPRINT_LABELS[key]}{LOCKING.has(key) && <I.lock size={12} className="ml-1.5 inline" aria-label="Locks the device" />}</>, device.fingerprint[key]] as const),
             ['IP first / last', `${device.firstIp ?? '—'} / ${device.lastIp ?? '—'}`],
             ['Approved', device.approvedAt && `${istDateTime(device.approvedAt)}${device.approvedBy ? ` by ${device.approvedBy}` : ' on the server'}`],
             ['Last sign-in', istDateTime(device.lastSignInAt)],
@@ -196,7 +196,7 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
 
 function ConfirmRevoke({ device, busy, onClose, onConfirm }: { device: DeviceRow; busy: boolean; onClose: () => void; onConfirm: () => void }) {
   return <Window id="revoke" question="problem" title={device.status === 'pending' ? 'Reject this request?' : `Revoke ${deviceName(device)}?`} busy={busy} onClose={onClose}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={Ban} busy={busy} busyLabel="Revoking…" onClick={onConfirm}>{device.status === 'pending' ? 'Reject' : 'Revoke'}</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={I.ban} busy={busy} busyLabel="Revoking…" onClick={onConfirm}>{device.status === 'pending' ? 'Reject' : 'Revoke'}</Button></>}>
     <p>The browser is refused from now on and anyone signed in on it is signed out. It can't ask again; you can approve it again from the Revoked tab.</p>
   </Window>
 }

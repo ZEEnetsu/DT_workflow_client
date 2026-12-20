@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, type Location } from 'react-router'
-import { ChevronDown, Menu, Moon, Search, Sun, X } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { AccountMenu } from '../../features/auth/AccountMenu'
 import { NotificationBell } from '../../features/notifications/NotificationBell'
 import { ChevronMark } from '../../shared/components/Brand'
@@ -26,7 +26,7 @@ function Count({ value, alert }: { value: number; alert?: boolean }) {
 /** Light or dark, as one switch where the menu is folded or absent. */
 function ThemeSwitch({ theme, onToggle, label }: { theme: Theme; onToggle: (origin: HTMLElement) => void; label?: boolean }) {
   const dark = theme === 'dark'
-  const Icon = dark ? Sun : Moon
+  const Icon = dark ? I.sun : I.moon
   return <button type="button" role="switch" aria-checked={dark} aria-label="Dark mode" title={`Switch to ${dark ? 'light' : 'dark'} mode`}
     className={label ? 'fr-ic' : 'fr-btn'} onClick={(event) => onToggle(event.currentTarget)}>
     <Icon size={18} aria-hidden="true" />{label && <span>{dark ? 'Light' : 'Dark'}</span>}
@@ -98,7 +98,7 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
   return <div className="fr" data-width={width} data-nav={full ? 'open' : 'icons'} data-over={over || undefined}>
     <header className="fr-top">
       <div className="fr-brand">
-        <button ref={burger} type="button" className="fr-btn" aria-label={menuText} title={menuText} aria-expanded={full} aria-controls="app-menu" onClick={toggleMenu}><Menu size={18} aria-hidden="true" /></button>
+        <button ref={burger} type="button" className="fr-btn" aria-label={menuText} title={menuText} aria-expanded={full} aria-controls="app-menu" onClick={toggleMenu}><I.bars size={18} aria-hidden="true" /></button>
         {width !== 'phone' && <Link to={home} className="fr-logo" aria-label="Denso Tech home"><ChevronMark /><b>DENSO TECH</b></Link>}
       </div>
       {width === 'phone'
@@ -109,7 +109,7 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
         </>}
       <div className="fr-tools">
         <span ref={setHeadSlot} className="contents" />
-        <button type="button" className="fr-btn" aria-label="Find, Ctrl K" title="Find (Ctrl K)" aria-haspopup="dialog" onClick={() => setFinding(true)}><Search size={18} aria-hidden="true" /></button>
+        <button type="button" className="fr-btn" aria-label="Find, Ctrl K" title="Find (Ctrl K)" aria-haspopup="dialog" onClick={() => setFinding(true)}><I.search size={18} aria-hidden="true" /></button>
         <NotificationBell /><AnyUnsavedContext value={anyUnsaved}><AccountMenu /></AnyUnsavedContext>
       </div>
     </header>
@@ -125,7 +125,7 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
       </div>
       <div className="fr-foot">
         {full ? <div role="radiogroup" aria-label="Light or dark" className="fr-seg">
-          {([['light', 'Light', Sun], ['dark', 'Dark', Moon]] as const).map(([value, text, Icon]) => <button key={value} type="button" role="radio" aria-checked={theme === value}
+          {([['light', 'Light', I.sun], ['dark', 'Dark', I.moon]] as const).map(([value, text, Icon]) => <button key={value} type="button" role="radio" aria-checked={theme === value}
             onClick={(event) => { if (theme !== value) onTheme(event.currentTarget) }}><Icon size={15} aria-hidden="true" />{text}</button>)}
         </div> : <ThemeSwitch theme={theme} onToggle={onTheme} label />}
       </div>
@@ -153,7 +153,7 @@ function OpenPages({ tabs, page, label, isUnsaved, open, ask }: PagesProps) {
       const name = label(tab.page).label, on = tab.page === page
       return <span key={tab.page} className="fr-tab" data-on={on || undefined} onAuxClick={(event) => { if (event.button === 1 && tabs.length > 1) { event.preventDefault(); ask(tab.page) } }}>
         <button type="button" aria-current={on ? 'page' : undefined} onClick={() => { if (!on) open(tab.page) }}>{isUnsaved(tab.page) && <Dot />}<span>{name}</span></button>
-        {tabs.length > 1 && <button type="button" className="fr-x" aria-label={`Close ${name}`} onClick={() => ask(tab.page)}><X size={14} aria-hidden="true" /></button>}
+        {tabs.length > 1 && <button type="button" className="fr-x" aria-label={`Close ${name}`} onClick={() => ask(tab.page)}><I.x size={14} aria-hidden="true" /></button>}
       </span>
     })}
   </nav>
@@ -168,14 +168,14 @@ function PhonePages({ tabs, page, label, isUnsaved, open, ask, picker }: PagesPr
   const name = page ? label(page).label : 'Open pages'
   return <div ref={root} className="fr-pages">
     <button type="button" className="fr-open" aria-expanded={shown} aria-haspopup="dialog" aria-label={`${tabs.length} open pages. Now ${name}`} onClick={() => setShown(!shown)}>
-      <span className="fr-n">{tabs.length}</span><span className="min-w-0"><b>{name}</b>{picker && <small>{picker.chosen}</small>}</span><ChevronDown size={16} aria-hidden="true" />
+      <span className="fr-n">{tabs.length}</span><span className="min-w-0"><b>{name}</b>{picker && <small>{picker.chosen}</small>}</span><I.down size={16} aria-hidden="true" />
     </button>
     {shown && <div className="fr-pop" role="dialog" aria-label="Open pages">
       {picker && <div className="fr-pop-order">{picker.node}</div>}
       <p>Open pages</p>
       {tabs.map((tab) => { const item = label(tab.page); return <div key={tab.page} className="fr-pop-row">
         <button type="button" aria-current={tab.page === page ? 'page' : undefined} onClick={() => { if (tab.page === page) setShown(false); else open(tab.page) }}><item.icon size={16} aria-hidden="true" /><span>{item.label}</span>{isUnsaved(tab.page) && <Dot />}</button>
-        {tabs.length > 1 && <button type="button" className="fr-x" aria-label={`Close ${item.label}`} onClick={() => ask(tab.page)}><X size={16} aria-hidden="true" /></button>}
+        {tabs.length > 1 && <button type="button" className="fr-x" aria-label={`Close ${item.label}`} onClick={() => ask(tab.page)}><I.x size={16} aria-hidden="true" /></button>}
       </div> })}
     </div>}
   </div>

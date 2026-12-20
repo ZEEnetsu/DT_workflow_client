@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { CircleCheckBig, Hammer, Minus, PackageOpen, Plus } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { StatusBadge } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
@@ -16,7 +16,7 @@ import { Effects, Effect } from '../../shared/ui/Details'
 
 const REASON = 'Reason for the change'
 const PROGRESS_TONE: Record<MachineProgress['status'], 'neutral' | 'amber' | 'green'> = { 'Not started': 'neutral', 'In build': 'amber', Assembled: 'green' }
-const PROGRESS_ICON = { 'Not started': PackageOpen, 'In build': Hammer, Assembled: CircleCheckBig }
+const PROGRESS_ICON = { 'Not started': I.box, 'In build': I.tool, Assembled: I.okCircle }
 
 /**
  * What the new count does, then the change: new serials, machines removed, and ordered parts now short or spare.
@@ -91,10 +91,10 @@ export function MachinesPanel({ project, canEdit, onChanged }: { project: Projec
       <h2 id="machines-title" className="m-0 flex items-center gap-2 font-bold">Machines<span className={tw('count-chip')}>{current}</span></h2>
       {machines.data && <span className="text-small font-semibold text-muted">Serials n-{machines.data.serialPrefix}{project.modelCode ?? modelCodeOf(project.code)}</span>}
       {editable && <div className="ml-auto flex items-center gap-2" role="group" aria-label="Number of machines">
-        <button type="button" className={tw('q-step-btn')} aria-label="One machine less" disabled={count <= 1} onClick={() => setCount((value) => Math.max(1, value - 1))}><Minus size={18} /></button>
+        <button type="button" className={tw('q-step-btn')} aria-label="One machine less" disabled={count <= 1} onClick={() => setCount((value) => Math.max(1, value - 1))}><I.minus size={18} /></button>
         <input className={`${tw('q-step-input')} !w-20`} type="number" inputMode="numeric" min={1} max={MAX_MACHINES} step={1} value={count} aria-label="Machines to build"
           onChange={(event) => { const next = Math.floor(Number(event.target.value)); setCount(Number.isFinite(next) ? Math.max(1, Math.min(MAX_MACHINES, next)) : current) }} />
-        <button type="button" className={tw('q-step-btn')} aria-label="One machine more" disabled={count >= MAX_MACHINES} onClick={() => setCount((value) => Math.min(MAX_MACHINES, value + 1))}><Plus size={18} /></button>
+        <button type="button" className={tw('q-step-btn')} aria-label="One machine more" disabled={count >= MAX_MACHINES} onClick={() => setCount((value) => Math.min(MAX_MACHINES, value + 1))}><I.plus size={18} /></button>
         <button type="button" className={tw('button button-primary q-touch')} disabled={count === current} onClick={() => setConfirming(true)}>Change</button>
       </div>}
     </div>

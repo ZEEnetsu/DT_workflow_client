@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { modelCodeOf } from '../../domain/orders'
-import { Bell } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { useLocation, useNavigate } from 'react-router'
 import { isNotified, markAllNotificationsRead, markNotificationsRead, type NotificationItem } from '../../lib/notifications-api'
 import { StatusBadge, shortDateTime } from '../../shared/components/ui'
@@ -89,7 +89,7 @@ export function NotificationBell() {
     {/* The sound's counterpart for screen readers. React escapes the text (titles carry vendor names). */}
     <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
     <button ref={trigger} type="button" aria-label={data.unread ? `Notifications, ${data.unread} unread` : 'Notifications'} aria-controls="notification-panel" aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) refresh() }} className="fr-btn fr-bell">
-      <Bell size={18} />
+      <I.bell size={18} />
       {data.unread > 0 && <b aria-hidden="true">{data.unread > 99 ? '99+' : data.unread}</b>}
     </button>
     {open && <div id="notification-panel" role="region" aria-label="Notifications" className="absolute top-full right-0 z-50 mt-1 w-[min(23rem,calc(100vw-24px))] rounded-xl bg-surface p-1.5 text-ink shadow-[var(--float)]">

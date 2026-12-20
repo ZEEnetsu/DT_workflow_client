@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
-import { Boxes, FileText, History, ImageOff, Lock, Maximize2, PencilLine, ScanSearch, SkipForward, Stamp, TriangleAlert, X } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { DEFECTS, isEditable, isLocked, lockLabel, openLots, pieces, stampDay, STATUS_TONE, sumSegments, VERDICT_KEYS, VERDICT_LABEL } from '../../domain/quality'
 import type { DefectCategory, QualityBoardLot, QualityBoardPart, QualityFindingView, QualityVerdictView, VerdictPayload } from '../../domain/types'
 import { assemblyLabel } from '../../domain/orders'
@@ -22,7 +22,7 @@ type Photo = { name: string; url: string }
 function VerdictStamp({ verdict }: { verdict: QualityVerdictView }) {
   const counts = VERDICT_KEYS.filter((key) => verdict.counts[key] > 0)
   return <p className={tw('q-stamp')}>
-    <Stamp size={15} aria-hidden="true" />
+    <I.stamp size={15} aria-hidden="true" />
     <span>{counts.map((key, index) => <span key={key}>{index > 0 && ' · '}<b className={tw(`q-count-${key}`)}>{VERDICT_LABEL[key]} {verdict.counts[key]}</b></span>)} · by {verdict.by} · <time dateTime={verdict.at}>{stampDay(verdict.at)}</time></span>
   </p>
 }
@@ -41,7 +41,7 @@ export function FindingView({ kind, finding, onPhoto }: { kind: 'rework' | 'reje
 function LotState({ lot }: { lot: QualityBoardLot }) {
   if (!lot.verdict) return <StatusBadge tone="blue">Awaiting verdict</StatusBadge>
   const allOk = lot.verdict.counts.rework + lot.verdict.counts.reject === 0
-  if (lot.finalizedAt) return <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{allOk ? 'All OK · locked' : `PPC confirmed ${stampDay(lot.finalizedAt)} · locked`}</span>
+  if (lot.finalizedAt) return <span className={tw('q-lock-chip')}><I.lock size={12} aria-hidden="true" />{allOk ? 'All OK · locked' : `PPC confirmed ${stampDay(lot.finalizedAt)} · locked`}</span>
   return <StatusBadge tone="purple">Awaiting PPC</StatusBadge>
 }
 
@@ -141,9 +141,9 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
         <h2 ref={title} tabIndex={-1} className="outline-none" title={part.partNo}>{part.partNo}</h2>
         <p>{part.partName}</p>
       </div>
-      {locked ? <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{lockLabel(part)}</span> : <StatusBadge tone={STATUS_TONE[part.status]}>{part.status}</StatusBadge>}
-      {next && canInspect && <button ref={nextButton} type="button" className={tw('q-dnext')} title={`Next to inspect: ${next.partNo} · ${next.partName}`} onClick={goNext}>Next<SkipForward size={16} aria-hidden="true" /></button>}
-      <button type="button" className={tw('q-close')} aria-label="Close inspection" onClick={requestClose}><X size={20} /></button>
+      {locked ? <span className={tw('q-lock-chip')}><I.lock size={12} aria-hidden="true" />{lockLabel(part)}</span> : <StatusBadge tone={STATUS_TONE[part.status]}>{part.status}</StatusBadge>}
+      {next && canInspect && <button ref={nextButton} type="button" className={tw('q-dnext')} title={`Next to inspect: ${next.partNo} · ${next.partName}`} onClick={goNext}>Next<I.skip size={16} aria-hidden="true" /></button>}
+      <button type="button" className={tw('q-close')} aria-label="Close inspection" onClick={requestClose}><I.x size={20} /></button>
     </header>
 
     <div className={tw('q-dbody')}>
@@ -154,10 +154,10 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
         <div className="grid content-start gap-3">
           <button type="button" className={tw('q-dpreview')} disabled={!part.preview || previewFailed} aria-label={`Enlarge preview of ${part.partNo}`} onClick={() => setViewing('preview')}>
             {part.preview && !previewFailed
-              ? <><img src={attachmentUrl(part.preview)} alt="" decoding="async" draggable={false} onError={() => setPreviewFailed(true)} /><span className={tw('q-dpreview-zoom')} aria-hidden="true"><Maximize2 size={16} /></span></>
-              : <span className="grid justify-items-center gap-2 text-small font-bold text-muted"><ImageOff size={30} aria-hidden="true" />No preview</span>}
+              ? <><img src={attachmentUrl(part.preview)} alt="" decoding="async" draggable={false} onError={() => setPreviewFailed(true)} /><span className={tw('q-dpreview-zoom')} aria-hidden="true"><I.fit size={16} /></span></>
+              : <span className="grid justify-items-center gap-2 text-small font-bold text-muted"><I.photo size={30} aria-hidden="true" />No preview</span>}
           </button>
-          <button type="button" className={tw('button button-primary q-touch')} disabled={!part.drawing} onClick={() => setViewing('drawing')}><FileText size={16} aria-hidden="true" />View drawing</button>
+          <button type="button" className={tw('button button-primary q-touch')} disabled={!part.drawing} onClick={() => setViewing('drawing')}><I.file size={16} aria-hidden="true" />View drawing</button>
           {(!!part.drawing?.rev || !!part.revisionPending) && <span className="flex flex-wrap items-center justify-center gap-1.5"><RevBadge rev={part.drawing?.rev} /><RevisionPendingTag pending={part.revisionPending ? { rev: part.revisionPending } : undefined} /></span>}
         </div>
         <dl className={tw('q-specs')}>
@@ -171,12 +171,12 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
       </div>
 
       <section className={tw('q-dsection')} aria-label="Pieces">
-        <h3 className={tw('q-dsection-title')}><Boxes size={16} aria-hidden="true" />Pieces</h3>
+        <h3 className={tw('q-dsection-title')}><I.box size={16} aria-hidden="true" />Pieces</h3>
         <PieceStack totals={sumSegments([part])} />
       </section>
 
       <section className={tw('q-dsection')} aria-label="Inspection lots">
-        <h3 className={tw('q-dsection-title')}><History size={16} aria-hidden="true" />Inspection lots<span className={tw('count-chip')}>{part.lots.length}</span></h3>
+        <h3 className={tw('q-dsection-title')}><I.history size={16} aria-hidden="true" />Inspection lots<span className={tw('count-chip')}>{part.lots.length}</span></h3>
         {/* Shown here when the form it came from has closed, e.g. PPC withdrew the lot or another inspector saved it. */}
         <PersistentMessage scope={`quality-${part.id}-error`} text={error && active?.lot.id !== error.lotId ? error.message : ''} onDismiss={() => setError(null)} className={tw('q-error')} />
         {lots.length ? <ol className={tw('q-lots')}>{lots.map((lot) => {
@@ -194,7 +194,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
                 <LotState lot={lot} />
                 {lot.drawingRevised && <StatusBadge tone="amber">Drawing revised since</StatusBadge>}
               </div>
-              {lot.issueRemark && <p className={tw('q-issue')}><TriangleAlert size={15} aria-hidden="true" /><span><b>Assembly issue</b>{lot.issueRemark}</span></p>}
+              {lot.issueRemark && <p className={tw('q-issue')}><I.warn size={15} aria-hidden="true" /><span><b>Assembly issue</b>{lot.issueRemark}</span></p>}
               {lot.verdict && !(open && active?.edit) && <>
                 <VerdictStamp verdict={lot.verdict} />
                 {(['rework', 'reject'] as const).map((key) => lot.verdict!.findings[key] && <FindingView key={key} kind={key} finding={lot.verdict!.findings[key]!} onPhoto={setPhoto} />)}
@@ -205,14 +205,14 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
                   onDirty={setDirty} onPhoto={setPhoto} onSubmit={(payload, photos) => void submit(lot, payload, photos)}
                   onCancel={() => { if (discardOk()) { setChoice('none'); setError(null) } }} />
                 : canInspect && !locked && (!lot.verdict
-                  ? <button type="button" className={`${tw('button button-secondary q-touch')} justify-self-start`} onClick={() => choose(lot.id, false)}><ScanSearch size={16} aria-hidden="true" />Inspect round {lot.round}</button>
-                  : isEditable(lot) && <button type="button" className={`${tw('button button-secondary q-touch')} justify-self-start`} onClick={() => choose(lot.id, true)}><PencilLine size={16} aria-hidden="true" />Edit verdict</button>)}
+                  ? <button type="button" className={`${tw('button button-secondary q-touch')} justify-self-start`} onClick={() => choose(lot.id, false)}><I.search size={16} aria-hidden="true" />Inspect round {lot.round}</button>
+                  : isEditable(lot) && <button type="button" className={`${tw('button button-secondary q-touch')} justify-self-start`} onClick={() => choose(lot.id, true)}><I.edit size={16} aria-hidden="true" />Edit verdict</button>)}
             </div>
           </li>
         })}</ol> : <p className={tw('q-empty')}>Nothing received yet.</p>}
       </section>
       {!!part.supersededLots?.length && <section className={tw('q-dsection')} aria-label="Superseded inspections">
-        <h3 className={tw('q-dsection-title')}><History size={16} aria-hidden="true" />Superseded inspections<span className={tw('count-chip')}>{part.supersededLots.length}</span></h3>
+        <h3 className={tw('q-dsection-title')}><I.history size={16} aria-hidden="true" />Superseded inspections<span className={tw('count-chip')}>{part.supersededLots.length}</span></h3>
         <ol className={tw('q-lots')}>{part.supersededLots.map((lot) => <li key={lot.id} className={tw('q-lot')}>
           <span className={tw('q-lot-round')} aria-hidden="true">{lot.round}</span>
           <div className={tw('q-lot-card')}><div className={tw('q-lot-head')}><strong>Round {lot.round}</strong><Tag>{lot.supersededByRev ? 'Obsolete' : 'Superseded'}</Tag><span className={tw('q-lot-qty')}>{pieces(lot.qty)}</span></div>

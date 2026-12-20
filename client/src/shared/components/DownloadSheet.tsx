@@ -1,5 +1,5 @@
 import { useState, type MouseEvent } from 'react'
-import { Download } from 'lucide-react'
+import { I } from '../ui/icons'
 import { downloadSheet } from '../../lib/export-api'
 import { saveBlob } from '../../lib/storage'
 import { readTable } from '../sheet/sheet-export'
@@ -38,7 +38,7 @@ export function DownloadSheetButton({ name, blocked, prepareDownload, finishDown
   return <>
     <PersistentMessage scope={`download-${name}-error`} text={error} onDismiss={() => setError(null)} />
     <button className={`${tw('button button-secondary toolbar-button')} ui-btn`} type="button" disabled={busy || !!blocked} title={blocked ?? 'Download this sheet as Excel, as shown'} onClick={(event) => void download(event)}>
-      <BusyIcon busy={busy} icon={Download} /> {busy ? 'Downloading…' : 'Download'}
+      <BusyIcon busy={busy} icon={I.get} /> {busy ? 'Downloading…' : 'Download'}
     </button>
   </>
 }

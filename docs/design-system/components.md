@@ -22,6 +22,7 @@ In every mockup since 2026-12-19, and in the app since 2026-12-20. It goes befor
 - **Disabled:** `sunken` background, `line` edge, `muted` text. Say why in a hint.
 - **Popup (one for Picker, Menu, filter and calendar):** `surface`, `line` edge, panel corners, float shadow, up to 420px high. Esc and an outside click close it, and focus goes back to where it came from. On a phone it slides up from the bottom, with 46px rows and a dimmed page behind.
 - **Phone, below 640px:** buttons and fields are 44px high, field text is 16px. Small buttons inside a sheet are 36px.
+- **Icons:** only from `client/src/shared/ui/icons.tsx` (`<I.search />`, or `I.search` where a component asks for an icon). They are the mockup's set: 16px grid, 1.6 line, round ends, 16px unless a place needs larger. 51 come from `components.html`, 42 were drawn in the same style for actions the mockup does not show. A missing icon is drawn there, never taken from a library. Menu pages use the mockup's icon for each page: plan, flow, cog, quote, cart, truck, part, back, shop, user, sheet, turn, check, fit.
 - **Motion:** 120ms for colour, 220ms for movement, 280ms for drawers. Only movement and opacity are animated. Reduced motion switches it off.
 
 ## 1 Button

@@ -307,3 +307,6 @@ button.hs-row:hover { background: var(--hover); }
 .ui-order-btn small { color: var(--muted); font-size: var(--text-small); }
 .ui-order-btn > svg { flex: none; color: var(--muted); transition: rotate var(--fast); }
 .ui-order-btn[aria-expanded='true'] > svg { rotate: 180deg; }
+
+/* Icons: the mockup set (shared/ui/icons.tsx) never shrinks in a row */
+.ui-i { flex: none; }

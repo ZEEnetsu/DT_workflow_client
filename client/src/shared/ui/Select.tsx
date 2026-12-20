@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { I } from './icons'
 import { DropdownMenu, type DropdownOption } from '../components/Dropdown'
 
 const OPENS = new Set(['ArrowDown', 'ArrowUp', 'Enter', ' ', 'F4'])
@@ -40,7 +40,7 @@ export function Select({ className, children, onKeyDown, ref, ...props }: Compon
   // The press lands on the wrapper, so no browser opens its own list. A label around it would press the field again.
   return <span ref={box} className="ui-select" data-open={options ? '' : undefined} onClick={(event) => { event.preventDefault(); select.current?.focus(); if (options) close(); else open() }}>
     <select {...props} ref={(node) => { select.current = node; if (typeof ref === 'function') ref(node); else if (ref) ref.current = node }} className={className} onKeyDown={onKey}>{children}</select>
-    <ChevronDown size={16} aria-hidden="true" />
+    <I.down size={16} aria-hidden="true" />
     {options && <DropdownMenu anchor={box.current} options={options} value={select.current?.value ?? ''} label={label()} anchorCloses={false} onSelect={choose} onClose={close} />}
   </span>
 }

@@ -1,4 +1,4 @@
-import { AlertTriangle, X } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { tw } from '../../shared/styles/classes'
 import type { StdImportIssue } from './std-api'
 
@@ -26,14 +26,14 @@ export function StdImportIssues({ issues, fileName, layout, onClose }: { issues:
   return <section className={`${tw('surface')} mb-5 p-5 max-[640px]:p-4`} aria-label="STD upload problems">
     <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-danger-soft text-danger-ink"><AlertTriangle size={19} aria-hidden="true" /></span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-danger-soft text-danger-ink"><I.warn size={19} aria-hidden="true" /></span>
         <div className="min-w-0">
           <p className="text-small font-bold text-muted">STD list check{fileName ? <> · <span className="normal-case tracking-normal">{fileName}</span></> : null}</p>
           <h2 className="mt-0.5 text-head font-bold text-ink" role="alert">Nothing imported · {plural(issues.length, 'problem')}{rowCount ? ` in ${plural(rowCount, 'row')}` : ''}</h2>
           <p className="mt-0.5 text-body text-ink-soft">Fix these cells in the STD tab, then upload the file again.</p>
         </div>
       </div>
-      <button type="button" className={tw('icon-button')} aria-label="Close upload problems" onClick={onClose}><X size={16} /></button>
+      <button type="button" className={tw('icon-button')} aria-label="Close upload problems" onClick={onClose}><I.x size={16} /></button>
     </div>
 
     {!!general.length && <ul className="mt-4 grid gap-2">{general.map((issue, index) => <li key={`g${index}`} className="flex items-start gap-3 rounded-lg bg-danger-soft px-3 py-2.5 text-body font-semibold text-danger-ink">{issue.cell && <span className="font-mono">{issue.cell}</span>}<span>{issue.message}</span></li>)}</ul>}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { MoreHorizontal, RotateCw } from 'lucide-react'
+import { I } from './icons'
 import { ActionMenu, type ActionItem } from '../components/ActionMenu'
 import { DownloadSheetButton, type SheetDownload } from '../components/DownloadSheet'
 import { FilterChips, FiltersButton, type ListFilters } from '../components/Filters'
@@ -14,7 +14,7 @@ const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digi
 export function Updated({ at }: { at?: LoadedAt }) {
   const loaded = useLoadedAt(at)
   if (!loaded) return null
-  return <StatusLine side="end"><span className="fr-up"><RotateCw size={13} aria-hidden="true" />Updated {time.format(loaded)}</span></StatusLine>
+  return <StatusLine side="end"><span className="fr-up"><I.turn size={13} aria-hidden="true" />Updated {time.format(loaded)}</span></StatusLine>
 }
 
 /**
@@ -51,7 +51,7 @@ export function SheetPage<T>({ title, line, actions, more, notices, tabs, search
         {search && <SearchBox slash {...search} />}
         {filters && <FiltersButton filters={filters} />}
         {download && <span className="sp-icon"><DownloadSheetButton {...download} /></span>}
-        {!!more?.length && <ActionMenu label={`More for ${title}`} items={more} icon={MoreHorizontal} look="page-menu" />}
+        {!!more?.length && <ActionMenu label={`More for ${title}`} items={more} icon={I.more} look="page-menu" />}
         {actions && <span className="sp-main">{actions}</span>}
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, FileText, Hand, Megaphone, Moon, MoreHorizontal, Play, Sun, ThumbsUp } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { ChevronMark } from '../../shared/components/Brand'
 import { PdfViewer } from '../../shared/components/PdfViewer'
 import { useAuth } from '../../state/auth'
@@ -60,10 +60,10 @@ function JobRow({ job, index, off, busy, onDone, onTake, onDrawing }: { job: Pla
       </span>}
     </div>
     <Qty pieces={job.pieces} />
-    {job.drawingId ? <button type="button" className="sf-icon-btn" onClick={onDrawing} aria-label={`Drawing of ${job.partNo}`}><FileText size={22} aria-hidden="true" /></button>
+    {job.drawingId ? <button type="button" className="sf-icon-btn" onClick={onDrawing} aria-label={`Drawing of ${job.partNo}`}><I.file size={22} aria-hidden="true" /></button>
       : <span className="sf-icon-gap" aria-hidden="true" />}
     <button type="button" className={`sf-thumb-btn${taking ? ' take' : ''}`} disabled={busy || !!why} onClick={taking ? onTake : onDone} title={why ?? (taking ? 'Take job' : 'Done')}
-      aria-label={`${taking ? 'Take job' : 'Mark done'}: ${job.partNo} ${job.partName}`}>{taking ? <><Play size={22} aria-hidden="true" /><span>Take job</span></> : <ThumbsUp size={28} aria-hidden="true" />}</button>
+      aria-label={`${taking ? 'Take job' : 'Mark done'}: ${job.partNo} ${job.partName}`}>{taking ? <><I.play size={22} aria-hidden="true" /><span>Take job</span></> : <I.thumb size={28} aria-hidden="true" />}</button>
   </li>
 }
 
@@ -76,7 +76,7 @@ function Block({ block, busy, onDone, onTake, onDrawing }: { block: FloorBlock; 
   return <section className={`sf-block${block.quick ? ' quick' : ''}${block.off ? ` off ${block.off === 'Out of service' ? 'oos' : 'nomc'}` : ''}`} aria-label={label}>
     <header className="sf-bh">
       <div className="sf-bh-top">
-        {block.quick && <span className="sf-qicon"><Hand size={20} aria-hidden="true" /></span>}
+        {block.quick && <span className="sf-qicon"><I.hand size={20} aria-hidden="true" /></span>}
         <h2 className={block.quick ? '' : 'num'}>{block.title}</h2>
         {block.off === 'Out of service' && <span className="sf-tag oos">Out of service</span>}
         <span className="sf-count num">{count}</span>
@@ -85,16 +85,16 @@ function Block({ block, busy, onDone, onTake, onDrawing }: { block: FloorBlock; 
         {block.quick ? <span>Anyone free · take a job to start its timer</span>
           : <><span className="sf-bh-type">{block.type}</span>
             {machinist ? <span className="sf-bh-who"><Avatar person={machinist} size="sm" /><b>{machinist.name}</b></span>
-              : <span className="sf-bh-none"><AlertTriangle size={16} aria-hidden="true" />No machinist · PPC sets one in Machine settings</span>}</>}
+              : <span className="sf-bh-none"><I.warn size={16} aria-hidden="true" />No machinist · PPC sets one in Machine settings</span>}</>}
       </div>
     </header>
     <div className="sf-bbody">
       {block.jobs.length ? <ul ref={list} className="sf-list" tabIndex={0} aria-label={`Parts at ${block.title}`}>
         {block.jobs.map((job, index) => <JobRow key={job.key} job={job} index={index} off={block.off} busy={busy} onDone={() => onDone(job)} onTake={() => onTake(job)} onDrawing={() => onDrawing(job)} />)}
-      </ul> : <div className="sf-empty"><CheckCircle2 size={30} aria-hidden="true" /><span>Nothing here now</span></div>}
+      </ul> : <div className="sf-empty"><I.okCircle size={30} aria-hidden="true" /><span>Nothing here now</span></div>}
       {hidden > 0 && <><div className="sf-fade" aria-hidden="true" />
         <button type="button" className="sf-more" onClick={() => list.current?.scrollBy({ top: list.current.clientHeight * 0.8, behavior: 'smooth' })}>
-          +{hidden} more<ChevronDown size={18} aria-hidden="true" /></button></>}
+          +{hidden} more<I.down size={18} aria-hidden="true" /></button></>}
     </div>
   </section>
 }
@@ -179,15 +179,15 @@ export function ShopFloorApp() {
       <Clock />
       <div className="sf-bar-r">
         <span className={`sf-online${offline ? ' off' : ''}`}><i />{offline ? 'Offline' : 'Online'}</span>
-        <button type="button" className="sf-call" onClick={() => openDialog({ kind: 'call' })}><Megaphone size={20} aria-hidden="true" />Call PPC</button>
-        <button type="button" className="sf-menu-btn" aria-label="Screen settings" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal size={22} /></button>
+        <button type="button" className="sf-call" onClick={() => openDialog({ kind: 'call' })}><I.call size={20} aria-hidden="true" />Call PPC</button>
+        <button type="button" className="sf-menu-btn" aria-label="Screen settings" aria-expanded={menu} onClick={() => setMenu(!menu)}><I.more size={22} /></button>
       </div>
       {menu && <div className="sf-menu" role="menu">
-        <button type="button" role="menuitem" onClick={() => { setTheme(theme === 'dark' ? 'light' : 'dark'); setMenu(false) }}>{theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
+        <button type="button" role="menuitem" onClick={() => { setTheme(theme === 'dark' ? 'light' : 'dark'); setMenu(false) }}>{theme === 'dark' ? <I.sun size={18} aria-hidden="true" /> : <I.moon size={18} aria-hidden="true" />}{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
         <button type="button" role="menuitem" onClick={() => { setMenu(false); openDialog({ kind: 'signout' }) }}>Sign this screen out…</button>
       </div>}
     </header>
-    {offline && <div className="sf-banner error" role="alert"><AlertTriangle size={22} aria-hidden="true" />The screen lost the server. Thumbs-up is paused until it is back; it tries again every 10 seconds.</div>}
+    {offline && <div className="sf-banner error" role="alert"><I.warn size={22} aria-hidden="true" />The screen lost the server. Thumbs-up is paused until it is back; it tries again every 10 seconds.</div>}
 
     <main className="sf-floor">
       {blocks.machines.length > 0 && <div className="sf-grid">{blocks.machines.map(block)}</div>}

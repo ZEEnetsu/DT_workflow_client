@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { TriangleAlert } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { issueSources, okOf } from '../../domain/assembly'
 import { MAX_REMARK, pieces } from '../../domain/quality'
 import type { AssemblyBoardAssembly, AssemblyBoardPart } from '../../domain/types'
@@ -54,7 +54,7 @@ export function RaiseIssueDialog({ assembly, part, onClose, onSubmit }: {
   }
 
   return <Window id="raise-issue" title={`Raise an issue with ${part.partNo}`} line={`${part.partName} · ${okOf(part)} of ${part.required} OK`} busy={busy} initialFocus={field} onClose={onClose} onSubmit={(event) => void submit(event)}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="rework" icon={TriangleAlert} disabled={!!problem} busy={busy} busyLabel="Sending…">Raise issue</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="rework" icon={I.warn} disabled={!!problem} busy={busy} busyLabel="Sending…">Raise issue</Button></>}>
     {sources.length > 1 && <fieldset className="ui-group">
       <legend className="mb-2 p-0 text-body font-semibold">Pieces from</legend>
       <div role="radiogroup" aria-label="Pieces from" data-columns={2}>{sources.map((item, index) => <ChoiceCard key={item.label} name="issue-source" checked={index === sourceIndex} disabled={busy} onChange={() => { setSourceIndex(index); setCount(1) }} line={`up to ${item.max}`}>{item.label}</ChoiceCard>)}</div>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { I } from './icons'
 import { Mark, type Signal } from './Status'
 
 /** Something the page or a window has to say: the shape, what happened, then what to do. A problem is read out at once. */
@@ -19,7 +19,7 @@ export function Message({ signal = 'problem', title, children, action, onClose, 
     <Mark signal={signal} />
     <div>{title && <b>{title}</b>}{children}</div>
     {action && <button type="button" className="ui-msg-act" onClick={action.onSelect}>{action.label}</button>}
-    {onClose && <button type="button" className="ui-msg-x" aria-label={closeLabel} title={closeLabel} onClick={onClose}><X size={15} aria-hidden="true" /></button>}
+    {onClose && <button type="button" className="ui-msg-x" aria-label={closeLabel} title={closeLabel} onClick={onClose}><I.x size={15} aria-hidden="true" /></button>}
   </div>
 }
 

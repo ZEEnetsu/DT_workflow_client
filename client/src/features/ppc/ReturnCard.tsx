@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ArrowUpRight, CalendarClock, CalendarPlus, CheckCheck, ChevronRight, Factory, Hourglass, PackageCheck, ReceiptText, RotateCcw, ScanSearch, Send, Stamp, Truck, Undo2, Wrench, type LucideIcon } from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import { dayLabel, daysBetween, validDay } from '../../domain/days'
 import { orderQuantity, partPriority, requiredPieces } from '../../domain/model'
 import { isBackward, pcs, pieces, REORDER_STEPS, reorderProgress, RETURN_STEPS, VERDICT_KEYS, VERDICT_LABEL, type ClosedItem, type ConfirmItem, type ReorderItem, type ReworkItem } from '../../domain/quality'
@@ -43,13 +43,13 @@ function PartHead({ part, ctx, tag, aside }: { part: Part; ctx: CardContext; tag
 const Pieces = ({ count }: { count: number }) => <span className={tw('qr-qty')}><b>{count}</b><small>{count === 1 ? 'piece' : 'pieces'}</small></span>
 
 function VendorLine({ code, poNumber, ctx }: { code?: string; poNumber?: string; ctx: CardContext }) {
-  return <p className={tw('qr-vendor')}><Truck size={15} aria-hidden="true" /><span>{code ? ctx.vendorName(code) : 'Vendor not chosen yet'}</span>{poNumber && <span className={tw('qr-po')}>{poNumber}</span>}</p>
+  return <p className={tw('qr-vendor')}><I.truck size={15} aria-hidden="true" /><span>{code ? ctx.vendorName(code) : 'Vendor not chosen yet'}</span>{poNumber && <span className={tw('qr-po')}>{poNumber}</span>}</p>
 }
 
 /** Quality's verdict as a stamp: the three counts, who inspected and when. */
 export function InspectorStamp({ verdict }: { verdict: Pick<Verdict, 'counts' | 'at' | 'by'> }) {
   return <div className={tw('qr-stamp')}>
-    <span className={tw('qr-stamp-seal')} aria-hidden="true"><Stamp size={20} /></span>
+    <span className={tw('qr-stamp-seal')} aria-hidden="true"><I.stamp size={20} /></span>
     <span className={tw('qr-stamp-counts')}>{VERDICT_KEYS.map((key) => <span key={key} className={tw(`qr-stamp-count q-count-${key}`)} data-zero={verdict.counts[key] === 0}><b>{verdict.counts[key]}</b>{VERDICT_LABEL[key]}</span>)}</span>
     <p className={tw('qr-stamp-by')}>Inspected by <b>{verdict.by}</b> · <time dateTime={verdict.at}>{shortDateTime(verdict.at)}</time></p>
   </div>
@@ -62,9 +62,9 @@ function Findings({ lot, ctx, only }: { lot: InspectionLot; ctx: CardContext; on
 }
 
 /** A link to another PPC page that first switches to the part's machine; `next` marks the page that moves the part on. */
-function PageLink({ to, part, ctx, icon: Icon, next = false, children }: { to: string; part: Part; ctx: CardContext; icon: LucideIcon; next?: boolean; children: ReactNode }) {
+function PageLink({ to, part, ctx, icon: Icon, next = false, children }: { to: string; part: Part; ctx: CardContext; icon: IconType; next?: boolean; children: ReactNode }) {
   const open = (event: MouseEvent) => { if (!ctx.onOpen(part.machineCode)) event.preventDefault() }
-  return <Link className={tw('qr-link')} data-next={next} to={to} onClick={open}><Icon size={15} aria-hidden="true" />{children}<ArrowUpRight size={14} aria-hidden="true" /></Link>
+  return <Link className={tw('qr-link')} data-next={next} to={to} onClick={open}><Icon size={15} aria-hidden="true" />{children}<I.open size={14} aria-hidden="true" /></Link>
 }
 
 /** A verdict that sent pieces back: PPC reads it and confirms; the verdict itself is Quality's. */
@@ -79,12 +79,12 @@ export function ConfirmCard({ item, ctx, onConfirm }: { item: ConfirmItem; ctx: 
     </div>
     <footer className={tw('qr-foot')}>
       <span className={tw('qr-foot-note')}>Received <b>{shortDate(lot.deliveredAt)}</b></span>
-      <button type="button" className={tw('qr-action')} disabled={!!ctx.busyKey} onClick={onConfirm}><CheckCheck size={16} aria-hidden="true" />Confirm verdict</button>
+      <button type="button" className={tw('qr-action')} disabled={!!ctx.busyKey} onClick={onConfirm}><I.check size={16} aria-hidden="true" />Confirm verdict</button>
     </footer>
   </article>
 }
 
-const REWORK_ICONS: Record<ReturnStatus, LucideIcon> = { 'At vendor': Factory, Received: PackageCheck }
+const REWORK_ICONS: Record<ReturnStatus, IconType> = { 'At vendor': I.factory, Received: I.box }
 /** In-house batches are in machining, not at a vendor. */
 const stepLabel = (status: ReturnStatus, batch: ReworkBatch) => batch.inHouse && status === 'At vendor' ? 'In machining' : status
 
@@ -118,7 +118,7 @@ export function ReworkCard({ item, ctx, onMove, onDates }: { item: ReworkItem; c
   return <article className={tw('qr-card')} data-kind="rework" aria-label={`${part.partNo} rework ${stage}`}>
     <PartHead part={part} ctx={ctx} tag={<StatusBadge tone="amber">{batch.remake ? 'Remake' : 'Rework'}{lot ? ` · from round ${lot.round}` : ''}</StatusBadge>} aside={<Pieces count={batch.qty} />} />
     <div className={tw('qr-body')}>
-      {batch.inHouse ? <p className={tw('qr-vendor')}><Factory size={15} aria-hidden="true" /><span>{batch.remake ? 'In-house · machine again from new material' : 'In-house · rework on the shop floor'}</span></p> : <VendorLine code={batch.vendorCode} poNumber={batch.poNumber} ctx={ctx} />}
+      {batch.inHouse ? <p className={tw('qr-vendor')}><I.factory size={15} aria-hidden="true" /><span>{batch.remake ? 'In-house · machine again from new material' : 'In-house · rework on the shop floor'}</span></p> : <VendorLine code={batch.vendorCode} poNumber={batch.poNumber} ctx={ctx} />}
       <ol className={tw('qr-steps')} aria-label="Rework status">{RETURN_STEPS.map((status, index) => {
         const Icon = REWORK_ICONS[status]
         const current = status === batch.status
@@ -128,24 +128,24 @@ export function ReworkCard({ item, ctx, onMove, onDates }: { item: ReworkItem; c
           <span className={tw('qr-step-btns')}>{current
             ? <span className={tw('qr-step-now')} aria-current="step" data-late={late}>{late ? 'Delayed' : stepLabel(status, batch)}</span>
             : <button type="button" className={tw('qr-step-btn')} data-back={back} disabled={!!ctx.busyKey} aria-label={`${back ? 'Move back to' : 'Mark'} ${status}`} title={back ? `Move back to ${status} · needs a reason` : `Mark ${pcs(batch.qty)} ${status}`} onClick={() => onMove(status)}>
-              {back && <Undo2 size={13} aria-hidden="true" />}{stepLabel(status, batch)}
+              {back && <I.back size={13} aria-hidden="true" />}{stepLabel(status, batch)}
             </button>}</span>
         </li>
       })}</ol>
       <ReturnDates batch={batch} today={ctx.today} />
-      {batch.status === 'Received' && returnLot && <p className={tw('qr-note')}><ScanSearch size={15} aria-hidden="true" /><span>Back with Quality as <b>round {returnLot.round}</b> · awaiting inspection</span></p>}
+      {batch.status === 'Received' && returnLot && <p className={tw('qr-note')}><I.search size={15} aria-hidden="true" /><span>Back with Quality as <b>round {returnLot.round}</b> · awaiting inspection</span></p>}
       {lot && <Findings lot={lot} ctx={ctx} only="rework" />}
     </div>
     <footer className={tw('qr-foot')}>
       <span className={tw('qr-foot-note')}>{batch.status} since <b>{shortDate(batch.statusAt)}</b> · confirmed by <b>{batch.confirmedBy}</b></span>
       {batch.status !== 'Received' && (validDay(batch.expectedDate)
-        ? <button type="button" className={tw('qr-soft-action')} disabled={!!ctx.busyKey} onClick={onDates}><CalendarClock size={15} aria-hidden="true" />Revise date</button>
-        : <button type="button" className={tw('qr-action')} disabled={!!ctx.busyKey} onClick={onDates}><CalendarPlus size={16} aria-hidden="true" />Set expected return date</button>)}
+        ? <button type="button" className={tw('qr-soft-action')} disabled={!!ctx.busyKey} onClick={onDates}><I.cal size={15} aria-hidden="true" />Revise date</button>
+        : <button type="button" className={tw('qr-action')} disabled={!!ctx.busyKey} onClick={onDates}><I.cal size={16} aria-hidden="true" />Set expected return date</button>)}
     </footer>
   </article>
 }
 
-const REORDER_ICONS: LucideIcon[] = [Truck, ReceiptText, Send, PackageCheck]
+const REORDER_ICONS: IconType[] = [I.truck, I.cart, I.send, I.box]
 
 /** A replacement order for rejected pieces (or pieces short of the quantity), and the backlog waiting for one. */
 export function ReorderCard({ item, ctx, onStart }: { item: ReorderItem; ctx: CardContext; onStart: () => void }) {
@@ -166,18 +166,18 @@ export function ReorderCard({ item, ctx, onStart }: { item: ReorderItem; ctx: Ca
         })}</ol>
         {progress.label !== REORDER_STEPS[progress.step] && <span className={tw('qr-badge-row')}><StatusBadge tone={progress.tone}>{progress.label} · {pcs(orderQuantity(part))}</StatusBadge></span>}
       </>}
-      {backlog > 0 && <p className={tw('qr-note')}><Hourglass size={15} aria-hidden="true" /><span><b>{pieces(backlog)}</b> {startable ? 'waiting to be re-ordered' : `waiting until ${flow?.poNumber ?? 'the current order'} is received`}</span></p>}
-      {short > 0 && <p className={tw('qr-note')}><Hourglass size={15} aria-hidden="true" /><span><b>{pieces(short)}</b> short of the {requiredPieces(part)} required</span></p>}
+      {backlog > 0 && <p className={tw('qr-note')}><I.clock size={15} aria-hidden="true" /><span><b>{pieces(backlog)}</b> {startable ? 'waiting to be re-ordered' : `waiting until ${flow?.poNumber ?? 'the current order'} is received`}</span></p>}
+      {short > 0 && <p className={tw('qr-note')}><I.clock size={15} aria-hidden="true" /><span><b>{pieces(short)}</b> short of the {requiredPieces(part)} required</span></p>}
       {lots.map((lot) => lot.verdict?.findings.reject && <div key={lot.id} className={tw('qr-finding-group')}>
         <p className={tw('qr-round')}>Round {lot.round} · {pieces(lot.verdict.counts.reject)} rejected{lot.poNumber ? ` on ${lot.poNumber}` : ''}</p>
         <Findings lot={lot} ctx={ctx} only="reject" />
       </div>)}
     </div>
     <footer className={tw('qr-foot')}>
-      <PageLink to="/ppc/quotations" part={part} ctx={ctx} icon={ReceiptText} next={progress?.next === 'quotation'}>Get quotation</PageLink>
-      <PageLink to="/ppc/orders" part={part} ctx={ctx} icon={PackageCheck} next={progress?.next === 'order'}>Purchase orders</PageLink>
-      {progress?.next === 'receiving' && <PageLink to={`/ppc/receiving?part=${encodeURIComponent(part.id)}`} part={part} ctx={ctx} icon={Truck} next>Vendor - Receiving</PageLink>}
-      {startable > 0 && <button type="button" className={`${tw('qr-action')} ml-auto`} disabled={!!ctx.busyKey} onClick={onStart}><BusyIcon busy={ctx.busyKey === item.key} icon={RotateCcw} />Start re-order ({startable})</button>}
+      <PageLink to="/ppc/quotations" part={part} ctx={ctx} icon={I.cart} next={progress?.next === 'quotation'}>Get quotation</PageLink>
+      <PageLink to="/ppc/orders" part={part} ctx={ctx} icon={I.box} next={progress?.next === 'order'}>Purchase orders</PageLink>
+      {progress?.next === 'receiving' && <PageLink to={`/ppc/receiving?part=${encodeURIComponent(part.id)}`} part={part} ctx={ctx} icon={I.truck} next>Vendor - Receiving</PageLink>}
+      {startable > 0 && <button type="button" className={`${tw('qr-action')} ml-auto`} disabled={!!ctx.busyKey} onClick={onStart}><BusyIcon busy={ctx.busyKey === item.key} icon={I.back} />Start re-order ({startable})</button>}
     </footer>
   </article>
 }
@@ -200,12 +200,12 @@ export function ClosedCard({ item, ctx }: { item: ClosedItem; ctx: CardContext }
       <ul className={tw('qr-outcome-list')} aria-label="Follow-up">
         {reworks.map((batch) => {
           const back = lots.find((item) => item.id === batch.returnLotId)
-          return <li key={batch.id}><Wrench size={15} aria-hidden="true" className={tw('q-count-rework')} /><span><b>{pcs(batch.qty)}</b> {batch.inHouse ? (batch.remake ? 'machined again in-house' : 'reworked in-house') : `reworked by ${ctx.vendorName(batch.vendorCode)}`} · back {shortDate(batch.statusAt)}{back ? ` as round ${back.round}` : ''}{back?.verdict ? ` · ${back.verdict.counts.ok} OK` : ''}</span></li>
+          return <li key={batch.id}><I.tool size={15} aria-hidden="true" className={tw('q-count-rework')} /><span><b>{pcs(batch.qty)}</b> {batch.inHouse ? (batch.remake ? 'machined again in-house' : 'reworked in-house') : `reworked by ${ctx.vendorName(batch.vendorCode)}`} · back {shortDate(batch.statusAt)}{back ? ` as round ${back.round}` : ''}{back?.verdict ? ` · ${back.verdict.counts.ok} OK` : ''}</span></li>
         })}
-        {verdict.counts.reject > 0 && <li><RotateCcw size={15} aria-hidden="true" className={tw('q-count-reject')} /><span><b>{pcs(verdict.counts.reject)}</b> re-ordered{po ? ` on ${po}` : ''}</span></li>}
+        {verdict.counts.reject > 0 && <li><I.back size={15} aria-hidden="true" className={tw('q-count-reject')} /><span><b>{pcs(verdict.counts.reject)}</b> re-ordered{po ? ` on ${po}` : ''}</span></li>}
       </ul>
       <details className={tw('qr-details')}>
-        <summary><ChevronRight size={15} aria-hidden="true" />Findings</summary>
+        <summary><I.right size={15} aria-hidden="true" />Findings</summary>
         <div><Findings lot={lot} ctx={ctx} /></div>
       </details>
     </div>

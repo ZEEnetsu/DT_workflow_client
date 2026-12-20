@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { BusyIcon, PageHeading, StatusBadge } from '../../shared/components/ui'
@@ -80,7 +80,7 @@ export function SecurityLogPage() {
             <td className="font-mono text-small">{row.ip ?? '—'}</td>
             <td className="min-w-64 text-small">
               {eventSummary(row)}
-              {canAllow && <button type="button" className={`${tw('text-link')} ml-2 inline-flex items-center gap-1`} disabled={!!allowing} onClick={() => void allowIp(row, account!, ip!)}><BusyIcon busy={allowing === row.id} icon={Plus} size={13} />Allow this IP</button>}
+              {canAllow && <button type="button" className={`${tw('text-link')} ml-2 inline-flex items-center gap-1`} disabled={!!allowing} onClick={() => void allowIp(row, account!, ip!)}><BusyIcon busy={allowing === row.id} icon={I.plus} size={13} />Allow this IP</button>}
             </td>
           </tr>
         })}</tbody>
@@ -88,8 +88,8 @@ export function SecurityLogPage() {
       {page && !page.rows.length && <p className="p-8 text-center text-body text-muted">No events.</p>}
       {page && page.total > PAGE && <div className="flex items-center justify-end gap-2 border-t border-line-soft px-5 py-3 text-small text-muted">
         <span>{offset + 1}–{Math.min(offset + PAGE, page.total)} of {page.total}</span>
-        <button type="button" className={tw('icon-button')} aria-label="Newer" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}><ChevronLeft size={16} /></button>
-        <button type="button" className={tw('icon-button')} aria-label="Older" disabled={offset + PAGE >= page.total} onClick={() => setOffset(offset + PAGE)}><ChevronRight size={16} /></button>
+        <button type="button" className={tw('icon-button')} aria-label="Newer" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}><I.left size={16} /></button>
+        <button type="button" className={tw('icon-button')} aria-label="Older" disabled={offset + PAGE >= page.total} onClick={() => setOffset(offset + PAGE)}><I.right size={16} /></button>
       </div>}
     </section>
   </>

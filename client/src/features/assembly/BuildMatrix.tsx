@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
-import { Boxes, CircleCheckBig, Flag, Hammer, PackageCheck, Play, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import { cellBlock, COLUMN_KEY, kitSegments, SHORT_STATUS } from '../../domain/assembly'
 import { stampDay } from '../../domain/quality'
 import { assemblyLabel } from '../../domain/orders'
@@ -12,7 +12,7 @@ import { Window } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
 
 export type BuildAction = 'start' | 'complete'
-const STATUS_ICON: Record<AssemblyStatus, LucideIcon> = { 'Collecting parts': Boxes, 'Ready to build': PackageCheck, 'In build': Hammer, Completed: CircleCheckBig }
+const STATUS_ICON: Record<AssemblyStatus, IconType> = { 'Collecting parts': I.box, 'Ready to build': I.box, 'In build': I.tool, Completed: I.okCircle }
 
 /** One machine's build of one assembly: its status, and Start or Complete (or why not yet). */
 function MatrixCell({ assembly, cell, canBuild, onBuild }: { assembly: AssemblyBoardAssembly; cell: AssemblyCell; canBuild: boolean; onBuild: (action: BuildAction) => void }) {
@@ -20,10 +20,10 @@ function MatrixCell({ assembly, cell, canBuild, onBuild }: { assembly: AssemblyB
   const block = cellBlock(assembly, cell)
   const label = `${cell.name} · ${assemblyLabel(assembly.machineCode, assembly.code)} ${assembly.name}`
   return <div className={tw('asm-cell')} data-status={COLUMN_KEY[cell.status]} data-issue={cell.issue}>
-    <span className={tw('asm-cell-state')}><Icon size={14} aria-hidden="true" />{SHORT_STATUS[cell.status]}{cell.issue && <TriangleAlert size={14} className="ml-auto text-danger" aria-label="Flagged" />}</span>
-    {cell.status === 'Ready to build' && canBuild && <button type="button" data-export="skip" className={tw('asm-cell-btn asm-cell-start')} aria-label={`Start ${label}`} onClick={() => onBuild('start')}><Play size={14} aria-hidden="true" />Start</button>}
+    <span className={tw('asm-cell-state')}><Icon size={14} aria-hidden="true" />{SHORT_STATUS[cell.status]}{cell.issue && <I.warn size={14} className="ml-auto text-danger" aria-label="Flagged" />}</span>
+    {cell.status === 'Ready to build' && canBuild && <button type="button" data-export="skip" className={tw('asm-cell-btn asm-cell-start')} aria-label={`Start ${label}`} onClick={() => onBuild('start')}><I.play size={14} aria-hidden="true" />Start</button>}
     {cell.status === 'In build' && <>
-      {canBuild && <button type="button" data-export="skip" className={tw('asm-cell-btn asm-cell-complete')} aria-label={`Complete ${label}`} disabled={!cell.canComplete} title={block ?? undefined} onClick={() => onBuild('complete')}><Flag size={14} aria-hidden="true" />Complete</button>}
+      {canBuild && <button type="button" data-export="skip" className={tw('asm-cell-btn asm-cell-complete')} aria-label={`Complete ${label}`} disabled={!cell.canComplete} title={block ?? undefined} onClick={() => onBuild('complete')}><I.flag size={14} aria-hidden="true" />Complete</button>}
       {block ? <small className={tw('asm-cell-why')}>{block}</small> : cell.build && <small className={tw('asm-cell-by')}>{cell.build.startedBy} · {stampDay(cell.build.startedAt)}</small>}
     </>}
     {cell.status === 'Completed' && cell.build && <small className={tw('asm-cell-by')}>{cell.build.completedBy ?? cell.build.startedBy} · {stampDay(cell.build.completedAt ?? cell.build.startedAt)}</small>}
@@ -58,7 +58,7 @@ export function BuildMatrix({ assemblies, machines, canBuild, onOpen, onBuild }:
             <strong>{assembly.name}</strong>
             <small>{assembly.kit.parts} {assembly.kit.parts === 1 ? 'part' : 'parts'} · {assembly.kit.ok}/{assembly.kit.pieces} pcs OK</small>
           </button>
-          {assembly.issue && <span className={tw('asm-flag')}><TriangleAlert size={12} aria-hidden="true" />{issueText(assembly)}</span>}
+          {assembly.issue && <span className={tw('asm-flag')}><I.warn size={12} aria-hidden="true" />{issueText(assembly)}</span>}
         </td>
         <td className={tw('asm-mx-kit')}>
           <KitStack segments={kitSegments(assembly.parts)} total={assembly.kit.pieces} />
@@ -96,7 +96,7 @@ export function BuildConfirmDialog({ assembly, cell, action, onClose, onConfirm 
   }
 
   return <Window id="build-confirm" size="s" title={start ? `Start the build on ${cell.name}?` : `Complete the build on ${cell.name}?`} line={`${assemblyLabel(assembly.machineCode, assembly.code)} · ${assembly.name}`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind={start ? 'main' : 'approve'} icon={start ? Play : Flag} busy={busy} busyLabel="Saving…">{start ? 'Start build' : 'Complete'}</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind={start ? 'main' : 'approve'} icon={start ? I.play : I.flag} busy={busy} busyLabel="Saving…">{start ? 'Start build' : 'Complete'}</Button></>}>
     <p>{OUTCOME[action](assembly, cell)}</p>
     <p className="text-muted">{kitsText(assembly)} · {assembly.kit.ok}/{assembly.kit.pieces} pieces OK</p>
     <PersistentMessage scope="assembly-build-error" text={error} onDismiss={() => setError('')} />

@@ -15,7 +15,7 @@ describe('workbook import review', () => {
   })
 
   it('offers the commit button with its icon, then a busy and a finished state', () => {
-    expect(render('review')).toMatch(/lucide-file-check[^"]*"[^>]*>.*Commit reviewed import/s)
+    expect(render('review')).toMatch(/data-icon="file"[^>]*>.*Commit reviewed import/s)
     const committing = render('committing')
     expect(committing).toContain('Committing…')
     expect(committing).toContain('animate-spin')

@@ -1,6 +1,6 @@
 import { tw } from '../styles/classes'
 import { useEffect, useRef, useState } from 'react'
-import { File as FileSheet, LoaderCircle, Paperclip, Search, Zap, type LucideIcon } from 'lucide-react'
+import { I, type IconType } from '../ui/icons'
 import { attachmentPreviewUrl, attachmentUrl } from '../../lib/storage'
 import type { Attachment, Change, Part, Priority, Vendor } from '../../domain/types'
 import type { VendorCategory } from '../../domain/vendor-fields'
@@ -49,7 +49,7 @@ export function StatusBadge({ children, tone = 'neutral' }: { children: React.Re
 
 /** A part ordered from one vendor without quotations: the lightning mark the Purchase orders page uses. */
 export function DirectOrderBadge({ label = 'Direct order' }: { label?: string }) {
-  return <Tag icon={Zap}>{label}</Tag>
+  return <Tag icon={I.zap}>{label}</Tag>
 }
 
 /** A vendor's register types; a dash for vendors saved before types existed. */
@@ -66,8 +66,8 @@ export function ProgressRail({ label }: { label: string }) {
 }
 
 /** A button icon that turns into a spinner while its action runs. */
-export function BusyIcon({ busy, icon: Icon, size = 16 }: { busy: boolean; icon: LucideIcon; size?: number }) {
-  return busy ? <LoaderCircle size={size} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" /> : <Icon size={size} aria-hidden="true" className="shrink-0" />
+export function BusyIcon({ busy, icon: Icon, size = 16 }: { busy: boolean; icon: IconType; size?: number }) {
+  return busy ? <I.spin size={size} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" /> : <Icon size={size} aria-hidden="true" className="shrink-0" />
 }
 
 export function PageHeading({ eyebrow, title, description, aside }: { eyebrow: string; title: string; description?: string; aside?: React.ReactNode }) {
@@ -128,7 +128,7 @@ export function SearchBox({ value, onChange, placeholder = 'Search part no., nam
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [slash])
-  return <label className={tw("search-box")}><Search size={16} aria-hidden="true" /><input ref={input} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />{slash && !value && <kbd aria-hidden="true">/</kbd>}</label>
+  return <label className={tw("search-box")}><I.search size={16} aria-hidden="true" /><input ref={input} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />{slash && !value && <kbd aria-hidden="true">/</kbd>}</label>
 }
 
 export { Field } from '../ui/Field'
@@ -180,7 +180,7 @@ export function AttachmentButton({ attachment, label, onViewed, isNew = true, lo
     } catch (error) { window.alert(error instanceof Error ? error.message : 'Unable to open this file.') }
     finally { setLoading(false) }
   }} title={attachment.name} data-export-value={attachment.name}>
-    {attachment.type === 'PDF' ? <FileSheet size={15} aria-hidden="true" /> : <Paperclip size={15} aria-hidden="true" />}
+    {attachment.type === 'PDF' ? <I.file size={15} aria-hidden="true" /> : <I.clip size={15} aria-hidden="true" />}
     <span>{label ?? (attachment.type === 'PDF' ? 'View PDF' : `${attachment.type} file`)}</span>
   </button>{viewOnlyOpen && <PdfViewer attachment={attachment} onClose={() => setViewOnlyOpen(false)} onViewed={onViewed} />}{previewUrl && <FilePreviewDialog attachment={attachment} url={previewUrl} stepText={stepText} binary={binary} onClose={() => setPreviewUrl(null)} />}</>
 }

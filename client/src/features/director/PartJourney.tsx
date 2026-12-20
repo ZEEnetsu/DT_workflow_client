@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, CalendarClock, Check, Clock3, Pencil, RefreshCw, Repeat2, Route as RouteIcon, TriangleAlert, Zap } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { daysBetween, istToday, validDay } from '../../domain/days'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
@@ -104,17 +104,17 @@ export function StepChip({ step, label, gap, direct = false }: { step: JourneySt
     const title = [label, stamp?.full, step.note, plan].filter(Boolean).join(' · ')
     const detail = gap ?? (stamp ? undefined : step.note)
     return <span className={tw('journey-chip')} data-state="done" data-delay={tone} title={title}>
-      <span className={tw('journey-when')}><Check size={12} strokeWidth={3} aria-hidden="true" />{stamp ? <><b>{stamp.day}</b>{stamp.time && <span>{stamp.time}</span>}</> : <b>Done</b>}</span>
+      <span className={tw('journey-when')}><I.check size={12} strokeWidth={2.4} aria-hidden="true" />{stamp ? <><b>{stamp.day}</b>{stamp.time && <span>{stamp.time}</span>}</> : <b>Done</b>}</span>
       {(detail || !!step.delay) && <small>{detail}{!!step.delay && <em>{detail ? ' · ' : ''}{step.delay}d late</em>}</small>}
     </span>
   }
   const overdue = !!step.delay
   return <span className={tw('journey-chip')} data-state={step.state} data-delay={tone} title={[label, step.note, plan].filter(Boolean).join(' · ')}>
     <span className={tw('journey-when')}>
-      {overdue ? <Clock3 size={12} aria-hidden="true" /> : <>
+      {overdue ? <I.clock size={12} aria-hidden="true" /> : <>
         {step.state === 'now' && <i className={tw('journey-pulse')} aria-hidden="true" />}
-        {(step.state === 'late' || step.state === 'issue') && <TriangleAlert size={12} aria-hidden="true" />}
-        {direct && step.state === 'skip' && <Zap size={12} aria-hidden="true" />}
+        {(step.state === 'late' || step.state === 'issue') && <I.warn size={12} aria-hidden="true" />}
+        {direct && step.state === 'skip' && <I.zap size={12} aria-hidden="true" />}
       </>}
       <b>{overdue ? `Delayed by ${dayCount(step.delay!)}` : step.note}</b>
     </span>
@@ -125,9 +125,9 @@ export function StepChip({ step, label, gap, direct = false }: { step: JourneySt
 /** The batch's phase plan as a ruler of days, with the colour key; or the prompt to set one. */
 function PlanStrip({ plan, paused = 0, canEdit, onEdit }: { plan?: BatchPlan; paused?: number; canEdit: boolean; onEdit: () => void }) {
   if (!plan) return <div className={tw('journey-plan journey-plan-empty')}>
-    <CalendarClock size={20} aria-hidden="true" />
+    <I.cal size={20} aria-hidden="true" />
     <p><b>No phase plan yet.</b> Set the days for each phase to see which parts run late.</p>
-    {canEdit && <button type="button" className={tw('button button-primary')} onClick={onEdit}><CalendarClock size={15} aria-hidden="true" />Set phase plan</button>}
+    {canEdit && <button type="button" className={tw('button button-primary')} onClick={onEdit}><I.cal size={15} aria-hidden="true" />Set phase plan</button>}
   </div>
   let running = 0
   const total = PLAN_PHASES.reduce((sum, phase) => sum + plan.days[phase], 0)
@@ -139,7 +139,7 @@ function PlanStrip({ plan, paused = 0, canEdit, onEdit }: { plan?: BatchPlan; pa
         return <li key={phase} style={{ flexGrow: Math.max(plan.days[phase], 1) }}><span>{PHASE_LABEL[phase]}</span><b>{plan.days[phase]}d</b><small>by day {running}</small></li>
       })}
     </ol>
-    {canEdit && <button type="button" className={tw('button button-secondary')} onClick={onEdit}><Pencil size={14} aria-hidden="true" />Edit plan</button>}
+    {canEdit && <button type="button" className={tw('button button-secondary')} onClick={onEdit}><I.edit size={14} aria-hidden="true" />Edit plan</button>}
     <div className={tw('journey-legend')} aria-label="Colour key">
       <span><i data-tone="ok" />On time</span><span><i data-tone="warn" />Up to 2 days late</span><span><i data-tone="late" />Over 2 days late</span>
       {paused > 0 && <span>Due days moved {dayCount(paused)} later for time on hold</span>}
@@ -154,8 +154,8 @@ function PartRow({ part }: { part: JourneyPart }) {
     <td className={tw('mfg-pin-no sticky-body')}><span className={tw('part-code')}>{part.partNo}</span></td>
     <td className={tw('mfg-pin-preview sticky-body')}><PartPreview part={{ partNo: part.partNo, preview: part.preview }} downloadable={false} /></td>
     <td className={tw('mfg-pin-name sticky-body')}><span className={tw('journey-part')}><strong title={part.partName}>{part.partName}</strong>{(part.reorder || part.route === 'Direct') && <span className="flex flex-wrap gap-1">
-      {part.reorder && <span className={tw('journey-tag')}><Repeat2 size={11} aria-hidden="true" />Re-order</span>}
-      {part.route === 'Direct' && <span className={tw('journey-tag')} title="Ordered from one vendor without quotations"><Zap size={11} aria-hidden="true" />Direct order</span>}
+      {part.reorder && <span className={tw('journey-tag')}><I.turn size={11} aria-hidden="true" />Re-order</span>}
+      {part.route === 'Direct' && <span className={tw('journey-tag')} title="Ordered from one vendor without quotations"><I.zap size={11} aria-hidden="true" />Direct order</span>}
     </span>}</span></td>
     <td>{part.material || <span className={tw('muted-cell')}>—</span>}</td>
     <td className={tw('number-col quantity-cell')}>{part.quantity}</td>
@@ -213,7 +213,7 @@ function JourneySheet({ code }: { code: string }) {
 
   let body
   if (!data) body = journey.error
-    ? <div className="grid justify-items-start gap-3 p-5"><p role="alert" className={tw('q-error')}>{journey.error}</p><button type="button" className={tw('button button-secondary')} onClick={() => void journey.refresh()}><RefreshCw size={15} aria-hidden="true" />Try again</button></div>
+    ? <div className="grid justify-items-start gap-3 p-5"><p role="alert" className={tw('q-error')}>{journey.error}</p><button type="button" className={tw('button button-secondary')} onClick={() => void journey.refresh()}><I.turn size={15} aria-hidden="true" />Try again</button></div>
     : <div className="grid gap-3 p-5" role="status" aria-label="Loading the part journey">{Array.from({ length: 4 }, (_, index) => <span key={index} className="block h-12 animate-pulse rounded-xl bg-surface-soft motion-reduce:animate-none" />)}</div>
   else if (!parts.length) body = <p className={tw('empty-table')}>No MFG parts on this order yet.</p>
   else if (!visible.length) body = <div className={tw('empty-table')}>No matching parts. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></div>
@@ -235,9 +235,9 @@ function JourneySheet({ code }: { code: string }) {
 
   return <>
     <PageHeading eyebrow={`DIRECTOR / ${orderLabel(code)}`} title={data?.name ?? 'Part journey'}
-      aside={<Link className={tw('button button-secondary')} to={`/director/projects/${encodeURIComponent(code)}`}><ArrowLeft size={15} aria-hidden="true" />Project</Link>} />
+      aside={<Link className={tw('button button-secondary')} to={`/director/projects/${encodeURIComponent(code)}`}><I.moveLeft size={15} aria-hidden="true" />Project</Link>} />
     <section className={tw('surface')} aria-label="Part journey">
-      <ListHeader title={<><RouteIcon size={17} aria-hidden="true" className="mr-2 inline align-[-3px] text-accent-ink" />Part journey</>} count={parts.length} download={{ name: `Part journey ${orderLabel(code).replace(' · ', ' ')}` }}
+      <ListHeader title={<><I.flow size={17} aria-hidden="true" className="mr-2 inline align-[-3px] text-accent-ink" />Part journey</>} count={parts.length} download={{ name: `Part journey ${orderLabel(code).replace(' · ', ' ')}` }}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part no. or name" />} filters={filters}
         meta={data && narrowed ? <span><b>{visible.length}</b> of {parts.length} parts</span> : undefined} />
       {data && <PlanStrip plan={data.plan} paused={data.pausedDays} canEdit={has('projects:write')} onEdit={() => setPlanning(true)} />}

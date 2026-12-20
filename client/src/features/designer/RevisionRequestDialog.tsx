@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { Send } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { LIMITS, reasonIssue } from '../../domain/input-rules'
 import { orderLabel } from '../../domain/orders'
 import type { Part, RevisionStage } from '../../domain/types'
@@ -76,7 +76,7 @@ export function RevisionRequestDialog({ part, onClose, onRequested }: { part: Pa
   }
 
   return <Window title="Request revision" line={`${part.partNo} · ${part.partName} · Rev ${rev}`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" icon={Send} busy={busy} busyLabel="Sending…">Send to the Director</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" icon={I.send} busy={busy} busyLabel="Sending…">Send to the Director</Button></>}>
     <section className="grid gap-2" aria-label="Where the part is now">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"><strong className="font-semibold text-ink">Current drawing · Rev {rev - 1}</strong><AttachmentButton attachment={part.drawing} /></div>
       {stages.length > 0 && <ul className="pn-rows">

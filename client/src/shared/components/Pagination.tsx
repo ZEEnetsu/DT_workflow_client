@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { I } from '../ui/icons'
 import { StatusLine } from '../frame/page-frame'
 import { Select } from '../ui/Select'
 
@@ -52,10 +52,10 @@ export function Pagination({ page, pages, size, total, setPage, setSize, noun = 
       </Select>
     </label>
     {pages > 1 && <div className="ui-foot-pages">
-      <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={15} aria-hidden="true" /></button>
+      <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><I.left size={15} aria-hidden="true" /></button>
       {pageNumbers(page, pages).map((item, index) => item === 'gap' ? <i key={`gap-${index}`} aria-hidden="true">…</i>
         : <button key={item} type="button" aria-label={`Page ${item}`} aria-current={item === page ? 'page' : undefined} onClick={() => setPage(item)}>{item}</button>)}
-      <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight size={15} aria-hidden="true" /></button>
+      <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)}><I.right size={15} aria-hidden="true" /></button>
     </div>}
   </nav></StatusLine>
 }

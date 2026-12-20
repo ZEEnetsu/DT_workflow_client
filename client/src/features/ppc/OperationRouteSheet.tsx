@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { AlertTriangle, ArrowUpRight, GripVertical, History, LockKeyhole, Plus, RotateCcw, Save, Undo2, X } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { durationHours, formatDuration, hoursIssue, isQuickType, MAX_OPERATIONS, normalizeDuration, OPERATION_TYPES } from '../../domain/operations'
 import { orderLock } from '../../domain/model'
 import { orderLabel } from '../../domain/orders'
@@ -153,7 +153,7 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
     const canAdd = index === stepCount && !orderLocked && stepCount < MAX_OPERATIONS
     if (!canAdd) return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-card-state="Empty" aria-hidden="true" className={`${base} min-h-[156px] border-transparent bg-surface-soft/25 ${over}`} />
     return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-card-state="Add" role="group" aria-label={`Add ${op} to ${part.partNo}`} className={`${base} items-stretch justify-center border-dashed border-accent-ink/40 bg-accent-soft/25 text-accent-ink focus-within:border-accent-ink ${over}`}>
-      <span className="mb-2 flex items-center justify-center gap-1.5 text-small font-extrabold"><span className="grid size-6 place-items-center rounded-full bg-accent text-accent-on"><Plus size={14} aria-hidden="true" /></span>Add operation</span>
+      <span className="mb-2 flex items-center justify-center gap-1.5 text-small font-extrabold"><span className="grid size-6 place-items-center rounded-full bg-accent text-accent-on"><I.plus size={14} aria-hidden="true" /></span>Add operation</span>
       <label className="sr-only" htmlFor={`${id}-add`}>Add {op} operation to {part.partNo}</label>
       <Select id={`${id}-add`} className={control} value="" disabled={waiting} onChange={(event) => { if (event.target.value) onAdd(event.target.value) }}>
         <option value="">Choose operation…</option>
@@ -170,9 +170,9 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
     <span className={`${draft && !frozen ? '' : 'ml-auto'} flex shrink-0 items-center`}>
       {canMove && <button type="button" ref={drag.setActivatorNodeRef} {...drag.listeners} {...drag.attributes} aria-roledescription="draggable operation" aria-label={`Move ${part.partNo} ${op}. Drag, or Alt+Left and Alt+Right`} title="Drag to move · Alt+← / Alt+→"
         className="grid size-6 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-[var(--focus-line)] active:cursor-grabbing"
-        onKeyDown={(event) => { if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); event.stopPropagation(); const target = index + (event.key === 'ArrowRight' ? 1 : -1); if (target >= 0 && target < stepCount) onMove(target) } }}><GripVertical size={14} aria-hidden="true" /></button>}
-      {!frozen && !routeLocked && <button type="button" className="grid size-6 place-items-center rounded-md text-muted hover:bg-danger-soft hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]" aria-label={`Remove ${op} from ${part.partNo}`} title="Remove operation" disabled={waiting} onClick={onRemove}><X size={14} aria-hidden="true" /></button>}
-      {(frozen || routeLocked) && <LockKeyhole size={12} className="mx-1 opacity-60" aria-label="Locked by machine work" />}
+        onKeyDown={(event) => { if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); event.stopPropagation(); const target = index + (event.key === 'ArrowRight' ? 1 : -1); if (target >= 0 && target < stepCount) onMove(target) } }}><I.grip size={14} aria-hidden="true" /></button>}
+      {!frozen && !routeLocked && <button type="button" className="grid size-6 place-items-center rounded-md text-muted hover:bg-danger-soft hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]" aria-label={`Remove ${op} from ${part.partNo}`} title="Remove operation" disabled={waiting} onClick={onRemove}><I.x size={14} aria-hidden="true" /></button>}
+      {(frozen || routeLocked) && <I.lock size={12} className="mx-1 opacity-60" aria-label="Locked by machine work" />}
     </span>
   </div>
   if (frozen) return <div ref={setNode} data-operation-cell={`${part.id}:${index}`} data-step-id={step.id} data-card-state={state} role="group" aria-label={`${part.partNo} ${op}, ${word}`} aria-disabled="true"
@@ -189,7 +189,7 @@ function OpCell({ part, index, step, stepCount, plan, job, draft, rowPending, or
     </div>
     <MachineField id={`${id}-machine`} step={step} plan={plan} disabled={waiting} invalid={issues.machine} onPick={(machineId) => onChange({ ...step, machineId })} />
     <TimeField id={`${id}-time`} value={step.hoursPerPiece} disabled={routeLocked || waiting} pieces={part.quantity * (part.units ?? 1)} invalid={issues.hours} onCommit={(hoursPerPiece) => onChange({ ...step, hoursPerPiece })} />
-    {job?.blocker && job.blocker !== 'Order is on hold' && <span className="flex min-w-0 items-center gap-1 text-small font-semibold text-warning-ink" title={job.blocker}><AlertTriangle size={11} className="shrink-0" aria-hidden="true" /><span className="truncate">{job.blocker}</span></span>}
+    {job?.blocker && job.blocker !== 'Order is on hold' && <span className="flex min-w-0 items-center gap-1 text-small font-semibold text-warning-ink" title={job.blocker}><I.warn size={11} className="shrink-0" aria-hidden="true" /><span className="truncate">{job.blocker}</span></span>}
   </div>
 }
 
@@ -337,7 +337,7 @@ export function OperationPlanningPage() {
   const dragged = activeDrag && all.find((item) => item.id === activeDrag.partId)
   const draggedStep = dragged ? routeFor(dragged)[activeDrag.index] : undefined
   return <>
-    <PageHeading eyebrow={`PPC / PLAN / ${orderLabel(order)}`} title="Operation planning" aside={<Link to="/ppc/machines" className={tw('button button-secondary')}><ArrowUpRight size={15} /> Machine planning</Link>} />
+    <PageHeading eyebrow={`PPC / PLAN / ${orderLabel(order)}`} title="Operation planning" aside={<Link to="/ppc/machines" className={tw('button button-secondary')}><I.open size={15} /> Machine planning</Link>} />
     {error && <p role="alert" className="mb-4 rounded-xl bg-danger-soft p-3 text-body text-danger-ink">{error}</p>}
     <section className={`${tw('surface table-surface')} min-w-0`} aria-label="Operation route sheet">
       <header className="border-b border-line bg-surface px-4 py-4 md:px-5">
@@ -346,13 +346,13 @@ export function OperationPlanningPage() {
           <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
             <div className="min-w-[180px] flex-1 sm:w-[240px] sm:flex-none"><SearchBox value={search} onChange={setSearch} placeholder="Search part, operation or machine" /></div>
             <FiltersButton filters={filters} />
-            <button type="button" className={tw('button button-secondary')} aria-pressed={history} onClick={() => setHistory((value) => !value)}><History size={15} /> History</button>
+            <button type="button" className={tw('button button-secondary')} aria-pressed={history} onClick={() => setHistory((value) => !value)}><I.history size={15} /> History</button>
             {pending.length > 0 && <div className={tw('sheet-save')} role="group" aria-label="Unsaved operation changes">
               <span className={tw('sheet-save-count')}><i aria-hidden="true" />{pending.length} {pending.length === 1 ? 'part' : 'parts'} unsaved</span>
               {issueCount > 0 && <StatusBadge tone="red">{issueCount} to fix</StatusBadge>}
-              <button className={tw('sheet-save-ghost')} type="button" disabled={!undo.length || busy} onClick={undoLast} title="Undo the last edit"><Undo2 size={15} aria-hidden="true" /><span>Undo</span></button>
-              <button className={tw('sheet-save-ghost')} type="button" disabled={busy} onClick={discard}><RotateCcw size={15} aria-hidden="true" /><span>Discard</span></button>
-              <button className={tw('button button-primary')} type="button" disabled={busy || !plan || issueCount > 0} title={issueCount ? 'Fix the highlighted cells first' : 'Review and save (Ctrl+S)'} onClick={openReview}><BusyIcon busy={busy} icon={Save} />{`Save (${pending.length})`}</button>
+              <button className={tw('sheet-save-ghost')} type="button" disabled={!undo.length || busy} onClick={undoLast} title="Undo the last edit"><I.back size={15} aria-hidden="true" /><span>Undo</span></button>
+              <button className={tw('sheet-save-ghost')} type="button" disabled={busy} onClick={discard}><I.back size={15} aria-hidden="true" /><span>Discard</span></button>
+              <button className={tw('button button-primary')} type="button" disabled={busy || !plan || issueCount > 0} title={issueCount ? 'Fix the highlighted cells first' : 'Review and save (Ctrl+S)'} onClick={openReview}><BusyIcon busy={busy} icon={I.save} />{`Save (${pending.length})`}</button>
             </div>}
           </div>
         </div>
@@ -363,7 +363,7 @@ export function OperationPlanningPage() {
         </div>
         {filters.active > 0 && <div className="mt-3"><FilterChips filters={filters} /></div>}
       </header>
-      {lock && <p className="border-b border-line bg-warning-soft px-4 py-2 text-small font-semibold text-warning-ink"><LockKeyhole size={13} className="mr-1 inline" />{lock.reason}</p>}
+      {lock && <p className="border-b border-line bg-warning-soft px-4 py-2 text-small font-semibold text-warning-ink"><I.lock size={13} className="mr-1 inline" />{lock.reason}</p>}
       <DndContext sensors={sensors} onDragStart={started} onDragCancel={() => setActiveDrag(null)} onDragEnd={dropped}>
         <ScrollableTable><table className="w-full table-fixed border-separate border-spacing-0 text-left text-small" style={{ minWidth: `${190 + columns * 214}px` }}>
           <colgroup><col className="w-[136px] sm:w-[220px]" />{Array.from({ length: columns }, (_, index) => <col key={index} className="w-[214px]" />)}</colgroup>
@@ -378,7 +378,7 @@ export function OperationPlanningPage() {
                 <span className="block truncate text-body font-extrabold text-ink" title={part.partNo}>{part.partNo}</span>
                 <span className="mt-1 block whitespace-normal break-words text-small font-medium text-ink-soft">{part.partName}</span>
                 <span className="mt-2 flex flex-wrap gap-1 text-small font-bold tabular-nums text-muted"><span className="rounded bg-surface-soft px-1.5 py-0.5">{pieces} pcs</span><span className="rounded bg-surface-soft px-1.5 py-0.5">{steps.length} {steps.length === 1 ? 'OP' : 'OPs'}</span>{total > 0 && <span className="rounded bg-surface-soft px-1.5 py-0.5" title="Batch time of the operations with a time">{formatDuration(total)}</span>}{missing > 0 && <span className="rounded bg-warning-soft px-1.5 py-0.5 text-warning-ink">{missing} without time</span>}</span>
-                {worked && <span className="mt-2 inline-flex items-start gap-1 text-small font-semibold leading-snug text-warning-ink"><LockKeyhole size={11} className="mt-px shrink-0" />Sequence locked by work history; waiting OPs can change machine or a next OP be added</span>}
+                {worked && <span className="mt-2 inline-flex items-start gap-1 text-small font-semibold leading-snug text-warning-ink"><I.lock size={11} className="mt-px shrink-0" />Sequence locked by work history; waiting OPs can change machine or a next OP be added</span>}
                 {isDraft && <span className="mt-2 block text-small font-bold text-accent-ink">Unsaved changes</span>}
               </th>
               {Array.from({ length: columns }, (_, index) => {

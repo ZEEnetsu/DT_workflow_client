@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { Part } from '../../domain/types'
 import { partRemovalOptions, removePartFromOrder, type PartRemovalOption } from '../../lib/workflow-api'
 import { Window, Group } from '../../shared/ui/Window'
@@ -35,7 +35,7 @@ export function DeletePartDialog({ part, modelCode, onClose, onDeleted }: {
     finally { setBusy(false) }
   }
   return <Window title={`Remove ${part.partNo} from an order?`} line={`${part.partName} · Model ${modelCode}`} closeLabel="Close remove part dialog" busy={busy} onClose={onClose}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={Trash2} disabled={!choice || !!choice.blockedReason} busy={busy} busyLabel="Removing…" onClick={() => void remove()}>Remove from order</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={I.trash} disabled={!choice || !!choice.blockedReason} busy={busy} busyLabel="Removing…" onClick={() => void remove()}>Remove from order</Button></>}>
     <Group label="Choose order" title="Choose the affected order" line="The model part and other orders remain. Only this order loses the part.">
       {!orders && !error && <Loading label="Checking orders…" rows={2} />}
       {orders?.length === 0 && <p className="text-muted">No open orders contain this part.</p>}

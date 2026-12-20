@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ClipboardCheck, X } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { emailIssue, moneyIssue } from '../../domain/input-rules'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
@@ -46,7 +46,7 @@ export function StdManualDialog({ kind, lines, data, act, onClose, correcting }:
     finally { setBusy(false) }
   }
   return <dialog {...modal} aria-labelledby="manual-event-title" className={`${dialogClass} flex max-w-[760px] flex-col !overflow-hidden !p-0`}>
-    <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line-soft bg-surface-soft px-5 py-5 sm:px-7"><div><p className="text-small font-bold text-accent-ink">Purchase / off-system record</p><h2 id="manual-event-title" className="mt-1 text-head font-bold">{correcting ? 'Correct' : 'Record'} {kind === 'RFQ' ? 'RFQ' : 'purchase order'}</h2><p className="mt-1 text-body text-muted">{lines.length} {lines.length === 1 ? 'part' : 'parts'} · No email will be sent</p></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><X size={18} /></button></header>
+    <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line-soft bg-surface-soft px-5 py-5 sm:px-7"><div><p className="text-small font-bold text-accent-ink">Purchase / off-system record</p><h2 id="manual-event-title" className="mt-1 text-head font-bold">{correcting ? 'Correct' : 'Record'} {kind === 'RFQ' ? 'RFQ' : 'purchase order'}</h2><p className="mt-1 text-body text-muted">{lines.length} {lines.length === 1 ? 'part' : 'parts'} · No email will be sent</p></div><button type="button" className={tw('icon-button')} aria-label="Close" disabled={busy} onClick={onClose}><I.x size={18} /></button></header>
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-7">
       <section className="grid gap-4 sm:grid-cols-2" aria-label="Event details">
         <div className="grid gap-3 sm:col-span-2">
@@ -80,6 +80,6 @@ export function StdManualDialog({ kind, lines, data, act, onClose, correcting }:
       <section className="rounded-xl border border-accent-ink/30 bg-accent-soft/40 p-4 text-body" aria-label="Record review"><h3 className="font-bold text-ink">Record review</h3><p className="mt-1 text-ink-soft">{vendorName || 'Enter vendor name'} · {date || 'Choose actual date'}{kind === 'ORDER' ? ` · Delivery ${deliveryDate || 'not set'}${reference ? ` · Ref ${reference}` : ''}` : ''}</p><p className="mt-1 text-small text-muted">{lines.length} part{lines.length === 1 ? '' : 's'} · No system email will be sent.</p></section>
       {error && <p role="alert" className="text-body text-danger-ink">{error}</p>}
     </div>
-    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line-soft bg-surface-soft px-5 py-4 sm:px-7"><span className="flex items-center gap-2 text-small text-muted"><ClipboardCheck size={15} />Record only · {vendorName || 'Enter vendor name'}</span><div className="flex gap-2"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Back</button><button type="button" className={tw('button button-primary')} disabled={!valid || busy} onClick={() => void save()}>{busy ? 'Saving…' : correcting ? 'Save correction' : `Record ${kind === 'RFQ' ? 'RFQ' : 'PO'}`}</button></div></footer>
+    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line-soft bg-surface-soft px-5 py-4 sm:px-7"><span className="flex items-center gap-2 text-small text-muted"><I.clipboard size={15} />Record only · {vendorName || 'Enter vendor name'}</span><div className="flex gap-2"><button type="button" className={tw('button button-secondary')} disabled={busy} onClick={onClose}>Back</button><button type="button" className={tw('button button-primary')} disabled={!valid || busy} onClick={() => void save()}>{busy ? 'Saving…' : correcting ? 'Save correction' : `Record ${kind === 'RFQ' ? 'RFQ' : 'PO'}`}</button></div></footer>
   </dialog>
 }

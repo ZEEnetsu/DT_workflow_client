@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Camera, Check, CheckCheck, CircleCheck, Lock, Minus, Plus, Stamp, Trash2 } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { MAX_PHOTOS, MAX_REMARK, pieces, VERDICT_KEYS, VERDICT_LABEL, verdictProblem, type VerdictKey } from '../../domain/quality'
 import type { AttachmentRef, DefectCategory, QualityBoardLot, QualityFindingView, VerdictPayload } from '../../domain/types'
 import { downscalePhoto } from '../../lib/image-resize'
@@ -25,19 +25,19 @@ function Stepper({ kind, value, min, canAdd, onChange, locked }: { kind: Verdict
   return <div className={tw(`q-stepper q-stepper-${kind}`)}>
     <label htmlFor={id} className={tw('q-stepper-label')}><i className={tw(`q-dot q-seg-${kind}`)} aria-hidden="true" />{label}</label>
     <div className={tw('q-stepper-row')}>
-      <button type="button" className={tw('q-step-btn')} aria-label={`One less ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}><Minus size={20} /></button>
+      <button type="button" className={tw('q-step-btn')} aria-label={`One less ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}><I.minus size={20} /></button>
       <input id={id} className={tw('q-step-input')} type="number" inputMode="numeric" min={min} step={1} value={value}
         onChange={(event) => { const next = Number(event.target.value); onChange(Number.isFinite(next) ? Math.max(0, Math.floor(next)) : 0) }} />
-      <button type="button" className={tw('q-step-btn')} aria-label={`One more ${label}`} disabled={!canAdd} onClick={() => onChange(value + 1)}><Plus size={20} /></button>
+      <button type="button" className={tw('q-step-btn')} aria-label={`One more ${label}`} disabled={!canAdd} onClick={() => onChange(value + 1)}><I.plus size={20} /></button>
     </div>
-    {locked > 0 && <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{locked} approved · locked</span>}
+    {locked > 0 && <span className={tw('q-lock-chip')}><I.lock size={12} aria-hidden="true" />{locked} approved · locked</span>}
   </div>
 }
 
 function PhotoThumb({ src, name, onOpen, onRemove }: { src: string; name: string; onOpen: () => void; onRemove: () => void }) {
   return <div className={tw('q-photo')}>
     <button type="button" className={tw('q-photo-open')} aria-label={`Open photo ${name}`} onClick={onOpen}><img src={src} alt="" loading="lazy" decoding="async" draggable={false} /></button>
-    <button type="button" className={tw('q-photo-remove')} aria-label={`Remove photo ${name}`} onClick={onRemove}><Trash2 size={14} aria-hidden="true" />Remove</button>
+    <button type="button" className={tw('q-photo-remove')} aria-label={`Remove photo ${name}`} onClick={onRemove}><I.trash size={14} aria-hidden="true" />Remove</button>
   </div>
 }
 
@@ -131,7 +131,7 @@ export function VerdictForm({ lot, revision, defects, saving, error, onDirty, on
   return <form className={tw('q-form')} aria-label={before ? `Edit verdict for round ${lot.round}` : `Verdict for round ${lot.round}`} onSubmit={(event) => { event.preventDefault(); submit() }}>
     <div className={tw('q-form-head')}>
       <strong>{before ? 'Edit verdict' : 'Verdict'} · {pieces(lot.qty)}</strong>
-      <button type="button" className={tw('q-all-ok')} onClick={() => setCounts({ ok: lot.qty, rework: 0, reject: 0 })}><CheckCheck size={17} aria-hidden="true" />All OK</button>
+      <button type="button" className={tw('q-all-ok')} onClick={() => setCounts({ ok: lot.qty, rework: 0, reject: 0 })}><I.check size={17} aria-hidden="true" />All OK</button>
     </div>
     <div className={tw('q-steppers')}>
       {VERDICT_KEYS.map((key) => <Stepper key={key} kind={key} value={counts[key]} min={key === 'ok' ? before?.counts.ok ?? 0 : 0} canAdd={allocated < lot.qty} locked={key === 'ok' ? before?.counts.ok ?? 0 : 0} onChange={(value) => setCount(key, value)} />)}
@@ -150,7 +150,7 @@ export function VerdictForm({ lot, revision, defects, saving, error, onDirty, on
         <div role="group" aria-label={`${label} defects`} className={tw('q-defects')}>
           {defects.map((defect) => {
             const on = finding.defects.includes(defect)
-            return <button key={defect} type="button" aria-pressed={on} className={tw('q-defect')} onClick={() => toggleDefect(key, defect)}>{on && <Check size={14} aria-hidden="true" />}{defect}</button>
+            return <button key={defect} type="button" aria-pressed={on} className={tw('q-defect')} onClick={() => toggleDefect(key, defect)}>{on && <I.check size={14} aria-hidden="true" />}{defect}</button>
           })}
         </div>
         <label className={tw('q-field')}>
@@ -161,7 +161,7 @@ export function VerdictForm({ lot, revision, defects, saving, error, onDirty, on
           {finding.kept.map((photo) => <PhotoThumb key={photo.id} src={qualityPhotoUrl(photo)} name={photo.name} onOpen={() => onPhoto({ name: photo.name, url: qualityPhotoUrl(photo) })} onRemove={() => patch(key, { kept: finding.kept.filter((item) => item.id !== photo.id) })} />)}
           {finding.added.map((photo) => <PhotoThumb key={photo.id} src={photo.url} name={photo.file.name} onOpen={() => onPhoto({ name: photo.file.name, url: photo.url })} onRemove={() => removeAdded(key, photo)} />)}
           {photos < MAX_PHOTOS && <label className={tw('q-photo-add')}>
-            <Camera size={20} aria-hidden="true" /><span>{preparing ? 'Preparing…' : 'Add photo'}</span>
+            <I.photo size={20} aria-hidden="true" /><span>{preparing ? 'Preparing…' : 'Add photo'}</span>
             <input type="file" accept="image/png,image/jpeg" capture="environment" multiple aria-label={`Add ${label.toLowerCase()} photos`} onChange={(event) => { const files = event.target.files; void addPhotos(key, files).finally(() => { event.target.value = '' }) }} />
           </label>}
         </div>
@@ -178,10 +178,10 @@ export function VerdictForm({ lot, revision, defects, saving, error, onDirty, on
       <div className={tw('q-savebar-status')}>
         {failure ? <p role="alert" className={tw('q-error')}>{failure}</p>
           : problem ? <p className={tw('q-problem')}>{problem}</p>
-          : <p className={tw('q-ready')}><CircleCheck size={15} aria-hidden="true" />Ready to save</p>}
+          : <p className={tw('q-ready')}><I.okCircle size={15} aria-hidden="true" />Ready to save</p>}
       </div>
       <button type="button" className={tw('button button-ghost q-touch')} disabled={saving} onClick={onCancel}>Cancel</button>
-      <button type="submit" className={tw('q-save')} disabled={!!problem || saving || preparing > 0}><BusyIcon busy={saving} icon={Stamp} size={17} />{saving ? 'Saving…' : before ? 'Save changes' : 'Save verdict'}</button>
+      <button type="submit" className={tw('q-save')} disabled={!!problem || saving || preparing > 0}><BusyIcon busy={saving} icon={I.stamp} size={17} />{saving ? 'Saving…' : before ? 'Save changes' : 'Save verdict'}</button>
     </div>
   </form>
 }

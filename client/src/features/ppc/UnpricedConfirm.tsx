@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Send } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { Part, Vendor } from '../../domain/types'
 import { unpricedGroups, type UnpricedGroup } from '../../domain/model'
 import { Window } from '../../shared/ui/Window'
@@ -12,7 +12,7 @@ function UnpricedDialog({ groups, vendors, onCancel, onConfirm }: { groups: Unpr
   const single = groups.length === 1
   // It can open inside the direct-order window or a sheet cell, so its clicks, keys and Escape stay here.
   return <Window id="unpriced-po" contained question="todo" title="Send without prices?" onClose={onCancel}
-    actions={<><Button onClick={onCancel}>Cancel</Button><Button kind="main" icon={Send} onClick={onConfirm}>Send without prices</Button></>}>
+    actions={<><Button onClick={onCancel}>Cancel</Button><Button kind="main" icon={I.send} onClick={onConfirm}>Send without prices</Button></>}>
     <ul className="pn-rows">{groups.map((group) => <li key={group.vendorCode}>
       <div><b>{single ? `PO to ${vendorName(group.vendorCode)}` : vendorName(group.vendorCode)}</b><small>{group.unpriced.length} of {parts(group.parts.length)} {group.unpriced.length === 1 ? 'has' : 'have'} no price — this PO will be sent without any prices (quantities only).</small></div>
     </li>)}</ul>

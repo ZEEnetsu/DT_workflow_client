@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Clock } from 'lucide-react'
+import { I } from './icons'
 import { istToday } from '../../domain/days'
 import { tw } from '../styles/classes'
 import { Popup } from './Popup'
@@ -45,8 +45,8 @@ function Calendar({ value, min, max, onPick }: { value: string; min?: string; ma
   const before = !min || `${month}-01` > min, after = !max || `${month}-${count}` < max
   return <div className="ui-cal">
     <div className="ui-cal-head"><b aria-live="polite">{MONTHS[at - 1]} {year}</b>
-      <button type="button" className={tw('page-menu')} aria-label="Month before" disabled={!before} onClick={() => turn(-1)}><ChevronLeft size={17} aria-hidden="true" /></button>
-      <button type="button" className={tw('page-menu')} aria-label="Month after" disabled={!after} onClick={() => turn(1)}><ChevronRight size={17} aria-hidden="true" /></button>
+      <button type="button" className={tw('page-menu')} aria-label="Month before" disabled={!before} onClick={() => turn(-1)}><I.left size={17} aria-hidden="true" /></button>
+      <button type="button" className={tw('page-menu')} aria-label="Month after" disabled={!after} onClick={() => turn(1)}><I.right size={17} aria-hidden="true" /></button>
     </div>
     <div ref={grid} className="ui-cal-grid" role="group" aria-label={`${MONTHS[at - 1]} ${year}`} onKeyDown={onKey}>
       {WEEK.map((name) => <span key={name} aria-hidden="true">{name}</span>)}
@@ -78,7 +78,7 @@ export function DateInput({ className, ref, onKeyDown, away = true, ...props }: 
     <input {...props} type="date" className={className} ref={(node) => { input.current = node; if (typeof ref === 'function') ref(node); else if (ref) ref.current = node }}
       onKeyDown={(event) => { onKeyDown?.(event); if (!event.defaultPrevented && (event.key === ' ' || event.key === 'F4' || (event.altKey && event.key === 'ArrowDown'))) { event.preventDefault(); start() } }} />
     {away && isDay(value) && <small aria-hidden="true">{inDays(value)}</small>}
-    <button type="button" aria-label="Open calendar" title="Open calendar" aria-expanded={open} disabled={props.disabled || props.readOnly} onClick={(event) => { event.preventDefault(); open ? close() : start() }}><CalendarDays size={16} aria-hidden="true" /></button>
+    <button type="button" aria-label="Open calendar" title="Open calendar" aria-expanded={open} disabled={props.disabled || props.readOnly} onClick={(event) => { event.preventDefault(); open ? close() : start() }}><I.cal size={16} aria-hidden="true" /></button>
     {open && <Popup anchor={box.current} width="fit" role="dialog" aria-label="Choose a date" onClose={() => setOpen(false)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
       <Calendar value={value} min={text(props.min)} max={text(props.max)} onPick={(day) => { fill(input.current!, day); close() }} />
     </Popup>}
@@ -110,7 +110,7 @@ export function TimeInput({ className, ...props }: Omit<ComponentProps<'input'>,
   }
   return <span ref={box} className="ui-date">
     <input {...props} type="time" className={className} ref={input} />
-    <button type="button" aria-label="Choose a time" title="Choose a time" aria-expanded={open} disabled={props.disabled} onClick={(event) => { event.preventDefault(); setOpen(!open) }}><Clock size={16} aria-hidden="true" /></button>
+    <button type="button" aria-label="Choose a time" title="Choose a time" aria-expanded={open} disabled={props.disabled} onClick={(event) => { event.preventDefault(); setOpen(!open) }}><I.clock size={16} aria-hidden="true" /></button>
     {open && <Popup anchor={box.current} width="fit" role="dialog" aria-label="Choose a time" onClose={() => setOpen(false)} onKeyDown={onKey}>
       <div ref={list} className="ui-times">{TIMES.map((time) => <button key={time} type="button" data-time={time} aria-pressed={time === value} onClick={() => { fill(input.current!, time); close() }}>{time}</button>)}</div>
     </Popup>}

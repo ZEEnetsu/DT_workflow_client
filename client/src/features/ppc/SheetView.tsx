@@ -1,5 +1,5 @@
 import type { CSSProperties, KeyboardEvent, RefObject } from 'react'
-import { GripVertical, Lock, OctagonX, Play, Wrench } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { MAX_OPERATIONS } from '../../domain/operations'
 import { orderLabel } from '../../domain/orders'
 import { PriorityBadge } from '../../shared/components/ui'
@@ -31,8 +31,8 @@ export const enterClass = (enter: SequenceViewProps['enter']) => enter ? ` mp-an
 
 /** The grip of a row that can move, or the lock of the work on the machine now. */
 export function RowGrip({ row, draggable }: { row: SheetRow; draggable: boolean }) {
-  if (draggable) return <span className="mp-grip" data-grip aria-hidden="true" title="Drag to resequence · Alt+↑/↓"><GripVertical size={13} /></span>
-  if (row.job.machineId && isActive(row.job)) return <span className="mp-grip lock" data-grip-lock aria-hidden="true" title="On the machine now · its slot is locked"><Lock size={11} /></span>
+  if (draggable) return <span className="mp-grip" data-grip aria-hidden="true" title="Drag to resequence · Alt+↑/↓"><I.grip size={13} /></span>
+  if (row.job.machineId && isActive(row.job)) return <span className="mp-grip lock" data-grip-lock aria-hidden="true" title="On the machine now · its slot is locked"><I.lock size={11} /></span>
   return null
 }
 
@@ -41,9 +41,9 @@ export function RowActions({ row, onOpen, onEmergency }: { row: SheetRow; onOpen
   const { job } = row, op = `${job.partNo} OP ${job.index + 1}`
   const stop = (event: React.MouseEvent) => event.stopPropagation()
   if (job.quick) return null
-  if (!job.machineId) return job.status === 'Finished' ? null : <div className="mp-acts"><button type="button" className="mp-btn sm" onClick={(event) => { stop(event); onOpen(row.key) }}><Wrench size={12} aria-hidden="true" />Assign machine</button></div>
-  if (isActive(job)) return <div className="mp-acts"><button type="button" className="mp-btn sm stop" aria-label={`Emergency stop ${op}`} onClick={(event) => { stop(event); onEmergency(job, 'Stop') }}><OctagonX size={13} aria-hidden="true" />Emergency stop</button></div>
-  if (canEmergencyStart(job)) return <div className="mp-acts"><button type="button" className="mp-btn sm" aria-label={`Start ${op}`} onClick={(event) => { stop(event); onEmergency(job, 'Start') }}><Play size={12} aria-hidden="true" />Start</button></div>
+  if (!job.machineId) return job.status === 'Finished' ? null : <div className="mp-acts"><button type="button" className="mp-btn sm" onClick={(event) => { stop(event); onOpen(row.key) }}><I.tool size={12} aria-hidden="true" />Assign machine</button></div>
+  if (isActive(job)) return <div className="mp-acts"><button type="button" className="mp-btn sm stop" aria-label={`Emergency stop ${op}`} onClick={(event) => { stop(event); onEmergency(job, 'Stop') }}><I.ban size={13} aria-hidden="true" />Emergency stop</button></div>
+  if (canEmergencyStart(job)) return <div className="mp-acts"><button type="button" className="mp-btn sm" aria-label={`Start ${op}`} onClick={(event) => { stop(event); onEmergency(job, 'Start') }}><I.play size={12} aria-hidden="true" />Start</button></div>
   return null
 }
 

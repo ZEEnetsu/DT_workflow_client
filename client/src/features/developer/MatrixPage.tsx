@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useMemo, useState } from 'react'
-import { RotateCcw, Save } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { BusyIcon, PageHeading, SearchBox } from '../../shared/components/ui'
@@ -50,8 +50,8 @@ export function MatrixPage() {
 
   return <>
     <PageHeading eyebrow="DEVELOPER / ACCESS" title="Access matrix" aside={<>{data && <ModeBadge mode={data.mode} />}
-      {draft.size > 0 && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setDraft(new Map())}><RotateCcw size={15} />Discard</button>}
-      <button type="button" className={tw('button button-primary')} disabled={busy || !draft.size} onClick={() => void save()}><BusyIcon busy={busy} icon={Save} />{busy ? 'Saving…' : `Save (${draft.size})`}</button></>} />
+      {draft.size > 0 && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setDraft(new Map())}><I.back size={15} />Discard</button>}
+      <button type="button" className={tw('button button-primary')} disabled={busy || !draft.size} onClick={() => void save()}><BusyIcon busy={busy} icon={I.save} />{busy ? 'Saving…' : `Save (${draft.size})`}</button></>} />
     {data && <ModeNotice mode={data.mode} />}
     <PersistentMessage scope="developer-matrix-error" text={error || query.error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
     <PersistentMessage scope="developer-matrix-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />

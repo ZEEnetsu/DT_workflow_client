@@ -1,6 +1,6 @@
 import { tw } from '../../shared/styles/classes'
 import { useRef, useState } from 'react'
-import { FilePenLine, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { uploadFileIssue } from '../../lib/attachment-upload'
 import type { Attachment, Part } from '../../domain/types'
 import { AttachmentButton, PartPreview } from '../../shared/components/ui'
@@ -50,11 +50,11 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
           ? <span className={tw("pending-file")} title={pending.name}>{pending.name}</span>
           : attachment && <span className={tw("file-name")}><AttachmentButton attachment={attachment} label={attachment.name} /></span>}
       {!uploadBlocked && <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" data-export="skip" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 1 MB' : ''}`}>
-        {hasFile ? <RefreshCw size={14} /> : <><Upload size={15} />{`Upload ${kind.short}`}</>}
+        {hasFile ? <I.turn size={14} /> : <><I.up size={15} />{`Upload ${kind.short}`}</>}
       </button>}
       {uploadBlocked && !hasFile && <span className={`${tw('muted-cell')} py-1.5`} title={uploadBlocked}>No {kind.short}</span>}
       {hasFile && onRemove && type !== 'IMAGE' && (!uploadBlocked || pending) && <button className={tw('file-upload-button replace file-delete')} type="button" data-export="skip" disabled={!!blocked} onClick={onRemove} aria-label={`Delete ${kind.short} for ${part.partNo}`} title={blocked ?? `Delete ${kind.short} (on Save all)`}>
-        <Trash2 size={14} />
+        <I.trash size={14} />
       </button>}
       {!uploadBlocked && <input ref={input} className={tw("sr-only")} type="file" tabIndex={-1} accept={kind.accept} aria-label={`Choose ${kind.short} for ${part.partNo}`} onChange={async (event) => {
         const file = event.target.files?.[0]
@@ -69,7 +69,7 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
     {type === 'PDF' && attachment && !pending && (!!attachment.rev || uploadBlocked) && <div data-export="skip" className="mt-1 flex flex-wrap items-center gap-1.5">
       <RevBadge rev={attachment.rev} />
       {part.pendingRevision ? <RevisionPendingTag pending={part.pendingRevision} />
-        : uploadBlocked && onRequestRevision && <button type="button" className={tw('file-upload-button')} title={uploadBlocked} aria-label={`Request revision of ${part.partNo}`} onClick={onRequestRevision}><FilePenLine size={13} aria-hidden="true" />Request revision</button>}
+        : uploadBlocked && onRequestRevision && <button type="button" className={tw('file-upload-button')} title={uploadBlocked} aria-label={`Request revision of ${part.partNo}`} onClick={onRequestRevision}><I.turn size={13} aria-hidden="true" />Request revision</button>}
     </div>}
     {type !== 'IMAGE' && !hasFile && !uploadBlocked && <span data-export="skip" className="mt-1 block max-w-[240px] whitespace-normal text-small leading-tight text-muted">{type === 'DXF' ? 'Optional · ' : ''}1 MB max</span>}
     {error && <span role="alert" data-export="skip" className={tw("file-cell-error")}>{error}</span>}

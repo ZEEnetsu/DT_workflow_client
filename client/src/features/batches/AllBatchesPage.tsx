@@ -1,7 +1,7 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeft, ArrowUpRight, Layers3, RefreshCw } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { batchLine, compareBatches, matchesBatch } from '../../domain/batches'
 import type { Batch } from '../../domain/types'
 import { getBatches } from '../../lib/batches-api'
@@ -42,16 +42,16 @@ export function AllBatchesPage() {
   const pick = (code: string) => navigate(back, { state: { pickBatch: code } })
 
   return <>
-    <PageHeading eyebrow="WORKSPACE / BATCHES" title="All batches" aside={<Link className={tw('button button-secondary')} to={back}><ArrowLeft size={15} aria-hidden="true" />Back</Link>} />
+    <PageHeading eyebrow="WORKSPACE / BATCHES" title="All batches" aside={<Link className={tw('button button-secondary')} to={back}><I.moveLeft size={15} aria-hidden="true" />Back</Link>} />
     <section className={tw('surface table-surface')} aria-label="All batches">
       <ListHeader title="Batches" count={all.length} download={{ name: 'Batches' }}
-        actions={<button type="button" className={tw('button button-secondary')} disabled={batches.loading} onClick={() => void batches.refresh()}><RefreshCw size={14} aria-hidden="true" className={batches.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh</button>}
+        actions={<button type="button" className={tw('button button-secondary')} disabled={batches.loading} onClick={() => void batches.refresh()}><I.turn size={14} aria-hidden="true" className={batches.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh</button>}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search batches" />} filters={filters}
         meta={<span><b>{visible.length}</b> of {all.length} batches</span>} />
       <PersistentMessage scope="batches-error" text={batches.error} className={tw('inline-error')} />
       {!batches.data && !batches.error ? <div role="status" className={tw('empty-table')}>Loading batches…</div>
         : !visible.length ? <div className="grid place-items-center px-3 py-14 text-center">
-          <span className="mb-4 grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent-ink"><Layers3 size={26} aria-hidden="true" /></span>
+          <span className="mb-4 grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent-ink"><I.layers size={26} aria-hidden="true" /></span>
           <h2 className="text-head font-bold text-ink">{all.length ? 'No matching batches' : 'No batches yet'}</h2>
           {all.length > 0 && <button type="button" className={`${tw('text-link')} mt-3`} onClick={() => { setSearch(''); filters.clear() }}>Clear search and filters</button>}
         </div>
@@ -66,7 +66,7 @@ export function AllBatchesPage() {
               <td className={tw('number-col quantity-cell')}>{line.count}</td>
               <td>{batch.internal ? <Tag>Internal</Tag> : batch.company ? <span className="text-ink">{batch.company}</span> : <span className={tw('muted-cell')}>—</span>}</td>
               <td><StatusBadge tone={batch.status === 'Active' ? 'blue' : 'green'}>{batch.status}</StatusBadge></td>
-              <td className={tw('action-col')}><button type="button" className={tw('table-action')} aria-label={`Pick batch ${line.text}`} onClick={(event) => { event.stopPropagation(); pick(batch.code) }}><ArrowUpRight size={15} aria-hidden="true" /></button></td>
+              <td className={tw('action-col')}><button type="button" className={tw('table-action')} aria-label={`Pick batch ${line.text}`} onClick={(event) => { event.stopPropagation(); pick(batch.code) }}><I.open size={15} aria-hidden="true" /></button></td>
             </tr>
           })}</tbody>
         </table></ScrollableTable>}

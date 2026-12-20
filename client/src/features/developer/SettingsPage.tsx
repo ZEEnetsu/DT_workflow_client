@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
-import { Eye, KeyRound, LockKeyhole, LogOut, RotateCcw, Save, ShieldCheck, ShieldOff } from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import { BusyIcon, PageHeading } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import type { LockMode } from '../device/device-identity'
@@ -12,10 +12,10 @@ import { Field, Quantity } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
 import { Check } from '../../shared/ui/Choice'
 
-const MODES: { mode: LockMode; title: string; icon: typeof Eye; text: string; tone: string }[] = [
-  { mode: 'off', title: 'Off', icon: ShieldOff, text: 'Any browser can sign in with the right password. Account rules (networks, hours) still apply.', tone: 'text-danger-ink' },
-  { mode: 'watch', title: 'Watch', icon: Eye, text: 'Devices are recorded with the accounts that use them, and what Enforce would refuse is logged. Nobody is blocked.', tone: 'text-warning-ink' },
-  { mode: 'enforce', title: 'Enforce', icon: ShieldCheck, text: 'Every account signs in only on devices approved for it. Unapproved browsers see the request screen.', tone: 'text-positive-ink' },
+const MODES: { mode: LockMode; title: string; icon: IconType; text: string; tone: string }[] = [
+  { mode: 'off', title: 'Off', icon: I.shield, text: 'Any browser can sign in with the right password. Account rules (networks, hours) still apply.', tone: 'text-danger-ink' },
+  { mode: 'watch', title: 'Watch', icon: I.eye, text: 'Devices are recorded with the accounts that use them, and what Enforce would refuse is logged. Nobody is blocked.', tone: 'text-warning-ink' },
+  { mode: 'enforce', title: 'Enforce', icon: I.shieldOk, text: 'Every account signs in only on devices approved for it. Unapproved browsers see the request screen.', tone: 'text-positive-ink' },
 ]
 
 function NumberField({ label, hint, value, min, max, onChange }: { label: string; hint?: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
@@ -56,14 +56,14 @@ export function SettingsPage() {
 
   return <>
     <PageHeading eyebrow="DEVELOPER / SECURITY" title="Security settings" aside={<>
-      {dirty && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setDraft(view.settings)}><RotateCcw size={15} />Discard</button>}
-      <button type="button" className={tw('button button-primary')} disabled={busy || !dirty} onClick={() => enforcing ? setConfirmEnforce(true) : void save()}><BusyIcon busy={busy} icon={Save} />{busy ? 'Saving…' : 'Save changes'}</button>
+      {dirty && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setDraft(view.settings)}><I.back size={15} />Discard</button>}
+      <button type="button" className={tw('button button-primary')} disabled={busy || !dirty} onClick={() => enforcing ? setConfirmEnforce(true) : void save()}><BusyIcon busy={busy} icon={I.save} />{busy ? 'Saving…' : 'Save changes'}</button>
     </>} />
     <PersistentMessage scope="developer-settings-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
     <PersistentMessage scope="developer-settings-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
 
     <section className={`${tw('surface')} p-5 md:p-6`} aria-labelledby="mode-title">
-      <h2 id="mode-title" className="m-0 flex items-center gap-2 text-head font-bold"><LockKeyhole size={18} className="text-accent-ink" />Device lock</h2>
+      <h2 id="mode-title" className="m-0 flex items-center gap-2 text-head font-bold"><I.lock size={18} className="text-accent-ink" />Device lock</h2>
       <div className="mt-4 grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Device lock mode">{MODES.map(({ mode, title, icon: Icon, text, tone }) => {
         const on = draft.mode === mode
         return <button key={mode} type="button" role="radio" aria-checked={on} onClick={() => setDraft({ ...draft, mode })}
@@ -78,7 +78,7 @@ export function SettingsPage() {
 
     <div className="mt-5 grid gap-5 lg:grid-cols-2">
       <section className={`${tw('surface')} grid content-start gap-4 p-5 md:p-6`} aria-labelledby="password-title">
-        <h2 id="password-title" className="m-0 flex items-center gap-2 text-head font-bold"><KeyRound size={18} className="text-accent-ink" />Passwords</h2>
+        <h2 id="password-title" className="m-0 flex items-center gap-2 text-head font-bold"><I.key size={18} className="text-accent-ink" />Passwords</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <NumberField label="Minimum length" value={draft.password.minLength} min={8} max={64} onChange={(value) => set('password', 'minLength', value)} />
           <NumberField label="Expire after (days)" hint="0 = never" value={draft.password.expiryDays} min={0} max={365} onChange={(value) => set('password', 'expiryDays', value)} />
@@ -89,7 +89,7 @@ export function SettingsPage() {
       </section>
 
       <section className={`${tw('surface')} grid content-start gap-4 p-5 md:p-6`} aria-labelledby="lockout-title">
-        <h2 id="lockout-title" className="m-0 flex items-center gap-2 text-head font-bold"><LockKeyhole size={18} className="text-accent-ink" />Lockout</h2>
+        <h2 id="lockout-title" className="m-0 flex items-center gap-2 text-head font-bold"><I.lock size={18} className="text-accent-ink" />Lockout</h2>
         <div className="grid gap-4 sm:grid-cols-3">
           <NumberField label="Wrong passwords" value={draft.lockout.maxFailedAttempts} min={3} max={20} onChange={(value) => set('lockout', 'maxFailedAttempts', value)} />
           <NumberField label="Within (minutes)" value={draft.lockout.windowMinutes} min={1} max={1440} onChange={(value) => set('lockout', 'windowMinutes', value)} />
@@ -101,7 +101,7 @@ export function SettingsPage() {
 
     <section className={`${tw('surface')} mt-5 flex flex-wrap items-center justify-between gap-4 p-5 md:p-6`} aria-labelledby="emergency-title">
       <div><h2 id="emergency-title" className="m-0 text-head font-bold">Emergency</h2><p className="mt-1 mb-0 text-small text-muted">End every session except yours. Everyone signs in again on their approved devices.</p></div>
-      <button type="button" className={`${tw('button status-red')} border-transparent`} onClick={() => setConfirmSignOut(true)}><LogOut size={15} />Sign out everyone</button>
+      <button type="button" className={`${tw('button status-red')} border-transparent`} onClick={() => setConfirmSignOut(true)}><I.out size={15} />Sign out everyone</button>
     </section>
 
     {confirmEnforce && <ConfirmEnforce view={view} busy={busy} onClose={() => setConfirmEnforce(false)} onConfirm={() => void save()} />}
@@ -112,7 +112,7 @@ export function SettingsPage() {
 function ConfirmEnforce({ view, busy, onClose, onConfirm }: { view: SettingsView; busy: boolean; onClose: () => void; onConfirm: () => void }) {
   const blocked = view.accountsWithoutDevice
   return <Window id="enforce" question="todo" title="Switch the device lock to Enforce?" busy={busy} onClose={onClose}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="main" icon={ShieldCheck} busy={busy} busyLabel="Switching…" onClick={onConfirm}>Switch to Enforce</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="main" icon={I.shieldOk} busy={busy} busyLabel="Switching…" onClick={onConfirm}>Switch to Enforce</Button></>}>
     <p>From now on every account signs in only on its approved devices; sessions elsewhere end.</p>
     {blocked.length > 0 && <Message signal="todo" live={false} title={`${blocked.length} account${blocked.length === 1 ? '' : 's'} will be blocked`}>until a device is approved for {blocked.length === 1 ? 'it' : 'them'}:<ul className="mt-1 mb-0 max-h-40 list-disc overflow-y-auto pl-5">{blocked.map((account) => <li key={account.id}>{account.displayName} ({account.loginId})</li>)}</ul></Message>}
     <p className="text-muted">If anything goes wrong, the server command <code className="rounded bg-fill px-1">security mode --set watch</code> turns it back.</p>
@@ -123,7 +123,7 @@ function ConfirmSignOut({ onClose, onDone }: { onClose: () => void; onDone: (cou
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   return <Window id="signout" question="problem" title="Sign out everyone?" busy={busy} onClose={onClose}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={LogOut} busy={busy} busyLabel="Signing out…" onClick={async () => {
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={I.out} busy={busy} busyLabel="Signing out…" onClick={async () => {
       setBusy(true); setError('')
       try { onDone((await signOutEveryone()).sessionsEnded) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not sign everyone out.') } finally { setBusy(false) }
     }}>Sign out everyone</Button></>}>

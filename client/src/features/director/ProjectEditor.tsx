@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, CircleHelp, ClipboardCheck, Copy, Factory, Layers3, LoaderCircle, LockKeyhole, Minus, Plus, Rocket, RotateCcw, Save, ShieldCheck, Sparkles, Users, Warehouse } from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import { useAuth } from '../../state/auth'
 import { tw } from '../../shared/styles/classes'
 import { listModels, projectAction, saveProject, type ModelInfo, type ModelMode, type Project, type ProjectFields } from './api'
@@ -13,19 +13,19 @@ import { LIMITS, reasonIssue, todayIst } from '../../domain/input-rules'
 import { Select } from '../../shared/ui/Select'
 
 const steps = [
-  { title: 'Model & order', detail: 'Machines & planning', icon: Factory },
-  { title: 'Client', detail: 'People & contact', icon: Users },
-  { title: 'Review', detail: 'Check & publish', icon: ClipboardCheck },
+  { title: 'Model & order', detail: 'Machines & planning', icon: I.factory },
+  { title: 'Client', detail: 'People & contact', icon: I.users },
+  { title: 'Review', detail: 'Check & publish', icon: I.clipboard },
 ]
 const control = 'h-12 w-full min-w-0 rounded-xl border border-line bg-input px-3.5 text-body font-medium text-ink outline-none transition-[border-color,box-shadow] placeholder:text-muted/70 focus:border-[var(--focus-line)] focus:ring-3 focus:ring-accent-ink/10 disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted aria-invalid:border-danger motion-reduce:transition-none'
-const MODES: { mode: ModelMode; title: string; detail: string; icon: typeof Factory }[] = [
-  { mode: 'new', title: 'New model', detail: 'A design the team has not built yet', icon: Sparkles },
-  { mode: 'existing', title: 'Existing model', detail: 'Another order of a model we build', icon: Factory },
-  { mode: 'copy', title: 'Copy a model', detail: 'A variant, starting from its parts list', icon: Copy },
+const MODES: { mode: ModelMode; title: string; detail: string; icon: IconType }[] = [
+  { mode: 'new', title: 'New model', detail: 'A design the team has not built yet', icon: I.plus },
+  { mode: 'existing', title: 'Existing model', detail: 'Another order of a model we build', icon: I.factory },
+  { mode: 'copy', title: 'Copy a model', detail: 'A variant, starting from its parts list', icon: I.copy },
 ]
-const AUDIENCES: { internal: boolean; title: string; detail: string; icon: typeof Factory }[] = [
-  { internal: false, title: 'For a client', detail: 'A customer ordered these machines', icon: Users },
-  { internal: true, title: 'Internal order', detail: "Built for Denso Tech's own use", icon: Warehouse },
+const AUDIENCES: { internal: boolean; title: string; detail: string; icon: IconType }[] = [
+  { internal: false, title: 'For a client', detail: 'A customer ordered these machines', icon: I.users },
+  { internal: true, title: 'Internal order', detail: "Built for Denso Tech's own use", icon: I.box },
 ]
 const CLIENT_ERRORS = ['clientName', 'company', 'email', 'phone', 'contact', 'gst', 'address']
 /** Typing stops at the stored limit; codes and phone numbers leave room for spaces, which are cleaned away. */
@@ -175,15 +175,15 @@ export function ProjectEditor({ existing, onSaved }: { existing?: Project; onSav
 
   return <form ref={formRef} className="mx-auto max-w-[1120px]" onSubmit={(e) => { e.preventDefault(); void save() }} noValidate>
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <Link className="inline-flex items-center gap-2 text-small font-semibold text-muted hover:text-accent-ink" to={cancelPath}><ArrowLeft size={15} /> Back to projects</Link>
-      <span role="status" className="inline-flex items-center gap-1.5 text-small text-muted"><ShieldCheck size={13} className={persisted ? 'text-positive-ink' : ''} />{persisted ? initial ? 'Progress restored · saved in this tab' : 'Progress saved in this tab' : 'Progress kept while this form is open'}</span>
+      <Link className="inline-flex items-center gap-2 text-small font-semibold text-muted hover:text-accent-ink" to={cancelPath}><I.moveLeft size={15} /> Back to projects</Link>
+      <span role="status" className="inline-flex items-center gap-1.5 text-small text-muted"><I.shieldOk size={13} className={persisted ? 'text-positive-ink' : ''} />{persisted ? initial ? 'Progress restored · saved in this tab' : 'Progress saved in this tab' : 'Progress kept while this form is open'}</span>
     </div>
     <nav aria-label="Project creation steps" className={`${tw('surface')} mb-7 grid grid-cols-3 gap-1 p-2 sm:gap-2 sm:p-3`}>
       {steps.map(({ title, detail, icon: Icon }, index) => {
         const done = index === 0 ? machineReady : index === 1 ? clientReady : false
         const active = step === index
         return <button key={title} type="button" disabled={busy} aria-current={active ? 'step' : undefined} onClick={() => go(index)} className={`relative flex min-w-0 flex-col items-center gap-2 overflow-hidden rounded-xl px-2 py-3 text-center transition-[background-color,color,box-shadow] duration-300 focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-60 motion-reduce:transition-none sm:flex-row sm:gap-3 sm:px-4 sm:text-left ${active ? 'bg-accent/10 text-accent-ink' : 'text-muted hover:bg-surface-soft'}`}>
-          <span className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-300 motion-reduce:transition-none sm:size-10 sm:rounded-xl ${active ? 'bg-accent text-accent-on shadow-md shadow-accent/15' : done ? 'bg-positive-soft text-positive-ink' : 'bg-surface-soft text-muted'}`}>{done && !active ? <Check size={17} /> : <Icon size={18} />}</span>
+          <span className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-300 motion-reduce:transition-none sm:size-10 sm:rounded-xl ${active ? 'bg-accent text-accent-on shadow-md shadow-accent/15' : done ? 'bg-positive-soft text-positive-ink' : 'bg-surface-soft text-muted'}`}>{done && !active ? <I.check size={17} /> : <Icon size={18} />}</span>
           <span className="min-w-0"><span className="block text-small font-semibold max-[480px]:hidden">Step 0{index + 1}</span><span className="mt-0.5 block text-small font-extrabold sm:text-body">{title}</span><span className="mt-1 hidden truncate text-small font-normal text-muted lg:block">{detail}</span></span>
           {active && <span className="absolute inset-x-4 bottom-0 h-0.5 rounded-full bg-accent" />}
         </button>
@@ -195,7 +195,7 @@ export function ProjectEditor({ existing, onSaved }: { existing?: Project; onSav
       {step < 2 ? <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(250px,1fr)]">
         <div className="space-y-5">
           {step === 0 ? <>
-            <FieldGroup icon={<Factory size={20} />} title="Model" detail={existing ? `Order ${existing.code.includes('-') ? `#${existing.orderNo}` : '#1'} of this model. Its name and prefix are the model's, shared by every order.` : 'The design this order builds. Part numbers and serials belong to the model.'}>
+            <FieldGroup icon={<I.factory size={20} />} title="Model" detail={existing ? `Order ${existing.code.includes('-') ? `#${existing.orderNo}` : '#1'} of this model. Its name and prefix are the model's, shared by every order.` : 'The design this order builds. Part numbers and serials belong to the model.'}>
               {!existing && <div className="grid gap-2 sm:col-span-2 sm:grid-cols-3" role="radiogroup" aria-label="Model for this order">{MODES.map(({ mode, title, detail, icon: Icon }) => {
                 const checked = fields.modelMode === mode
                 const unavailable = mode !== 'new' && !models?.length
@@ -226,15 +226,15 @@ export function ProjectEditor({ existing, onSaved }: { existing?: Project; onSav
                 {field('Serial prefix', 'serialPrefix', fields.serialPrefix, (v) => set('serialPrefix', v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)), { placeholder: prefixShown || 'e.g. BPM', hint: existing?.prefixLocked ? 'Fixed: machines of this model are being built.' : `Machines will be ${!prefixShown ? 'numbered from the prefix' : modelShown === 'XXXX' ? `n-${prefixShown}XXXX` : `1-${prefixShown}${modelShown}, 2-${prefixShown}${modelShown}…`}`, disabled: existing?.prefixLocked })}
               </>}
             </FieldGroup>
-            <FieldGroup icon={<CalendarDays size={20} />} title="Machines, delivery & budget" detail="Delivery and budget are required when you publish the order.">
+            <FieldGroup icon={<I.cal size={20} />} title="Machines, delivery & budget" detail="Delivery and budget are required when you publish the order.">
               {existing ? <div className="min-w-0 sm:col-span-2"><p className="mb-2 text-small font-bold text-ink-soft">Machines</p><p className="rounded-xl bg-surface-soft px-3.5 py-3 text-body font-bold text-ink">{existing.machineCount ?? 1} · {existing.machineNames?.join(', ')}<span className="mt-0.5 block text-small font-normal text-muted">Change how many on the project page.</span></p></div>
                 : <div className="min-w-0 sm:col-span-2">
                   <label htmlFor="project-machineCount" className="mb-2 block text-small font-bold text-ink-soft">Machines to build</label>
                   <div className="flex items-center gap-2">
-                    <button type="button" className={`${action} size-12 bg-surface-soft text-ink-soft hover:bg-surface-hover`} aria-label="One machine less" disabled={busy || fields.machineCount <= 1} onClick={() => set('machineCount', Math.max(1, fields.machineCount - 1))}><Minus size={18} /></button>
+                    <button type="button" className={`${action} size-12 bg-surface-soft text-ink-soft hover:bg-surface-hover`} aria-label="One machine less" disabled={busy || fields.machineCount <= 1} onClick={() => set('machineCount', Math.max(1, fields.machineCount - 1))}><I.minus size={18} /></button>
                     <input id="project-machineCount" name="machineCount" className={`${control} !w-24 text-center text-head font-extrabold`} type="number" inputMode="numeric" min={1} max={MAX_MACHINES} step={1} value={fields.machineCount} disabled={busy} aria-invalid={!!errors.machineCount} aria-describedby="hint-machineCount"
                       onChange={(event) => { const next = Math.floor(Number(event.target.value)); set('machineCount', Number.isFinite(next) ? Math.max(1, Math.min(MAX_MACHINES, next)) : 1) }} />
-                    <button type="button" className={`${action} size-12 bg-surface-soft text-ink-soft hover:bg-surface-hover`} aria-label="One machine more" disabled={busy || fields.machineCount >= MAX_MACHINES} onClick={() => set('machineCount', Math.min(MAX_MACHINES, fields.machineCount + 1))}><Plus size={18} /></button>
+                    <button type="button" className={`${action} size-12 bg-surface-soft text-ink-soft hover:bg-surface-hover`} aria-label="One machine more" disabled={busy || fields.machineCount >= MAX_MACHINES} onClick={() => set('machineCount', Math.min(MAX_MACHINES, fields.machineCount + 1))}><I.plus size={18} /></button>
                   </div>
                   <p id="hint-machineCount" className={`mt-2 min-h-4 text-small leading-relaxed ${errors.machineCount ? 'text-danger-ink' : 'text-muted'}`}>{errors.machineCount ?? (machinesPreview ? `${machinesPreview} · serials are assigned when you save` : 'Every machine needs the whole parts list.')}</p>
                 </div>}
@@ -242,7 +242,7 @@ export function ProjectEditor({ existing, onSaved }: { existing?: Project; onSav
               {field('Estimated budget (INR)', 'estimatedBudget', fields.estimatedBudget ?? '', (v) => set('estimatedBudget', v), { placeholder: 'e.g. 750000', hint: 'Positive amount, up to 2 decimal places.' })}
             </FieldGroup>
           </> : <>
-            <FieldGroup icon={<CircleHelp size={20} />} title="Who is this order for?">
+            <FieldGroup icon={<I.help size={20} />} title="Who is this order for?">
               <div className="grid gap-2 sm:col-span-2 sm:grid-cols-2" role="radiogroup" aria-label="Who is this order for?">{AUDIENCES.map(({ internal: value, title, detail, icon: Icon }) => {
                 const checked = internal === value
                 return <button key={title} type="button" role="radio" aria-checked={checked} disabled={busy} onClick={() => chooseAudience(value)}
@@ -253,14 +253,14 @@ export function ProjectEditor({ existing, onSaved }: { existing?: Project; onSav
               })}</div>
             </FieldGroup>
             {!internal && <>
-              <FieldGroup icon={<Users size={20} />} title="Client & contact" detail="The client's name and an email or phone are needed before publishing.">
+              <FieldGroup icon={<I.users size={20} />} title="Client & contact" detail="The client's name and an email or phone are needed before publishing.">
                 {field('Client name', 'clientName', fields.client?.name ?? '', (v) => client('name', v), { placeholder: 'Contact person', hint: 'The primary contact for this machine.' })}
                 {field('Company name', 'company', fields.client?.company ?? '', (v) => client('company', v), { optional: true, placeholder: 'Client company', hint: 'The business commissioning the project.' })}
                 {field('Email', 'email', fields.client?.email ?? '', (v) => client('email', v), { type: 'email', placeholder: 'name@company.com', also: 'contact' })}
                 {field('Phone', 'phone', fields.client?.phone ?? '', (v) => client('phone', v), { type: 'tel', placeholder: '+91 98765 43210', also: 'contact' })}
                 {errors.contact && <p id="hint-contact" className="-mt-3 text-small leading-relaxed text-danger-ink sm:col-span-2">{errors.contact}</p>}
               </FieldGroup>
-              <FieldGroup icon={<ShieldCheck size={20} />} title="Business details" detail="Optional information for your project records.">
+              <FieldGroup icon={<I.shieldOk size={20} />} title="Business details" detail="Optional information for your project records.">
                 <div className="sm:col-span-2">{field('GST number', 'gst', fields.client?.gst ?? '', (v) => client('gst', v.toUpperCase()), { optional: true, placeholder: 'GST registration number' })}</div>
                 <div className="min-w-0 sm:col-span-2"><label htmlFor="project-address" className="mb-2 block text-small font-bold text-ink-soft">Address <span className="ml-1.5 font-normal text-muted">optional</span></label><textarea id="project-address" name="address" className={`${control} h-auto min-h-24 resize-y py-3`} disabled={busy} maxLength={LIMITS.longText} aria-invalid={!!errors.address} aria-describedby={errors.address ? 'hint-address' : undefined} value={fields.client?.address ?? ''} placeholder="Street, city, state and postal code" onChange={(e) => client('address', e.target.value)} />{errors.address && <p id="hint-address" className="mt-2 text-small leading-relaxed text-danger-ink">{errors.address}</p>}</div>
               </FieldGroup>
@@ -268,16 +268,16 @@ export function ProjectEditor({ existing, onSaved }: { existing?: Project; onSav
           </>}
         </div>
         <aside className="space-y-4" aria-label="Project planning preview">
-          <section className={`${tw('surface')} overflow-hidden`}><div className="bg-accent/5 p-5"><span className="mb-4 grid size-10 place-items-center rounded-xl bg-accent text-accent-on"><Layers3 size={20} /></span><p className="text-small font-extrabold tracking-[.14em] text-accent-ink">ORDER SNAPSHOT</p><h3 className="mt-2 break-words text-head font-extrabold text-ink">{fields.name || 'Your next model'}</h3><p className="mt-1 text-small text-muted">{fields.code ? `Model ${fields.code} · order #${existing ? existing.orderNo ?? 1 : chosen ? chosen.nextOrderNo : 1}` : 'The model code gives every part a home.'}</p></div><dl className="space-y-4 p-5"><div><dt className="text-small text-muted">Machines</dt><dd className="mt-1 break-words text-body font-bold text-ink">{existing ? existing.machineCount ?? 1 : fields.machineCount}{machinesPreview && <span className="block text-small font-semibold text-muted">{machinesPreview}</span>}</dd></div><div><dt className="text-small text-muted">Expected delivery</dt><dd className="mt-1 text-body font-bold text-ink">{formatDelivery(fields.expectedDeliveryDate)}</dd></div><div><dt className="text-small text-muted">Estimated budget</dt><dd className="mt-1 break-all text-body font-bold text-ink">{formatBudget(fields.estimatedBudget)}</dd></div>{internal ? <div><dt className="text-small text-muted">Client</dt><dd className="mt-1 text-body font-bold text-ink">Internal order</dd></div> : fields.client?.company && <div><dt className="text-small text-muted">Client company</dt><dd className="mt-1 break-words text-body font-bold text-ink">{fields.client.company}</dd></div>}</dl></section>
-          <div className="rounded-xl bg-accent/5 p-5"><p className="flex items-center gap-2 text-small font-bold text-accent-ink">{step === 0 ? <Factory size={15} /> : <LockKeyhole size={15} />}{step === 0 ? 'Built around your model code' : 'Director-only details'}</p><p className="mt-2 text-small leading-relaxed text-muted">{step === 0 ? 'Assembly and part numbers start with the model code, in every order of the model. It becomes permanent after the first list import.' : internal ? 'The budget stays private in the Director workspace; other teams see the order as Internal.' : 'Client contacts and budget stay private in the Director workspace; other teams see only the company name.'}</p>{step === 0 && <p className="mt-4 rounded-lg bg-surface px-3 py-2.5 font-mono text-small font-semibold text-accent-ink">{fields.code || 'XXXX'}<span className="text-muted">-001-001</span></p>}</div>
+          <section className={`${tw('surface')} overflow-hidden`}><div className="bg-accent/5 p-5"><span className="mb-4 grid size-10 place-items-center rounded-xl bg-accent text-accent-on"><I.layers size={20} /></span><p className="text-small font-extrabold tracking-[.14em] text-accent-ink">ORDER SNAPSHOT</p><h3 className="mt-2 break-words text-head font-extrabold text-ink">{fields.name || 'Your next model'}</h3><p className="mt-1 text-small text-muted">{fields.code ? `Model ${fields.code} · order #${existing ? existing.orderNo ?? 1 : chosen ? chosen.nextOrderNo : 1}` : 'The model code gives every part a home.'}</p></div><dl className="space-y-4 p-5"><div><dt className="text-small text-muted">Machines</dt><dd className="mt-1 break-words text-body font-bold text-ink">{existing ? existing.machineCount ?? 1 : fields.machineCount}{machinesPreview && <span className="block text-small font-semibold text-muted">{machinesPreview}</span>}</dd></div><div><dt className="text-small text-muted">Expected delivery</dt><dd className="mt-1 text-body font-bold text-ink">{formatDelivery(fields.expectedDeliveryDate)}</dd></div><div><dt className="text-small text-muted">Estimated budget</dt><dd className="mt-1 break-all text-body font-bold text-ink">{formatBudget(fields.estimatedBudget)}</dd></div>{internal ? <div><dt className="text-small text-muted">Client</dt><dd className="mt-1 text-body font-bold text-ink">Internal order</dd></div> : fields.client?.company && <div><dt className="text-small text-muted">Client company</dt><dd className="mt-1 break-words text-body font-bold text-ink">{fields.client.company}</dd></div>}</dl></section>
+          <div className="rounded-xl bg-accent/5 p-5"><p className="flex items-center gap-2 text-small font-bold text-accent-ink">{step === 0 ? <I.factory size={15} /> : <I.lock size={15} />}{step === 0 ? 'Built around your model code' : 'Director-only details'}</p><p className="mt-2 text-small leading-relaxed text-muted">{step === 0 ? 'Assembly and part numbers start with the model code, in every order of the model. It becomes permanent after the first list import.' : internal ? 'The budget stays private in the Director workspace; other teams see the order as Internal.' : 'Client contacts and budget stay private in the Director workspace; other teams see only the company name.'}</p>{step === 0 && <p className="mt-4 rounded-lg bg-surface px-3 py-2.5 font-mono text-small font-semibold text-accent-ink">{fields.code || 'XXXX'}<span className="text-muted">-001-001</span></p>}</div>
         </aside>
       </div> : <ProjectReview fields={fields} machines={machinesPreview} onEdit={go} existing={existing} />}
     </div>
     <footer className="mt-7 flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
-      {step > 0 ? <button type="button" disabled={busy} onClick={() => go(step - 1)} className={`${action} bg-surface text-ink-soft hover:bg-surface-hover`}><ArrowLeft size={16} /> Back</button> : <Link className={`${action} bg-surface text-ink-soft hover:bg-surface-hover`} to={cancelPath}>Cancel</Link>}
-      <button type="button" disabled={busy} onClick={() => { clearProjectDraft(draftKey); navigate(cancelPath) }} className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-1 py-2 text-small text-muted hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-accent-ink"><RotateCcw size={13} /> Discard progress</button>
-      <button type="submit" disabled={busy} className={`${action} bg-surface text-accent-ink shadow-sm hover:bg-surface-hover max-[480px]:flex-1`}>{busy ? <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" /> : <Save size={16} />}{busy ? 'Saving…' : existing ? 'Save changes' : 'Save draft'}</button>
-      {step < 2 ? <button type="button" disabled={busy} className={`${action} bg-accent text-accent-on shadow-md shadow-accent/10 hover:bg-[var(--accent-hover)] max-[480px]:flex-1`} onClick={() => { if (validate(false)) { setError(''); go(step + 1) } }}>Continue <ArrowRight size={16} /></button> : (!existing || existing.status === 'Draft') && <button type="button" disabled={busy} className={`${action} bg-accent text-accent-on shadow-md shadow-accent/10 hover:bg-[var(--accent-hover)] max-[480px]:flex-1`} onClick={() => void save(true)}>{publishReady ? <CheckCircle2 size={16} /> : <Rocket size={16} />} Save and publish</button>}
+      {step > 0 ? <button type="button" disabled={busy} onClick={() => go(step - 1)} className={`${action} bg-surface text-ink-soft hover:bg-surface-hover`}><I.moveLeft size={16} /> Back</button> : <Link className={`${action} bg-surface text-ink-soft hover:bg-surface-hover`} to={cancelPath}>Cancel</Link>}
+      <button type="button" disabled={busy} onClick={() => { clearProjectDraft(draftKey); navigate(cancelPath) }} className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-1 py-2 text-small text-muted hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-accent-ink"><I.back size={13} /> Discard progress</button>
+      <button type="submit" disabled={busy} className={`${action} bg-surface text-accent-ink shadow-sm hover:bg-surface-hover max-[480px]:flex-1`}>{busy ? <I.spin size={16} className="animate-spin motion-reduce:animate-none" /> : <I.save size={16} />}{busy ? 'Saving…' : existing ? 'Save changes' : 'Save draft'}</button>
+      {step < 2 ? <button type="button" disabled={busy} className={`${action} bg-accent text-accent-on shadow-md shadow-accent/10 hover:bg-[var(--accent-hover)] max-[480px]:flex-1`} onClick={() => { if (validate(false)) { setError(''); go(step + 1) } }}>Continue <I.move size={16} /></button> : (!existing || existing.status === 'Draft') && <button type="button" disabled={busy} className={`${action} bg-accent text-accent-on shadow-md shadow-accent/10 hover:bg-[var(--accent-hover)] max-[480px]:flex-1`} onClick={() => void save(true)}>{publishReady ? <I.okCircle size={16} /> : <I.send size={16} />} Save and publish</button>}
     </footer>
     {warning && <div className="fixed inset-0 z-[100] grid place-items-center bg-black/55 p-4" role="presentation"><div onKeyDown={(event) => { if (event.key === 'Escape' && !busy) setWarning(null); if (event.key === 'Tab') { const controls = event.currentTarget.querySelectorAll('textarea:not(:disabled), button:not(:disabled)'); const first = controls[0] as HTMLElement; const last = controls[controls.length - 1] as HTMLElement; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() } } }} role="alertdialog" aria-modal="true" aria-labelledby="code-warning" className="w-full max-w-md rounded-xl border border-line bg-surface p-5 shadow-[var(--float)] sm:p-6"><h2 id="code-warning" className="border-b border-line-soft pb-4 text-head font-bold">Change machine code?</h2><p className="mt-4 text-body leading-relaxed text-ink-soft">The model code will change from {existing?.modelCode ?? existing?.code} to {fields.code}. Use the new code in future workbooks. This change is allowed only before the first import.</p><label htmlFor="code-reason" className="mt-5 mb-2 block text-small font-bold text-ink-soft">{CODE_REASON}</label><textarea id="code-reason" autoFocus rows={2} className={`${control} h-auto resize-y py-2.5`} disabled={busy} maxLength={LIMITS.reason} aria-invalid={!!codeReasonError} aria-describedby={codeReasonError ? 'code-reason-error' : undefined} value={codeReason} onChange={(event) => { setCodeReason(event.target.value); if (codeReasonError) setCodeReasonError(reasonIssue(event.target.value, CODE_REASON) ?? '') }} />{codeReasonError && <p id="code-reason-error" className="mt-2 text-small leading-relaxed text-danger-ink">{codeReasonError}</p>}<div className="mt-6 flex justify-end gap-3 border-t border-line-soft pt-5"><button type="button" disabled={busy} className={tw('button button-secondary')} onClick={() => setWarning(null)}>Cancel</button><button type="button" disabled={busy} className={tw('button button-primary')} onClick={() => void save(warning === 'publish', true)}>Confirm change</button></div></div></div>}
   </form>

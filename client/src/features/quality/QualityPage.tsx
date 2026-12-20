@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronsDownUp, ChevronsUpDown, LayoutList, List, RefreshCw } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import {
   boardSections, inspectQueue, inTab, istToday, machineSummaries, okProgress, QUALITY_TABS, sumSegments, TAB_LABEL,
   type MachineSummary, type QualityTab,
@@ -41,8 +41,8 @@ const TAB_SIGNAL: Partial<Record<QualityTab, Signal>> = { awaiting: 'active', re
 
 function DensityToggle({ density, onChange }: { density: Density; onChange: (density: Density) => void }) {
   return <div className={tw('q-density')} role="group" aria-label="Row density">
-    <button type="button" aria-pressed={density === 'comfortable'} onClick={() => onChange('comfortable')} title="Rows with part pictures"><LayoutList size={15} aria-hidden="true" />Comfortable</button>
-    <button type="button" aria-pressed={density === 'compact'} onClick={() => onChange('compact')} title="Short rows without pictures"><List size={15} aria-hidden="true" />Compact</button>
+    <button type="button" aria-pressed={density === 'comfortable'} onClick={() => onChange('comfortable')} title="Rows with part pictures"><I.rows size={15} aria-hidden="true" />Comfortable</button>
+    <button type="button" aria-pressed={density === 'compact'} onClick={() => onChange('compact')} title="Short rows without pictures"><I.bars size={15} aria-hidden="true" />Compact</button>
   </div>
 }
 
@@ -134,14 +134,14 @@ export function QualityPage() {
   const heading = <PageHeading eyebrow="QUALITY / INSPECTION" title="Quality inspection" aside={data && <div className="flex flex-wrap items-center gap-2">
     <DensityToggle density={view.density} onChange={(density) => setView({ density })} />
     <button type="button" className={tw('button button-secondary q-touch')} disabled={board.loading} onClick={() => void board.refresh()} title={board.updatedAt ? `Updated ${board.updatedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : undefined}>
-      <RefreshCw size={15} aria-hidden="true" className={board.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
+      <I.turn size={15} aria-hidden="true" className={board.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
     </button>
   </div>} />
 
   if (!data) return <>
     {heading}
     {board.error
-      ? <section className={`${tw('surface')} p-8 text-center`}><p role="alert" className="text-body text-danger-ink">{board.error}</p><button type="button" className={`${tw('button button-secondary q-touch')} mt-4`} onClick={() => void board.refresh()}><RefreshCw size={15} aria-hidden="true" />Try again</button></section>
+      ? <section className={`${tw('surface')} p-8 text-center`}><p role="alert" className="text-body text-danger-ink">{board.error}</p><button type="button" className={`${tw('button button-secondary q-touch')} mt-4`} onClick={() => void board.refresh()}><I.turn size={15} aria-hidden="true" />Try again</button></section>
       : <div className="grid gap-4" role="status" aria-label="Loading quality board">
         <div className="h-18 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />
         <div className="h-96 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />
@@ -165,8 +165,8 @@ export function QualityPage() {
         meta={<>
           {narrowed ? <span><b>{visible.length}</b> of {scoped.length} parts</span> : <span />}
           {groupKeys.length > 0 && <span className="inline-flex items-center gap-3">
-            <button type="button" className={tw('text-link')} onClick={() => foldAll(true)}><ChevronsUpDown size={14} aria-hidden="true" className="mr-1 inline align-[-2px]" />Expand all</button>
-            <button type="button" className={tw('text-link')} onClick={() => foldAll(false)}><ChevronsDownUp size={14} aria-hidden="true" className="mr-1 inline align-[-2px]" />Collapse all</button>
+            <button type="button" className={tw('text-link')} onClick={() => foldAll(true)}><I.updown size={14} aria-hidden="true" className="mr-1 inline align-[-2px]" />Expand all</button>
+            <button type="button" className={tw('text-link')} onClick={() => foldAll(false)}><I.collapse size={14} aria-hidden="true" className="mr-1 inline align-[-2px]" />Collapse all</button>
           </span>}
         </>}
       />

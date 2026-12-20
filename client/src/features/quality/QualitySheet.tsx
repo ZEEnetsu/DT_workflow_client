@@ -1,5 +1,5 @@
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import { CheckCircle2, ChevronRight, Clock, Lock, Truck } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { arrivalLabel, isLocked, lockLabel, STATUS_TONE, stampDay, sumSegments, type AssemblySection, type MachineSection } from '../../domain/quality'
 import type { QualityBoardPart } from '../../domain/types'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
@@ -21,9 +21,9 @@ const rowState = (part: QualityBoardPart): RowState =>
 
 /** Where the next pieces are, coloured by how late they are. */
 function Arrival({ part, today }: { part: QualityBoardPart; today: string }) {
-  if (!part.incoming) return <span className={tw('q-lock-chip')}><Lock size={12} aria-hidden="true" />{lockLabel(part)}</span>
+  if (!part.incoming) return <span className={tw('q-lock-chip')}><I.lock size={12} aria-hidden="true" />{lockLabel(part)}</span>
   const { label, tone } = arrivalLabel(part.incoming, today)
-  const Icon = part.incoming.stage === 'Ordered' || part.incoming.stage === 'Delayed' ? Truck : Clock
+  const Icon = part.incoming.stage === 'Ordered' || part.incoming.stage === 'Delayed' ? I.truck : I.clock
   return <span className={tw(`q-arrival status-${tone}`)}><Icon size={12} aria-hidden="true" />{label}</span>
 }
 
@@ -39,12 +39,12 @@ function GroupToggle({ groupKey, open, onToggle, mark, title, meta, parts, inlin
 }) {
   const toInspect = parts.filter((part) => part.status === 'To inspect').length
   return <button type="button" data-row-nav data-group={groupKey} className={tw('q-group-toggle')} aria-expanded={open} onClick={() => onToggle(groupKey, !open)}>
-    <ChevronRight size={17} aria-hidden="true" className={tw('q-group-chevron')} />
+    <I.right size={17} aria-hidden="true" className={tw('q-group-chevron')} />
     {mark}
     <span className={tw('q-group-title')} data-inline={inline}><strong>{title}</strong><small>{meta}</small></span>
     {badge !== undefined ? badge
       : toInspect > 0 ? <span className={tw('q-hot-chip')}><span className={tw('q-pulse')} aria-hidden="true" />{toInspect} to inspect</span>
-      : allDone(parts) && <span className={tw('q-ready-chip')}><CheckCircle2 size={13} aria-hidden="true" />All OK</span>}
+      : allDone(parts) && <span className={tw('q-ready-chip')}><I.okCircle size={13} aria-hidden="true" />All OK</span>}
   </button>
 }
 

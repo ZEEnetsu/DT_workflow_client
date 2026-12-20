@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { RotateCcw, Send } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { dueDayIssue, emailIssue, LIMITS, moneyIssue, todayIst } from '../../domain/input-rules'
 import { fieldClass } from '../../shared/components/Dialog'
 import { money } from '../../shared/components/ui'
@@ -93,7 +93,7 @@ export function StdDirectDialog({ lines, data, act, onClose }: { lines: StdLine[
     summary={savedRows ? 'Order terms saved · Email needs attention' : confirming ? 'Check the details above before sending.' : 'Nothing is sent until you confirm.'}
     actions={<>
       <Button disabled={busy} onClick={confirming && !savedRows ? () => setConfirming(false) : onClose}>{confirming && !savedRows ? 'Back' : 'Cancel'}</Button>
-      <Button type="submit" kind="main" icon={savedRows ? RotateCcw : Send} busy={busy} busyLabel="Working…">{savedRows ? 'Retry sending' : confirming ? 'Send PO' : 'Review direct order'}</Button>
+      <Button type="submit" kind="main" icon={savedRows ? I.back : I.send} busy={busy} busyLabel="Working…">{savedRows ? 'Retry sending' : confirming ? 'Send PO' : 'Review direct order'}</Button>
     </>}>
     <fieldset disabled={busy || !!savedRows}>
       <Group columns={2}>

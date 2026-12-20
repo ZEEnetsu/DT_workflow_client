@@ -1,4 +1,4 @@
-import { Box } from 'lucide-react'
+import { I } from './icons'
 import type { Part } from '../../domain/types'
 import { PartPreview } from '../components/ui'
 
@@ -17,7 +17,7 @@ export function PartCell({ part, onOpen, assembly = false, downloadable }: {
   downloadable?: boolean
 }) {
   return <div className="ui-part">
-    <span className="ui-part-photo" data-export-part="Preview"><PartPreview part={part} downloadable={downloadable} empty={<Box size={14} className="text-field" aria-hidden="true" />} /></span>
+    <span className="ui-part-photo" data-export-part="Preview"><PartPreview part={part} downloadable={downloadable} empty={<I.part size={14} className="text-field" aria-hidden="true" />} /></span>
     <span className="ui-part-text">
       {onOpen
         ? <button type="button" title={part.partName} aria-label={`Open ${part.partNo} details`} aria-haspopup="dialog" onClick={onOpen}><span data-export-part="Part name">{part.partName}</span></button>

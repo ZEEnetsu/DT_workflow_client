@@ -1,7 +1,7 @@
 import { tw } from '../../shared/styles/classes'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ArrowUpRight, Award, CheckCircle2, History, Mail, Send, Truck, Users } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel, orderLabel } from '../../domain/orders'
@@ -118,12 +118,12 @@ export function QuotationPage() {
   }
 
   return <>
-    <PageHeading eyebrow={`PPC / SOURCE / ${orderLabel(machineCode)}`} title="Get quotation" aside={<Link className={tw("button button-secondary")} to="/ppc/vendors"><Users size={16} /> Vendor directory <ArrowUpRight size={15} /></Link>} />
+    <PageHeading eyebrow={`PPC / SOURCE / ${orderLabel(machineCode)}`} title="Get quotation" aside={<Link className={tw("button button-secondary")} to="/ppc/vendors"><I.users size={16} /> Vendor directory <I.open size={15} /></Link>} />
     <div className={tw("stat-grid")}>
-      <StatCard icon={<Truck size={19} />} label="Vendor-route parts" value={vendorParts.length} detail="Drawing-ready parts sent to vendors" />
-      <StatCard icon={<Users size={19} />} label="RFQs to send" value={count('Needs vendors') + count('Ready for RFQ')} detail="Choose vendors and send the RFQ" tone="amber" animatedPending />
-      <StatCard icon={<Mail size={19} />} label="Awaiting prices" value={count('Awaiting prices')} detail="RFQ sent, replies pending" tone="purple" />
-      <StatCard icon={<Award size={19} />} label="Winners locked" value={count('Winner locked') + count('Ready to order') + count('Ordered')} detail="Ready for the Order page" tone="green" />
+      <StatCard icon={<I.truck size={19} />} label="Vendor-route parts" value={vendorParts.length} detail="Drawing-ready parts sent to vendors" />
+      <StatCard icon={<I.users size={19} />} label="RFQs to send" value={count('Needs vendors') + count('Ready for RFQ')} detail="Choose vendors and send the RFQ" tone="amber" animatedPending />
+      <StatCard icon={<I.mail size={19} />} label="Awaiting prices" value={count('Awaiting prices')} detail="RFQ sent, replies pending" tone="purple" />
+      <StatCard icon={<I.award size={19} />} label="Winners locked" value={count('Winner locked') + count('Ready to order') + count('Ordered')} detail="Ready for the Order page" tone="green" />
     </div>
 
     <section className={tw("surface table-surface")}>
@@ -135,8 +135,8 @@ export function QuotationPage() {
         filters={filters}
         actions={<>
           <SheetSaveActions sheet={sheet} />
-          <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History size={16} /> Sheet history</button>
-          {closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => setReview({ kind: 'rfq', parts: waiting })}><BusyIcon busy={batchSending === 'rfq'} icon={Send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>}
+          <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><I.history size={16} /> Sheet history</button>
+          {closed ? <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge> : <button className={tw("button button-primary toolbar-button")} type="button" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => setReview({ kind: 'rfq', parts: waiting })}><BusyIcon busy={batchSending === 'rfq'} icon={I.send} /> {batchSending === 'rfq' ? 'Sending RFQs…' : mailBusy ? 'Sending emails…' : `Send all pending RFQs (${waiting.length})`}</button>}
         </>}
         meta={<><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {vendorParts.length} parts · {groups.length} assemblies</span></SelectionHint><span className="inline-flex flex-wrap items-center gap-2">{notice && <StatusBadge tone={notice.tone}>{notice.text}</StatusBadge>}{waiting.length > 0 && <span>{waiting.length} waiting for an RFQ</span>}</span></>}
       />
@@ -176,12 +176,12 @@ export function QuotationPage() {
                 ? <span className={tw("muted-cell")}>{lock?.label}</span>
                 : isDirect(flow)
                 ? flow.orderSentAt
-                  ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
+                  ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <I.okCircle size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
                   : closed ? <span className={tw("muted-cell")}>{lock?.label}</span>
-                  : <button className={tw("attachment-link")} type="button" disabled={!!orderRowBlocker} aria-label={`Send purchase order for ${part.partNo}`} title={orderRowBlocker ?? 'Email the purchase order to this vendor'} onClick={() => unpricedConfirm.confirm([part], () => setReview({ kind: 'order', parts: [part], single: part.id }))}><BusyIcon busy={ordering} icon={Send} size={14} /> {ordering ? 'Sending…' : 'Send PO'}</button>
+                  : <button className={tw("attachment-link")} type="button" disabled={!!orderRowBlocker} aria-label={`Send purchase order for ${part.partNo}`} title={orderRowBlocker ?? 'Email the purchase order to this vendor'} onClick={() => unpricedConfirm.confirm([part], () => setReview({ kind: 'order', parts: [part], single: part.id }))}><BusyIcon busy={ordering} icon={I.send} size={14} /> {ordering ? 'Sending…' : 'Send PO'}</button>
                 : unsent && !closed
-                ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => setReview({ kind: 'rfq', parts: [part], single: part.id })}><BusyIcon busy={busy} icon={Send} size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
-                : flow.rfqSentAt ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <CheckCircle2 size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent to all · {shortDate(lastSent(part))}</span> : <span className={tw("muted-cell")}>Choose vendors</span>}</td>
+                ? <button className={tw("attachment-link")} type="button" disabled={!!rowBlocker} aria-label={`Send RFQ for ${part.partNo}`} title={rowBlocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={() => setReview({ kind: 'rfq', parts: [part], single: part.id })}><BusyIcon busy={busy} icon={I.send} size={14} /> {busy ? 'Sending…' : `Send RFQ (${unsent})`}</button>
+                : flow.rfqSentAt ? <span className={`${tw("muted-cell")} inline-flex items-center gap-1`}>{justSent[part.id] && <I.okCircle size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent to all · {shortDate(lastSent(part))}</span> : <span className={tw("muted-cell")}>Choose vendors</span>}</td>
               <td className={tw("action-col")}><PartOpenButton part={part} /></td>
             </tr>
           })])}</tbody>

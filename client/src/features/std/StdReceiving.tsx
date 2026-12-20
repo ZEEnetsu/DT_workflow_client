@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { Clock, PackageCheck, TriangleAlert, Truck } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
@@ -61,7 +61,7 @@ export function StdReceiving({ data, busy, act }: PurchaseProps) {
   const count = (key: Queue) => base.filter((line) => key === 'all' || key === 'received' && stdComplete(line) || key === 'late' && stdStatus(line) === 'Delayed' || key === 'open' && !stdComplete(line)).length
 
   return <>
-    <div className={tw('stat-grid')}><StatCard icon={<Truck size={19} />} label="Open orders" value={lines.filter((line) => !stdComplete(line)).length} detail="Parts awaiting full receipt" /><StatCard icon={<TriangleAlert size={19} />} label="Delayed" value={lines.filter((line) => stdStatus(line) === 'Delayed').length} detail="Past the due date" tone="red" /><StatCard icon={<Clock size={19} />} label="Due in 3 days" value={lines.filter((line) => !stdComplete(line) && !!stdDueDay(line) && stdDueDay(line)! >= today && stdDueDay(line)! <= new Date(Date.parse(`${today}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10)).length} detail="Today included" tone="amber" /><StatCard icon={<PackageCheck size={19} />} label="Received" value={lines.filter(stdComplete).length} detail="Full quantity arrived" tone="green" /></div>
+    <div className={tw('stat-grid')}><StatCard icon={<I.truck size={19} />} label="Open orders" value={lines.filter((line) => !stdComplete(line)).length} detail="Parts awaiting full receipt" /><StatCard icon={<I.warn size={19} />} label="Delayed" value={lines.filter((line) => stdStatus(line) === 'Delayed').length} detail="Past the due date" tone="red" /><StatCard icon={<I.clock size={19} />} label="Due in 3 days" value={lines.filter((line) => !stdComplete(line) && !!stdDueDay(line) && stdDueDay(line)! >= today && stdDueDay(line)! <= new Date(Date.parse(`${today}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10)).length} detail="Today included" tone="amber" /><StatCard icon={<I.box size={19} />} label="Received" value={lines.filter(stdComplete).length} detail="Full quantity arrived" tone="green" /></div>
     <section className={tw('surface table-surface')} aria-label="STD Receiving sheet"><ListHeader title="Receipt tracking" count={lines.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, PO or vendor" />} filters={filters}
       actions={<CategorySort value={categoryOrder} onChange={setCategoryOrder} />}
       tabs={<CountTabs label="STD receiving queues" value={queue} onChange={setQueue} tabs={queues.map(({ key, label }) => ({ key, label, count: count(key), signal: key === 'late' ? 'problem' as const : undefined }))} />}

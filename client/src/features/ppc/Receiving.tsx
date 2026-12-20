@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { orderLabel } from '../../domain/orders'
 import { batchFileLabel } from '../../domain/batches'
 import { Link, useSearchParams } from "react-router";
-import { ArrowUpRight, CheckCircle2, Clock, History, PackageCheck, RotateCcw, TriangleAlert, Truck } from "lucide-react";
+import { I } from '../../shared/ui/icons'
 import { demoUsers } from "../../data/demo";
 import { dayLabel, istToday, validDay } from "../../domain/days";
 import { orderLock, partPriority, RECEIVING_ON_HOLD, requiredPieces } from "../../domain/model";
@@ -124,12 +124,12 @@ export function ReceivingPage() {
   }, [focusId, activePaging.page]);
 
   return <>
-    <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="Vendor - Receiving" aside={<Link className={tw("button button-secondary")} to="/ppc/orders"><PackageCheck size={16} /> Purchase orders <ArrowUpRight size={15} /></Link>} />
+    <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="Vendor - Receiving" aside={<Link className={tw("button button-secondary")} to="/ppc/orders"><I.box size={16} /> Purchase orders <I.open size={15} /></Link>} />
     <div className={tw("stat-grid")}>
-      <StatCard icon={<Truck size={19} />} label="Open orders" value={totals.open} detail="Parts with pieces pending" />
-      <StatCard icon={<TriangleAlert size={19} />} label="Delayed" value={totals.late} detail="Past the due date" tone="red" />
-      <StatCard icon={<Clock size={19} />} label="Due in 3 days" value={totals.soon} detail="Today included" tone="amber" />
-      <StatCard icon={<CheckCircle2 size={19} />} label="Received" value={totals.received} detail="Handed to Quality" tone="green" />
+      <StatCard icon={<I.truck size={19} />} label="Open orders" value={totals.open} detail="Parts with pieces pending" />
+      <StatCard icon={<I.warn size={19} />} label="Delayed" value={totals.late} detail="Past the due date" tone="red" />
+      <StatCard icon={<I.clock size={19} />} label="Due in 3 days" value={totals.soon} detail="Today included" tone="amber" />
+      <StatCard icon={<I.okCircle size={19} />} label="Received" value={totals.received} detail="Handed to Quality" tone="green" />
     </div>
 
     <section className={tw("surface table-surface")}>
@@ -140,7 +140,7 @@ export function ReceivingPage() {
         tabs={<CountTabs label="Receiving queues" tabs={RECEIVING_TABS.map((key) => ({ key, label: RECEIVING_TAB_LABEL[key], count: counts[key], signal: signals[key] }))} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, PO or vendor" />}
         filters={queue ? filters : undefined}
-        actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
+        actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><I.history size={16} /> Sheet history</button></>}
         meta={<>{queue
           ? <SelectionHint sheet={sheet}><span><b>{activeFiltered.length}</b> of {rows.length} parts</span></SelectionHint>
           : <span><b>{shownCancelled.length}</b> of {cancelled.length} cancelled {cancelled.length === 1 ? "line" : "lines"}</span>}{lock && <StatusBadge tone={lock.held ? "amber" : "neutral"}>{lock.receiving}</StatusBadge>}</>}
@@ -237,7 +237,7 @@ function CancelledOrders({ lines, total, vendorName }: { lines: CancelledOrder[]
           <td>{email
             ? <span className="inline-flex flex-wrap items-center gap-2">
               <StatusBadge tone={EMAIL_STATUS[email.status].tone}>{EMAIL_STATUS[email.status].label}</StatusBadge>
-              {email.status === "failed" && <button className={tw("attachment-link")} type="button" disabled={!!retrying} aria-label={`Retry the cancellation email for ${part.partNo}`} onClick={() => void retry(email.dispatchId)}><BusyIcon busy={retrying === email.dispatchId} icon={RotateCcw} size={14} /> Retry</button>}
+              {email.status === "failed" && <button className={tw("attachment-link")} type="button" disabled={!!retrying} aria-label={`Retry the cancellation email for ${part.partNo}`} onClick={() => void retry(email.dispatchId)}><BusyIcon busy={retrying === email.dispatchId} icon={I.back} size={14} /> Retry</button>}
             </span>
             : <span className={tw("muted-cell")}>—</span>}</td>
         </tr>;

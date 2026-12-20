@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Building2, Factory, Package } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { modelCodeOf } from '../../domain/orders'
 import { ppcStatus } from '../../domain/ppc-stages'
 import type { Batch, Vendor } from '../../domain/types'
@@ -50,20 +50,20 @@ export function FindAnything({ menu, counts, page, open, onClose }: {
   }, [])
 
   const pick = (code: string, at: readonly string[], to: string) => { if (selectMachine(code) && !at.includes(page ?? '')) open(to) }
-  const orders: Finding[] = planner ? state.machines.map((batch) => ({ key: batch.code, label: `${batchCode(batch)} ${batch.name}`, line: `${batchNote(batch)}${batch.status === 'Active' ? '' : `, ${batch.status}`}`, icon: Factory, go: () => pick(batch.code, ORDER_PAGES, '/ppc') }))
-    : designer ? (state.models ?? state.machines).map((model) => ({ key: model.code, label: `${modelCodeOf(model.code)} ${model.name}`, line: model.status, icon: Factory, go: () => pick(model.code, ['/designer'], '/designer') }))
-    : director ? (more?.projects ?? []).filter((project) => project.status !== 'Deleted').map((project) => ({ key: project.code, label: `${project.code} ${project.name}`, line: [project.client?.kind === 'internal' ? 'Internal' : project.client?.company, project.status].filter(Boolean).join(', '), icon: Factory, go: () => navigate(`/director/projects/${encodeURIComponent(project.code)}`) }))
-    : has('std:read') ? std.orders.map((order) => ({ key: order.code, label: `${order.code} ${order.name}`, line: order.status, icon: Factory, go: () => {
+  const orders: Finding[] = planner ? state.machines.map((batch) => ({ key: batch.code, label: `${batchCode(batch)} ${batch.name}`, line: `${batchNote(batch)}${batch.status === 'Active' ? '' : `, ${batch.status}`}`, icon: I.sheet, go: () => pick(batch.code, ORDER_PAGES, '/ppc') }))
+    : designer ? (state.models ?? state.machines).map((model) => ({ key: model.code, label: `${modelCodeOf(model.code)} ${model.name}`, line: model.status, icon: I.sheet, go: () => pick(model.code, ['/designer'], '/designer') }))
+    : director ? (more?.projects ?? []).filter((project) => project.status !== 'Deleted').map((project) => ({ key: project.code, label: `${project.code} ${project.name}`, line: [project.client?.kind === 'internal' ? 'Internal' : project.client?.company, project.status].filter(Boolean).join(', '), icon: I.sheet, go: () => navigate(`/director/projects/${encodeURIComponent(project.code)}`) }))
+    : has('std:read') ? std.orders.map((order) => ({ key: order.code, label: `${order.code} ${order.name}`, line: order.status, icon: I.sheet, go: () => {
       std.select(order.code)
       const here = pages.some((item) => item.to === page && item.to !== vendorPage)
       if (!here) open(pages[0].to)
     } }))
-    : floor ? (more?.batches ?? []).filter((batch) => batch.status !== 'Completed').map((batch) => ({ key: batch.code, label: `${batchCode(batch)} ${batch.name}`, line: batchNote(batch), icon: Factory, go: () => navigate(floor.to, { state: { pickBatch: batch.code } }) }))
+    : floor ? (more?.batches ?? []).filter((batch) => batch.status !== 'Completed').map((batch) => ({ key: batch.code, label: `${batchCode(batch)} ${batch.name}`, line: batchNote(batch), icon: I.sheet, go: () => navigate(floor.to, { state: { pickBatch: batch.code } }) }))
     : []
   const parts: Finding[] = planner ? state.parts.filter((part) => part.machineCode === state.selectedMachineCode && part.kind === 'MFG' && part.drawing)
-    .map((part) => ({ key: part.id, label: part.partName, line: `${part.partNo}, ${ppcStatus(part).label}`, icon: Package, go: () => navigate(`/ppc?part=${encodeURIComponent(part.id)}`) })) : []
+    .map((part) => ({ key: part.id, label: part.partName, line: `${part.partNo}, ${ppcStatus(part).label}`, icon: I.part, go: () => navigate(`/ppc?part=${encodeURIComponent(part.id)}`) })) : []
   const vendors: Finding[] = vendorPage ? (planner ? state.vendors : more?.vendors ?? []).filter((vendor) => !vendor.deletedAt)
-    .map((vendor) => ({ key: vendor.code, label: vendor.name, line: vendor.code, icon: Building2, go: () => navigate(`${vendorPage}/${encodeURIComponent(vendor.code)}`) })) : []
+    .map((vendor) => ({ key: vendor.code, label: vendor.name, line: vendor.code, icon: I.shop, go: () => navigate(`${vendorPage}/${encodeURIComponent(vendor.code)}`) })) : []
 
   const groups: FindGroup[] = [
     { label: 'Pages', brief: true, most: 8, items: menu.flatMap((group) => group.pages.map((item) => ({ key: item.to, label: item.label, line: group.label === item.label ? undefined : group.label, icon: item.icon, count: item.count && counts[item.count], go: () => open(item.to) }))) },

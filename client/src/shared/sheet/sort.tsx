@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowDownNarrowWide, ArrowUp, ArrowUpNarrowWide, ChevronDown, Columns3, Undo2 } from 'lucide-react'
+import { I } from '../ui/icons'
 import { ActionMenu, type ActionItem } from '../components/ActionMenu'
 
 type SortValue = string | number | null | undefined
@@ -54,18 +54,18 @@ export function SortHead({ sort, name, label, className = '', onSelectColumn, co
   colSpan?: number
 }) {
   const on = sort.by?.key === name ? sort.by : null
-  const Arrow = on?.down ? ArrowDown : ArrowUp
+  const Arrow = on?.down ? I.sortDown : I.sort
   const text = typeof label === 'string' ? label : name
   const items: ActionItem[] = [
-    { label: 'Sort up', icon: ArrowUpNarrowWide, onSelect: () => sort.set(name, false) },
-    { label: 'Sort down', icon: ArrowDownNarrowWide, onSelect: () => sort.set(name, true) },
-    ...(on ? [{ label: 'Back to the normal order', icon: Undo2, onSelect: () => sort.set(name, null) }] : []),
-    ...(onSelectColumn ? [{ label: 'Select the whole column', icon: Columns3, onSelect: onSelectColumn }] : []),
+    { label: 'Sort up', icon: I.sort, onSelect: () => sort.set(name, false) },
+    { label: 'Sort down', icon: I.sortDown, onSelect: () => sort.set(name, true) },
+    ...(on ? [{ label: 'Back to the normal order', icon: I.back, onSelect: () => sort.set(name, null) }] : []),
+    ...(onSelectColumn ? [{ label: 'Select the whole column', icon: I.columns, onSelect: onSelectColumn }] : []),
   ]
   return <th rowSpan={rowSpan} colSpan={colSpan} className={className} aria-sort={on ? on.down ? 'descending' : 'ascending' : undefined} data-export-columns={columns?.join('|')}>
     <span className="ui-head">
       <button type="button" className="ui-sort" data-on={on ? '' : undefined} onClick={() => sort.cycle(name)}>{label}{on && <Arrow size={14} aria-hidden="true" />}</button>
-      {onSelectColumn && <ActionMenu label={`${text}: sort or select the column`} items={items} icon={ChevronDown} look="head-menu" />}
+      {onSelectColumn && <ActionMenu label={`${text}: sort or select the column`} items={items} icon={I.down} look="head-menu" />}
     </span>
   </th>
 }

@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { I } from '../ui/icons'
 import { DropdownMenu } from './Dropdown'
 
 /**
@@ -23,7 +23,7 @@ export function OrderPick({ code, name, line, says, title, look = 'top', foot, o
   return <div className={look === 'top' ? 'fr-pick' : 'ui-order'}>
     <button ref={button} type="button" className={look === 'top' ? 'fr-pick-btn' : 'ui-order-btn'} title={title} aria-haspopup="listbox" aria-expanded={open} aria-label={says} onClick={() => open ? close() : setOpen(true)}>
       {look === 'top' ? <><b>{code}</b>{name && <span>{name}</span>}</> : <span><span><b>{code}</b>{name}</span>{line && <small>{line}</small>}</span>}
-      <ChevronDown size={16} aria-hidden="true" />
+      <I.down size={16} aria-hidden="true" />
     </button>
     {open && <DropdownMenu {...list} anchor={button.current} search width={360} anchorCloses={false} foot={foot && ((text) => foot(text, () => setOpen(false)))} onClose={close} onSelect={(value) => { close(); onSelect(value) }} />}
   </div>

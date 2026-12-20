@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { OctagonX, Play } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { reasonIssue } from '../../domain/input-rules'
 import { overrideWork, type MachinePlanView, type PlannedJob } from './machine-plan-api'
 import { pieceLimit } from './machine-sheet'
@@ -36,7 +36,7 @@ export function EmergencyDialog({ job, action, code, onClose, onDone }: {
     summary={action === 'Stop' && !pieceIssue ? `${pieces} of ${job.pieces} pieces will be recorded.` : undefined}
     actions={<>
       <Button disabled={busy} onClick={onClose}>Cancel</Button>
-      <Button kind={action === 'Start' ? 'main' : 'reject'} icon={action === 'Start' ? Play : OctagonX} busy={busy} busyLabel="Saving…" onClick={() => void save()}>{action === 'Start' ? 'Start job' : 'Stop job'}</Button>
+      <Button kind={action === 'Start' ? 'main' : 'reject'} icon={action === 'Start' ? I.play : I.ban} busy={busy} busyLabel="Saving…" onClick={() => void save()}>{action === 'Start' ? 'Start job' : 'Stop job'}</Button>
     </>}>
     <p className="text-soft">{action === 'Start'
       ? `This ready job starts running now for ${who}. The machine and machinist must be free, and a piece must be ready.`

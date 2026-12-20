@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { CircleCheck, RefreshCw, RotateCcw, Stamp, Wrench } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { dayLabel, istToday } from '../../domain/days'
 import { confirmOutcome, DEFECTS, isBackward, pcs, pieces, RETURN_TAB_LABEL, RETURN_TABS, REORDER_STEPS, reorderProgress, returnBoard, type ReturnItem, type ReturnTab, type ReworkItem } from '../../domain/quality'
 import { reworkStage } from '../../domain/receiving'
@@ -135,13 +135,13 @@ export function QualityReturnsPage() {
 
   return <>
     <PageHeading eyebrow="PPC / QUALITY / ALL ACTIVE ORDERS" title="Quality returns" aside={<button type="button" className={tw('button button-secondary')} disabled={refreshing} onClick={() => { setRefreshing(true); void reload().finally(() => setRefreshing(false)) }}>
-      <RefreshCw size={15} aria-hidden="true" className={refreshing ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
+      <I.turn size={15} aria-hidden="true" className={refreshing ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh
     </button>} />
     <div className={tw('stat-grid')}>
-      <StatCard icon={<Stamp size={19} />} label="To confirm" value={board.confirm.length} detail={`${pieces(returned)} returned by Quality`} tone="purple" animatedPending />
-      <StatCard icon={<Wrench size={19} />} label="Rework" value={board.rework.length} detail={backWithQuality ? `${atVendor} out for rework · ${backWithQuality} with Quality` : `${pieces(atVendor)} out for rework`} tone="amber" />
-      <StatCard icon={<RotateCcw size={19} />} label="Re-orders open" value={board.reorder.length} detail={`${pieces(toReplace)} to replace`} tone="red" />
-      <StatCard icon={<CircleCheck size={19} />} label="Closed" value={board.closed.length} detail="Returns fully followed up" tone="green" />
+      <StatCard icon={<I.stamp size={19} />} label="To confirm" value={board.confirm.length} detail={`${pieces(returned)} returned by Quality`} tone="purple" animatedPending />
+      <StatCard icon={<I.tool size={19} />} label="Rework" value={board.rework.length} detail={backWithQuality ? `${atVendor} out for rework · ${backWithQuality} with Quality` : `${pieces(atVendor)} out for rework`} tone="amber" />
+      <StatCard icon={<I.back size={19} />} label="Re-orders open" value={board.reorder.length} detail={`${pieces(toReplace)} to replace`} tone="red" />
+      <StatCard icon={<I.okCircle size={19} />} label="Closed" value={board.closed.length} detail="Returns fully followed up" tone="green" />
     </div>
 
     <section className={tw('surface qr-list')}>
@@ -164,7 +164,7 @@ export function QualityReturnsPage() {
       </div>
       : <div id="qr-panel" role="tabpanel" aria-label={RETURN_TAB_LABEL[tab]} className={tw('qr-empty')}>{items.length
         ? <span>No returns match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></span>
-        : <><CircleCheck size={30} aria-hidden="true" /><strong>{EMPTY[tab]}</strong></>}</div>}
+        : <><I.okCircle size={30} aria-hidden="true" /><strong>{EMPTY[tab]}</strong></>}</div>}
 
     {confirming && <ConfirmReturnDialog item={confirming} outcome={confirmOutcome(confirming.part, confirming.lot, vendorName)} onClose={() => setConfirmTarget(null)} onConfirm={async (expectedDate) => {
       const { part, lot } = confirming

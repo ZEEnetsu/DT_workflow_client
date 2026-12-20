@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { Upload, X } from 'lucide-react'
+import { I } from './icons'
 import { Button } from './Button'
 import { FieldError } from './Field'
 import { tw } from '../styles/classes'
@@ -36,10 +36,10 @@ export function FileField({ label, type, accept, file, hint = '1 MB max', option
     <div className="ui-file" data-slot={slot} data-over={over || undefined} data-bad={error ? '' : undefined}
       onDragOver={(event) => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
       onDrop={(event) => { event.preventDefault(); setOver(false); const dropped = event.dataTransfer.files[0]; if (dropped && !busy) onPick(dropped) }}>
-      {file ? <FileIcon type={type} /> : <span className="ui-file-icon" data-empty aria-hidden="true"><Upload size={16} /></span>}
+      {file ? <FileIcon type={type} /> : <span className="ui-file-icon" data-empty aria-hidden="true"><I.up size={16} /></span>}
       <span className="ui-file-name">{file ? <b>{file.name}</b> : 'Drop the file here'}<small>{file ? `${Math.max(1, Math.round(file.size / 1024))} KB` : hint}</small></span>
       <Button kind={file ? 'quiet' : 'plain'} disabled={busy} aria-label={`${file ? 'Change' : 'Choose'} ${type} file`} aria-describedby={error ? `${id}-error` : note ? `${id}-note` : undefined} onClick={() => input.current?.click()}>{file ? 'Change' : 'Choose'}</Button>
-      {file && <button type="button" className={tw('icon-button')} disabled={busy} aria-label={`Remove ${type} file`} onClick={onClear}><X size={16} aria-hidden="true" /></button>}
+      {file && <button type="button" className={tw('icon-button')} disabled={busy} aria-label={`Remove ${type} file`} onClick={onClear}><I.x size={16} aria-hidden="true" /></button>}
       <input ref={input} type="file" className="sr-only" tabIndex={-1} accept={accept} aria-labelledby={`${id}-label`} disabled={busy} onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ''; if (picked) onPick(picked) }} />
     </div>
     <FieldError id={`${id}-error`}>{error}</FieldError>

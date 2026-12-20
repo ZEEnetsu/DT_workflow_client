@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowDownUp, CalendarClock, ChartGantt, ListFilter, Lock, RefreshCcw, Rows3, Search, Settings2 } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { ShopMachine } from '../../domain/types'
 import { useDemo } from '../../state/store'
 import { CalendarDialog, DAYS, MachineSettingsDialog } from './MachineDialogs'
@@ -33,8 +33,8 @@ function loadPrefs(): Prefs {
   } catch { return DEFAULT_PREFS }
 }
 const VIEWS: { key: ViewMode; label: string; icon: ReactNode; shortcut: string }[] = [
-  { key: 'sheet', label: 'Sheet', icon: <Rows3 size={15} aria-hidden="true" />, shortcut: '1' },
-  { key: 'timeline', label: 'Timeline', icon: <ChartGantt size={15} aria-hidden="true" />, shortcut: '2' },
+  { key: 'sheet', label: 'Sheet', icon: <I.rows size={15} aria-hidden="true" />, shortcut: '1' },
+  { key: 'timeline', label: 'Timeline', icon: <I.gantt size={15} aria-hidden="true" />, shortcut: '2' },
 ]
 interface Review { kind: 'move' | 'reset'; before: MachinePlanView; after: MachinePlanView; token: string; key?: string; beforeKey?: string | null; rows: HTMLElement[] }
 interface Toast { id: number; text: ReactNode; warn?: boolean }
@@ -158,7 +158,7 @@ export function MachinePlanningPage() {
       clearRows(review.rows); skipFlip.current = review.kind === 'move'
       setView(result); setReview(null); holding.current = false
       if (review.key) setFlash(review.key)
-      toast(review.kind === 'move' ? <><Lock size={12} aria-hidden="true" />Sequence locked on <b>{code}</b></> : <><b>{code}</b> is back on the automatic ranking</>)
+      toast(review.kind === 'move' ? <><I.lock size={12} aria-hidden="true" />Sequence locked on <b>{code}</b></> : <><b>{code}</b> is back on the automatic ranking</>)
     } catch (failure) { setReviewError(errorText(failure, 'Could not save the sequence.')) } finally { setBusy(false) }
   }
   useEffect(() => {
@@ -216,8 +216,8 @@ export function MachinePlanningPage() {
         <header className="mp-top">
           <div className="mp-ttl"><h1>Machine planning</h1><span className="mp-pill num">{view ? `${view.jobs.filter((job) => job.status !== 'Finished').length} operations` : 'Loading…'}</span></div>
           <div className="mp-tools">
-            <button type="button" className="mp-btn" onClick={() => setHours(true)} disabled={!view}><CalendarClock size={14} aria-hidden="true" />Working hours</button>
-            <button type="button" className="mp-btn pri" onClick={() => detail && setEditing(detail)} disabled={!detail} title={detail ? `Machinist, setup time and availability of ${detail.code}` : 'Choose a physical machine first'}><Settings2 size={14} aria-hidden="true" />Machine settings</button>
+            <button type="button" className="mp-btn" onClick={() => setHours(true)} disabled={!view}><I.cal size={14} aria-hidden="true" />Working hours</button>
+            <button type="button" className="mp-btn pri" onClick={() => detail && setEditing(detail)} disabled={!detail} title={detail ? `Machinist, setup time and availability of ${detail.code}` : 'Choose a physical machine first'}><I.cog size={14} aria-hidden="true" />Machine settings</button>
           </div>
         </header>
         <div className="mp-legend">
@@ -233,8 +233,8 @@ export function MachinePlanningPage() {
             <div className="mp-viewbar">
               <div className="mp-viewbar-l">
                 <ViewTabs mode={mode} onChoose={setMode} />
-                <label className="mp-search"><Search size={14} aria-hidden="true" /><input ref={searchBox} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search part, name, material or machinist" aria-label="Search operations" autoComplete="off" /><kbd>/</kbd></label>
-                <button type="button" className="mp-btn icon" aria-label="Refresh" title="Refresh" onClick={() => void load().then(() => toast('Plan refreshed')).catch((failure) => setError(errorText(failure, 'Could not refresh.')))}><RefreshCcw size={14} /></button>
+                <label className="mp-search"><I.search size={14} aria-hidden="true" /><input ref={searchBox} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search part, name, material or machinist" aria-label="Search operations" autoComplete="off" /><kbd>/</kbd></label>
+                <button type="button" className="mp-btn icon" aria-label="Refresh" title="Refresh" onClick={() => void load().then(() => toast('Plan refreshed')).catch((failure) => setError(errorText(failure, 'Could not refresh.')))}><I.turn size={14} /></button>
               </div>
               <div className="mp-mstats">
                 <div className="mp-ms name"><span>Machine</span><b>{code}</b></div>
@@ -246,7 +246,7 @@ export function MachinePlanningPage() {
               </div>
             </div>
             <div className="mp-fbar">
-              <span className="mp-flabel"><ListFilter size={13} aria-hidden="true" />Smart filters</span>
+              <span className="mp-flabel"><I.filter size={13} aria-hidden="true" />Smart filters</span>
               <div className="mp-chips" role="group" aria-label="Smart filters">
                 {CHIPS.map((chip) => {
                   const button = <button key={chip.key} type="button" className={`mp-chip${chip.key === 'over' ? ' k-over' : chip.key === 'blocked' ? ' k-blocked' : ''}${counts[chip.key] ? '' : ' zero'}`} aria-pressed={prefs.chip === chip.key}
@@ -256,7 +256,7 @@ export function MachinePlanningPage() {
               </div>
               <div className="mp-fbar-r">
                 <Select className="mp-sel" aria-label="Machinist" value={machinistId} onChange={(event) => setMachinistId(event.target.value)}><option value="">All machinists</option>{machinists.map(([person, name]) => <option key={person} value={person}>{name}</option>)}</Select>
-                {summary?.sequence && <button type="button" className="mp-chip mp-seqchip" onClick={() => void askReset()} disabled={busy} title={`Set by ${summary.sequence.by}, ${formatPlanDate(summary.sequence.at)}. Click to go back to the automatic ranking.`}><ArrowDownUp size={12} aria-hidden="true" />Custom sequence · Reset</button>}
+                {summary?.sequence && <button type="button" className="mp-chip mp-seqchip" onClick={() => void askReset()} disabled={busy} title={`Set by ${summary.sequence.by}, ${formatPlanDate(summary.sequence.at)}. Click to go back to the automatic ranking.`}><I.updown size={12} aria-hidden="true" />Custom sequence · Reset</button>}
                 <button type="button" className={`mp-chip${counts.done ? '' : ' zero'}`} aria-pressed={prefs.showDone} onClick={() => setPrefs((current) => ({ ...current, showDone: !current.showDone }))}>Done <b className="num">{counts.done}</b></button>
               </div>
             </div>

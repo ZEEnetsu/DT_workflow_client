@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState } from 'react'
-import { FileText, ImageOff, TriangleAlert } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { canRaiseIssue, issuePiecesText, issueSources, kitSegments, okOf, pendingText, PENDING_TONE, SHORT_STATUS, STATUS_TONE } from '../../domain/assembly'
 import { pcs, stampDay } from '../../domain/quality'
 import type { AssemblyBoardAssembly, AssemblyBoardPart } from '../../domain/types'
@@ -23,7 +23,7 @@ function KitPart({ part, machineName, canRaise, onDrawing, onRaise }: { part: As
   // Material, hardening and surface read clearly on their own ("EN8 · 45 HRC · Black oxide"); blanks are left out.
   const specs = [{ label: 'Material', value: part.material }, { label: 'Hardening', value: part.hardening }, { label: 'Surface treatment', value: part.surfaceTreatment }].filter((spec) => spec.value.trim())
   return <li className={tw('asm-part')} data-done={done}>
-    <span className={tw('asm-part-media')}>{part.preview ? <PartPreview part={part} downloadable={false} /> : <ImageOff size={22} aria-label="No preview" />}</span>
+    <span className={tw('asm-part-media')}>{part.preview ? <PartPreview part={part} downloadable={false} /> : <I.photo size={22} aria-label="No preview" />}</span>
     <div className={tw('asm-part-main')}>
       <span className={tw('asm-part-top')}><span className={tw('part-code')}>{part.partNo}</span><PriorityBadge priority={part.priority} /></span>
       <strong>{part.partName}</strong>
@@ -34,10 +34,10 @@ function KitPart({ part, machineName, canRaise, onDrawing, onRaise }: { part: As
     <div className={tw('asm-part-foot')}>
       <div className={tw('asm-part-row')}>
         {part.drawing
-          ? <Button icon={FileText} className={tw('q-touch')} onClick={onDrawing}>View drawing</Button>
+          ? <Button icon={I.file} className={tw('q-touch')} onClick={onDrawing}>View drawing</Button>
           : <span className="text-small text-muted">No drawing yet</span>}
         {part.stamps.map((stamp, index) => <p key={index} className={tw('q-stamp')}><Mark signal="done" /><span><b className={tw('q-count-ok')}>OK {stamp.ok}</b> · {stamp.by} · <time dateTime={stamp.at}>{stampDay(stamp.at)}</time></span></p>)}
-        {canRaise && <Button kind="reject" icon={TriangleAlert} className={`${tw('q-touch')} ml-auto`} onClick={onRaise}>Raise issue</Button>}
+        {canRaise && <Button kind="reject" icon={I.warn} className={`${tw('q-touch')} ml-auto`} onClick={onRaise}>Raise issue</Button>}
       </div>
       {part.pending.length > 0 && <div className={tw('asm-chips')} aria-label="Pending pieces">{part.pending.map((item) => <StatusBadge key={item.label} tone={PENDING_TONE[item.label]}>{pendingText(item)}</StatusBadge>)}</div>}
       {part.openIssues.map((issue) => <Note key={issue.id} signal="problem"><b className="font-semibold">{machineName(issue.serial)} · {pcs(issue.pieces)}</b> {issue.remark} · {issue.raisedBy} · {stampDay(issue.raisedAt)}</Note>)}

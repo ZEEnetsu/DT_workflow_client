@@ -266,4 +266,5 @@ Measured in `client/src` on 2026-12-19, before any change:
 | 2026-12-21 | PPC Purchase orders becomes one sheet like Part planning, with tabs To send, Sent, All. |
 | 2026-12-21 | Search in the header (Ctrl K) finds pages, orders, parts of the open order and vendors where the role may read them, from data the page already loads. No server change. |
 | 2026-12-21 | Line tabs with counts replace the grey switch on every page. The switch stays only for two or three views of the same thing, such as Sheet and Timeline. |
+| 2026-12-21 | Every icon in the app comes from the mockup's icon set (user, after approving step 5). `shared/ui/icons.tsx` holds 93 icons in place of 157 from `lucide-react`; a test keeps `lucide-react` out. The package itself is removed in the clean-up at the end. |
 | 2026-12-21 | Excel stays as it was: step 5 changed no column or value. Where the screen text changed, `data-export-value` keeps the old text, such as "THIS DEVICE" and the assembly rows. |

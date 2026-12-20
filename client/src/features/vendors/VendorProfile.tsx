@@ -2,10 +2,7 @@ import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { orderLabel } from '../../domain/orders'
 import { Link, useSearchParams } from 'react-router'
-import {
-  ArrowLeft, ArrowUpRight, Award, Ban, Building2, Check, ClipboardList, Copy, Factory, FilePenLine, FileSignature, History, IndianRupee, Mail, MapPin, MessageSquareQuote,
-  Pencil, Phone, ReceiptText, Send, Smartphone, Trash2, Trophy, Truck, Undo2, UserRound,
-} from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import type { EmailLog, Vendor } from '../../domain/types'
 import { ratingLabel, VENDOR_MACHINES } from '../../domain/vendor-fields'
 import { EmailHistory } from '../../shared/components/EmailRecordCard'
@@ -65,12 +62,12 @@ const priceNotSet = (part: VendorPartActivity) => part.sourcing === 'Direct' && 
 
 /** How an email to this vendor reads in Recent activity. */
 function emailActivity(email: EmailLog) {
-  if (email.kind === 'CANCEL') return { icon: Ban, text: `Order ${email.poNumber ? `${email.poNumber} ` : ''}cancelled`, tone: 'red' }
-  if (email.kind === 'WITHDRAW') return { icon: Undo2, text: 'Quotation request withdrawn', tone: 'amber' }
-  if (email.kind === 'REVISION') return { icon: FilePenLine, text: `Revised drawing${email.rev ? ` Rev ${email.rev}` : ''} sent${email.poNumber ? ` for ${email.poNumber}` : ''}`, tone: 'purple' }
-  if (email.kind === 'ORDER') return { icon: ReceiptText, text: `Purchase order ${email.poNumber ?? ''} sent`, tone: 'green' }
+  if (email.kind === 'CANCEL') return { icon: I.ban, text: `Order ${email.poNumber ? `${email.poNumber} ` : ''}cancelled`, tone: 'red' }
+  if (email.kind === 'WITHDRAW') return { icon: I.back, text: 'Quotation request withdrawn', tone: 'amber' }
+  if (email.kind === 'REVISION') return { icon: I.turn, text: `Revised drawing${email.rev ? ` Rev ${email.rev}` : ''} sent${email.poNumber ? ` for ${email.poNumber}` : ''}`, tone: 'purple' }
+  if (email.kind === 'ORDER') return { icon: I.cart, text: `Purchase order ${email.poNumber ?? ''} sent`, tone: 'green' }
   const parts = email.partIds?.length ?? 1
-  return { icon: Send, text: `RFQ sent for ${parts} part${parts === 1 ? '' : 's'}`, tone: 'purple' }
+  return { icon: I.send, text: `RFQ sent for ${parts} part${parts === 1 ? '' : 's'}`, tone: 'purple' }
 }
 
 /**
@@ -103,35 +100,35 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
   const visible = parts.filter((part) => (machine === 'All' || part.machineCode === machine) && (stage === 'All' || stageOf(part) === stage))
   const activity = useMemo(() => [
     ...(data?.emails ?? []).map((email) => ({ at: email.at, ...emailActivity(email) })),
-    ...parts.filter((part) => part.winner && part.winnerChosenAt).map((part) => ({ at: part.winnerChosenAt!, icon: Trophy, text: `Chosen for ${part.partNo}`, tone: 'blue' })),
+    ...parts.filter((part) => part.winner && part.winnerChosenAt).map((part) => ({ at: part.winnerChosenAt!, icon: I.award, text: `Chosen for ${part.partNo}`, tone: 'blue' })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6), [data, parts])
 
-  if (error && !data) return <section className={`${tw('surface')} p-8 text-center`}><p className="text-body text-danger-ink">{error}</p><Link className={`${tw('button button-secondary')} mt-4`} to={backTo}><ArrowLeft size={16} /> All vendors</Link></section>
+  if (error && !data) return <section className={`${tw('surface')} p-8 text-center`}><p className="text-body text-danger-ink">{error}</p><Link className={`${tw('button button-secondary')} mt-4`} to={backTo}><I.moveLeft size={16} /> All vendors</Link></section>
   if (!data) return <div className="grid gap-4" role="status" aria-label="Loading vendor"><div className="h-56 animate-pulse rounded-3xl bg-surface-soft motion-reduce:animate-none" /><div className="grid grid-cols-2 gap-3 md:grid-cols-6">{Array.from({ length: 6 }, (_, index) => <div key={index} className="h-24 animate-pulse rounded-2xl bg-surface-soft motion-reduce:animate-none" />)}</div></div>
 
   const vendor = data.vendor
   const machineTotal = VENDOR_MACHINES.reduce((sum, item) => sum + (vendor.machines?.[item] ?? 0), 0)
   const deliveryTotal = Object.values(totals.delivery).reduce((sum, count) => sum + count, 0)
-  const contact: { icon: typeof Mail; label: string; value?: string; href?: string; copy?: boolean }[] = [
-    { icon: UserRound, label: 'Contact person', value: vendor.contactPerson },
-    { icon: Mail, label: 'Email', value: vendor.email, href: vendor.email ? `mailto:${vendor.email}` : undefined, copy: true },
-    { icon: Phone, label: 'Phone', value: vendor.phone, href: vendor.phone ? `tel:${vendor.phone.replace(/\s/g, '')}` : undefined, copy: true },
-    { icon: Smartphone, label: 'Alternate phone', value: vendor.alternatePhone, href: vendor.alternatePhone ? `tel:${vendor.alternatePhone.replace(/\s/g, '')}` : undefined, copy: true },
-    { icon: MapPin, label: 'Address', value: [vendor.address, vendor.city].filter(Boolean).join(', ') },
-    { icon: FileSignature, label: 'GST number', value: vendor.gstNumber, copy: true },
+  const contact: { icon: IconType; label: string; value?: string; href?: string; copy?: boolean }[] = [
+    { icon: I.user, label: 'Contact person', value: vendor.contactPerson },
+    { icon: I.mail, label: 'Email', value: vendor.email, href: vendor.email ? `mailto:${vendor.email}` : undefined, copy: true },
+    { icon: I.phone, label: 'Phone', value: vendor.phone, href: vendor.phone ? `tel:${vendor.phone.replace(/\s/g, '')}` : undefined, copy: true },
+    { icon: I.phone, label: 'Alternate phone', value: vendor.alternatePhone, href: vendor.alternatePhone ? `tel:${vendor.alternatePhone.replace(/\s/g, '')}` : undefined, copy: true },
+    { icon: I.pin, label: 'Address', value: [vendor.address, vendor.city].filter(Boolean).join(', ') },
+    { icon: I.file, label: 'GST number', value: vendor.gstNumber, copy: true },
   ]
   const kpiCards = [
-    { icon: Send, label: 'Parts asked', value: totals.asked, sub: 'RFQs received', tone: 'vp-kpi-purple' },
-    { icon: MessageSquareQuote, label: 'Quotes returned', value: totals.quoted, sub: totals.asked ? `${percent(totals.quoted, totals.asked)}% response` : 'No RFQs yet', bar: percent(totals.quoted, totals.asked), tone: 'vp-kpi-blue' },
-    { icon: Trophy, label: 'Won', value: totals.won, sub: totals.decided ? `${percent(totals.won, totals.decided)}% win rate` : 'Nothing decided yet', bar: percent(totals.won, totals.decided), tone: 'vp-kpi-amber' },
-    { icon: ReceiptText, label: 'Purchase orders', value: totals.orders, sub: `${totals.ordered} part${totals.ordered === 1 ? '' : 's'} ordered`, tone: 'vp-kpi-green' },
-    { icon: IndianRupee, label: 'Order value', value: pricing.ordered && !pricing.priced ? '—' : money(totals.value), sub: pricing.priced < pricing.ordered ? `${pricing.priced} of ${pricing.ordered} priced` : 'Sent purchase orders', tone: 'vp-kpi-blue' },
+    { icon: I.send, label: 'Parts asked', value: totals.asked, sub: 'RFQs received', tone: 'vp-kpi-purple' },
+    { icon: I.quote, label: 'Quotes returned', value: totals.quoted, sub: totals.asked ? `${percent(totals.quoted, totals.asked)}% response` : 'No RFQs yet', bar: percent(totals.quoted, totals.asked), tone: 'vp-kpi-blue' },
+    { icon: I.award, label: 'Won', value: totals.won, sub: totals.decided ? `${percent(totals.won, totals.decided)}% win rate` : 'Nothing decided yet', bar: percent(totals.won, totals.decided), tone: 'vp-kpi-amber' },
+    { icon: I.cart, label: 'Purchase orders', value: totals.orders, sub: `${totals.ordered} part${totals.ordered === 1 ? '' : 's'} ordered`, tone: 'vp-kpi-green' },
+    { icon: I.rupee, label: 'Order value', value: pricing.ordered && !pricing.priced ? '—' : money(totals.value), sub: pricing.priced < pricing.ordered ? `${pricing.priced} of ${pricing.ordered} priced` : 'Sent purchase orders', tone: 'vp-kpi-blue' },
   ]
 
   return <div className="grid gap-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <span className={tw('eyebrow')}>{director ? 'DIRECTOR' : 'PPC'} / VENDORS / {vendor.code}</span>
-      <Link className={tw('button button-secondary')} to={backTo}><ArrowLeft size={16} /> All vendors</Link>
+      <Link className={tw('button button-secondary')} to={backTo}><I.moveLeft size={16} /> All vendors</Link>
     </div>
     <PersistentMessage scope={`vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="rounded-xl bg-positive-soft p-3.5 text-body text-positive-ink" />
 
@@ -145,20 +142,20 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
             <span className={tw('vp-hero-chip')}>{vendor.code}</span>
             {vendor.deletedAt ? <span className={`${tw('vp-hero-chip')} !bg-[#ff8b9c]/25`}>Deleted {shortDate(vendor.deletedAt)}{vendor.deletedBy ? ` · ${vendor.deletedBy}` : ''}</span>
               : <span className={tw('vp-hero-chip')}><span className="size-1.5 rounded-full bg-[#5ee0a0]" /> Active supplier</span>}
-            {vendor.preferenceRank ? <span className={`${tw('vp-hero-chip')} !bg-[#ffd27a]/25`}><Award size={13} /> Rank #{vendor.preferenceRank}{vendor.preferenceRank === 1 ? ' · most preferred' : ''}</span> : null}
+            {vendor.preferenceRank ? <span className={`${tw('vp-hero-chip')} !bg-[#ffd27a]/25`}><I.award size={13} /> Rank #{vendor.preferenceRank}{vendor.preferenceRank === 1 ? ' · most preferred' : ''}</span> : null}
           </div>
           <h1 className="mt-3 text-[clamp(26px,3.4vw,38px)] leading-tight font-extrabold tracking-tight break-words">{vendor.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body text-white/75">
             {vendor.categories?.length ? <span className="flex flex-wrap gap-1.5">{vendor.categories.map((category) => <span key={category} className={tw('vp-hero-tag')}>{category}</span>)}</span> : null}
-            {vendor.city && <span className="inline-flex items-center gap-1.5"><MapPin size={14} />{vendor.city}</span>}
-            {vendor.contactPerson && <span className="inline-flex items-center gap-1.5"><UserRound size={14} />{vendor.contactPerson}</span>}
+            {vendor.city && <span className="inline-flex items-center gap-1.5"><I.pin size={14} />{vendor.city}</span>}
+            {vendor.contactPerson && <span className="inline-flex items-center gap-1.5"><I.user size={14} />{vendor.contactPerson}</span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-2 max-[640px]:w-full">
-          {vendor.email && <a className={tw('vp-hero-action')} href={`mailto:${vendor.email}`}><Mail size={15} /> Email</a>}
-          {vendor.phone && <a className={tw('vp-hero-action')} href={`tel:${vendor.phone.replace(/\s/g, '')}`}><Phone size={15} /> Call</a>}
-          {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} !bg-white !text-accent-ink`} onClick={() => setTab('edit')}><Pencil size={15} /> Edit details</button>}
-          {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} hover:!bg-[#ff8b9c]/30`} aria-label={`Delete ${vendor.name}`} onClick={() => { setNotice(''); setDeleting(true) }}><Trash2 size={15} /> Delete</button>}
+          {vendor.email && <a className={tw('vp-hero-action')} href={`mailto:${vendor.email}`}><I.mail size={15} /> Email</a>}
+          {vendor.phone && <a className={tw('vp-hero-action')} href={`tel:${vendor.phone.replace(/\s/g, '')}`}><I.phone size={15} /> Call</a>}
+          {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} !bg-white !text-accent-ink`} onClick={() => setTab('edit')}><I.edit size={15} /> Edit details</button>}
+          {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} hover:!bg-[#ff8b9c]/30`} aria-label={`Delete ${vendor.name}`} onClick={() => { setNotice(''); setDeleting(true) }}><I.trash size={15} /> Delete</button>}
         </div>
       </div>
     </section>
@@ -170,7 +167,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
         {card.bar !== undefined && <span className={tw('vp-kpi-bar')} aria-hidden="true"><span style={{ width: `${card.bar}%` }} /></span>}
       </div>)}
       <div className={`${tw('vp-kpi')} ${tw('vp-kpi-green')}`}>
-        <span className={tw('vp-kpi-icon')}><Truck size={17} /></span>
+        <span className={tw('vp-kpi-icon')}><I.truck size={17} /></span>
         <strong>{totals.delivery.Received}<em className="text-body font-bold not-italic text-muted"> / {deliveryTotal}</em></strong><span>Received</span>
         <small>{deliveryTotal ? `${totals.delivery.Ordered} on order · ${totals.delivery.Delayed} delayed` : 'No orders yet'}</small>
         {deliveryTotal > 0 && <span className={tw('vp-stack')} aria-label="Receiving mix">{(['Received', 'Ordered', 'Delayed'] as const).map((key) => totals.delivery[key] ? <span key={key} title={`${key}: ${totals.delivery[key]}`} className={tw(`vp-stack-${key.toLowerCase()}`)} style={{ flexGrow: totals.delivery[key] }} /> : null)}</span>}
@@ -180,15 +177,15 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
       <div className="grid gap-5">
         <section className={tw('vp-card')} aria-label="Contact">
-          <h2 className={tw('vp-card-title')}><Building2 size={16} /> Contact</h2>
+          <h2 className={tw('vp-card-title')}><I.shop size={16} /> Contact</h2>
           <ul className="m-0 grid list-none gap-1 p-0">{contact.map((row) => <li key={row.label} className={tw('vp-contact-row')}>
             <span className={tw('vp-contact-icon')}><row.icon size={15} /></span>
             <span className="min-w-0 flex-1"><small>{row.label}</small>{row.value ? row.href ? <a href={row.href}>{row.value}</a> : <strong>{row.value}</strong> : <em>Not provided</em>}</span>
-            {row.value && row.copy && <button type="button" className={tw('mail-copy')} aria-label={`Copy ${row.label.toLowerCase()}`} title={`Copy ${row.label.toLowerCase()}`} onClick={() => copy(row.value!, row.label)}>{copied === row.label ? <Check size={13} /> : <Copy size={13} />}</button>}
+            {row.value && row.copy && <button type="button" className={tw('mail-copy')} aria-label={`Copy ${row.label.toLowerCase()}`} title={`Copy ${row.label.toLowerCase()}`} onClick={() => copy(row.value!, row.label)}>{copied === row.label ? <I.check size={13} /> : <I.copy size={13} />}</button>}
           </li>)}</ul>
         </section>
         <section className={tw('vp-card')} aria-label="Ratings">
-          <h2 className={tw('vp-card-title')}><Award size={16} /> Ratings</h2>
+          <h2 className={tw('vp-card-title')}><I.award size={16} /> Ratings</h2>
           <div className="flex flex-wrap items-center justify-around gap-4">
             <RatingGauge label="Quality" value={vendor.qualityRating} />
             <RatingGauge label="On-time delivery" value={vendor.deliveryRating} />
@@ -196,7 +193,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
           </div>
         </section>
         <section className={tw('vp-card')} aria-label="Work">
-          <h2 className={tw('vp-card-title')}><ClipboardList size={16} /> Work</h2>
+          <h2 className={tw('vp-card-title')}><I.clipboard size={16} /> Work</h2>
           <dl className="m-0 grid gap-3 text-body">
             <div><dt className={tw('field-label')}>Vendor type</dt><dd className="m-0 mt-1 text-ink">{vendor.categories?.length ? vendor.categories.join(', ') : <em className="text-muted">Not set</em>}</dd></div>
             <div><dt className={tw('field-label')}>Area of work</dt><dd className="m-0 mt-1 text-ink">{vendor.areaOfWork || <em className="text-muted">Not recorded</em>}</dd></div>
@@ -206,11 +203,11 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
       </div>
       <div className="grid gap-5">
         <section className={tw('vp-card')} aria-label="Machines">
-          <h2 className={tw('vp-card-title')}><Factory size={16} /> Machines <span className="ml-auto text-small font-bold text-muted">{machineTotal ? `${machineTotal} in total · ${VENDOR_MACHINES.filter((item) => vendor.machines?.[item]).length} of ${VENDOR_MACHINES.length} kinds` : 'None recorded'}</span></h2>
+          <h2 className={tw('vp-card-title')}><I.factory size={16} /> Machines <span className="ml-auto text-small font-bold text-muted">{machineTotal ? `${machineTotal} in total · ${VENDOR_MACHINES.filter((item) => vendor.machines?.[item]).length} of ${VENDOR_MACHINES.length} kinds` : 'None recorded'}</span></h2>
           <MachineTiles vendor={vendor} />
         </section>
         <section className={tw('vp-card')} aria-label="Recent activity">
-          <h2 className={tw('vp-card-title')}><History size={16} /> Recent activity</h2>
+          <h2 className={tw('vp-card-title')}><I.history size={16} /> Recent activity</h2>
           {activity.length ? <ol className={tw('vp-activity')}>{activity.map((item, index) => <li key={`${item.at}-${index}`}>
             <span className={`${tw('vp-activity-icon')} ${tw(`vp-activity-${item.tone}`)}`}><item.icon size={14} /></span>
             <span className="min-w-0 flex-1 truncate font-semibold text-ink">{item.text}</span><time className="text-small text-muted">{shortDate(item.at)}</time>
@@ -242,7 +239,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
               </div>
               <div className="text-right max-[760px]:text-left"><strong className="block text-head text-ink tabular-nums">{part.quote?.price ? money(part.quote.price) : '—'}</strong><small className="text-small text-muted">{priceNotSet(part) ? <>price not set{(part.receivedDate || part.dueDate || part.quote?.expectedDate) && <> · <OrderDay part={part} /></>}</> : <OrderDay part={part} />}</small></div>
               <PartPipeline part={part} />
-              <Link className={tw('table-action')} to={director ? `/director/projects/${part.machineCode}` : `/ppc?part=${part.partId}`} aria-label={`Open ${part.partNo}`} title={director ? 'Open the project' : 'Open the part in PPC'}><ArrowUpRight size={15} /></Link>
+              <Link className={tw('table-action')} to={director ? `/director/projects/${part.machineCode}` : `/ppc?part=${part.partId}`} aria-label={`Open ${part.partNo}`} title={director ? 'Open the project' : 'Open the part in PPC'}><I.open size={15} /></Link>
             </li>
           })}</ul> : <p className="m-0 rounded-xl bg-surface-soft p-6 text-center text-body text-muted">{parts.length ? 'No parts match these filters.' : 'No part has been sent to this vendor yet. Choose them on a quotation sheet and send an RFQ.'}</p>}
         </>}

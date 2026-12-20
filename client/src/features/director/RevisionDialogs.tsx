@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Ban, ChevronDown } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { cleanText, LIMITS, reasonIssue, textIssue } from '../../domain/input-rules'
 import { approveRevision, previewRevision, rejectRevision, type RevisionEmail, type RevisionRequest } from '../../lib/revisions-api'
 import { choiceKey, decisionsOf, droppedCad, effectOf, OUTCOME_LABEL, type RevisionChoices } from './revision-effects'
@@ -61,7 +61,7 @@ export function ApproveDialog({ request, choices: initial, onClose, onDone }: { 
           <textarea maxLength={LIMITS.note} value={choice.note} disabled={busy} onChange={(event) => setChoices((old) => ({ ...old, [key]: { ...choice, note: event.target.value } }))} />
         </Field>
         {emails.filter((email) => email.orderCode === order.orderCode).map((email, index) => <details key={`${email.vendorName}-${index}`} className="ui-more" open={emails.length === 1 || undefined}>
-          <summary><ChevronDown size={15} aria-hidden="true" /><span>{EMAIL_TITLE[email.kind]} to {email.vendorName}{email.poNumber ? ` · ${email.poNumber}` : ''}</span></summary>
+          <summary><I.down size={15} aria-hidden="true" /><span>{EMAIL_TITLE[email.kind]} to {email.vendorName}{email.poNumber ? ` · ${email.poNumber}` : ''}</span></summary>
           <MailPreview subject={email.subject} html={email.html} title={`Email to ${email.vendorName}`} />
         </details>)}
       </Group>
@@ -86,7 +86,7 @@ export function RejectDialog({ request, onClose, onDone }: { request: RevisionRe
     catch (failed) { setError(failure(failed, 'Could not reject the revision.')); setBusy(false) }
   }
   return <Window size="s" title="Reject revision" line={`${request.partNo} · ${request.partName} · Rev ${request.rev}`} busy={busy} initialFocus={field} onClose={onClose} onSubmit={(event) => void submit(event)}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="reject" icon={Ban} busy={busy} busyLabel="Rejecting…">Reject revision</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="reject" icon={I.ban} busy={busy} busyLabel="Rejecting…">Reject revision</Button></>}>
     <Message signal="todo" live={false}>The current drawing stays and the uploaded files are deleted.</Message>
     <Field label="Reason for the Designer" error={checked && problem}><textarea ref={field} rows={3} maxLength={LIMITS.reason} value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); setError('') }} /></Field>
     {error && <Message>{error}</Message>}

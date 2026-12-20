@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { Search, type LucideIcon } from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import { useModal } from '../../shared/components/Dialog'
 import { Hit } from '../../shared/ui/Hit'
 
@@ -8,7 +8,7 @@ export interface Finding {
   label: string
   /** Quiet, below the name; the search reads it too. */
   line?: string
-  icon: LucideIcon
+  icon: IconType
   /** Work waiting there, as in the menu. */
   count?: number
   go: () => void
@@ -61,7 +61,7 @@ export function FindWindow({ groups, busy, missing, onClose }: {
   }
   return <dialog {...modal} aria-modal="true" aria-label="Find" className="fr-find" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div className="fr-find-in">
-      <label><Search size={18} aria-hidden="true" /><input ref={input} role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={items.length ? `${id}-${current}` : undefined} autoComplete="off" spellCheck={false}
+      <label><I.search size={18} aria-hidden="true" /><input ref={input} role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={items.length ? `${id}-${current}` : undefined} autoComplete="off" spellCheck={false}
         placeholder="Find a page, part, order or vendor" aria-label="Find a page, part, order or vendor" value={query} onChange={(event) => { setQuery(event.target.value); setAt(0) }} onKeyDown={onKeyDown} /></label>
       <div ref={list} id={`${id}-list`} role="listbox" aria-label="Found" className="ui-pop-list">
         {shown.map((group) => <div key={group.label} role="group" aria-label={group.label}>

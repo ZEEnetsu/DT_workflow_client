@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { History, Route as RouteIcon, Truck, Users } from "lucide-react";
+import { I } from '../../shared/ui/icons'
 import { demoUsers } from "../../data/demo";
 import { dayLabel, istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
@@ -165,8 +165,8 @@ export function PpcPage() {
       title="Production planning"
       line={awaitingDrawing > 0 && `${awaitingDrawing} more ${awaitingDrawing === 1 ? "part waits" : "parts wait"} for a drawing from the Designer`}
       more={[
-        { label: "Sheet history", icon: History, onSelect: () => { setOpenPart(null); setShowHistory(true); } },
-        { label: "Vendor directory", icon: Users, onSelect: () => navigate("/ppc/vendors") },
+        { label: "Sheet history", icon: I.history, onSelect: () => { setOpenPart(null); setShowHistory(true); } },
+        { label: "Vendor directory", icon: I.users, onSelect: () => navigate("/ppc/vendors") },
       ]}
       notices={closed && <Note signal={lock?.held ? "hold" : "done"}>{closed}</Note>}
       tabs={<CountTabs<PlanTab> label="Parts" value={tab} onChange={setTab} tabs={[
@@ -277,7 +277,7 @@ function NextStepCell({ part, changed, onOpen }: { part: Part; changed: boolean;
   if (changed) return <span className="text-muted">Save the route first</span>;
   if (!step) return part.rerouteRev ? <span className="pp-again">Rev {part.rerouteRev}, route again</span> : none;
   const look = `pp-next${step.act ? " pp-next-act" : ""}`;
-  const Also = step.also?.to.startsWith("/ppc/operations") ? RouteIcon : Truck;
+  const Also = step.also?.to.startsWith("/ppc/operations") ? I.flow : I.truck;
   return <span className="pp-steps">
     {!step.to ? <button type="button" className={look} aria-haspopup="dialog" onClick={() => onOpen(part.id)}>{step.label}</button>
       : returnProgress(part) && !has("quality.returns:write") ? <span>{step.label}</span>

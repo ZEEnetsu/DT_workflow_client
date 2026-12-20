@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PanelRightOpen } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { Part } from '../../domain/types'
 import { tw } from '../../shared/styles/classes'
 import { PartDrawer } from './PartDrawer'
@@ -8,7 +8,7 @@ import { PartDrawer } from './PartDrawer'
 export function PartOpenButton({ part }: { part: Part }) {
   const [open, setOpen] = useState(false)
   return <>
-    <button type="button" className={tw('table-action')} aria-label={`Open ${part.partNo} details`} aria-expanded={open} title="Open part details" onClick={() => setOpen(true)}><PanelRightOpen size={15} /></button>
+    <button type="button" className={tw('table-action')} aria-label={`Open ${part.partNo} details`} aria-expanded={open} title="Open part details" onClick={() => setOpen(true)}><I.fold size={15} /></button>
     {open && <PartDrawer part={part} onClose={() => setOpen(false)} />}
   </>
 }

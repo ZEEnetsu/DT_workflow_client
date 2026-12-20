@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft, Pencil } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { Vendor } from '../../domain/types'
 import { VENDOR_MACHINES } from '../../domain/vendor-fields'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
@@ -26,7 +26,7 @@ export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string;
     void getVendorProfile(code).then((profile) => { if (live) setVendor(profile.vendor) }).catch((cause: Error) => { if (live) setError(cause.message) })
     return () => { live = false }
   }, [code])
-  const back = <Link to={backTo} className={tw('button button-secondary')}><ArrowLeft size={16} />All vendors</Link>
+  const back = <Link to={backTo} className={tw('button button-secondary')}><I.moveLeft size={16} />All vendors</Link>
   if (!vendor) return <><PageHeading eyebrow="PURCHASE / VENDORS" title="Vendor details" aside={back} /><p role={error ? 'alert' : 'status'} className={`${tw('surface')} p-6 text-body ${error ? 'text-danger-ink' : 'text-muted'}`}>{error || 'Loading vendor…'}</p></>
   const machines = VENDOR_MACHINES.filter((machine) => vendor.machines?.[machine]).map((machine) => `${machine} × ${vendor.machines?.[machine]}`)
   return <>
@@ -52,7 +52,7 @@ export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string;
     </div>
     {vendor.canEdit && !vendor.deletedAt ? <section className="mt-5" aria-label="Edit vendor details">
       {editing ? <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} onSaved={(saved) => { setVendor(saved); setEditing(false); setNotice(`${saved.name} updated.`) }} />
-        : <button type="button" className={tw('button button-primary')} onClick={() => setEditing(true)}><Pencil size={16} />Edit vendor details</button>}
+        : <button type="button" className={tw('button button-primary')} onClick={() => setEditing(true)}><I.edit size={16} />Edit vendor details</button>}
     </section> : <p className="mt-5 text-body text-muted">Purchase Major can edit only active vendors added by Purchase Major.</p>}
   </>
 }

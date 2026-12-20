@@ -1,4 +1,4 @@
-import { CircleCheck, Play } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { MachineSummary } from '../../domain/quality'
 import type { QualityBoardPart } from '../../domain/types'
 import { BatchPicker } from '../../shared/components/BatchPicker'
@@ -40,7 +40,7 @@ export function MachineSwitcher({ all, machines, selected, matches, next, waitin
       <span className={tw('q-mbar-pct')}><b>{current.percent}%</b>OK</span>
     </div>
     <button type="button" className={tw('q-start')} disabled={!next} title={next ? `Next: ${next.partNo} · ${next.partName}` : undefined} onClick={onStart}>
-      {next ? <Play size={17} aria-hidden="true" /> : <CircleCheck size={17} aria-hidden="true" />}{next ? 'Start inspecting' : 'Nothing to inspect'}{waiting > 0 && <span>{waiting}</span>}
+      {next ? <I.play size={17} aria-hidden="true" /> : <I.okCircle size={17} aria-hidden="true" />}{next ? 'Start inspecting' : 'Nothing to inspect'}{waiting > 0 && <span>{waiting}</span>}
     </button>
   </section>
 }

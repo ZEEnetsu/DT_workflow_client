@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { Check as Tick, Lock } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import type { LockMode } from '../device/device-identity'
@@ -60,7 +60,7 @@ export function AccountTicks({ accounts, selected, onChange, selfId, seen = [], 
         return <li key={account.id}>
           <Check className="flex-1" checked={on} disabled={locked || disabled} onChange={() => toggle(account.id)} line={`${account.loginId} · ${roleList(account.roles)}${account.status === 'disabled' ? ' · disabled' : ''}`}><b>{account.displayName}</b></Check>
           {seen.includes(account.id) && <span className="text-small text-muted">Signed in here</span>}
-          {locked && <Lock size={14} className="text-muted" aria-label="Managed on the server" />}
+          {locked && <I.lock size={14} className="text-muted" aria-label="Managed on the server" />}
         </li>
       })}
       {!shown.length && <li className="p-3 text-center text-small text-muted">No matching accounts.</li>}
@@ -71,7 +71,7 @@ export function AccountTicks({ accounts, selected, onChange, selfId, seen = [], 
 /** A Save button that shows a tick for a moment after saving. */
 export function SaveButton({ busy, saved, disabled, label = 'Save', onClick }: { busy: boolean; saved: boolean; disabled?: boolean; label?: string; onClick: () => void }) {
   return <button type="button" className={tw('button button-primary')} disabled={busy || disabled} onClick={onClick}>
-    {saved ? <Tick size={15} aria-hidden="true" /> : null}{busy ? 'Saving…' : saved ? 'Saved' : label}
+    {saved ? <I.check size={15} aria-hidden="true" /> : null}{busy ? 'Saving…' : saved ? 'Saved' : label}
   </button>
 }
 

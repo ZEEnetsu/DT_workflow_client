@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { CornerUpLeft, Cog, Route as RouteIcon, Truck, type LucideIcon } from "lucide-react";
+import { I, type IconType } from '../../shared/ui/icons'
 import { dayLabel, istToday } from "../../domain/days";
 import { emailPartIds } from "../../domain/mail";
 import { isDirect, partPriority, requiredPieces, winningQuote } from "../../domain/model";
@@ -33,7 +33,7 @@ import { WorkCountdown } from "./WorkCountdown";
 import { formatWorkMinutes } from "./work-time";
 
 type PartTab = "now" | "orders" | "drawings" | "emails" | "history";
-interface PartPage { label: string; to: string; icon: LucideIcon }
+interface PartPage { label: string; to: string; icon: IconType }
 const quiet = (text: string) => <span className="text-muted">{text}</span>;
 
 /** The first Quality returns tab that lists the part; pieces awaiting a first inspection are on none. */
@@ -49,23 +49,23 @@ function useReturnTab(part: Part) {
 function usePartPages(part: Part): PartPage[] {
   const { state } = useDemo();
   const tab = useReturnTab(part);
-  const returns = tab ? [{ label: "Quality returns", to: partPage.returns(part, tab), icon: CornerUpLeft }] : [];
+  const returns = tab ? [{ label: "Quality returns", to: partPage.returns(part, tab), icon: I.back }] : [];
   if (part.ppc.route === "In-house") {
     // Machine planning opens on the machine that has the part's first planned operation.
     const machine = part.ppc.operations?.map((step) => step.id && state.machineJobs?.[`${part.id}/${step.id}`]?.machineId).find(Boolean);
     const pages = [
-      { label: "In-house receiving", to: partPage.machining(part), icon: Truck },
-      { label: "Plan operations", to: partPage.operations(part), icon: RouteIcon },
-      ...(operationTotals(part).status === "Unplanned" ? [] : [{ label: "Machine planning", to: machine ? `/ppc/machines/${machine}` : "/ppc/machines", icon: Cog }]),
+      { label: "In-house receiving", to: partPage.machining(part), icon: I.truck },
+      { label: "Plan operations", to: partPage.operations(part), icon: I.flow },
+      ...(operationTotals(part).status === "Unplanned" ? [] : [{ label: "Machine planning", to: machine ? `/ppc/machines/${machine}` : "/ppc/machines", icon: I.cog }]),
     ];
     const first = nextStep(part)?.to;
     return [...returns, ...pages.filter((page) => page.to === first), ...pages.filter((page) => page.to !== first)];
   }
   const flow = part.ppc.route === "Vendor" ? part.ppc.vendor : undefined;
   if (!flow) return returns;
-  return [...returns, flow.orderSentAt ? { label: "Vendor - Receiving", to: partPage.receiving(part), icon: Truck }
-    : flow.winningVendorCode || isDirect(flow) ? { label: "Purchase orders", to: "/ppc/orders", icon: Truck }
-    : { label: "Get quotation", to: "/ppc/quotations", icon: Truck }];
+  return [...returns, flow.orderSentAt ? { label: "Vendor - Receiving", to: partPage.receiving(part), icon: I.truck }
+    : flow.winningVendorCode || isDirect(flow) ? { label: "Purchase orders", to: "/ppc/orders", icon: I.truck }
+    : { label: "Get quotation", to: "/ppc/quotations", icon: I.truck }];
 }
 
 /**

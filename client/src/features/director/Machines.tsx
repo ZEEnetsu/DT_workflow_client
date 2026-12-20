@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Cog, Pencil, Plus, UserX, Wrench, Zap } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { OPERATION_TYPES } from '../../domain/operations'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -51,15 +51,15 @@ export function DirectorMachinesPage() {
     setEditing(null)
   }
   return <>
-    <PageHeading eyebrow="DIRECTOR / MACHINES" title="Machine directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><Plus size={16} />Add machine</button>} />
+    <PageHeading eyebrow="DIRECTOR / MACHINES" title="Machine directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><I.plus size={16} />Add machine</button>} />
     <PersistentMessage scope="director-machines-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
     <PersistentMessage scope="director-machines-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     {loading ? <p role="status" className="p-6 text-muted">Loading machines…</p> : <>
       <div className={tw('stat-grid')}>
-        <StatCard icon={<Cog size={18} />} label="Machines" value={machines.length} detail={`${counts.Active} active · ${machines.filter((machine) => machine.quick).length} quick`} />
-        <StatCard icon={<UserX size={18} />} label="Without a machinist" value={unstaffed} detail={unstaffed ? 'PPC picks them in Machine settings' : 'Every planned machine is staffed'} tone={unstaffed ? 'amber' : 'green'} />
-        <StatCard icon={<Wrench size={18} />} label="Out of service" value={counts['Out of service']} detail="Marked by PPC" tone={counts['Out of service'] ? 'red' : 'green'} />
-        <StatCard icon={<Zap size={18} />} label="Open operations" value={open} detail="Routed to a machine, not finished" tone="purple" />
+        <StatCard icon={<I.cog size={18} />} label="Machines" value={machines.length} detail={`${counts.Active} active · ${machines.filter((machine) => machine.quick).length} quick`} />
+        <StatCard icon={<I.ban size={18} />} label="Without a machinist" value={unstaffed} detail={unstaffed ? 'PPC picks them in Machine settings' : 'Every planned machine is staffed'} tone={unstaffed ? 'amber' : 'green'} />
+        <StatCard icon={<I.tool size={18} />} label="Out of service" value={counts['Out of service']} detail="Marked by PPC" tone={counts['Out of service'] ? 'red' : 'green'} />
+        <StatCard icon={<I.zap size={18} />} label="Open operations" value={open} detail="Routed to a machine, not finished" tone="purple" />
       </div>
       <section className={tw('surface table-surface')}>
         <ListHeader
@@ -78,7 +78,7 @@ export function DirectorMachinesPage() {
           <td className="tabular-nums">{machine.openOperations || <span className={tw('muted-cell')}>0</span>}</td>
           <td><StatusBadge tone={machine.status === 'Active' ? 'green' : 'red'}>{machine.status}</StatusBadge></td>
           <td>{shortDate(machine.updatedAt ?? machine.createdAt)} · {machine.updatedBy ?? machine.createdBy}</td>
-          <td className={tw('action-col')} data-export="skip"><button type="button" className={tw('table-action')} aria-label={`Edit ${machine.code}`} title={`Edit ${machine.code}`} onClick={() => { setNotice(''); setEditing(machine) }}><Pencil size={15} /></button></td>
+          <td className={tw('action-col')} data-export="skip"><button type="button" className={tw('table-action')} aria-label={`Edit ${machine.code}`} title={`Edit ${machine.code}`} onClick={() => { setNotice(''); setEditing(machine) }}><I.edit size={15} /></button></td>
         </tr>)}</tbody></table></ScrollableTable>
         {!visible.length && <p className="p-8 text-center text-body text-muted">{query || filters.active ? 'No matching machines.' : view === 'Active' ? 'No machines yet. Add the first one.' : 'No machine is out of service.'}</p>}
       </section>

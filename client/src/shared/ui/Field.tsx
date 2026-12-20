@@ -1,5 +1,5 @@
 import { cloneElement, isValidElement, useId, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
-import { Eye, EyeOff, Minus, Plus } from 'lucide-react'
+import { I } from './icons'
 import { tw } from '../styles/classes'
 import { Mark } from './Status'
 
@@ -64,8 +64,8 @@ export function Quantity({ className = '', ref, ...props }: Omit<ComponentProps<
   return <span className="ui-qty">
     {/* First in the code, so a label around it names the input and not "One less"; the order is set in controls.css. */}
     <input inputMode="numeric" {...props} type="number" className={className} ref={(node) => { input.current = node; if (typeof ref === 'function') ref(node); else if (ref) ref.current = node }} />
-    <button type="button" tabIndex={-1} aria-label="One less" disabled={off || (value !== undefined && props.min !== undefined && value <= Number(props.min))} onClick={(event) => { event.preventDefault(); step(-1) }}><Minus size={15} aria-hidden="true" /></button>
-    <button type="button" tabIndex={-1} aria-label="One more" disabled={off || (value !== undefined && props.max !== undefined && value >= Number(props.max))} onClick={(event) => { event.preventDefault(); step(1) }}><Plus size={15} aria-hidden="true" /></button>
+    <button type="button" tabIndex={-1} aria-label="One less" disabled={off || (value !== undefined && props.min !== undefined && value <= Number(props.min))} onClick={(event) => { event.preventDefault(); step(-1) }}><I.minus size={15} aria-hidden="true" /></button>
+    <button type="button" tabIndex={-1} aria-label="One more" disabled={off || (value !== undefined && props.max !== undefined && value >= Number(props.max))} onClick={(event) => { event.preventDefault(); step(1) }}><I.plus size={15} aria-hidden="true" /></button>
   </span>
 }
 
@@ -75,6 +75,6 @@ export function PasswordInput({ className, ...props }: Omit<ComponentProps<'inpu
   return <span className="ui-affix" data-after="">
     {/* Visible text is never spell-checked (Edge and Chrome send it to a cloud service) or auto-capitalised. */}
     <input spellCheck={false} autoCapitalize="none" autoCorrect="off" {...props} type={shown ? 'text' : 'password'} className={`[&::-ms-reveal]:hidden ${className ?? ''}`} />
-    <button type="button" aria-label={shown ? 'Hide password' : 'Show password'} title={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={(event) => { event.preventDefault(); setShown(!shown) }}>{shown ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>
+    <button type="button" aria-label={shown ? 'Hide password' : 'Show password'} title={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={(event) => { event.preventDefault(); setShown(!shown) }}>{shown ? <I.eyeOff size={16} aria-hidden="true" /> : <I.eye size={16} aria-hidden="true" />}</button>
   </span>
 }

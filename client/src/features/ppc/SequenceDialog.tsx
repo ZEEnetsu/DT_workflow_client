@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties } from 'react'
-import { Lock, RotateCcw } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { MachinePlanView } from './machine-plan-api'
 import { compareQueues, hm } from './machine-sheet'
 import { Window } from '../../shared/ui/Window'
@@ -31,10 +31,10 @@ export function SequenceDialog({ kind, before, after, machineId, code, moved, bu
   return <Window className="mp-dialog" title={title} line={summary} busy={busy} initialFocus={confirm} closeLabel="Close without saving" onClose={onCancel}
     actions={<>
       <Button onClick={onCancel} disabled={busy}>Cancel</Button>
-      <Button ref={confirm} kind="main" icon={kind === 'move' ? Lock : RotateCcw} busy={busy} busyLabel="Saving…" onClick={onConfirm}>{kind === 'move' ? 'Lock sequence' : 'Reset to automatic'}</Button>
+      <Button ref={confirm} kind="main" icon={kind === 'move' ? I.lock : I.back} busy={busy} busyLabel="Saving…" onClick={onConfirm}>{kind === 'move' ? 'Lock sequence' : 'Reset to automatic'}</Button>
     </>}>
     <div>
-      {current.map((job) => <div key={job.key} className="mp-sq-now"><Lock size={13} aria-hidden="true" /><span>On the machine now: <b>{job.partNo}</b> · OP {job.index + 1} · stays first</span></div>)}
+      {current.map((job) => <div key={job.key} className="mp-sq-now"><I.lock size={13} aria-hidden="true" /><span>On the machine now: <b>{job.partNo}</b> · OP {job.index + 1} · stays first</span></div>)}
       <ol className="mp-sq-list" aria-label={`Waiting work on ${code} in the new order`}>
         {lines.map((line, index) => <li key={line.job.key} className={`mp-sq${line.moved ? ' moved' : ''}`} style={{ '--k': Math.min(index, 12) } as CSSProperties}>
           <span className="pos num">{line.position}</span>

@@ -1,10 +1,10 @@
-import { BadgeCheck, BookUser, Boxes, Building2, Cog, Contact, Factory, FilePenLine, Grid3x3, HardHat, Layers3, LayoutGrid, ListChecks, MonitorSmartphone, PackageCheck, ReceiptText, RotateCcw, Route as RouteIcon, ScrollText, ShieldCheck, ShoppingCart, SlidersHorizontal, Truck, UserCog, Users, Wrench, type LucideIcon } from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import type { PpcCounts } from '../../domain/ppc-stages'
 
 export interface MenuPage {
   to: string
   label: string
-  icon: LucideIcon
+  icon: IconType
   /** Only this exact path (Production planning lives at /ppc itself). */
   end?: boolean
   permission?: string
@@ -15,70 +15,70 @@ export interface MenuPage {
   /** Its tab goes when the user leaves it. */
   passing?: boolean
 }
-export interface MenuGroup { key: string; label: string; icon: LucideIcon; pages: MenuPage[] }
+export interface MenuGroup { key: string; label: string; icon: IconType; pages: MenuPage[] }
 export type MenuCounts = PpcCounts & { drawings: number; revisions: number; devices: number }
 
-const DESIGN: MenuGroup = { key: 'design', label: 'Design', icon: LayoutGrid, pages: [{ to: '/designer', label: 'Designer', icon: LayoutGrid, count: 'drawings' }] }
+const DESIGN: MenuGroup = { key: 'design', label: 'Design', icon: I.sheet, pages: [{ to: '/designer', label: 'Designer', icon: I.sheet, count: 'drawings' }] }
 
 /** PPC pages in the order a part moves through them; every page belongs to one stage. */
 export const PPC_STAGES: readonly MenuGroup[] = [
-  { key: 'plan', label: 'Plan', icon: ListChecks, pages: [
-    { to: '/ppc', end: true, label: 'Production planning', icon: ListChecks, count: 'plan' },
-    { to: '/ppc/operations', label: 'Operation planning', icon: RouteIcon, count: 'operations' },
-    { to: '/ppc/machines', label: 'Machine planning', icon: UserCog, permission: 'machinists:read' },
+  { key: 'plan', label: 'Plan', icon: I.plan, pages: [
+    { to: '/ppc', end: true, label: 'Production planning', icon: I.plan, count: 'plan' },
+    { to: '/ppc/operations', label: 'Operation planning', icon: I.flow, count: 'operations' },
+    { to: '/ppc/machines', label: 'Machine planning', icon: I.cog, permission: 'machinists:read' },
   ] },
-  { key: 'source', label: 'Source', icon: ReceiptText, pages: [
-    { to: '/ppc/quotations', label: 'Get quotation', icon: ReceiptText, count: 'quotations' },
-    { to: '/ppc/orders', label: 'Purchase orders', icon: PackageCheck, count: 'orders' },
+  { key: 'source', label: 'Source', icon: I.quote, pages: [
+    { to: '/ppc/quotations', label: 'Get quotation', icon: I.quote, count: 'quotations' },
+    { to: '/ppc/orders', label: 'Purchase orders', icon: I.cart, count: 'orders' },
   ] },
-  { key: 'receive', label: 'Receive', icon: Truck, pages: [
-    { to: '/ppc/receiving', label: 'Vendor - Receiving', icon: Truck, count: 'receiving', alert: true },
-    { to: '/ppc/machining', label: 'In-house - Receiving', icon: Cog, count: 'machining' },
+  { key: 'receive', label: 'Receive', icon: I.truck, pages: [
+    { to: '/ppc/receiving', label: 'Vendor - Receiving', icon: I.truck, count: 'receiving', alert: true },
+    { to: '/ppc/machining', label: 'In-house - Receiving', icon: I.part, count: 'machining' },
   ] },
-  { key: 'quality', label: 'Quality', icon: RotateCcw, pages: [{ to: '/ppc/quality-returns', label: 'Quality returns', icon: RotateCcw, permission: 'quality.returns:write', count: 'returns' }] },
-  { key: 'directory', label: 'Directory', icon: BookUser, pages: [
-    { to: '/ppc/vendors', label: 'Vendors', icon: Building2 },
-    { to: '/ppc/machinists', label: 'Machinists', icon: HardHat, permission: 'machinists:read' },
+  { key: 'quality', label: 'Quality', icon: I.back, pages: [{ to: '/ppc/quality-returns', label: 'Quality returns', icon: I.back, permission: 'quality.returns:write', count: 'returns' }] },
+  { key: 'directory', label: 'Directory', icon: I.shop, pages: [
+    { to: '/ppc/vendors', label: 'Vendors', icon: I.shop },
+    { to: '/ppc/machinists', label: 'Machinists', icon: I.user, permission: 'machinists:read' },
   ] },
 ]
 
 /** The Developer panel: who may sign in where, and the security settings around it. */
-const DEVELOPER: MenuGroup = { key: 'developer', label: 'Developer', icon: ShieldCheck, pages: [
-  { to: '/developer/devices', label: 'Devices', icon: MonitorSmartphone, permission: 'devices:manage', count: 'devices', alert: true },
-  { to: '/developer/accounts', label: 'Accounts', icon: Users, permission: 'users:read' },
-  { to: '/developer/matrix', label: 'Access matrix', icon: Grid3x3, permission: 'devices:manage' },
-  { to: '/developer/settings', label: 'Security settings', icon: SlidersHorizontal, permission: 'security:read' },
-  { to: '/developer/log', label: 'Security log', icon: ScrollText, permission: 'security:read' },
+const DEVELOPER: MenuGroup = { key: 'developer', label: 'Developer', icon: I.shieldOk, pages: [
+  { to: '/developer/devices', label: 'Devices', icon: I.device, permission: 'devices:manage', count: 'devices', alert: true },
+  { to: '/developer/accounts', label: 'Accounts', icon: I.users, permission: 'users:read' },
+  { to: '/developer/matrix', label: 'Access matrix', icon: I.grid, permission: 'devices:manage' },
+  { to: '/developer/settings', label: 'Security settings', icon: I.cog, permission: 'security:read' },
+  { to: '/developer/log', label: 'Security log', icon: I.history, permission: 'security:read' },
 ] }
 
-const STANDARD: MenuGroup = { key: 'standard', label: 'Standard parts', icon: Boxes, pages: [{ to: '/electrical', label: 'Electrical Head', icon: Boxes, permission: 'std:import' }] }
-const PURCHASE: MenuGroup = { key: 'purchase', label: 'Purchase', icon: ShoppingCart, pages: [
-  { to: '/purchase/main', label: 'Main sheet', icon: LayoutGrid },
-  { to: '/purchase/quotations', label: 'Get quotation', icon: ReceiptText },
-  { to: '/purchase/orders', label: 'Purchase orders', icon: PackageCheck },
-  { to: '/purchase/receiving', label: 'Receiving', icon: Truck },
-  { to: '/purchase/vendors', label: 'Vendors', icon: Building2, permission: 'vendors:read' },
+const STANDARD: MenuGroup = { key: 'standard', label: 'Standard parts', icon: I.part, pages: [{ to: '/electrical', label: 'Electrical Head', icon: I.part, permission: 'std:import' }] }
+const PURCHASE: MenuGroup = { key: 'purchase', label: 'Purchase', icon: I.quote, pages: [
+  { to: '/purchase/main', label: 'Main sheet', icon: I.sheet },
+  { to: '/purchase/quotations', label: 'Get quotation', icon: I.quote },
+  { to: '/purchase/orders', label: 'Purchase orders', icon: I.cart },
+  { to: '/purchase/receiving', label: 'Receiving', icon: I.truck },
+  { to: '/purchase/vendors', label: 'Vendors', icon: I.shop, permission: 'vendors:read' },
 ] }
 const DIRECTOR: readonly MenuGroup[] = [
-  { key: 'orders', label: 'Orders', icon: Factory, pages: [
-    { to: '/director', label: 'Orders', icon: Factory, permission: 'projects:read' },
-    { to: '/director/std-orders', label: 'STD orders', icon: Boxes, permission: 'std:cancel' },
-    { to: '/director/revisions', label: 'Revisions', icon: FilePenLine, permission: 'revisions:decide', count: 'revisions', alert: true },
+  { key: 'orders', label: 'Orders', icon: I.sheet, pages: [
+    { to: '/director', label: 'Orders', icon: I.sheet, permission: 'projects:read' },
+    { to: '/director/std-orders', label: 'STD orders', icon: I.cart, permission: 'std:cancel' },
+    { to: '/director/revisions', label: 'Revisions', icon: I.turn, permission: 'revisions:decide', count: 'revisions', alert: true },
   ] },
-  { key: 'records', label: 'Directory', icon: BookUser, pages: [
-    { to: '/director/vendors', label: 'Vendors', icon: Building2, permission: 'vendors:delete' },
-    { to: '/director/employees', label: 'Employees', icon: Contact, permission: 'employees:read' },
-    { to: '/director/machines', label: 'Machines', icon: Cog, permission: 'shopmachines:write' },
+  { key: 'records', label: 'Directory', icon: I.shop, pages: [
+    { to: '/director/vendors', label: 'Vendors', icon: I.shop, permission: 'vendors:delete' },
+    { to: '/director/employees', label: 'Employees', icon: I.user, permission: 'employees:read' },
+    { to: '/director/machines', label: 'Machines', icon: I.cog, permission: 'shopmachines:write' },
   ] },
 ]
-const FLOOR: MenuGroup = { key: 'floor', label: 'Quality and assembly', icon: BadgeCheck, pages: [
-  { to: '/quality', label: 'Quality', icon: BadgeCheck, permission: 'quality:read' },
-  { to: '/assembly', label: 'Assembly', icon: Wrench, permission: 'assembly:read' },
+const FLOOR: MenuGroup = { key: 'floor', label: 'Quality and assembly', icon: I.check, pages: [
+  { to: '/quality', label: 'Quality', icon: I.check, permission: 'quality:read' },
+  { to: '/assembly', label: 'Assembly', icon: I.fit, permission: 'assembly:read' },
 ] }
-const MINOR: MenuGroup = { key: 'minor', label: 'Receiving', icon: PackageCheck, pages: [{ to: '/purchase-minor', label: 'Purchase Minor', icon: PackageCheck, permission: 'std:minor:receive' }] }
+const MINOR: MenuGroup = { key: 'minor', label: 'Receiving', icon: I.truck, pages: [{ to: '/purchase-minor', label: 'Purchase Minor', icon: I.truck, permission: 'std:minor:receive' }] }
 
 /** Pages that open from somewhere else than the menu. */
-export const EXTRA_PAGES: readonly MenuPage[] = [{ to: '/batches', label: 'All batches', icon: Layers3, passing: true }]
+export const EXTRA_PAGES: readonly MenuPage[] = [{ to: '/batches', label: 'All batches', icon: I.layers, passing: true }]
 
 /** Every page this account may open, under its heading. */
 export function menuFor(has: (permission: string) => boolean, developer: boolean): MenuGroup[] {

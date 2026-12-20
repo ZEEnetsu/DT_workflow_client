@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2, X } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { useDemo } from '../../state/store'
 import { tw } from '../../shared/styles/classes'
 import { ProgressRail } from '../../shared/components/ui'
@@ -26,8 +26,8 @@ export function BatchMailSummary({ kind }: { kind: 'rfq' | 'order' }) {
   const parts = new Set(sent.flatMap((result) => result.partIds))
   const skipped = response.skippedPartIds.map((id) => response.skippedParts?.find((part) => part.id === id) ?? { id, partNo: state.parts.find((part) => part.id === id)?.partNo ?? id })
   return <div className={`${region} ${tw('enter-up')}`} role="status" aria-label="Combined email result">
-    <button type="button" className="self-end rounded-md p-1 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]" aria-label="Dismiss email result" onClick={dismissBatchResult}><X size={15} aria-hidden="true" /></button>
-    <span className="inline-flex flex-wrap items-center gap-1.5">{!!sent.length && <CheckCircle2 size={15} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}<strong>{sent.length} vendor {sent.length === 1 ? 'email' : 'emails'} {response.mode === 'simulated' ? 'simulated sent' : 'sent'}</strong> · {parts.size} parts included{response.mode === 'simulated' ? ' · No external delivery' : response.mode === 'preview' ? ' · Preview only: saved, not delivered' : response.redirectedTo ? ` · Test mode: delivered to ${response.redirectedTo}, not the vendors` : ''}</span>
+    <button type="button" className="self-end rounded-md p-1 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]" aria-label="Dismiss email result" onClick={dismissBatchResult}><I.x size={15} aria-hidden="true" /></button>
+    <span className="inline-flex flex-wrap items-center gap-1.5">{!!sent.length && <I.okCircle size={15} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}<strong>{sent.length} vendor {sent.length === 1 ? 'email' : 'emails'} {response.mode === 'simulated' ? 'simulated sent' : 'sent'}</strong> · {parts.size} parts included{response.mode === 'simulated' ? ' · No external delivery' : response.mode === 'preview' ? ' · Preview only: saved, not delivered' : response.redirectedTo ? ` · Test mode: delivered to ${response.redirectedTo}, not the vendors` : ''}</span>
     {!!failed.length && <span>Failed vendors: {failed.map((result) => `${state.vendors.find((vendor) => vendor.code === result.vendorCode)?.name ?? result.vendorCode}${result.status === 'uncertain' || result.status === 'sending' ? ' (delivery uncertain—check Sent before resending)' : ` (${result.error ?? 'not sent'})`}`).join('; ')}</span>}
     {!!skipped.length && <div className="grid gap-1"><strong>Skipped parts</strong><ul className="list-disc pl-5">{skipped.map((part) => <li key={part.id}><b>{part.partNo}</b>: {'reason' in part && part.reason ? part.reason : 'Review this part before sending again.'}</li>)}</ul></div>}
     {failed.filter((result) => ['uncertain', 'sending'].includes(result.status)).map((result) => <div className="flex w-full flex-wrap items-center gap-2" key={result.dispatchId}>

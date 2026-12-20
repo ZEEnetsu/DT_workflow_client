@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PackageCheck } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { PageHeading, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { minorLines, stdAction, type MinorLine } from './std-api'
@@ -68,7 +68,7 @@ export function StdPurchaseMinor() {
 
 function ReceiptReview({ line, busy, error, onClose, onConfirm }: { line: MinorLine; busy: boolean; error: string; onClose: () => void; onConfirm: () => void }) {
   return <Window id="minor-receipt" size="s" title={`Mark ${line.part.partNo} as received`} line="The full remaining quantity is recorded." busy={busy} onClose={onClose}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="main" icon={PackageCheck} busy={busy} busyLabel="Saving…" onClick={onConfirm}>Confirm receipt</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="main" icon={I.box} busy={busy} busyLabel="Saving…" onClick={onConfirm}>Confirm receipt</Button></>}>
     <Facts items={[['Machine', `${line.machineName} · ${line.orderCode}`], ['Part', line.part.description || line.part.modelNo], ['Quantity', <b key="quantity">{quantity(line.orderQty - line.receivedQty)} remaining</b>]]} />
     <p className="text-muted">The time and your account are saved with it. The part stays in the list as Received.</p>
     {error && <Message>{error}</Message>}

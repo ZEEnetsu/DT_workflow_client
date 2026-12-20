@@ -1,4 +1,4 @@
-import { ArrowRight, History } from 'lucide-react'
+import { I } from '../ui/icons'
 import type { Attachment, DrawingVersion, PendingRevision, RevisionStage } from '../../domain/types'
 import { AttachmentButton, shortDate } from './ui'
 import { Tag } from '../ui/Status'
@@ -30,11 +30,11 @@ export function RevisionFileLinks({ files }: { files: { drawing: Attachment; ste
 export function DrawingVersions({ versions, bare = false }: { versions?: DrawingVersion[]; bare?: boolean }) {
   if (!versions?.length) return null
   return <section className="grid gap-2.5" aria-label="Earlier drawings">
-    {!bare && <h3 className="m-0 flex items-center gap-2 text-body font-extrabold text-ink"><History size={15} className="text-muted" aria-hidden="true" />Earlier drawings</h3>}
+    {!bare && <h3 className="m-0 flex items-center gap-2 text-body font-extrabold text-ink"><I.history size={15} className="text-muted" aria-hidden="true" />Earlier drawings</h3>}
     <ol className="m-0 grid list-none gap-2 p-0">
       {[...versions].reverse().map((version) => <li key={version.rev} className="grid gap-1.5 rounded-xl bg-surface-soft px-3.5 py-2.5 text-small text-ink-soft">
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <strong className="inline-flex items-center gap-1.5 text-body text-ink">Rev {version.rev}<ArrowRight size={12} className="text-muted" aria-label="replaced by" />Rev {version.rev + 1}</strong>
+          <strong className="inline-flex items-center gap-1.5 text-body text-ink">Rev {version.rev}<I.move size={12} className="text-muted" aria-label="replaced by" />Rev {version.rev + 1}</strong>
           <time className="text-muted" dateTime={version.replacedAt}>{shortDate(version.replacedAt)}</time>
           <RevisionFileLinks files={version} />
         </span>

@@ -1,5 +1,5 @@
 import { Fragment, useId, useState } from 'react'
-import { OctagonX, Play, Settings2, X } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { orderLabel } from '../../domain/orders'
 import { Drawer } from '../../shared/components/Drawer'
 import { tw } from '../../shared/styles/classes'
@@ -83,7 +83,7 @@ export function MachineJobDrawer({ row, view, asOf, codeOf, onClose, onEmergency
     <div className="mp-dr">
       <header className="mp-dr-h">
         <div className="min-w-0"><span className="mp-eyebrow">OP {job.index + 1} · {code}</span><h2 className="num">{job.partNo}</h2><p>{job.partName} · {job.pieces} pcs · {job.modelName} ({orderLabel(job.orderCode)}){job.material ? ` · ${job.material}` : ''}</p></div>
-        <button type="button" className={tw('icon-button')} aria-label="Close operation details" onClick={onClose}><X size={18} /></button>
+        <button type="button" className={tw('icon-button')} aria-label="Close operation details" onClick={onClose}><I.x size={18} /></button>
       </header>
       <div className="mp-dr-b">
         <Hero row={row} code={code} codeOf={codeOf} asOf={asOf} />
@@ -99,10 +99,10 @@ export function MachineJobDrawer({ row, view, asOf, codeOf, onClose, onEmergency
               {!op.quick && op.status !== 'Finished' && op.workedBy?.some((name) => name !== op.machinistName) && <span className="mp-opc-w">Worked by {op.workedBy.join(', ')}</span>}
               <div className="mp-opc-f"><span>{op.type}</span><span>{op.blocker && state === 'blocked' ? op.blocker : STATE_LABEL[state]}</span></div>
               <div className="mp-opc-t num">{hm(op.unitMinutes)} × {op.pieces} pcs = <b>{hm(op.estimateMinutes)} hr</b>{op.status !== 'Finished' && op.completedPieces > 0 ? ` · ${op.completedPieces}/${op.pieces} pcs done` : ''}{op.status === 'Finished' ? ` · actual ${hm(op.actualMinutes)} hr` : ''}</div>
-              {isActive(op) && <div className="mp-acts"><button type="button" className="mp-btn sm stop" onClick={() => onEmergency(op, 'Stop')}><OctagonX size={13} aria-hidden="true" />Emergency stop</button></div>}
-              {canEmergencyStart(op) && <div className="mp-acts"><button type="button" className="mp-btn sm" onClick={() => onEmergency(op, 'Start')}><Play size={12} aria-hidden="true" />Start</button></div>}
+              {isActive(op) && <div className="mp-acts"><button type="button" className="mp-btn sm stop" onClick={() => onEmergency(op, 'Stop')}><I.ban size={13} aria-hidden="true" />Emergency stop</button></div>}
+              {canEmergencyStart(op) && <div className="mp-acts"><button type="button" className="mp-btn sm" onClick={() => onEmergency(op, 'Start')}><I.play size={12} aria-hidden="true" />Start</button></div>}
               {needsMachine(op) ? <><p className="mp-warnline">{op.blocker ?? 'Assign a physical machine'}</p><AssignBox key={`${op.key}:${op.partRevision}`} op={op} view={view} onSaved={onSaved} /></>
-                : op.machineId && isMachinistBlocker(op.blocker) && <><p className="mp-warnline">{op.blocker}</p><div className="mp-acts"><button type="button" className="mp-btn sm pri" onClick={() => onSettings(op.machineId!)}><Settings2 size={12} aria-hidden="true" />{codeOf(op.machineId)} settings</button></div></>}
+                : op.machineId && isMachinistBlocker(op.blocker) && <><p className="mp-warnline">{op.blocker}</p><div className="mp-acts"><button type="button" className="mp-btn sm pri" onClick={() => onSettings(op.machineId!)}><I.cog size={12} aria-hidden="true" />{codeOf(op.machineId)} settings</button></div></>}
             </section>
           </Fragment>
         })}</div>

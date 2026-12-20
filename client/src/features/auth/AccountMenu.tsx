@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useContext, useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, LogOut, Mail, UsersRound, Volume2, VolumeX } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { useLocation, useNavigate } from 'react-router'
 import { pageChime } from '../notifications/chime'
 import { useSoundPreference } from '../notifications/sound-preference'
@@ -48,7 +48,7 @@ function SoundSwitch({ userId }: { userId: string }) {
     if (!enabled) pageChime()?.play('normal', { preview: true })
   }
   return <button type="button" role="switch" aria-checked={enabled} onClick={toggle} className={menuItem}>
-    {enabled ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
+    {enabled ? <I.sound size={16} aria-hidden="true" /> : <I.mute size={16} aria-hidden="true" />}
     <span className="min-w-0 flex-1">Notification sound<small className="block text-small text-muted">{enabled ? 'On for new notifications' : 'Off on this device'}</small></span>
     <span aria-hidden="true" data-on={enabled} className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-line transition-colors duration-200 data-[on=true]:bg-accent motion-reduce:transition-none">
       <span className={`absolute left-0.5 size-3 rounded-full bg-surface shadow-sm transition-transform duration-200 motion-reduce:transition-none ${enabled ? 'translate-x-3' : ''}`} />
@@ -137,9 +137,9 @@ export function AccountMenu() {
     {open && <div id="account-actions" className="absolute top-full right-0 z-50 mt-2 max-h-[calc(100dvh-70px)] w-[min(17rem,calc(100vw-24px))] overflow-y-auto rounded-xl bg-surface p-1.5 text-ink shadow-[var(--float)]">
       <div className="flex items-center gap-2.5 px-2.5 pt-2 pb-2.5"><div className="min-w-0"><strong className="block truncate text-body font-semibold">{name}</strong><span className="block truncate text-small text-muted">{profile?.user.loginId} · {director ? `Director · ${activeLabel}` : roles}</span></div></div>
       <div className="my-1 h-px bg-hair" />
-      {director && <><button type="button" disabled={busy} aria-expanded={choosingRole} onClick={() => setChoosingRole((value) => !value)} className={menuItem}><UsersRound size={16} /><span className="flex-1">Switch role<small className="block text-small text-muted">Currently {activeLabel} · changes by {name}</small></span><ChevronDown size={14} /></button>{choosingRole && <div role="group" aria-label="Director role choices" className="max-h-56 overflow-y-auto rounded-lg bg-fill p-1">{businessRoles.map(({ role, label, path }) => <button key={role} type="button" disabled={busy} aria-current={role === activeRole ? 'true' : undefined} onClick={() => void changeRole(role, path)} className="flex min-h-9 w-full cursor-pointer items-center justify-between rounded-md px-2.5 text-left text-body text-ink hover:bg-fill-2 aria-[current=true]:font-semibold disabled:opacity-60">{label}{role === activeRole && <Check size={14} aria-hidden="true" />}</button>)}</div>}</>}
+      {director && <><button type="button" disabled={busy} aria-expanded={choosingRole} onClick={() => setChoosingRole((value) => !value)} className={menuItem}><I.users size={16} /><span className="flex-1">Switch role<small className="block text-small text-muted">Currently {activeLabel} · changes by {name}</small></span><I.down size={14} /></button>{choosingRole && <div role="group" aria-label="Director role choices" className="max-h-56 overflow-y-auto rounded-lg bg-fill p-1">{businessRoles.map(({ role, label, path }) => <button key={role} type="button" disabled={busy} aria-current={role === activeRole ? 'true' : undefined} onClick={() => void changeRole(role, path)} className="flex min-h-9 w-full cursor-pointer items-center justify-between rounded-md px-2.5 text-left text-body text-ink hover:bg-fill-2 aria-[current=true]:font-semibold disabled:opacity-60">{label}{role === activeRole && <I.check size={14} aria-hidden="true" />}</button>)}</div>}</>}
       {digest && <>
-        <button type="button" disabled={busy} aria-expanded={editingEmail} onClick={() => { setEditingEmail((value) => !value); setEmail(profile?.user.email ?? ''); setError(''); setEmailNotice('') }} className={menuItem}><Mail size={16} /><span className="min-w-0 flex-1">Reminder email<small className="block truncate text-small text-muted">{profile?.user.email || 'Not set'}</small></span></button>
+        <button type="button" disabled={busy} aria-expanded={editingEmail} onClick={() => { setEditingEmail((value) => !value); setEmail(profile?.user.email ?? ''); setError(''); setEmailNotice('') }} className={menuItem}><I.mail size={16} /><span className="min-w-0 flex-1">Reminder email<small className="block truncate text-small text-muted">{profile?.user.email || 'Not set'}</small></span></button>
         {editingEmail && <form onSubmit={(event) => void submitEmail(event)} className="px-2.5 pt-1 pb-2.5">
           <label htmlFor="reminder-email" className={tw('field-label')}>Daily summary at 09:00</label>
           <input id="reminder-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" className={`${tw('field-control')} mt-1.5`} />
@@ -153,8 +153,8 @@ export function AccountMenu() {
       </>}
       <DensityChoice />
       <div className="my-1 h-px bg-hair" />
-      <button type="button" disabled={busy} onClick={() => void endSession(true)} className={menuItem}><UsersRound size={16} />Switch account</button>
-      <button type="button" disabled={busy} onClick={() => void endSession(false)} className={menuItem}><LogOut size={16} />Log out</button>
+      <button type="button" disabled={busy} onClick={() => void endSession(true)} className={menuItem}><I.users size={16} />Switch account</button>
+      <button type="button" disabled={busy} onClick={() => void endSession(false)} className={menuItem}><I.out size={16} />Log out</button>
       <PersistentMessage scope="account-menu-error" text={error} onDismiss={() => setError('')} className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-small leading-relaxed text-danger-ink" />
     </div>}
   </div>

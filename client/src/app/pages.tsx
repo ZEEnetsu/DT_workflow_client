@@ -1,4 +1,4 @@
-import { Factory } from 'lucide-react'
+import { I } from '../shared/ui/icons'
 import { Link, Navigate, Route, Routes, useLocation, type Location } from 'react-router'
 import { AssemblyPage } from '../features/assembly/AssemblyPage'
 import { AllBatchesPage } from '../features/batches/AllBatchesPage'
@@ -33,7 +33,7 @@ import { tw } from '../shared/styles/classes'
 import { useAuth } from '../state/auth'
 import { useDemo } from '../state/store'
 
-function NoPublishedMachine() { return <section className="p-10 text-center"><Factory size={32} className="mx-auto mb-4 text-muted" /><h1 className="text-head font-semibold">Waiting for a published project</h1><p className="mt-2 text-body text-muted">The Director creates and publishes the machine first. Designer then imports MFG; Electrical Head imports STD.</p></section> }
+function NoPublishedMachine() { return <section className="p-10 text-center"><I.factory size={32} className="mx-auto mb-4 text-muted" /><h1 className="text-head font-semibold">Waiting for a published project</h1><p className="mt-2 text-body text-muted">The Director creates and publishes the machine first. Designer then imports MFG; Electrical Head imports STD.</p></section> }
 function AccessDenied() { return <div className="p-8 text-ink"><h1 className="text-title font-semibold">Access denied</h1><p className="mt-2 text-body text-muted">Your account cannot open this workspace.</p></div> }
 /** A renamed page: old links (and saved notices) land on the new path with their query and hash intact. */
 function MovedTo({ to }: { to: string }) { const { search, hash } = useLocation(); return <Navigate to={{ pathname: to, search, hash }} replace /> }

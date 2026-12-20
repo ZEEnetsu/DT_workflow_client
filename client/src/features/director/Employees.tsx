@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Eye, IdCard, Pause, Pencil, Play, Plus, RotateCcw, Trash2, UserCheck, UserMinus, Users } from 'lucide-react'
+import { I, type IconType } from '../../shared/ui/icons'
 import { cleanEmployee, emptyEmployee, EMPLOYEE_LABELS, employeeChanges, employeeFieldsOf, employeeIssues, ROLE_SUGGESTIONS, type Employee, type EmployeeFields, type EmployeeIssues } from '../../domain/employee-fields'
 import { LIMITS } from '../../domain/input-rules'
 import { ActionMenu, type ActionItem } from '../../shared/components/ActionMenu'
@@ -90,11 +90,11 @@ function EmployeeDialog({ employee, records, onClose, onSaved }: { employee?: Em
   </Window>
 }
 
-const ACTS: Record<Act, { title: (name: string) => string; text: string; button: string; busy: string; icon: typeof Pause; tone: 'primary' | 'danger' }> = {
-  hold: { title: (name) => `Put ${name} on hold?`, text: 'The record moves to On hold with every detail kept. Make them active again at any time.', button: 'Put on hold', busy: 'Saving…', icon: Pause, tone: 'primary' },
-  activate: { title: (name) => `Make ${name} active?`, text: 'The record returns to Active.', button: 'Make active', busy: 'Saving…', icon: Play, tone: 'primary' },
-  delete: { title: (name) => `Delete ${name}?`, text: 'The record moves to Deleted with its history, and its EMP Id stays reserved. You can restore it later.', button: 'Delete employee', busy: 'Deleting…', icon: Trash2, tone: 'danger' },
-  restore: { title: (name) => `Restore ${name}?`, text: 'The record returns with the same EMP Id, details and status it had.', button: 'Restore employee', busy: 'Restoring…', icon: RotateCcw, tone: 'primary' },
+const ACTS: Record<Act, { title: (name: string) => string; text: string; button: string; busy: string; icon: IconType; tone: 'primary' | 'danger' }> = {
+  hold: { title: (name) => `Put ${name} on hold?`, text: 'The record moves to On hold with every detail kept. Make them active again at any time.', button: 'Put on hold', busy: 'Saving…', icon: I.pause, tone: 'primary' },
+  activate: { title: (name) => `Make ${name} active?`, text: 'The record returns to Active.', button: 'Make active', busy: 'Saving…', icon: I.play, tone: 'primary' },
+  delete: { title: (name) => `Delete ${name}?`, text: 'The record moves to Deleted with its history, and its EMP Id stays reserved. You can restore it later.', button: 'Delete employee', busy: 'Deleting…', icon: I.trash, tone: 'danger' },
+  restore: { title: (name) => `Restore ${name}?`, text: 'The record returns with the same EMP Id, details and status it had.', button: 'Restore employee', busy: 'Restoring…', icon: I.back, tone: 'primary' },
 }
 function ConfirmDialog({ employee, act, onClose, onDone }: { employee: Employee; act: Act; onClose: () => void; onDone: (employee: Employee) => void }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -121,9 +121,9 @@ function EmployeeDrawer({ employee, history, onClose, onEdit, onAct }: { employe
   return <DetailsDrawer label={`${employee.name} details`} title={employee.name} closeLabel="Close details" className="!w-[min(460px,100vw)]" onClose={onClose}
     line={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{employee.empId} · {employee.role}<StatusChip employee={employee} /></span>}
     foot={employee.removedAt
-      ? <Button kind="main" icon={RotateCcw} onClick={() => onAct('restore')}>Restore</Button>
-      : <><Button icon={employee.status === 'Active' ? Pause : Play} onClick={() => onAct(employee.status === 'Active' ? 'hold' : 'activate')}>{employee.status === 'Active' ? 'Put on hold' : 'Make active'}</Button>
-        <Button kind="main" icon={Pencil} onClick={onEdit}>Edit</Button></>}>
+      ? <Button kind="main" icon={I.back} onClick={() => onAct('restore')}>Restore</Button>
+      : <><Button icon={employee.status === 'Active' ? I.pause : I.play} onClick={() => onAct(employee.status === 'Active' ? 'hold' : 'activate')}>{employee.status === 'Active' ? 'Put on hold' : 'Make active'}</Button>
+        <Button kind="main" icon={I.edit} onClick={onEdit}>Edit</Button></>}>
     <Section title="Contact"><Facts items={[
       ['Email', reach(`mailto:${employee.email}`, employee.email)],
       ['Phone no.', reach(employee.phone && telOf(employee.phone), employee.phone)],
@@ -171,24 +171,24 @@ export function EmployeesPage() {
   const viewed = viewing ? data.employees.find((employee) => employee.id === viewing) : undefined
   const act = (employee: Employee, kind: Act) => { setNotice(''); setActing({ employee, act: kind }) }
   const actionsFor = (employee: Employee): ActionItem[] => employee.removedAt
-    ? [{ label: 'View details', icon: Eye, onSelect: () => setViewing(employee.id) }, { label: 'Restore', icon: RotateCcw, onSelect: () => act(employee, 'restore') }]
+    ? [{ label: 'View details', icon: I.eye, onSelect: () => setViewing(employee.id) }, { label: 'Restore', icon: I.back, onSelect: () => act(employee, 'restore') }]
     : [
-      { label: 'View details', icon: Eye, onSelect: () => setViewing(employee.id) },
-      { label: 'Edit', icon: Pencil, onSelect: () => { setNotice(''); setEditing(employee) } },
-      employee.status === 'Active' ? { label: 'Put on hold', icon: Pause, onSelect: () => act(employee, 'hold') } : { label: 'Make active', icon: Play, onSelect: () => act(employee, 'activate') },
-      { label: 'Delete', icon: Trash2, danger: true, onSelect: () => act(employee, 'delete') },
+      { label: 'View details', icon: I.eye, onSelect: () => setViewing(employee.id) },
+      { label: 'Edit', icon: I.edit, onSelect: () => { setNotice(''); setEditing(employee) } },
+      employee.status === 'Active' ? { label: 'Put on hold', icon: I.pause, onSelect: () => act(employee, 'hold') } : { label: 'Make active', icon: I.play, onSelect: () => act(employee, 'activate') },
+      { label: 'Delete', icon: I.trash, danger: true, onSelect: () => act(employee, 'delete') },
     ]
   const contact = (value: string | undefined, href: string) => value ? <a className={link} href={href}>{value}</a> : <span className={tw('muted-cell')}>—</span>
   return <>
-    <PageHeading eyebrow="DIRECTOR / PEOPLE" title="Employee records" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><Plus size={16} />Add employee</button>} />
+    <PageHeading eyebrow="DIRECTOR / PEOPLE" title="Employee records" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><I.plus size={16} />Add employee</button>} />
     <PersistentMessage scope="employees-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
     <PersistentMessage scope="employees-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     {loading ? <p role="status" className="p-6 text-muted">Loading employee records…</p> : <>
       <div className={tw('stat-grid')}>
-        <StatCard icon={<Users size={18} />} label="Employees" value={counts.Active + counts['On hold']} detail={counts.Deleted ? `${counts.Deleted} deleted, kept on record` : 'On the records now'} />
-        <StatCard icon={<UserCheck size={18} />} label="Active" value={counts.Active} detail="Working now" tone="green" />
-        <StatCard icon={<UserMinus size={18} />} label="On hold" value={counts['On hold']} detail={counts['On hold'] ? 'Details kept, not working' : 'Nobody on hold'} tone="amber" />
-        <StatCard icon={<IdCard size={18} />} label="Roles" value={roles} detail="Different roles on the records" tone="purple" />
+        <StatCard icon={<I.users size={18} />} label="Employees" value={counts.Active + counts['On hold']} detail={counts.Deleted ? `${counts.Deleted} deleted, kept on record` : 'On the records now'} />
+        <StatCard icon={<I.user size={18} />} label="Active" value={counts.Active} detail="Working now" tone="green" />
+        <StatCard icon={<I.user size={18} />} label="On hold" value={counts['On hold']} detail={counts['On hold'] ? 'Details kept, not working' : 'Nobody on hold'} tone="amber" />
+        <StatCard icon={<I.user size={18} />} label="Roles" value={roles} detail="Different roles on the records" tone="purple" />
       </div>
       <section className={tw('surface table-surface')}>
         <ListHeader

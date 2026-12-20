@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { CheckCircle2, ClipboardList, Hourglass, History, TriangleAlert } from "lucide-react";
+import { I } from '../../shared/ui/icons'
 import { demoUsers } from "../../data/demo";
 import { istToday } from "../../domain/days";
 import { groupPartsByAssembly } from "../../domain/grouping";
@@ -95,10 +95,10 @@ export function MachiningPage() {
   return <>
     <PageHeading eyebrow={`PPC / RECEIVE / ${orderLabel(machineCode)}`} title="inhouse - receiving" />
     <div className={tw("stat-grid")}>
-      <StatCard icon={<ClipboardList size={19} />} label="Material to order" value={totals.order} detail="Status Needed" tone="amber" />
-      <StatCard icon={<Hourglass size={19} />} label="Awaiting material" value={totals.awaiting} detail="Ordered, not received" />
-      <StatCard icon={<TriangleAlert size={19} />} label="Late material" value={totals.late} detail="Past the expected day" tone="red" />
-      <StatCard icon={<CheckCircle2 size={19} />} label="Material received" value={totals.received} detail="Ready for in-house work" tone="green" />
+      <StatCard icon={<I.clipboard size={19} />} label="Material to order" value={totals.order} detail="Status Needed" tone="amber" />
+      <StatCard icon={<I.clock size={19} />} label="Awaiting material" value={totals.awaiting} detail="Ordered, not received" />
+      <StatCard icon={<I.warn size={19} />} label="Late material" value={totals.late} detail="Past the expected day" tone="red" />
+      <StatCard icon={<I.okCircle size={19} />} label="Material received" value={totals.received} detail="Ready for in-house work" tone="green" />
     </div>
 
     <section className={tw("surface table-surface")}>
@@ -109,7 +109,7 @@ export function MachiningPage() {
         tabs={<CountTabs label="In-house queues" tabs={MACHINING_TABS.map((key) => ({ key, label: MACHINING_TAB_LABEL[key], count: counts[key], signal: TAB_SIGNAL[key] }))} value={tab} onChange={setTab} />}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search part or supplier" />}
         filters={filters}
-        actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><History size={16} /> Sheet history</button></>}
+        actions={<><SheetSaveActions sheet={sheet} /><button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={history} onClick={() => setHistory((open) => !open)}><I.history size={16} /> Sheet history</button></>}
         meta={<><SelectionHint sheet={sheet}><span><b>{shown.length}</b> of {rows.length} parts</span></SelectionHint>{closed && <StatusBadge tone={lock?.held ? "amber" : "neutral"}>{closed}</StatusBadge>}</>}
       />
       <ScrollableTable>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Info } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { Vendor } from '../../domain/types'
 import { MachineTiles, RatingGauge } from '../vendors/VendorVisuals'
 import { shortDate, VendorTypes } from '../../shared/components/ui'
@@ -44,7 +44,7 @@ export function VendorInfoButton({ vendor, text }: { vendor: Vendor; text?: stri
   return <span className="inline-flex" onClick={stop} onMouseDown={stop} onDoubleClick={stop} onKeyDown={stop}>
     {text
       ? <button type="button" className={tw('text-link')} aria-label={`View details of ${vendor.name}`} onClick={() => setOpen(true)}>{text}</button>
-      : <button type="button" className={`${tw('icon-button')} !size-6`} aria-label={`View details of ${vendor.name}`} title="Vendor details" onClick={() => setOpen(true)}><Info size={14} /></button>}
+      : <button type="button" className={`${tw('icon-button')} !size-6`} aria-label={`View details of ${vendor.name}`} title="Vendor details" onClick={() => setOpen(true)}><I.info size={14} /></button>}
     {open && <VendorDetailsDialog vendor={vendor} onClose={() => setOpen(false)} />}
   </span>
 }

@@ -1,6 +1,6 @@
 import { tw } from '../styles/classes'
 import { useMemo, useState } from 'react'
-import { Clock3 } from 'lucide-react'
+import { I } from '../ui/icons'
 import { sheetHistory } from '../../domain/model'
 import { readableChanges } from '../../domain/history'
 import { orderLabel } from '../../domain/orders'
@@ -64,7 +64,7 @@ export function SheetHistoryPanel({ sheet, onJump, onClose, fields: showField = 
         const parts = new Set(batch.cells.map((cell) => cell.partId)).size
         return { id: batch.id, actor: batch.actor, role: batch.role, at: batch.at, reason: batch.reason, context: parts > 1 ? `on ${parts} parts` : undefined,
           rows: batch.cells.map(({ partId, change }) => ({ key: `${partId}-${change.field}`, change, part: partNo(partId), onJump: () => jumpTo(partId, change.field) })) }
-      })} scroll={false} /> : <div className={tw("empty-history")}><Clock3 size={18} /> {filtering ? 'No sheet updates match these filters.' : 'No sheet updates yet. The first Save all will appear here.'}</div>}
+      })} scroll={false} /> : <div className={tw("empty-history")}><I.clock size={18} /> {filtering ? 'No sheet updates match these filters.' : 'No sheet updates yet. The first Save all will appear here.'}</div>}
     </div>
   </div></SidePanel>
 }

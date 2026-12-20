@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ListFilter, Search, X } from 'lucide-react'
+import { I } from '../ui/icons'
 import { tw } from '../styles/classes'
 import { Popup } from '../ui/Popup'
 
@@ -91,7 +91,7 @@ export function FiltersButton<T>({ filters }: { filters: ListFilters<T> }) {
   if (!filters.groups.length) return null
   return <>
     <button ref={trigger} type="button" className={`${tw('button button-secondary toolbar-button')} ui-btn`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}>
-      <ListFilter size={16} aria-hidden="true" />Filter{filters.active > 0 && <b className="ui-count">{filters.active}</b>}
+      <I.filter size={16} aria-hidden="true" />Filter{filters.active > 0 && <b className="ui-count">{filters.active}</b>}
     </button>
     {open && <Popup anchor={trigger.current} align="end" width={300} role="dialog" aria-label="Filters" onClose={() => setOpen(false)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
       <div className="ui-pop-head"><b>Filters</b>{filters.active > 0 && <button type="button" className="ui-msg-act" onClick={() => filters.clear()}>Clear all</button>}<button type="button" className="ui-msg-act ui-pop-done" onClick={close}>Done</button></div>
@@ -100,7 +100,7 @@ export function FiltersButton<T>({ filters }: { filters: ListFilters<T> }) {
         const shown = options.filter((option) => option.label.toLowerCase().includes(search.trim().toLowerCase()))
         return <section key={field.key} aria-label={field.label}>
           <p className="ui-pop-group">{field.label}</p>
-          {options.length > 8 && <label className={`${tw('machine-search')} mx-1 mb-1`}><Search size={14} aria-hidden="true" /><input value={search} placeholder={`Search ${field.label.toLowerCase()}`} aria-label={`Search ${field.label.toLowerCase()}`} onChange={(event) => setQuery((current) => ({ ...current, [field.key]: event.target.value }))} /></label>}
+          {options.length > 8 && <label className={`${tw('machine-search')} mx-1 mb-1`}><I.search size={14} aria-hidden="true" /><input value={search} placeholder={`Search ${field.label.toLowerCase()}`} aria-label={`Search ${field.label.toLowerCase()}`} onChange={(event) => setQuery((current) => ({ ...current, [field.key]: event.target.value }))} /></label>}
           {shown.map((option) => {
             const on = !!filters.selected[field.key]?.includes(option.value)
             return <button key={option.value} type="button" aria-pressed={on} className="ui-opt" onClick={() => filters.toggle(field.key, option.value)}>
@@ -119,7 +119,7 @@ export function FilterChips<T>({ filters }: { filters: ListFilters<T> }) {
   return <div className={tw('filter-chips')} aria-label="Active filters">
     {filters.groups.flatMap(({ field, options }) => (filters.selected[field.key] ?? []).map((value) => {
       const label = options.find((option) => option.value === value)?.label ?? (value === NOT_SET ? 'Not set' : value)
-      return <span key={`${field.key}:${value}`} className={`inline-flex items-center rounded-md bg-fill pl-2 text-small text-ink ${tw('filter-chip')}`}><span className="min-w-0 truncate" title={`${field.label}: ${label}`}>{field.label}: {label}</span><button type="button" aria-label={`Remove ${field.label}: ${label}`} onClick={() => filters.clear(field.key, value)}><X size={12} aria-hidden="true" /></button></span>
+      return <span key={`${field.key}:${value}`} className={`inline-flex items-center rounded-md bg-fill pl-2 text-small text-ink ${tw('filter-chip')}`}><span className="min-w-0 truncate" title={`${field.label}: ${label}`}>{field.label}: {label}</span><button type="button" aria-label={`Remove ${field.label}: ${label}`} onClick={() => filters.clear(field.key, value)}><I.x size={12} aria-hidden="true" /></button></span>
     }))}
     <button type="button" className={tw('text-link')} onClick={() => filters.clear()}>Clear all</button>
   </div>

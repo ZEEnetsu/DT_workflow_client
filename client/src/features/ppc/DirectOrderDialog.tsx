@@ -1,6 +1,6 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState } from 'react'
-import { RotateCcw, Send } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import type { Part, Vendor } from '../../domain/types'
 import { cancelledEarlier, orderQuantity } from '../../domain/model'
 import { dueDayIssue, emailIssue, LIMITS, moneyIssue, todayIst } from '../../domain/input-rules'
@@ -102,7 +102,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
     summary={<><b>{unpriced.length ? 'Quantities only' : money(total)}</b>{unpriced.length ? `${unpriced.length} of ${parts.length} without a price` : 'Order total'}</>}
     actions={<>
       <Button disabled={busy} onClick={saved || !confirming ? onClose : () => setConfirming(false)}>{saved ? 'Close' : confirming ? 'Back' : 'Cancel'}</Button>
-      <Button type="submit" kind="main" icon={saved ? RotateCcw : Send} disabled={!!blocker} busy={busy} busyLabel="Sending…">{saved ? 'Retry sending' : confirming && unpriced.length ? 'Send without prices' : 'Send PO'}</Button>
+      <Button type="submit" kind="main" icon={saved ? I.back : I.send} disabled={!!blocker} busy={busy} busyLabel="Sending…">{saved ? 'Retry sending' : confirming && unpriced.length ? 'Send without prices' : 'Send PO'}</Button>
     </>}>
     <fieldset disabled={busy || saved}>
       <Group columns={2}>

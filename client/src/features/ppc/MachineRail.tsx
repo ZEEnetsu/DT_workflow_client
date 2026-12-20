@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { I } from '../../shared/ui/icons'
 import { hm, type MachineState, type RailMachine, type railOf } from './machine-sheet'
 
 const STATE_WORD: Record<MachineState, string> = { running: 'running', over: 'running over its estimate', paused: 'on hold', ready: 'ready for its next job', idle: 'idle', blocked: 'not available' }
@@ -77,7 +77,7 @@ export function MachineRail({ rail, selected, onChoose }: { rail: ReturnType<typ
       </div>
     </div>
     <span className="mp-fade l" aria-hidden="true" /><span className="mp-fade r" aria-hidden="true" />
-    {more.left && <button type="button" className="mp-band-arrow l" aria-label="Show earlier machines" onClick={() => page(-1)}><ChevronLeft size={17} aria-hidden="true" /></button>}
-    {more.right && <button type="button" className="mp-band-arrow r" aria-label="Show more machines" onClick={() => page(1)}><ChevronRight size={17} aria-hidden="true" /></button>}
+    {more.left && <button type="button" className="mp-band-arrow l" aria-label="Show earlier machines" onClick={() => page(-1)}><I.left size={17} aria-hidden="true" /></button>}
+    {more.right && <button type="button" className="mp-band-arrow r" aria-label="Show more machines" onClick={() => page(1)}><I.right size={17} aria-hidden="true" /></button>}
   </nav>
 }
