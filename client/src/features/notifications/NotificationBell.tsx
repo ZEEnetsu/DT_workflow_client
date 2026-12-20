@@ -16,7 +16,7 @@ const badge = (item: NotificationItem) => item.kind === 'reminder' ? (item.sever
 const ALL_MACHINE_PAGES = ['/director', '/ppc/quality-returns', '/quality', '/assembly']
 const coversAllMachines = (link: string) => ALL_MACHINE_PAGES.some((page) => link === page || link.startsWith(`${page}/`) || link.startsWith(`${page}?`))
 
-/** Top-bar bell for the operational roles: hand-offs from other roles and reminders about stuck work. */
+/** The header's bell for the operational roles: hand-offs from other roles and reminders about stuck work. */
 export function NotificationBell() {
   const { profile } = useAuth()
   const { state, selectModel, selectOrder } = useDemo()
@@ -73,10 +73,10 @@ export function NotificationBell() {
   const section = (title: string, items: NotificationItem[]) => items.length > 0 && <div className="pb-1">
     <p className={`${tw('section-kicker')} px-2.5 pt-2 pb-1`}>{title}</p>
     <ul>{items.map((item) => <li key={item.id}>
-      <button type="button" onClick={() => openItem(item)} className="flex w-full cursor-pointer gap-2.5 rounded-lg px-2.5 py-2.5 text-left hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]">
-        <span aria-hidden="true" className={`mt-1 size-2 shrink-0 rounded-full ${item.read ? 'bg-transparent' : 'bg-accent'}`} />
+      <button type="button" onClick={() => openItem(item)} className="flex w-full cursor-pointer gap-2.5 rounded-lg px-2.5 py-2.5 text-left hover:bg-fill">
+        <span aria-hidden="true" className={`mt-1 size-2 shrink-0 rounded-full ${item.read ? 'bg-transparent' : 'bg-accent-ink'}`} />
         <span className="min-w-0 flex-1">
-          <strong className={`block text-small leading-snug ${item.read ? 'font-semibold text-ink-soft' : 'font-bold text-ink'}`}>{item.title}{!item.read && <span className="sr-only"> (unread)</span>}</strong>
+          <strong className={`block text-body leading-snug ${item.read ? 'font-normal text-soft' : 'font-semibold text-ink'}`}>{item.title}{!item.read && <span className="sr-only"> (unread)</span>}</strong>
           <span className="mt-0.5 block text-small leading-relaxed text-muted">{item.body}</span>
           <span className="mt-1.5 flex items-center gap-2"><StatusBadge tone={tone(item)}>{badge(item)}</StatusBadge><small className="text-small text-muted">{shortDateTime(item.createdAt)}</small></span>
         </span>
@@ -84,27 +84,27 @@ export function NotificationBell() {
     </li>)}</ul>
   </div>
 
-  // Not positioned: the panel anchors to the top bar's action group (topbar-actions), so it fits the window on phones.
+  // Not positioned: the panel anchors to the header's tools (fr-tools), so it fits the window on phones.
   return <div ref={root}>
     {/* The sound's counterpart for screen readers. React escapes the text (titles carry vendor names). */}
     <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
-    <button ref={trigger} type="button" aria-label={data.unread ? `Notifications, ${data.unread} unread` : 'Notifications'} aria-controls="notification-panel" aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) refresh() }} className={`${tw('topbar-icon')} relative`}>
+    <button ref={trigger} type="button" aria-label={data.unread ? `Notifications, ${data.unread} unread` : 'Notifications'} aria-controls="notification-panel" aria-expanded={open} onClick={() => { setOpen((value) => !value); if (!open) refresh() }} className="fr-btn fr-bell">
       <Bell size={18} />
-      {data.unread > 0 && <span aria-hidden="true" key={data.unread} className="absolute -top-0.5 -right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[linear-gradient(135deg,#ff6b81,#e5394f)] px-1 text-small leading-none font-bold text-white ring-2 ring-surface motion-safe:animate-success-pop">{data.unread > 99 ? '99+' : data.unread}</span>}
+      {data.unread > 0 && <b aria-hidden="true">{data.unread > 99 ? '99+' : data.unread}</b>}
     </button>
-    {open && <div id="notification-panel" role="region" aria-label="Notifications" className="absolute top-full right-0 z-50 mt-2 w-[min(20rem,calc(100vw-24px))] rounded-xl bg-surface p-2 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft">
+    {open && <div id="notification-panel" role="region" aria-label="Notifications" className="absolute top-full right-0 z-50 mt-1 w-[min(23rem,calc(100vw-24px))] rounded-xl bg-surface p-1.5 text-ink shadow-[var(--float)]">
       <div className="flex items-center justify-between gap-3 px-2.5 pt-1.5 pb-2">
-        <strong className="text-small">Notifications</strong>
-        {data.unread > 0 && <button type="button" onClick={readAll} className="cursor-pointer rounded text-small font-semibold text-accent-ink hover:underline focus-visible:outline-2 focus-visible:outline-[var(--focus-line)]">Mark all read</button>}
+        <strong className="text-head font-semibold">Notifications</strong>
+        {data.unread > 0 && <button type="button" onClick={readAll} className="cursor-pointer rounded text-small font-semibold text-accent-ink hover:underline">Mark all read</button>}
       </div>
-      <div className="my-1 h-px bg-line-soft" />
+      <div className="my-1 h-px bg-hair" />
       <div className="max-h-[min(420px,65vh)] overflow-y-auto">
         {section('Needs attention', attention)}
         {section('Updates', updates)}
         {!data.items.length && !error && <p className="px-2.5 py-6 text-center text-small text-muted">You're all caught up.</p>}
       </div>
       {error && <p role="alert" className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-small leading-relaxed text-danger-ink">{error}</p>}
-      {!profile?.user.email && <><div className="my-1 h-px bg-line-soft" /><p className="px-2.5 py-1.5 text-small leading-relaxed text-muted">Add a reminder email in the account menu to get a daily summary.</p></>}
+      {!profile?.user.email && <><div className="my-1 h-px bg-hair" /><p className="px-2.5 py-1.5 text-small leading-relaxed text-muted">Add a reminder email in the account menu to get a daily summary.</p></>}
     </div>}
   </div>
 }

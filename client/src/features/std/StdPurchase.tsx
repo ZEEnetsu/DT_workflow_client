@@ -14,6 +14,7 @@ import { StdMajorMain } from './StdMajorMain'
 import { StdTruncatedText } from './StdTruncatedText'
 import { StdMailReview } from './StdMailReview'
 import { StdExternalVendorDialog } from './StdExternalVendorDialog'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 export type PurchasePage = 'main' | 'quotations' | 'orders' | 'receiving'
 export type PurchaseAction = <T>(action: () => Promise<T>, success: string) => Promise<T>
@@ -33,8 +34,8 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
   const [review, setReview] = useState<{ kind: 'RFQ' | 'ORDER'; ids: string[] } | null>(null)
   const [externalVendorOpen, setExternalVendorOpen] = useState(false)
   const refresh = async (current = code) => { if (current) setData(await getStdOrder(current)) }
+  useOnChange([code, page], () => { setData(null); setError(''); setNotice(''); setReview(null) })
   useEffect(() => {
-    setData(null); setError(''); setNotice(''); setReview(null)
     if (page === 'main') return
     void refresh(code).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load assigned STD parts.'))
   }, [code, page])

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { usePageFrame } from '../frame/page-frame'
 import { tw } from '../styles/classes'
 
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
@@ -42,9 +43,11 @@ export function Drawer({ label, onClose, children, className = '' }: { label: st
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; opener?.focus() }
   }, [])
 
+  // A page in a background tab keeps its drawer with what was typed in it, out of sight.
+  const hidden = usePageFrame()?.visible === false
   const content = <>
-    <div className={tw('drawer-backdrop')} role="presentation" onClick={() => close.current()} />
-    <div ref={panel} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className={`${tw('drawer-panel')} ${className}`}>
+    <div hidden={hidden} className={tw('drawer-backdrop')} role="presentation" onClick={() => close.current()} />
+    <div ref={panel} hidden={hidden} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className={`${tw('drawer-panel')} ${className}`}>
       {children}
     </div>
   </>

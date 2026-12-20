@@ -17,6 +17,7 @@ import { MachinesPanel } from './MachinesPanel'
 import { VendorOrders } from './VendorOrders'
 import { useAuth } from '../../state/auth'
 import { AddPartDialog } from '../designer/AddPartDialog'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 const fieldNames: Record<string, string> = { phasePlan: 'Phase plan', phasePlanDefault: 'Default phase plan', code: 'Model code', name: 'Model name', client: 'Client details', expectedDeliveryDate: 'Delivery date', estimatedBudget: 'Estimated budget', status: 'Status', Machines: 'Machines', serialPrefix: 'Serial prefix', copiedFrom: 'Copied from model', 'Purchase order': 'Purchase order', 'Cancelled parts': 'Cancelled parts', Vendor: 'Vendor', Email: 'Email', 'Cancellation request': 'Cancellation request' }
 const CANCEL_TITLE: Record<NonNullable<ProjectEvent['cancellation']>['kind'], string> = { PO: 'Purchase order cancelled', Winner: 'Chosen vendor cancelled', RFQ: 'RFQ withdrawn' }
@@ -92,7 +93,7 @@ export function DirectorPage() {
   const selected = data.projects.find((project) => project.code === code)
   const reload = async () => { const value = await listProjects(); setData(value); setLoading(false) }
   useEffect(() => { let live = true; listProjects().then((value) => { if (live) { setData(value); setLoading(false) } }).catch((failure) => { if (live) { setError(failure.message); setLoading(false) } }); return () => { live = false } }, [])
-  useEffect(() => { if (creating || editing) { setNotice(''); setError('') } }, [creating, editing])
+  useOnChange([creating, editing], () => { if (creating || editing) { setNotice(''); setError('') } })
   const action = async (project: Project, kind: 'publish' | 'complete' | PauseAction) => {
     setBusy(true); setError(''); setNotice('')
     try { const done = await projectAction(project, kind); await reload(); setNotice(kind === 'publish' ? (project.orderNo ?? 1) > 1 || (project.modelOrders ?? 1) > 1 ? 'Published. The parts list is in place, so PPC can plan the order now.' : 'Published. Designer can import MFG; Electrical Head can import STD.' : actionNotice(kind, done)) }

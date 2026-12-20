@@ -26,6 +26,7 @@ import { isQuoteField, quoteColumns, VENDOR_SLOTS } from './quoteColumns'
 import { lockedColumns } from './columns'
 import type { Part, Vendor } from '../../domain/types'
 import { AttachmentButton, BusyIcon, PageHeading, PartPreview, PriorityBadge, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 type Stage = 'Needs vendors' | 'Ready for RFQ' | 'Awaiting prices' | 'Choose winner' | 'Winner locked' | 'Direct order' | 'Ready to order' | 'Ordered'
 const stages: Stage[] = ['Needs vendors', 'Ready for RFQ', 'Awaiting prices', 'Choose winner', 'Winner locked', 'Direct order', 'Ready to order', 'Ordered']
@@ -103,7 +104,7 @@ export function QuotationPage() {
   const sendAllBlocker = sendBlocker(mail,
     [mailBusy, 'Sending emails…'],
     [!waiting.length, 'No vendors are waiting for an RFQ'])
-  useEffect(() => { setShowHistory(false); filters.clear() }, [machineCode])
+  useOnChange([machineCode], () => { setShowHistory(false); filters.clear() })
   useEffect(() => {
     if (!showHistory) return
     const frame = requestAnimationFrame(() => document.querySelector('[data-row-editor]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))

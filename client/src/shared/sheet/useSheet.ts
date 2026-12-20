@@ -5,6 +5,7 @@ import { removeServerAttachment, uploadServerAttachment } from '../../lib/workfl
 import { firstUploadIssue, pendingUploads, savedSummary, uploadAll, withoutSaved } from './upload-sequence'
 import { countCells, useDemo, type CellValue, type PatchMap, type SheetId } from '../../state/store'
 import type { Attachment, Change, DemoUser, Part } from '../../domain/types'
+import { useOnChange } from '../hooks/useOnChange'
 
 export type CellKind = 'text' | 'number' | 'date' | 'select' | 'file'
 
@@ -127,9 +128,9 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
   const [saving, setSaving] = useState(false)
   const visualGrid = visualRows ?? rows.map((part) => columns.map((column) => cellKey(part.id, column.key)))
   const rowSignature = visualGrid.map((row) => row.join('|')).join(';')
-  useEffect(() => {
+  useOnChange([rowSignature], () => {
     setAnchor(null); setActive(null); setExtra([]); editingRef.current = null; setEditingState(null)
-  }, [rowSignature])
+  })
   const setEditing = (value: Editing | null) => { editingRef.current = value; setEditingState(value) }
   const columnByKey = (key: string) => allColumns.find((column) => column.key === key)
   const visibleKey = (partId: string, column: SheetColumn) => cellKey(partId, column.visibleColumnKey ?? column.key)

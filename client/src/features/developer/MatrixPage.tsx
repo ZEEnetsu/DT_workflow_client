@@ -9,6 +9,7 @@ import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
 import { deviceName, loadOverview, saveMatrix } from './developer-api'
 import { DeviceStatusBadge, ModeBadge, ModeNotice, roleList } from './parts'
+import { useUnsaved } from '../../shared/frame/page-frame'
 
 const key = (deviceId: string, userId: string) => `${deviceId}|${userId}`
 
@@ -17,6 +18,7 @@ export function MatrixPage() {
   const { profile } = useAuth()
   const [draft, setDraft] = useState<Map<string, boolean>>(new Map())
   const query = useLiveQuery(loadOverview, { busy: draft.size > 0 })
+  useUnsaved(draft.size > 0, () => setDraft(new Map()))
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

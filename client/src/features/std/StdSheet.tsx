@@ -9,11 +9,12 @@ import { SearchBox, StatCard, StatusBadge } from '../../shared/components/ui'
 import { dialogClass, useModal } from '../../shared/components/Dialog'
 import { tw } from '../../shared/styles/classes'
 import { stdAction, showDateTime, type StdLine, type StdView } from './std-api'
-import { useStdOrder } from './StdOrderScope'
+import { useStdOrder, useStdDirty } from './StdOrderScope'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { StdDelayBadge } from './StdDelayBadge'
 import { StdTruncatedText } from './StdTruncatedText'
 import { stdDelay, stdPending, stdStatus } from './std-flow'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 type Account = { id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }
 const accountValue = (account: Pick<Account, 'id' | 'purchaseRoute'>) => `${account.purchaseRoute}:${account.id}`
@@ -47,7 +48,7 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
   data: StdView; accounts: Account[]; accountsLoaded?: boolean
   onUpload: (file?: File) => void; busy: boolean; onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>
 }) {
-  const { code, setDirty, discardNonce } = useStdOrder()
+  const { code, discardNonce } = useStdOrder()
   const [search, setSearch] = useState('')
   const [drafts, setDrafts] = useState<Drafts>({})
   const [undo, setUndo] = useState<Drafts[]>([])
@@ -77,7 +78,7 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
   }), [data, drafts])
   const cells = pending.reduce((total, row) => total + Object.keys(row.changes).length, 0)
   const reasonRequired = pending.some((row) => Object.keys(row.changes).some((key) => key !== 'inStock' && key !== 'purchaseUserId' && !isLabelKey(key)))
-  useEffect(() => setDirty(cells > 0), [cells, setDirty])
+  useStdDirty(cells > 0, () => { setDrafts({}); setUndo([]); setReason('') })
   useEffect(() => {
     if (!cells) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault() }
@@ -90,8 +91,8 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
     document.addEventListener('keydown', shortcuts)
     return () => { window.removeEventListener('beforeunload', warn); document.removeEventListener('keydown', shortcuts) }
   }, [cells, undo])
-  useEffect(() => { setDrafts({}); setUndo([]); setSelected([]); setEditing(null); setReason(''); setSearch(''); filters.clear() }, [code, discardNonce])
-  useEffect(() => { setSelected([]); setAnchor(null); setEditing(null) }, [paging.page, paging.size])
+  useOnChange([code, discardNonce], () => { setDrafts({}); setUndo([]); setSelected([]); setEditing(null); setReason(''); setSearch(''); filters.clear() })
+  useOnChange([paging.page, paging.size], () => { setSelected([]); setAnchor(null); setEditing(null) })
   useEffect(() => {
     if (!dragging) return
     const done = () => setDragging(false)

@@ -22,6 +22,10 @@ function renderRoute(path: string, authProfile: Profile | null = profile, state 
   )
 }
 
+/** The name of the open page in front, from its tab. */
+const front = (page: string) => /<span class="fr-tab" data-on="true"><button type="button" aria-current="page"><span>([^<]+)<\/span>/.exec(page)?.[1]
+const menuLink = (page: string, to: string) => { const at = page.indexOf(`href="${to}"`, page.indexOf('id="app-menu"')); return at < 0 ? '' : page.slice(page.lastIndexOf('<a ', at), page.indexOf('</a>', at)) }
+
 describe('role routes and visible controls', () => {
   it('shows Electrical Head the global STD order picker', () => {
     const electrical: Profile = { ...profile, user: { ...profile.user, roles: ['electrical'] }, permissions: ['std:read', 'std:import', 'std:approve', 'std:assign'], workspaces: [{ key: 'electrical', label: 'Electrical Head', path: '/electrical' }] }
@@ -133,14 +137,14 @@ describe('role routes and visible controls', () => {
     expect(page).not.toContain('Change batch')
     expect(page).not.toContain('href="/designer"')
     expect(renderRoute('/quality', profile)).toContain('Access denied')
-    expect(page).not.toContain('title="Assembly"')
+    expect(page).not.toContain('href="/assembly"')
   })
   it('opens the Assembly board on assembly:read, without the workspace gate or machine picker', () => {
     const assembly: Profile = { user: { ...profile.user, roles: ['assembly'] }, permissions: ['assembly:read', 'assembly:write', 'drawings:read'], workspaces: [{ key: 'assembly', label: 'Assembly', path: '/assembly' }], comingSoon: [] }
     const page = renderRoute('/assembly', assembly, { ...createSeedState(), parts: [] })
-    expect(page).toMatch(/<a title="Assembly" aria-current="page"[^>]*href="\/assembly"/)
+    expect(menuLink(page, '/assembly')).toContain('aria-current="page"')
     expect(page).toContain('Assembly board')
-    expect(page).toContain('<strong aria-current="page">Assembly</strong>')
+    expect(front(page)).toBe('Assembly')
     expect(page).toContain('aria-label="Loading assembly board"')
     expect(page).not.toContain('aria-label="Empty workspace"')
     expect(page).not.toContain('Loading workspace')
@@ -150,7 +154,7 @@ describe('role routes and visible controls', () => {
     // The role alone opens nothing: the page and its link follow the permission.
     const roleOnly: Profile = { ...assembly, permissions: [] }
     expect(renderRoute('/assembly', roleOnly)).toContain('Access denied')
-    expect(renderRoute('/assembly', roleOnly)).not.toContain('title="Assembly"')
+    expect(menuLink(renderRoute('/assembly', roleOnly), '/assembly')).toBe('')
     expect(renderRoute('/assembly', profile)).toContain('Access denied')
   })
 
@@ -243,24 +247,19 @@ describe('role routes and visible controls', () => {
     expect(machining).not.toContain('data-cell="mfg-01::material.assignedMachinist"')
   })
 
-  it('groups PPC pages by stage: flat for a PPC-only account, inside a PPC menu for an account with other workspaces', () => {
+  it('groups PPC pages by stage, in the order a part moves through them', () => {
     const ppcOnly: Profile = { ...profile, user: { ...profile.user, roles: ['ppc'] }, permissions: ['parts:read', 'parts.planning:write', 'quality.returns:write', 'machinists:read'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }] }
-    const flat = renderRoute('/ppc/quotations', ppcOnly)
-    expect(flat).not.toContain('aria-controls="ppc-nav"')
-    expect(flat).not.toContain('>WORKSPACES<')
-    expect([...flat.matchAll(/role="group" aria-label="([^"]+)"/g)].map((match) => match[1])).toEqual(['Plan', 'Source', 'Receive', 'Quality', 'Directory'])
-    const order = ['/ppc"', '/ppc/quotations"', '/ppc/orders"', '/ppc/receiving"', '/ppc/machining"', '/ppc/quality-returns"', '/ppc/vendors"', '/ppc/machinists"'].map((href) => flat.indexOf(`href="${href}`))
+    const page = renderRoute('/ppc/quotations', ppcOnly)
+    const groups = (markup: string) => [...markup.matchAll(/role="group" aria-label="([^"]+)"/g)].map((match) => match[1])
+    expect(groups(page)).toEqual(['Plan', 'Source', 'Receive', 'Quality', 'Directory'])
+    const order = ['/ppc"', '/ppc/quotations"', '/ppc/orders"', '/ppc/receiving"', '/ppc/machining"', '/ppc/quality-returns"', '/ppc/vendors"', '/ppc/machinists"'].map((href) => page.indexOf(`href="${href}`, page.indexOf('id="app-menu"')))
     expect(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1]))).toBe(true)
-    // Breadcrumb: Workspace › PPC › Source › Get quotation.
-    expect(flat).toMatch(/<span[^>]*>PPC<\/span>.*<span[^>]*>Source<\/span>.*<strong aria-current="page">Get quotation<\/strong>/)
-    // Inhouse receiving counts what PPC must do: 5069-001 material is late, 5069-006 still needs ordering.
-    const machiningLink = flat.slice(flat.indexOf('href="/ppc/machining"'), flat.indexOf('</a>', flat.indexOf('href="/ppc/machining"')))
-    expect(machiningLink).toMatch(/inhouse - receiving<\/span><span class="[^"]*">2<\/span>$/)
-    // An account with other workspaces keeps one PPC menu with the same stages inside.
-    const grouped = renderRoute('/ppc/quotations')
-    expect(grouped).toContain('aria-controls="ppc-nav"')
-    expect(grouped).toContain('>WORKSPACES<')
-    expect([...grouped.matchAll(/role="group" aria-label="([^"]+)"/g)].map((match) => match[1])).toEqual(['Plan', 'Source', 'Receive', 'Directory'])
+    expect(front(page)).toBe('Get quotation')
+    expect(menuLink(page, '/ppc/quotations')).toContain('aria-current="page"')
+    // In-house receiving counts what PPC must do: 5069-001 material is late, 5069-006 still needs ordering.
+    expect(menuLink(page, '/ppc/machining')).toMatch(/In-house - Receiving<\/span><b class="fr-nb" aria-label="2 waiting">2<\/b>$/)
+    // An account with other workspaces finds them in the same menu.
+    expect(groups(renderRoute('/ppc/quotations'))).toEqual(['Design', 'Plan', 'Source', 'Receive', 'Directory'])
   })
 
   it('tracks sent purchase orders on Receiving, grouped by PO, and flags delayed ones in the menu', () => {
@@ -286,14 +285,12 @@ describe('role routes and visible controls', () => {
     // The linked part is highlighted.
     expect(page).toMatch(/data-selected="true" data-part-row="mfg-05"/)
     // One part is past its due day: the Vendor - Receiving count is red.
-    const link = page.slice(page.indexOf('href="/ppc/receiving"'), page.indexOf('</a>', page.indexOf('href="/ppc/receiving"')))
-    expect(link).toMatch(/Vendor - Receiving<\/span><span class="[^"]*bg-\[#d9445a\][^"]*">1<\/span>$/)
+    expect(menuLink(page, '/ppc/receiving')).toMatch(/Vendor - Receiving<\/span><b class="fr-nb" data-alert="true" aria-label="1 waiting">1<\/b>$/)
     expect(renderRoute('/ppc/receiving')).toContain('No purchase orders sent on this machine yet.')
   })
 
-  it('groups PPC pages under one sidebar menu and adds the quotation sheet', () => {
+  it('shows the quotation sheet with its vendor slots', () => {
     const page = renderRoute('/ppc/quotations')
-    expect(page).toContain('aria-controls="ppc-nav"')
     expect(page).toContain('href="/ppc/quotations"')
     expect(page).toContain('href="/ppc/vendors"')
     expect(page).toContain('Get quotation')
@@ -307,13 +304,11 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('RFQ sent to this vendor on')
     expect(page).toContain('data-cell="mfg-05::winner"')
     expect(page).toContain('data-cell="mfg-05::winner.date"')
-    expect(page).toContain('role="switch"')
+    expect(page).toContain('aria-label="Light or dark"')
   })
 
-  it('wraps the sidebar nav with scroll fades and explains disabled send buttons', () => {
+  it('explains disabled send buttons', () => {
     const page = renderRoute('/ppc/quotations')
-    expect(page).toMatch(/data-start="false" data-end="false"><nav/)
-    expect(page.match(/class="pointer-events-none absolute z-10 opacity-0[^"]*" aria-hidden="true"/g)).toHaveLength(2)
     // Before the mail server answers, the send buttons are disabled with a reason.
     expect(page).toContain('title="Checking the mail server…"')
   })
@@ -321,7 +316,7 @@ describe('role routes and visible controls', () => {
   it('lists locked winners on the Purchase orders page with a send action', () => {
     const page = renderRoute('/ppc/orders')
     expect(page).toContain('href="/ppc/orders"')
-    expect(page).toContain('<strong aria-current="page">Purchase orders</strong>')
+    expect(front(page)).toBe('Purchase orders')
     // Seeded 5069-003-002 has winner Meridian Toolcraft with a price and delivery date.
     expect(page).toContain('5069-003-002')
     expect(page).toContain('Meridian Toolcraft')
@@ -347,13 +342,13 @@ describe('PPC quality returns', () => {
       : part) }
   }
   const ppc: Profile = { ...profile, user: { ...profile.user, roles: ['ppc'] }, permissions: ['parts:read', 'parts.planning:write', 'quality.returns:write'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }] }
-  const navLink = (page: string) => page.slice(page.indexOf('href="/ppc/quality-returns"'), page.indexOf('</a>', page.indexOf('href="/ppc/quality-returns"')))
+  const navLink = (page: string) => menuLink(page, '/ppc/quality-returns')
 
   it('adds Quality returns to the PPC menu, counting verdicts to confirm and startable re-orders on every active machine', () => {
     const page = renderRoute('/ppc/quality-returns', ppc, withReturns())
     expect(navLink(page)).toContain('Quality returns')
-    expect(navLink(page)).toMatch(/>2<\/span>$/)
-    expect(page).toContain('<strong aria-current="page">Quality returns</strong>')
+    expect(navLink(page)).toMatch(/>2<\/b>$/)
+    expect(front(page)).toBe('Quality returns')
     // The page covers every active machine, so the machine picker is not shown there.
     expect(page).not.toContain('Change batch"')
     expect(renderRoute('/ppc', ppc, withReturns())).toContain('Change batch"')
@@ -387,18 +382,6 @@ describe('PPC quality returns', () => {
     expect(row).toContain('href="/ppc/quality-returns?tab=rework&amp;q=5069-003-002"')
     expect(row).toContain('Rework 1 · Delayed')
     expect(row).not.toContain('>Received</span>')
-  })
-
-  it('folds each PPC stage, opening the stage of the current page and summing what waits in a folded one', () => {
-    const page = renderRoute('/ppc/quality-returns', ppc, withReturns())
-    const toggle = (label: string) => page.match(new RegExp(`<button type="button" class="[^"]*" aria-expanded="(true|false)" aria-controls="ppc-stage-${label}">(.*?)</button>`))
-    expect(toggle('quality')?.[1]).toBe('true')
-    expect(toggle('plan')?.[1]).toBe('false')
-    // Plan is folded: its badge sums the parts to route. Every link is still in the page, the folded ones inert.
-    expect(toggle('plan')?.[2]).toMatch(/aria-label="\d+ waiting"/)
-    expect(page).toMatch(/id="ppc-stage-plan" class="[^"]*" data-open="false" inert=""/)
-    expect(page).toMatch(/id="ppc-stage-quality" class="[^"]*" data-open="true"/)
-    for (const href of ['/ppc', '/ppc/quotations', '/ppc/orders', '/ppc/receiving', '/ppc/machining', '/ppc/quality-returns', '/ppc/vendors']) expect(page).toContain(`href="${href}"`)
   })
 
   it('sums up inspection and earlier orders in the Production planning part drawer', () => {
@@ -460,20 +443,20 @@ describe('models and their orders', () => {
   it('gives the Designer the model and its one parts list, and PPC the order and its copies', () => {
     const designer = renderRoute('/designer', profile, withModels())
     expect(designer).toContain('aria-label="Select model"')
-    expect(designer).toContain('MODEL 5069')
+    expect(designer).toContain('title="Model 5069: Bolt Press Machine"')
     expect(designer).toContain('(model list)')
     expect(designer).not.toContain('No open orders on this model')
     const ppc = renderRoute('/ppc', profile, withModels())
-    // PPC picks a batch: one line of first serial │ model │ name ×machines, on the picker and in the sidebar.
+    // PPC picks a batch: one line of first serial │ model │ name ×machines, in the header.
     expect(ppc).toContain('aria-label="Batch: 1-BPM5069 │ 5069 │ Bolt Press Machine ×1. Change batch"')
-    expect(ppc).toContain('<span>BATCH</span><strong title="1-BPM5069 │ 5069 │ Bolt Press Machine ×1">1-BPM5069 │ 5069 │ Bolt Press Machine ×1</strong>')
+    expect(ppc).toContain('<b>1-BPM5069</b><span>Bolt Press Machine</span>')
     expect(ppc).not.toContain('(model list)')
   })
 
   it('opens "View all batches" for planning, Quality and Assembly accounts, without the picker', () => {
     const ppc = renderRoute('/batches?back=%2Fppc%2Forders')
     expect(ppc).toContain('All batches')
-    expect(ppc).toContain('<strong aria-current="page">Batches</strong>')
+    expect(front(ppc)).toBe('All batches')
     expect(ppc).toContain('href="/ppc/orders"')
     expect(ppc).not.toContain('Change batch"')
     const quality: Profile = { user: { ...profile.user, roles: ['quality'] }, permissions: ['quality:read', 'quality:inspect', 'drawings:read'], workspaces: [{ key: 'quality', label: 'Quality', path: '/quality' }], comingSoon: [] }

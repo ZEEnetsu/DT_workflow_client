@@ -1,11 +1,12 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Eye, KeyRound, LockKeyhole, LogOut, RotateCcw, Save, ShieldCheck, ShieldOff } from 'lucide-react'
 import { dialogClass, fieldClass, useModal } from '../../shared/components/Dialog'
 import { BusyIcon, PageHeading } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import type { LockMode } from '../device/device-identity'
 import { loadSettings, saveSettings, signOutEveryone, type SecuritySettings, type SettingsView } from './developer-api'
+import { useUnsaved } from '../../shared/frame/page-frame'
 
 const MODES: { mode: LockMode; title: string; icon: typeof Eye; text: string; tone: string }[] = [
   { mode: 'off', title: 'Off', icon: ShieldOff, text: 'Any browser can sign in with the right password. Account rules (networks, hours) still apply.', tone: 'text-danger-ink' },
@@ -29,10 +30,14 @@ export function SettingsPage() {
   const [notice, setNotice] = useState('')
   const [confirmEnforce, setConfirmEnforce] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
-  useEffect(() => { loadSettings().then((value) => { setView(value); setDraft(value.settings) }).catch((failure) => setError(failure.message)) }, [])
+  const dirty = !!draft && !!view && JSON.stringify(draft) !== JSON.stringify(view.settings)
+  useUnsaved(dirty, () => setDraft(view?.settings ?? null))
+  const keep = useRef(dirty)
+  keep.current = dirty
+  // Back from a background tab with changes not saved yet, the page keeps them.
+  useEffect(() => { if (!keep.current) loadSettings().then((value) => { setView(value); setDraft(value.settings) }).catch((failure) => setError(failure.message)) }, [])
   if (!view || !draft) return <>{error ? <PersistentMessage scope="developer-settings-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-4 text-body text-danger-ink" /> : <p role="status" className="p-6 text-muted">Loading settings…</p>}</>
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(view.settings)
   const enforcing = draft.mode === 'enforce' && view.settings.mode !== 'enforce'
   const set = <K extends 'password' | 'lockout'>(group: K, field: keyof SecuritySettings[K], value: SecuritySettings[K][keyof SecuritySettings[K]]) =>
     setDraft((current) => current && { ...current, [group]: { ...current[group], [field]: value } })

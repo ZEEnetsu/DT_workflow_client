@@ -11,6 +11,7 @@ import { StdDelayBadge } from './StdDelayBadge'
 import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
 import { StdIdentityCells, StdIdentityHead } from './StdPurchase'
 import { CategorySort, sortByCategory, type CategoryOrder } from './StdCategory'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 const routeOf = (line: StdOverviewLine) => !line.assigneeId ? 'Unrouted' : line.purchaseRoute === 'minor' ? 'Purchase Minor' : 'Purchase Major'
 const statusOf = (line: StdOverviewLine) => line.purchaseRoute === 'minor' && line.assigneeId && !stdComplete(line) ? 'Awaiting Minor receipt' : line.chosenVendorCode && !line.readyForPo && !line.poSentAt ? 'Delivery date needed' : stdStatus(line)
@@ -36,9 +37,9 @@ export function StdMajorMain({ code }: { code: string }) {
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [categoryOrder, setCategoryOrder] = useState<CategoryOrder>('original')
+  useOnChange([code], () => { setData(null); setError(''); setSearch('') })
   useEffect(() => {
     let current = true
-    setData(null); setError(''); setSearch('')
     void getStdMajorOverview(code).then((view) => { if (current) setData(view) }).catch((cause) => { if (current) setError(cause instanceof Error ? cause.message : 'Could not load STD main sheet.') })
     return () => { current = false }
   }, [code])

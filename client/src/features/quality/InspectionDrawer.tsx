@@ -13,6 +13,7 @@ import { FilePreviewDialog, PriorityBadge, shortDate, StatusBadge } from '../../
 import { tw } from '../../shared/styles/classes'
 import { PieceStack } from './PieceBar'
 import { VerdictForm } from './VerdictForm'
+import { useUnsaved } from '../../shared/frame/page-frame'
 
 const SOURCE_TONE: Record<LotSource, 'blue' | 'purple' | 'amber' | 'red'> = { Delivery: 'blue', Replacement: 'purple', 'In-house machining': 'blue', 'Rework return': 'amber', 'Assembly issue': 'red' }
 type Photo = { name: string; url: string }
@@ -96,6 +97,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
   const fallback = choice === 'none' ? undefined : [...openLots(part)].sort((a, b) => a.round - b.round)[0]
   const active = !canInspect || locked ? null : chosen ? { lot: chosen, edit: picked!.edit } : fallback ? { lot: fallback, edit: false } : null
 
+  useUnsaved(dirty)
   useEffect(() => { onBusy(dirty || saving) }, [dirty, saving])
   useEffect(() => () => onBusy(false), [])
   useEffect(() => { setPreviewFailed(false) }, [part.preview?.id])

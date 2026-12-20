@@ -12,6 +12,8 @@ export function followOffset(scrollerTop: number, tableTop: number, tableHeight:
 export function ScrollableTable({ children }: { children: React.ReactNode }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [hasOverflow, setHasOverflow] = useState(false)
+  // Pinned columns show their edge only while other columns slide under them.
+  const [scrolled, setScrolled] = useState(false)
   const updateOverflow = useCallback(() => {
     const element = scrollRef.current
     if (!element) return
@@ -61,7 +63,7 @@ export function ScrollableTable({ children }: { children: React.ReactNode }) {
     }
   }, [children])
 
-  return <div className={tw('table-window')} data-overflow={hasOverflow ? 'true' : 'false'}>
-    <div ref={scrollRef} className={tw("table-scroll")}>{children}</div>
+  return <div className={tw('table-window')} data-overflow={hasOverflow ? 'true' : 'false'} data-scrolled={scrolled ? 'true' : 'false'}>
+    <div ref={scrollRef} className={tw("table-scroll")} onScroll={(event) => setScrolled(event.currentTarget.scrollLeft > 0)}>{children}</div>
   </div>
 }

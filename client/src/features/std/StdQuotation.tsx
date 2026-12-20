@@ -9,11 +9,12 @@ import { tw } from '../../shared/styles/classes'
 import { stdAction, type StdLine, type StdQuote } from './std-api'
 import { stdDay } from './std-flow'
 import { useAuth } from '../../state/auth'
-import { useStdOrder } from './StdOrderScope'
+import { useStdOrder, useStdDirty } from './StdOrderScope'
 import { StdIdentityCells, StdIdentityHead, type PurchaseProps } from './StdPurchase'
 import { dayIssue, moneyIssue } from '../../domain/input-rules'
 import { CategorySort, sortByCategory, type CategoryOrder } from './StdCategory'
 import { OfflineField, StdOfflineReview, actualDateIssue, priceIssue, type OfflineRfqDraft, type OfflineRfqSlot } from './StdOfflineEdit'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 type Draft = { codes: string[]; quotes: StdQuote[]; winner: string }
 const fromLine = (line: StdLine): Draft => ({ codes: [...line.rfqVendorCodes ?? []], quotes: [...line.quotes ?? []], winner: line.chosenVendorCode ?? '' })
@@ -22,7 +23,7 @@ const pendingRfq = (line: StdLine) => !!line.approvedAt && !line.cancelledAt && 
 const editCue = 'enabled:border-accent-ink/40 enabled:bg-accent-soft/40 enabled:hover:border-accent-ink enabled:focus-visible:outline-2 enabled:focus-visible:outline-[var(--focus-line)] disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted'
 
 export function StdQuotation({ data, busy, act, mail }: PurchaseProps) {
-  const { code, setDirty } = useStdOrder()
+  const { code } = useStdOrder()
   const { profile } = useAuth()
   const draftKey = `denso-std-quotation-drafts:${profile?.user.id ?? ''}`
   const [search, setSearch] = useState('')
@@ -58,10 +59,9 @@ export function StdQuotation({ data, busy, act, mail }: PurchaseProps) {
   })
   const invalidDraft = changed.some(([, draft]) => draft.quotes.some((quote) => !!quote.price && !!moneyIssue(quote.price, { label: 'Unit price' })))
   const offlineRows = lines.filter((line) => !!offline[line.id])
-  useEffect(() => setDirty(changed.length > 0 || offlineRows.length > 0), [changed.length, offlineRows.length, setDirty])
-  useEffect(() => () => setDirty(false), [setDirty])
+  useStdDirty(changed.length > 0 || offlineRows.length > 0, () => { setDrafts({}); setOffline({}) })
   useEffect(() => { try { window.sessionStorage.setItem(draftKey, JSON.stringify(draftBook)) } catch { /* Session storage is optional. */ } }, [draftBook, draftKey])
-  useEffect(() => { setSelected([]); setHistory(false); setOffline({}); setOfflineReview(false); setFocusCell(''); setSearch('') }, [code])
+  useOnChange([code], () => { setSelected([]); setHistory(false); setOffline({}); setOfflineReview(false); setFocusCell(''); setSearch('') })
   const manualCodes = (line: StdLine) => (line.rfqVendorCodes ?? []).filter((vendorCode) => line.rfqSource?.[vendorCode] === 'manual')
   const systemCodes = (line: StdLine) => (line.rfqVendorCodes ?? []).filter((vendorCode) => line.rfqSource?.[vendorCode] !== 'manual')
   const fromOfflineLine = (line: StdLine): OfflineRfqDraft => {

@@ -27,6 +27,7 @@ import { designSheetIssues } from './design-sheet-rules'
 import { RevisionRequestDialog } from './RevisionRequestDialog'
 import { withdrawRevision } from '../../lib/revisions-api'
 import { DrawingVersions, REVISION_STAGE_TONE } from '../../shared/components/Revision'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
 
@@ -91,7 +92,7 @@ export function DesignerPage() {
   const columnCount = columns.length + (kind === 'MERGED' ? 1 : 0) + 1
   const toggleRow = (id: string) => setPanel(selectedId === id ? null : { kind: 'part', id })
   // Assemblies and materials differ per machine, so filters start over.
-  useEffect(() => { setPanel(null); filters.clear() }, [machineCode])
+  useOnChange([machineCode], () => { setPanel(null); filters.clear() })
   useEffect(() => {
     if (!panel) return
     const frame = requestAnimationFrame(() => document.querySelector('[data-row-editor]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))

@@ -3,6 +3,7 @@ import { Check, Lock, RotateCcw, Save, TriangleAlert, Undo2, X } from 'lucide-re
 import { LIMITS, reasonIssue } from '../../domain/input-rules'
 import { dialogClass, useModal } from '../components/Dialog'
 import { BusyIcon, StatusBadge } from '../components/ui'
+import { StatusLine } from '../frame/page-frame'
 import { tw } from '../styles/classes'
 import type { SheetController } from './useSheet'
 
@@ -12,7 +13,7 @@ export function sheetReasonProblem(sheet: Pick<SheetController, 'reason' | 'summ
 }
 
 /**
- * Unsaved edits in the sheet's header: how many, Undo, Discard and Save. Save (or Ctrl+S) always opens the same
+ * Unsaved edits, in the status line at the bottom: how many, Undo, Discard and Save. Save (or Ctrl+S) always opens the same
  * review dialog; it asks for a reason when a changed value requires one.
  */
 export function SheetSaveActions({ sheet }: { sheet: SheetController }) {
@@ -31,7 +32,7 @@ export function SheetSaveActions({ sheet }: { sheet: SheetController }) {
   }, [cells > 0])
 
   if (!cells) return null
-  return <div className={tw('sheet-save')} role="group" aria-label="Unsaved sheet changes">
+  return <StatusLine side="end"><div className={tw('sheet-save')} role="group" aria-label="Unsaved sheet changes">
     <span className={tw('sheet-save-count')}><i aria-hidden="true" />{cells} unsaved</span>
     {issueCount > 0 && <StatusBadge tone="red">{issueCount} to fix</StatusBadge>}
     <button className={tw('sheet-save-ghost')} type="button" disabled={!sheet.canUndo} onClick={sheet.undo} title="Undo last edit (Ctrl+Z)"><Undo2 size={15} aria-hidden="true" /><span>Undo</span></button>
@@ -40,7 +41,7 @@ export function SheetSaveActions({ sheet }: { sheet: SheetController }) {
       <BusyIcon busy={sheet.saving} icon={Save} /> {sheet.saving ? 'Saving…' : `Save (${cells})`}
     </button>
     {reviewing && <SaveSheetDialog sheet={sheet} onClose={() => setReviewing(false)} />}
-  </div>
+  </div></StatusLine>
 }
 
 /** Every save's one review: what changes, what it clears or locks, and a reason when needed. */

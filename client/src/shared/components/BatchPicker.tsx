@@ -26,8 +26,8 @@ function BatchMeta({ batch }: { batch: Batch }) {
 }
 
 /**
- * The batch dropdown every page shares (PPC top bar, Quality, Assembly): the button shows the selected batch's
- * line; the list shows the 10 newest batches, or the first matches of a search across every serial, model and
+ * The batch dropdown every page shares (the frame's header, Quality, Assembly): the button shows the selected
+ * batch; the list shows the 10 newest batches, or the first matches of a search across every serial, model and
  * name, and ends with "View all batches". `pinned` keeps an option such as "All orders" on top; `badge` fills the
  * right-hand slot of each option (work waiting, free kits, search matches).
  */
@@ -75,13 +75,14 @@ export function BatchPicker({ batches, selected, onSelect, variant = 'top', pinn
   }
 
   const label = showPinned ? showPinned.label : current ? batchLine(current).text : 'No batch'
-  return <div className={tw(variant === 'top' ? 'batch-picker-top' : 'batch-picker-bar')} ref={root}>
-    <button ref={trigger} type="button" className={tw(`batch-trigger ${variant === 'top' ? 'batch-trigger-top' : 'batch-trigger-bar'}`)} aria-haspopup="dialog" aria-expanded={open}
+  return <div className={variant === 'top' ? 'fr-pick' : tw('batch-picker-bar')} ref={root}>
+    <button ref={trigger} type="button" className={variant === 'top' ? 'fr-pick-btn' : tw('batch-trigger batch-trigger-bar')} title={variant === 'top' ? label : undefined} aria-haspopup="dialog" aria-expanded={open}
       aria-label={`Batch: ${label}. Change batch`} onClick={() => open ? close(false) : setOpen(true)}>
-      {showPinned ? <span className={tw('batch-current')}><span className={tw('batch-line')}><b className={tw('batch-all')}>ALL</b><strong className={tw('batch-name')}>{showPinned.label}</strong></span><small className={tw('batch-meta')}><span>{showPinned.detail}</span></small></span>
+      {variant === 'top' ? <><b>{current ? current.firstSerial ?? batchLine(current).model : 'No batch'}</b>{current && <span>{batchLine(current).name}</span>}</>
+        : showPinned ? <span className={tw('batch-current')}><span className={tw('batch-line')}><b className={tw('batch-all')}>ALL</b><strong className={tw('batch-name')}>{showPinned.label}</strong></span><small className={tw('batch-meta')}><span>{showPinned.detail}</span></small></span>
         : current ? <span className={tw('batch-current')}><BatchLine batch={current} /><BatchMeta batch={current} /></span>
         : <span className={tw('batch-current')}><strong className={tw('batch-name')}>No batch</strong></span>}
-      <ChevronDown size={17} aria-hidden="true" />
+      <ChevronDown size={16} aria-hidden="true" />
     </button>
     {open && <div className={tw('batch-menu')} role="dialog" aria-label="Choose a batch" onKeyDown={onMenuKey}>
       <label className={tw('machine-search')}><Search size={15} aria-hidden="true" /><input ref={search} autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search serial, model or name" aria-label="Search batches" /></label>

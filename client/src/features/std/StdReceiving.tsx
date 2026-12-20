@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Clock, PackageCheck, TriangleAlert, Truck } from 'lucide-react'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
@@ -9,9 +9,10 @@ import { tw } from '../../shared/styles/classes'
 import { stdAction, type StdLine } from './std-api'
 import { StdDelayBadge } from './StdDelayBadge'
 import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
-import { useStdOrder } from './StdOrderScope'
+import { useStdOrder, useStdDirty } from './StdOrderScope'
 import { StdIdentityCells, StdIdentityHead, type PurchaseProps } from './StdPurchase'
 import { CategorySort, sortByCategory, type CategoryOrder } from './StdCategory'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 type Queue = 'all' | 'open' | 'late' | 'received'
 const queues: { key: Queue; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'open', label: 'Open' }, { key: 'late', label: 'Delayed' }, { key: 'received', label: 'Received' }]
@@ -43,7 +44,8 @@ export function StdReceiving({ data, busy, act }: PurchaseProps) {
   const visible = sortByCategory(queueLines.sort((a, b) => Number(lateOrders.has(poGroupKey(b))) - Number(lateOrders.has(poGroupKey(a))) || (poGroupKey(a)).localeCompare(poGroupKey(b)) || a.part.partNo.localeCompare(b.part.partNo)), categoryOrder)
   const paging = usePagination(visible, `${code}|${queue}|${search}|${categoryOrder}|${JSON.stringify(filters.selected)}`)
   const groups = [...new Map(paging.rows.map((line) => [`${categoryOrder === 'original' ? '' : line.part.category}:` + (poGroupKey(line)), true])).keys()]
-  useEffect(() => { setQueue('open'); setSearch(''); setReceipt({}); setDue({}) }, [code])
+  useStdDirty(Object.values(receipt).some((entry) => !!entry.quantity.trim()) || Object.values(due).some((entry) => !!entry.reason.trim()), () => { setReceipt({}); setDue({}) })
+  useOnChange([code], () => { setQueue('open'); setSearch(''); setReceipt({}); setDue({}) })
   const saveDue = async (line: StdLine) => {
     const draft = due[line.id]
     await act(() => stdAction(`lines/${line.id}/expected`, 'PATCH', { revision: line.revision, revisedExpectedAt: draft.date, reason: draft.reason }), 'Expected delivery date revised.')

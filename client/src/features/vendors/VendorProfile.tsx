@@ -15,6 +15,7 @@ import { tw } from '../../shared/styles/classes'
 import { DeleteVendorDialog, fieldLabels, VendorEditor } from '../director/Vendors'
 import { getVendorProfile, type VendorPartActivity, type VendorProfileData } from '../director/vendors-api'
 import { MachineTiles, OrderDay, PartPipeline, RatingGauge, STAGE_TONE, stageOf, type Stage } from './VendorVisuals'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 type Tab = 'parts' | 'mail' | 'history' | 'edit'
 const STAGES: Stage[] = ['Chosen', 'Asked', 'Quoted', 'Won', 'Not selected', 'Ordered', 'Delayed', 'Received', 'Cancelled']
@@ -90,7 +91,8 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
   const { copied, copy } = useCopy()
 
   const load = useCallback(() => getVendorProfile(code).then((profile) => { setData(profile); setError('') }).catch((failure: Error) => setError(failure.message)), [code])
-  useEffect(() => { setData(null); void load() }, [load])
+  useOnChange([code], () => setData(null))
+  useEffect(() => { void load() }, [load])
 
   const parts = useMemo(() => data?.parts ?? [], [data])
   const totals = useMemo(() => kpis(parts), [parts])

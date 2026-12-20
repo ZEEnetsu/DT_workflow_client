@@ -43,5 +43,5 @@ it('pages filtered rows and downloads every filtered row even when viewing page 
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   expect(document.querySelectorAll('tbody tr')).toHaveLength(1)
-  expect(document.querySelector('[aria-label="Sheet pages"]')?.textContent).toContain('Page 1 of 1')
+  expect(document.querySelector('[aria-label="Sheet pages"]')?.textContent).toContain('1–1 of 1')
 })

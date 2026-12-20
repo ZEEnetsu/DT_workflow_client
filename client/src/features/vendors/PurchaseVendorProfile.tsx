@@ -8,6 +8,7 @@ import { PageHeading, shortDate, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { VendorEditor } from '../director/Vendors'
 import { getVendorProfile } from '../director/vendors-api'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 function Detail({ label, value }: { label: string; value?: string | number | null }) {
   return <div className="min-w-0"><dt className={tw('field-label')}>{label}</dt><dd className="mt-1 break-words text-body font-semibold text-ink">{value || <span className="font-normal text-muted">Not provided</span>}</dd></div>
@@ -18,9 +19,9 @@ export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string;
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  useOnChange([code], () => { setVendor(null); setEditing(false); setError(''); setNotice('') })
   useEffect(() => {
     let live = true
-    setVendor(null); setEditing(false); setError(''); setNotice('')
     void getVendorProfile(code).then((profile) => { if (live) setVendor(profile.vendor) }).catch((cause: Error) => { if (live) setError(cause.message) })
     return () => { live = false }
   }, [code])

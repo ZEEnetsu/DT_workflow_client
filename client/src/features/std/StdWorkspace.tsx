@@ -6,6 +6,7 @@ import { commitStdImport, getStdOrder, previewStdImport, purchaseAccounts, type 
 import { StdImportIssues } from './StdImportIssues'
 import { StdSheet } from './StdSheet'
 import { useStdOrder } from './StdOrderScope'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 /** Electrical Head's STD sheet. Every row action is on the sheet or in a focused dialog. */
 export function StdWorkspace() {
@@ -27,8 +28,8 @@ export function StdWorkspace() {
     const timer = window.setInterval(refresh, 30_000)
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer) }
   }, [])
+  useOnChange([code], () => { setData(null); setPreview(null); setError(''); setNotice('') })
   useEffect(() => {
-    setData(null); setPreview(null); setError(''); setNotice('')
     void load(code).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load STD parts.'))
   }, [code])
 

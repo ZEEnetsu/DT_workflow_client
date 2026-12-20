@@ -1,5 +1,5 @@
 import { tw } from '../../shared/styles/classes'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowUpRight, Award, CheckCircle2, PackageCheck, RotateCcw, Send, Truck, Zap } from 'lucide-react'
 import { demoUsers } from '../../data/demo'
@@ -26,6 +26,7 @@ import { VendorInfoButton } from './VendorDetails'
 import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
 import { AttachmentButton, BusyIcon, DirectOrderBadge, money, PageHeading, PartPreview, PriorityBadge, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 type OrderState = 'Not ordered' | 'Delivery date needed' | 'Ready to order' | 'Ordered' | 'Partially received' | 'Delayed' | 'Received'
 const ORDER_STATES: OrderState[] = ['Not ordered', 'Delivery date needed', 'Ready to order', 'Ordered', 'Partially received', 'Delayed', 'Received']
@@ -92,7 +93,7 @@ export function OrderPage() {
   const visible = filters.apply(searched)
   const paging = usePagination(visible, `${machineCode}|${search}|${JSON.stringify(filters.selected)}`)
   const notice = mailNotice(mail)
-  useEffect(() => { filters.clear(); setSelected(new Set()) }, [machineCode])
+  useOnChange([machineCode], () => { filters.clear(); setSelected(new Set()) })
   const groups = groupPartsByAssembly(paging.rows)
   const pending = vendorParts.filter((part) => part.ppc.vendor?.winningVendorCode && !part.ppc.vendor.orderSentAt)
   const issue = (part: Part) => orderSendIssue(part, state.vendors, Object.values(drafts).some((draft) => !!draft.patches[part.id]))

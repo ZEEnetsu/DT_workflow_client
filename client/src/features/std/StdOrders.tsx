@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Award, PackageCheck, Save, Send, Truck, Zap } from 'lucide-react'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
@@ -9,12 +9,13 @@ import { tw } from '../../shared/styles/classes'
 import { stdAction, type StdLine } from './std-api'
 import { StdDelayBadge } from './StdDelayBadge'
 import { stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
-import { useStdOrder } from './StdOrderScope'
+import { useStdOrder, useStdDirty } from './StdOrderScope'
 import { StdIdentityCells, StdIdentityHead, type PurchaseProps } from './StdPurchase'
 import { dayIssue, moneyIssue } from '../../domain/input-rules'
 import { StdDirectDialog } from './StdDirectDialog'
 import { CategorySort, sortByCategory, type CategoryOrder } from './StdCategory'
 import { OfflineField, StdOfflineReview, actualDateIssue, priceIssue, type OfflinePoDraft } from './StdOfflineEdit'
+import { useOnChange } from '../../shared/hooks/useOnChange'
 
 const canDirect = (line: StdLine) => line.orderQty > 0 && !!line.approvedAt && !line.cancelledAt && !line.poSentAt && !line.chosenVendorCode
 const ready = (line: StdLine) => {
@@ -24,7 +25,7 @@ const ready = (line: StdLine) => {
 const orderTone = (line: StdLine) => stdStatus(line) === 'Received' ? 'green' : stdStatus(line) === 'Delayed' ? 'red' : line.poSentAt ? 'blue' : 'amber'
 
 export function StdOrders({ data, busy, act, mail }: PurchaseProps) {
-  const { code, setDirty } = useStdOrder()
+  const { code } = useStdOrder()
   const [search, setSearch] = useState('')
   const [categoryOrder, setCategoryOrder] = useState<CategoryOrder>('original')
   const [selected, setSelected] = useState<string[]>([])
@@ -51,9 +52,8 @@ export function StdOrders({ data, busy, act, mail }: PurchaseProps) {
   const manualPicked = manualEligible.filter((line) => selected.includes(line.id))
   const allPicked = manualEligible.length > 0 && manualPicked.length === manualEligible.length
   const offlineRows = lines.filter((line) => !!offline[line.id])
-  useEffect(() => setDirty(offlineRows.length > 0), [offlineRows.length, setDirty])
-  useEffect(() => () => setDirty(false), [setDirty])
-  useEffect(() => { setSelected([]); setDirect(null); setOffline({}); setOfflineReview(false); setSearch('') }, [code])
+  useStdDirty(offlineRows.length > 0, () => setOffline({}))
+  useOnChange([code], () => { setSelected([]); setDirect(null); setOffline({}); setOfflineReview(false); setSearch('') })
   const fromLine = (line: StdLine): OfflinePoDraft => {
     const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
     return { vendorCode: line.chosenVendorCode, vendorName: line.chosenVendorCode ? vendorName(line.chosenVendorCode) : '', placedDate: line.poSource === 'manual' ? stdDay(line.poSentAt) ?? '' : '', deliveryDate: line.poSource === 'manual' ? stdDueDay(line) ?? '' : stdDay(quote?.expectedAt) ?? '', price: quote?.price ?? '', reference: line.poSource === 'manual' ? line.poNumber ?? '' : '' }

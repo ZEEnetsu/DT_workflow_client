@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronsLeft, ChevronsRight, ChevronLeft, ChevronRight } from 'lucide-react'
-import { tw } from '../styles/classes'
+import { StatusLine } from '../frame/page-frame'
 
 const SIZES = [25, 50, 100] as const
 
@@ -25,20 +25,20 @@ export function usePagination<T>(items: readonly T[], scope: string, defaultSize
 export function Pagination({ page, pages, size, total, setPage, setSize }: ReturnType<typeof usePagination<unknown>>) {
   const first = total ? (page - 1) * size + 1 : 0
   const last = Math.min(total, page * size)
-  const button = 'grid size-8 place-items-center rounded-lg border border-line bg-surface text-ink-soft transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40'
-  return <nav className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2.5 text-small text-muted" aria-label="Sheet pages">
+  const button = 'grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-soft transition-colors hover:enabled:bg-fill hover:enabled:text-ink disabled:cursor-default disabled:opacity-35 max-[640px]:size-10'
+  return <StatusLine><nav className="flex min-h-9 flex-wrap items-center gap-x-5 gap-y-1 text-small text-muted" aria-label="Sheet pages">
     <span aria-live="polite">{first}–{last} of {total}</span>
-    <div className="flex items-center gap-1">
+    {pages > 1 && <div className="flex items-center gap-0.5">
       <button type="button" className={button} aria-label="First page" disabled={page <= 1} onClick={() => setPage(1)}><ChevronsLeft size={15} /></button>
       <button type="button" className={button} aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={15} /></button>
       <span className="min-w-16 px-1 text-center tabular-nums">Page {page} of {pages}</span>
       <button type="button" className={button} aria-label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight size={15} /></button>
       <button type="button" className={button} aria-label="Last page" disabled={page >= pages} onClick={() => setPage(pages)}><ChevronsRight size={15} /></button>
-    </div>
-    <label className="flex items-center gap-2">Rows per page
-      <select className={`${tw('button button-secondary')} !min-h-8 !px-2 !py-1 text-small`} aria-label="Rows per page" value={size} onChange={(event) => setSize(Number(event.target.value))}>
+    </div>}
+    <label className="flex items-center gap-1.5 max-[640px]:hidden">Rows
+      <select className="min-h-7 cursor-pointer rounded-md border-0 bg-transparent px-1 text-small text-ink hover:bg-fill" aria-label="Rows per page" value={size} onChange={(event) => setSize(Number(event.target.value))}>
         {SIZES.map((count) => <option key={count} value={count}>{count}</option>)}
       </select>
     </label>
-  </nav>
+  </nav></StatusLine>
 }

@@ -8,7 +8,7 @@ const tableAction = 'mx-auto grid size-8 cursor-pointer place-items-center round
 const tableHead = '[&_thead]:relative [&_thead]:z-[5] [&_thead]:bg-surface [&_th]:sticky [&_th]:top-0 [&_th]:z-[2] [&_th]:h-9 [&_th]:border-b [&_th]:border-hair [&_th]:bg-surface [&_th]:px-3 [&_th]:text-small [&_th]:font-medium [&_th]:text-muted'
 const tableBody = '[&_td]:scroll-mt-9 [&_td]:h-[var(--row)] [&_td]:border-b [&_td]:border-hair [&_td]:bg-surface [&_td]:px-3 [&_td]:text-soft [&_tbody_tr:last-child_td]:border-b-0 [&_tbody_tr:hover_td]:bg-hover'
 const tableBase = `w-full min-w-[920px] border-separate border-spacing-0 whitespace-nowrap text-left text-body ${tableHead} ${tableBody}`
-const stickyCol = 'sticky left-0 z-[3] bg-surface  group-data-[overflow=true]/table:after:pointer-events-none group-data-[overflow=true]/table:after:absolute group-data-[overflow=true]/table:after:inset-y-0 group-data-[overflow=true]/table:after:left-full group-data-[overflow=true]/table:after:w-7 group-data-[overflow=true]/table:after:bg-gradient-to-r group-data-[overflow=true]/table:after:from-[var(--pin-fade)] group-data-[overflow=true]/table:after:to-transparent max-[640px]:h-[60px] max-[640px]:min-w-[112px]'
+const stickyCol = 'sticky left-0 z-[3] bg-surface  group-data-[scrolled=true]/table:after:pointer-events-none group-data-[scrolled=true]/table:after:absolute group-data-[scrolled=true]/table:after:inset-y-0 group-data-[scrolled=true]/table:after:left-full group-data-[scrolled=true]/table:after:w-7 group-data-[scrolled=true]/table:after:bg-gradient-to-r group-data-[scrolled=true]/table:after:from-[var(--pin-fade)] group-data-[scrolled=true]/table:after:to-transparent max-[640px]:h-[60px] max-[640px]:min-w-[112px]'
 const focusable = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink'
 const bandChip = 'inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-small font-bold [&_b]:font-extrabold [&_b]:tabular-nums'
 // Assembly's solid action buttons: callers add the colour.
@@ -346,7 +346,7 @@ const recipes = {
   'cell-error': 'mt-0.5 block max-w-[240px] whitespace-normal text-small leading-tight font-semibold text-problem-ink',
   'pending-file': 'max-w-[110px] truncate text-small font-bold text-ink',
   // Unsaved sheet edits, grouped in the sheet header (SheetSave.tsx): count, Undo, Discard, Save.
-  'sheet-save': 'inline-flex max-w-full flex-nowrap items-center gap-1 rounded-xl bg-fill p-1 pl-3',
+  'sheet-save': 'inline-flex min-h-9 max-w-full flex-wrap items-center gap-1',
   'sheet-save-count': 'mr-1 inline-flex items-center gap-2 whitespace-nowrap text-body font-semibold text-ink [&>i]:size-2 [&>i]:rounded-full [&>i]:bg-todo-solid',
   // Phones keep Undo and Discard as icons; the words stay for screen readers.
   'sheet-save-ghost': `inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 text-body font-semibold text-accent-ink transition-colors hover:enabled:bg-fill-2 disabled:cursor-not-allowed disabled:text-muted max-[640px]:px-2 max-[640px]:[&>span]:sr-only ${focusable}`,

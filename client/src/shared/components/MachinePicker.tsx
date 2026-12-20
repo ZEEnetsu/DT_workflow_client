@@ -7,7 +7,7 @@ import type { MachineStatus } from '../../domain/types'
 import { usePickedBatch } from '../hooks/usePickedBatch'
 import { BatchPicker } from './BatchPicker'
 
-/** The top bar's picker: a batch (order) on PPC pages, a model on the Designer's. */
+/** The header's picker: a batch (order) on PPC pages, a model on the Designer's. */
 export function MachinePicker() {
   const { state, selectMachine, scope } = useDemo()
   // A batch picked on "View all batches" comes back here.
@@ -39,12 +39,10 @@ function ModelPicker() {
     return () => { document.removeEventListener('mousedown', closeOutside); document.removeEventListener('keydown', closeEscape) }
   }, [open])
 
-  return <div className={tw("machine-picker")} ref={root}>
-    <button type="button" className={tw("machine-trigger")} aria-label="Select model" aria-expanded={open} onClick={() => { setOpen((value) => !value); setSearch('') }}>
-      <span className={tw("machine-code-mark")}>{modelCodeOf(selected.code)}</span>
-      <span className={tw("machine-current")}><small>{selected.code === '—' ? 'MODEL' : `MODEL ${selected.code}`}</small><strong>{selected.name}</strong></span>
-      <span className={tw(`machine-status ${STATUS_RECIPE[selected.status]}`)}>{selected.status}</span>
-      <ChevronDown size={16} className={tw(open ? 'chevron-up' : 'chevron-normal')} />
+  return <div className="fr-pick" ref={root}>
+    <button type="button" className="fr-pick-btn" aria-label="Select model" title={`Model ${selected.code}: ${selected.name}`} aria-expanded={open} onClick={() => { setOpen((value) => !value); setSearch('') }}>
+      <b>{modelCodeOf(selected.code)}</b><span>{selected.name}</span>
+      <ChevronDown size={16} aria-hidden="true" />
     </button>
     {open && <div className={tw("machine-menu")} role="dialog" aria-label="Choose a model">
       <label className={tw("machine-search")}><Search size={15} /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search model or name" aria-label="Search models" /></label>
