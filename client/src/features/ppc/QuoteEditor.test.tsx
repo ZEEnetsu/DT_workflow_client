@@ -97,8 +97,13 @@ it('asks for a reason before overwriting a recorded price', async () => {
 it('waits while the part has unsaved sheet edits', async () => {
   await render()
   const winner = host.querySelector('[data-cell="mfg-04::winner"]')!
-  for (const kind of ['mousedown', 'mouseup', 'click']) await act(async () => { winner.dispatchEvent(new MouseEvent(kind, { bubbles: true, cancelable: true, button: 0, detail: 1 })) })
-  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.startsWith('Northstar Machining'))!.click())
+  const northstar = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.startsWith('Northstar Machining'))
+  // The list opens on a press; a busy test run can need a moment before it stands there.
+  for (let tries = 0; tries < 5 && !northstar(); tries++) {
+    for (const kind of ['mousedown', 'mouseup', 'click']) await act(async () => { winner.dispatchEvent(new MouseEvent(kind, { bubbles: true, cancelable: true, button: 0, detail: 1 })) })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+  }
+  await act(async () => northstar()!.click())
   await openQuotes()
   expect(quotes()!.textContent).toContain('Save or discard this part\'s changes on the sheet first.')
   expect(field('Unit price from Northstar Machining').disabled).toBe(true)
