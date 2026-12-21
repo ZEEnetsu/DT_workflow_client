@@ -6,23 +6,37 @@ import type { AppState, Part } from '../../domain/types'
 import { tw } from '../styles/classes'
 import type { RecordEvent } from './ui'
 
-/** One value in a history row, in plain words: only the new value is strong. */
+/** What one change did: a first value, a new value for an old one, or a value taken away. */
+export type ChangeType = 'added' | 'changed' | 'cleared'
+export const changeType = (change: Pick<ReadableChange, 'before' | 'after'>): ChangeType =>
+  change.before === '—' ? 'added' : change.after === '—' ? 'cleared' : 'changed'
+const TYPE_WORD: Record<ChangeType, string> = { added: 'Added', changed: 'Changed', cleared: 'Cleared' }
+
+/** One value in a history row, in plain words: only the new value is strong, an old one is struck through. */
 export function HistoryValue({ value, kind, side }: { value: string; kind: ValueKind; side: 'before' | 'after' }) {
   if (value === '—') return <span className="hs-none">{side === 'before' ? 'empty' : 'cleared'}</span>
-  return <span className={`hs-${side}${kind === 'long' ? ' hs-long' : ''}`} title={kind === 'long' ? value : undefined}>{value}</span>
+  const Tag = side === 'before' ? 's' : 'b'
+  return <Tag className={`hs-${side}${kind === 'long' ? ' hs-long' : ''}`} title={kind === 'long' ? value : undefined}>
+    {kind === 'file' && <I.file size={13} aria-hidden="true" />}<span>{value}</span>
+  </Tag>
 }
 
 /**
- * Before → after for one field. With `onJump` the row is a button that finds the cell in the sheet.
- * `part` labels the row when one save touched several parts.
+ * One field's change: its name and what kind of change on the first line, the values below. With `onJump` the row is
+ * a button that finds the cell in the sheet. `part` labels the row when one save touched several parts.
  */
 export function HistoryChangeRow({ change, part, onJump }: { change: ReadableChange; part?: string; onJump?: () => void }) {
+  const type = changeType(change)
   const content = <>
-    <span className="hs-where">{part && <b>{part}</b>}{change.label}</span>
-    <span className="hs-values">
-      <HistoryValue value={change.before} kind={change.kind} side="before" />
-      <I.move size={13} aria-label="changed to" />
-      <HistoryValue value={change.after} kind={change.kind} side="after" />
+    <span className="hs-field">
+      {part && <b className="hs-part">{part}</b>}
+      <span className="hs-label">{change.label}</span>
+      <span className="hs-type" data-type={type}>{TYPE_WORD[type]}</span>
+    </span>
+    <span className="hs-values" data-type={type}>
+      {type !== 'added' && <HistoryValue value={change.before} kind={change.kind} side="before" />}
+      {type === 'changed' && <I.move size={13} aria-label="changed to" />}
+      {type !== 'cleared' && <HistoryValue value={change.after} kind={change.kind} side="after" />}
     </span>
     {change.note && <span className="hs-note">“{change.note}”</span>}
   </>
@@ -37,9 +51,12 @@ export function HistoryChangeList({ rows, fold = 5 }: { rows: { key: string; cha
   const shown = open ? rows : rows.slice(0, fold)
   return <div className="hs-rows">
     {shown.map((row, index) => <HistoryChangeRow key={`${row.key}-${index}`} change={row.change} part={row.part} onJump={row.onJump} />)}
-    {rows.length > fold && <button type="button" className={`${tw('text-link')} justify-self-start py-1`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? 'Show fewer' : `Show ${rows.length - fold} more ${rows.length - fold === 1 ? 'change' : 'changes'}`}</button>}
+    {rows.length > fold && <button type="button" className="hs-more" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? 'Show fewer' : `Show ${rows.length - fold} more ${rows.length - fold === 1 ? 'change' : 'changes'}`}</button>}
   </div>
 }
+
+/** "Priya Nair" → "PN": the avatar of a history entry. */
+export const initialsOf = (name: string) => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]!.toUpperCase()).join('') || '?'
 
 /** "Today", "Yesterday" or the date, for grouping history by day in the viewer's time zone. */
 export function dayLabel(iso: string, now = new Date()) {
@@ -79,11 +96,22 @@ export function HistoryTimeline({ entries, scroll = true }: { entries: TimelineE
   }, [])
   const timeline = <div className="hs">{days.map((group) => <section key={group.label} aria-label={group.label}>
     <h3>{group.label}</h3>
-    {group.entries.map((entry) => <article key={entry.id}>
-      <p className="hs-who"><strong>{entry.actor}</strong>{entry.role && <span>{entry.role}</span>}<span>{entry.rows.length} {entry.rows.length === 1 ? 'change' : 'changes'}{entry.context ? ` ${entry.context}` : ''}</span><time dateTime={entry.at}>{timeOf(entry.at)}</time></p>
-      {entry.reason && <p className="hs-why">{readableReason(entry.reason)}</p>}
-      <HistoryChangeList rows={entry.rows} />
-    </article>)}
+    <ol>{group.entries.map((entry) => {
+      const count = entry.rows.length
+      return <li key={entry.id} className="hs-entry">
+        <span className={`hs-avatar ${tw(roleTone(entry.role))}`} aria-hidden="true">{initialsOf(entry.actor)}</span>
+        <div className="hs-body">
+          <p className="hs-who">
+            <strong>{entry.actor}</strong>
+            {entry.role && <span className="hs-role">{entry.role}</span>}
+            {(count > 1 || entry.context) && <span className="hs-count">{count} {count === 1 ? 'change' : 'changes'}{entry.context ? ` ${entry.context}` : ''}</span>}
+            <time dateTime={entry.at}>{timeOf(entry.at)}</time>
+          </p>
+          {entry.reason && <p className="hs-why"><small>Reason</small><span>{readableReason(entry.reason)}</span></p>}
+          <HistoryChangeList rows={entry.rows} />
+        </div>
+      </li>
+    })}</ol>
   </section>)}</div>
   return scroll ? <div className={tw('tl-scroll')}>{timeline}</div> : timeline
 }
