@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VendorListPage } from './Vendors'
-import { QuotationPage } from './Quotations'
 import { DemoProvider } from '../../state/store'
 import { AuthProvider } from '../../state/auth'
 import { createSeedState } from '../../data/demo'
@@ -51,16 +50,4 @@ describe('vendor details for PPC', () => {
     expect(details()).toBeNull()
   })
 
-  it('opens the details from a quotation sheet vendor cell without selecting or editing the cell', async () => {
-    await render(<QuotationPage />)
-    const cell = host.querySelector('[data-cell="mfg-04::vendor.0"]')!
-    const info = cell.querySelector('button[aria-label="View details of Northstar Machining"]')!
-    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) await act(async () => fire(info, type))
-    expect(details()).not.toBeNull()
-    expect(cell.getAttribute('aria-selected')).not.toBe('true')
-    expect(host.querySelector('[role=listbox]')).toBeNull()
-    // Clicking inside the popup does not reach the sheet either.
-    await act(async () => fire(details()!.querySelector('h2')!, 'mousedown'))
-    expect(cell.getAttribute('aria-selected')).not.toBe('true')
-  })
 })

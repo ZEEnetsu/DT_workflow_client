@@ -40,6 +40,8 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   const active = editable && sheet.active === key
   const editing = sheet.editing?.key === key ? sheet.editing : null
   const value = column.get(candidate)
+  // A multiple-choice cell that takes one choice on this row (e.g. a direct order's vendor) is a plain list.
+  const many = !!column.multiple && maxChoices(column, candidate) > 1
   const display = column.ask?.value === value && !lock ? <span className="ui-ask" data-export-value={value}>{column.ask.label}</span> : column.display?.(candidate) ?? (value || <Nil />)
   const title = issue ?? lock ?? (pending ? pendingColumns.map((item) => `${item.label} was: ${item.get(part) || '—'}`).join('\n') : undefined)
   const tint = sheet.flash === key ? 'cell-flash' : issue ? 'cell-invalid' : sheet.isSelected(key) && sheet.selectionCount > 1 ? 'cell-selected' : pending ? 'cell-pending' : ''
@@ -105,7 +107,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   >
     {prefix}{content}{suffix}
     {issue && <span className={tw('cell-error')} data-export="skip">{issue}</span>}
-    {editing?.mode === 'select' && column.multiple && <Checklist
+    {editing?.mode === 'select' && many && <Checklist
       anchor={cell.current}
       label={`${column.label} for ${part.partNo}`}
       note={sheet.selectionCount > 1 ? `Sets ${sheet.selectionCount} selected parts` : undefined}
@@ -117,12 +119,12 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
       onDone={(values) => sheet.chooseOption(joinChoices(values))}
       onClose={sheet.cancelEdit}
     />}
-    {editing?.mode === 'select' && !column.multiple && <DropdownMenu
+    {editing?.mode === 'select' && !many && <DropdownMenu
       anchor={cell.current}
       label={`${column.label} for ${part.partNo}`}
       note={sheet.selectionCount > 1 ? `Sets ${sheet.selectionCount} selected parts` : undefined}
       value={value}
-      options={[...new Set([value, ...(column.options?.(candidate) ?? [])])].map((option) => ({ value: option, label: column.optionLabel?.(option) ?? option }))}
+      options={[...new Set([...(column.multiple ? [''] : []), value, ...(column.options?.(candidate) ?? [])])].map((option) => ({ value: option, label: column.optionLabel?.(option) ?? option }))}
       renderOption={column.renderOption && ((option) => column.renderOption!(option, candidate))}
       onSelect={sheet.chooseOption}
       onClose={sheet.cancelEdit}

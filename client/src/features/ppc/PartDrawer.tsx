@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { I, type IconType } from '../../shared/ui/icons'
 import { dayLabel, istToday } from "../../domain/days";
@@ -29,6 +29,7 @@ import { useCancelRequest } from "./CancelRequest";
 import { getMachinePlan, type MachinePlanView } from "./machine-plan-api";
 import { nextStep, partPage } from "./next-step";
 import { ReorderBadge } from "./ReorderBadge";
+import { QuoteEditor } from "./QuoteEditor";
 import { WorkCountdown } from "./WorkCountdown";
 import { formatWorkMinutes } from "./work-time";
 
@@ -72,7 +73,14 @@ function usePartPages(part: Part): PartPage[] {
  * A part's PPC details: where it stands and what it needs, its steps, then its vendor order or its operations, and
  * Quality. Every order, drawing, email and change of the part has its own tab.
  */
-export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void }) {
+export function PartDrawer({ part, onClose, quotes, start }: {
+  part: Part;
+  onClose: () => void;
+  /** On Get quotation: each vendor's price and date are recorded here. */
+  quotes?: "edit";
+  /** Opens scrolled to this section. */
+  start?: "quotes";
+}) {
   const { state } = useDemo();
   const navigate = useNavigate();
   const vendorName = (code: string) => state.vendors.find((vendor) => vendor.code === code)?.name ?? code;
@@ -127,7 +135,7 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
               {step.day && <time dateTime={step.day}>{dayLabel(step.day)}</time>}
             </li>)}</ol>
           </section>}
-          {flow && <VendorOrder part={part} flow={flow} vendorName={vendorName} />}
+          {flow && <VendorOrder part={part} flow={flow} vendorName={vendorName} edit={quotes === "edit"} start={start === "quotes"} />}
           {part.ppc.route === "In-house" && <InHouse part={part} />}
           {part.quality?.ledger ? <Quality part={part} ledger={part.quality.ledger} />
             // The server sends a ledger only once pieces reached Quality: a withdrawn delivery is no inspection.
@@ -146,13 +154,18 @@ export function PartDrawer({ part, onClose }: { part: Part; onClose: () => void 
 const STEP: Record<TimelineState, Signal> = { done: "done", current: "active", late: "problem", todo: "idle" };
 
 /** What the steps above don't say about the vendor order: its price, the quotations and PPC's cancel request. */
-function VendorOrder({ part, flow, vendorName }: { part: Part; flow: VendorFlow; vendorName: (code: string) => string }) {
+function VendorOrder({ part, flow, vendorName, edit, start }: { part: Part; flow: VendorFlow; vendorName: (code: string) => string; edit: boolean; start: boolean }) {
+  const { state } = useDemo();
+  const { has } = useAuth();
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => { if (start) section.current?.scrollIntoView?.({ block: "start" }); }, [start, part.id]);
   const direct = isDirect(flow);
+  const editing = edit && has("quotations:write") && flow.selectedVendorCodes.some(Boolean);
   const winner = flow.winningVendorCode;
   const price = winningQuote(flow)?.price;
   const agreed = agreedDue(flow);
   const cancelRequest = useCancelRequest(part, vendorName(winner ?? ""));
-  return <section className="pn-sec" aria-label="Vendor order">
+  return <section ref={section} className="pn-sec" aria-label="Vendor order">
     <h3>Vendor order <ReorderBadge part={part} /></h3>
     {cancelRequest.note}
     <Facts items={[
@@ -160,7 +173,8 @@ function VendorOrder({ part, flow, vendorName }: { part: Part; flow: VendorFlow;
       ["Price per piece", price ? money(price) : quiet("No price yet")],
       agreed && agreed !== effectiveDue(flow) && ["First agreed for", dayLabel(agreed)],
     ]} />
-    {!direct && !winner && flow.selectedVendorCodes.length > 0 && <ul className="pn-rows" aria-label="Quotations">
+    {editing && <QuoteEditor part={part} flow={flow} vendors={state.vendors} />}
+    {!editing && !direct && !winner && flow.selectedVendorCodes.length > 0 && <ul className="pn-rows" aria-label="Quotations">
       {flow.selectedVendorCodes.map((code) => {
         const quoted = flow.quotes.find((item) => item.vendorCode === code)?.price;
         const sentAt = flow.rfqSentTo?.[code];

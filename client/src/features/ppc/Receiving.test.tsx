@@ -260,16 +260,6 @@ describe('cancellations on Receiving and the part panel', () => {
     expect([...panel().querySelectorAll('button')].some((button) => button.textContent?.includes('Request cancellation'))).toBe(false)
   })
 
-  it('marks a quoted price that breaks the money rule in its cell before Save all', async () => {
-    await renderWith(<QuotationPage />, '/ppc/quotations', createSeedState())
-    for (const [typed, message] of [['0', 'Unit price must be more than zero.'], ['9700.125', 'Enter the unit price as a number with up to two decimals, like 1250.50.']]) {
-      await typeCell('mfg-04::price.0', typed)
-      expect(host.querySelector('[data-cell="mfg-04::price.0"]')?.textContent).toContain(message)
-    }
-    await typeCell('mfg-04::price.0', '9650.50')
-    expect(host.querySelector('[data-cell="mfg-04::price.0"]')?.textContent).not.toMatch(/must be|Enter the unit price/)
-  })
-
   it('says in the save review that choosing a vendor locks it, since only the Director can cancel it', async () => {
     const fetcher = await renderWith(<QuotationPage />, '/ppc/quotations', createSeedState())
     const cell = host.querySelector('[data-cell="mfg-04::winner"]')!

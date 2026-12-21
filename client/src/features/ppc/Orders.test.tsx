@@ -419,7 +419,7 @@ describe('Order page', () => {
     await render(completed, { page: 'quotations' })
     expect(host.textContent).toContain('Order completed: its parts are read-only.')
     expect(button('Send all pending RFQs')).toBeUndefined()
-    expect(host.querySelector('[data-cell="mfg-03::vendor.0"]')?.getAttribute('title')).toBe('Order completed: its parts are read-only.')
+    expect(host.querySelector('[data-cell="mfg-03::vendors"]')?.getAttribute('title')).toBe('Order completed: its parts are read-only.')
     expect([...host.querySelectorAll('button')].some((item) => /^Send (RFQ|PO)/.test(item.textContent?.trim() ?? ''))).toBe(false)
   })
 })

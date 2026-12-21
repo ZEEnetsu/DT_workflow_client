@@ -9,7 +9,7 @@ import { isDirect, orderBlocker, orderLock, partPriority, requiredPieces, unsent
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
-import { BusyIcon, PriorityBadge, shortDate } from '../../shared/components/ui'
+import { BusyIcon, money, PriorityBadge, shortDate } from '../../shared/components/ui'
 import { useOnChange } from '../../shared/hooks/useOnChange'
 import { SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetSaveActions } from '../../shared/sheet/SheetSave'
@@ -23,13 +23,13 @@ import { PartCell, PartFlags, type PartFlag } from '../../shared/ui/PartCell'
 import { SheetPage } from '../../shared/ui/SheetPage'
 import { GroupRow, SheetState, SheetTable, useFolds } from '../../shared/ui/SheetTable'
 import { useDetailsBeside, useSideButton } from '../../shared/ui/SidePanel'
-import { Note, Status, TONE_SIGNAL, type Signal } from '../../shared/ui/Status'
+import { Mark, Nil, Note, Status, TONE_SIGNAL, type Signal } from '../../shared/ui/Status'
 import { useDemo } from '../../state/store'
 import type { Part, Vendor } from '../../domain/types'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { lockedColumns } from './columns'
 import { PartDrawer } from './PartDrawer'
-import { isQuoteField, quoteColumns, VENDOR_SLOTS } from './quoteColumns'
+import { isQuoteField, isQuotePrice, quoteColumns, quoteSummary } from './quoteColumns'
 import { reorderFlag } from './ReorderBadge'
 import { useUnpricedConfirm } from './UnpricedConfirm'
 import { VendorSendReview, sendGroups } from './VendorSendReview'
@@ -47,7 +47,7 @@ const TAB_STAGES: Record<QuoteTab, readonly Stage[]> = {
   all: stages, send: ['Needs vendors', 'Ready for RFQ'], prices: ['Awaiting prices'], winner: ['Choose winner', 'Direct order'], order: ['Winner locked', 'Ready to order'], ordered: ['Ordered'],
 }
 const TAB_SIGNAL: Partial<Record<QuoteTab, Signal>> = { send: 'todo', winner: 'todo' }
-const COLUMNS = 21
+const COLUMNS = 13
 
 const pricedCount = (part: Part) => {
   const flow = part.ppc.vendor
@@ -67,7 +67,7 @@ function stageOf(part: Part): Stage {
 const lastSent = (part: Part) => Object.values(part.ppc.vendor?.rfqSentTo ?? {}).sort().at(-1)
 const flagsOf = (part: Part) => [reorderFlag(part)].filter((flag): flag is PartFlag => !!flag)
 
-/** Get quotation filters; vendor fields show names and match any of a part's five slots. */
+/** Get quotation filters; vendor fields show names and match any of a part's vendors. */
 const quoteFilterFields = (vendors: Vendor[]): FilterField<Part>[] => {
   const name = (code: string) => vendors.find((vendor) => vendor.code === code)?.name ?? code
   return [
@@ -81,9 +81,9 @@ const quoteFilterFields = (vendors: Vendor[]): FilterField<Part>[] => {
 }
 
 /**
- * Quotation sheet: up to five vendors per vendor-route part, RFQ emails per vendor, prices side by side, and the winner.
- * A direct-order row skips all of that: one vendor at an agreed price, then its purchase order straight from the row.
- * The winner and its delivery date stand right after the part, the five vendors with their prices after them.
+ * Quotation sheet: up to five vendors per vendor-route part in one cell, RFQ emails per vendor, the quotes in brief and
+ * the winner. Prices are recorded in the part's details beside the sheet. A direct-order row skips the RFQ: one vendor,
+ * and its purchase order straight from the row. The winner and its delivery date stand right after the part.
  */
 export function QuotationPage() {
   const { state, sendRfqForPart, sendOrderForPart, sending, sendAllPending, mailBusy, batchSending, justSent, loadedAt } = useDemo()
@@ -95,6 +95,7 @@ export function QuotationPage() {
   const [search, setSearch] = useState('')
   const [history, setHistory] = useState(false)
   const [openPart, setOpenPart] = useState<string | null>(null)
+  const [toQuotes, setToQuotes] = useState(false)
   const [review, setReview] = useState<{ kind: 'rfq' | 'order'; parts: Part[]; single?: string } | null>(null)
   const [jump, setJump] = useState<{ id: string; field: string } | null>(() => focusId ? { id: focusId, field: 'winner.date' } : null)
   const beside = useDetailsBeside()
@@ -141,14 +142,30 @@ export function QuotationPage() {
   const selected = vendorParts.find((part) => part.id === openPart)
   const lastOpen = useRef(openPart)
   if (openPart) lastOpen.current = openPart
-  const openDetails = (id: string) => { setHistory(false); setOpenPart(id) }
+  const openDetails = (id: string, quotes = false) => { setHistory(false); setOpenPart(id); setToQuotes(quotes) }
   const follow = (id: string) => { if (beside && openPart && openPart !== id) setOpenPart(id) }
   const activePart = sheet.active ? splitKey(sheet.active).partId : null
   useOnChange([activePart], () => { if (activePart) follow(activePart) })
   useOnChange([machineCode], () => { setHistory(false); setOpenPart(null); filters.clear() })
   useSideButton('part details', visible.length ? () => openDetails((visible.find((part) => part.id === activePart) ?? visible.find((part) => part.id === lastOpen.current) ?? visible[0]).id) : undefined)
   const showAll = () => { setSearch(''); filters.clear(); setTab('all') }
-  const jumpToCell = (partId: string, field: string) => { showAll(); setJump({ id: partId, field }) }
+  // A price lives in the part's details, every other field in a cell.
+  const jumpToCell = (partId: string, field: string) => { if (isQuotePrice(field)) { setHistory(false); setOpenPart(partId); return } showAll(); setJump({ id: partId, field }) }
+
+  /** The row's quotes in brief; a press opens the details, where the prices are recorded. */
+  const quotesCell = (part: Part) => {
+    const flow = part.ppc.vendor!
+    const summary = quoteSummary(part, state.vendors)
+    if (!summary.codes.length) return <Nil />
+    const sent = summary.codes.filter((code) => flow.rfqSentTo?.[code]).length
+    const [first, second] = isDirect(flow)
+      ? [summary.priced.length ? money(flow.quotes.find((quote) => quote.vendorCode === summary.codes[0])!.price) : 'No price yet', 'Agreed price']
+      : !sent ? ['No RFQ sent', 'Prices come after the RFQ']
+      : [`${summary.priced.length} of ${summary.codes.length} priced`, summary.lowest ? `Lowest ${money(summary.lowest)} · ${summary.best}` : 'Record prices as replies come']
+    return <button type="button" className="ui-quotes" data-export-value={summary.every} aria-label={`Quotes for ${part.partNo}: ${first}. Open the part's details`} onClick={(event) => { event.stopPropagation(); openDetails(part.id, true) }}>
+      <span>{summary.lowest && summary.priced.length > 1 ? <Mark signal="done" /> : null}{first}</span><small>{second}</small>
+    </button>
+  }
 
   /** The row's email: its next send, or when it went. */
   const emailCell = (part: Part) => {
@@ -193,7 +210,7 @@ export function QuotationPage() {
       actions={!closed && <Button kind="main" icon={I.send} busy={batchSending === 'rfq'} busyLabel="Sending RFQs…" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => setReview({ kind: 'rfq', parts: waiting })}>Send all pending RFQs ({waiting.length})</Button>}
       loadedAt={loadedAt}
     >
-      <SheetTable width={2600} {...sheet.tableProps} state={!visible.length && <SheetState noun="parts" filtered={vendorParts.length > 0} onShowAll={showAll} title="No vendor-route parts yet">
+      <SheetTable width={1760} {...sheet.tableProps} state={!visible.length && <SheetState noun="parts" filtered={vendorParts.length > 0} onShowAll={showAll} title="No vendor-route parts yet">
         Route parts to Vendor on <Link className="ui-link" to="/ppc">Production planning</Link>.
       </SheetState>}>
         <thead><tr>
@@ -203,10 +220,8 @@ export function QuotationPage() {
           <SheetHeader sheet={sheet} column={due} label="Delivery date" exportAs="Winning quotation · Delivery date" />
           <th>Email</th>
           <SheetHeader sheet={sheet} column={sourcing} className="quote-slot" />
-          {VENDOR_SLOTS.flatMap((slot) => [
-            <SheetHeader key={`vendor.${slot}`} sheet={sheet} column={column(`vendor.${slot}`)} label={`Vendor ${slot + 1}`} exportAs={`Vendor ${slot + 1} · Vendor`} className="quote-slot" />,
-            <SheetHeader key={`price.${slot}`} sheet={sheet} column={column(`price.${slot}`)} label="Unit price ₹" exportAs={`Vendor ${slot + 1} · Unit price ₹`} />,
-          ])}
+          <SheetHeader sheet={sheet} column={column('vendors')} className="quote-slot" />
+          <th>Quotes</th>
           <th className={tw('quote-slot')}>Priority</th>
           <th className="ui-num">Qty</th>
           <th className="ui-num">Batch qty</th>
@@ -234,10 +249,8 @@ export function QuotationPage() {
               <SheetCell sheet={sheet} part={part} column={due} />
               <td>{emailCell(part)}</td>
               <SheetCell sheet={sheet} part={part} column={sourcing} className="quote-slot" />
-              {VENDOR_SLOTS.flatMap((slot) => [
-                <SheetCell key={`vendor.${slot}`} sheet={sheet} part={part} column={column(`vendor.${slot}`)} />,
-                <SheetCell key={`price.${slot}`} sheet={sheet} part={part} column={column(`price.${slot}`)} />,
-              ])}
+              <SheetCell sheet={sheet} part={part} column={column('vendors')} className="quote-slot" />
+              <td>{quotesCell(part)}</td>
               <td className={tw('quote-slot')}><PriorityBadge priority={partPriority(part)} /></td>
               <td className="ui-num">{part.quantity}</td>
               <td className="ui-num">{requiredPieces(part)}</td>
@@ -254,7 +267,7 @@ export function QuotationPage() {
     }} />
     <SheetSaveActions sheet={sheet} />
     {history && <SheetHistoryPanel sheet="PPC" fields={isQuoteField} onJump={jumpToCell} onClose={() => setHistory(false)} />}
-    {selected && <PartDrawer key={selected.id} part={selected} onClose={() => setOpenPart(null)} />}
+    {selected && <PartDrawer key={selected.id} part={selected} quotes="edit" start={toQuotes ? 'quotes' : undefined} onClose={() => setOpenPart(null)} />}
     {review && <VendorSendReview kind={review.kind} groups={sendGroups(review.kind, review.parts)} vendors={state.vendors} onClose={() => setReview(null)} onConfirm={async (terms) => { if (review.single) { const sent = await (review.kind === 'rfq' ? sendRfqForPart(review.single, demoUsers.ppc, terms) : sendOrderForPart(review.single, demoUsers.ppc, terms)); if (!sent) throw new Error('Vendor mail was not sent. Review the result on this sheet.') } else await sendAllPending(review.kind, undefined, terms) }} />}
     {unpricedConfirm.dialog}
   </>

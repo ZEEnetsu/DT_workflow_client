@@ -201,6 +201,11 @@ th.ui-name-col { z-index: 4 !important; }
 .ui-vendor > span { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .ui-vendor strong { overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ui-vendor > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-quotes { display: grid; gap: 1px; max-width: 220px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; line-height: 1.3; text-align: left; cursor: pointer; }
+.ui-quotes > span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.ui-quotes > small { overflow: hidden; color: var(--muted); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
+.ui-quotes:hover > span, .ui-quotes:focus-visible > span { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.ui-quotes:focus-visible { border-radius: 4px; outline: 2px solid var(--focus-line); outline-offset: 2px; }
 /* The best of several values, such as the lowest price */
 .ui-best { display: inline-flex; align-items: center; gap: 5px; color: var(--s-ink); font-weight: 600; }
 .ui-best > .ui-mark { width: 13px; height: 13px; }
@@ -273,6 +278,17 @@ tr:hover .ui-pick > svg, td:focus-visible .ui-pick > svg, td[aria-selected='true
 .pn-rows li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--hair); }
 .pn-rows li:first-child { padding-top: 0; }
 .pn-rows li:last-child { padding-bottom: 0; border: 0; }
+.pn-quotes { display: grid; gap: 12px; }
+.pn-quote-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.pn-quote { display: grid; gap: 8px; padding: 10px 12px 12px; border: 1px solid var(--hair); border-radius: 8px; }
+.pn-quote[data-won] { border-color: var(--accent-ink); }
+.pn-quote-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.pn-quote-head > b { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pn-quote-head > small { flex-basis: 100%; color: var(--muted); font-size: var(--text-small); }
+.pn-quote-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 420px) { .pn-quote-fields { grid-template-columns: 1fr; } }
+.pn-quote-save { display: grid; gap: 10px; padding: 12px; border-radius: 8px; background: var(--fill); }
+.pn-quote-acts { display: flex; justify-content: flex-end; gap: 8px; }
 .pn-rows li > .ui-mark { margin-top: 2px; }
 .pn-rows li > div { flex: 1; min-width: 0; }
 .pn-rows b { font-weight: 600; }

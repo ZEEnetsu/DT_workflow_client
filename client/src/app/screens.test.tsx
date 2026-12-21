@@ -291,20 +291,22 @@ describe('role routes and visible controls', () => {
     expect(renderRoute('/ppc/receiving')).toContain('No purchase orders sent on this machine yet')
   })
 
-  it('shows the quotation sheet with its vendor slots', () => {
+  it('shows the quotation sheet with one Vendors cell and the quotes in brief', () => {
     const page = renderRoute('/ppc/quotations')
     expect(page).toContain('href="/ppc/quotations"')
     expect(page).toContain('href="/ppc/vendors"')
     expect(page).toContain('Get quotation')
-    // Each slot is one short heading on screen; Excel keeps "Vendor 1 · Vendor" and "Vendor 1 · Unit price ₹".
-    for (const slot of [1, 2, 3, 4, 5]) expect(page).toContain(`<span data-export-value="Vendor ${slot} · Vendor">Vendor ${slot}</span></th>`)
+    expect(page).not.toContain('Vendor 1')
+    expect(page).toContain('>Vendors</th>')
+    expect(page).toContain('<th>Quotes</th>')
     // Seeded vendor-route parts: 5069-003-001 has vendors chosen, 5069-002-002 already has an RFQ out.
-    expect(page).toContain('data-cell="mfg-03::vendor.0"')
+    expect(page).toContain('data-cell="mfg-03::vendors"')
     // 5069-003-001 has two chosen vendors with no RFQ yet; 5069-002-002 already emailed both of its vendors.
     expect(page).toContain('aria-label="Send RFQ for 5069-003-001"')
     expect(page).toContain('Send RFQ (2)')
-    expect(page).toContain('Send the RFQ to this vendor first. Prices are recorded from vendor replies.')
-    expect(page).toContain('RFQ sent to this vendor on')
+    expect(page).toContain('0 of 2 RFQs sent')
+    expect(page).toContain('No RFQ sent')
+    expect(page).toContain('aria-label="Quotes for 5069-003-001: No RFQ sent. Open the part&#x27;s details"')
     expect(page).toContain('data-cell="mfg-05::winner"')
     expect(page).toContain('data-cell="mfg-05::winner.date"')
     expect(page).toContain('aria-label="Light or dark"')
