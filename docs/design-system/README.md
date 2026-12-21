@@ -191,6 +191,7 @@ Older mockups are in **`artifacts/redesign/workbench.html`**, the one file with 
 - **Director's Overview:** `pages/director-overview.md`, status **Approved**, in `artifacts/redesign/workbench.html`.
 - **Machine planning:** `pages/machine-planning.md`, status **Approved**, in `artifacts/redesign/workbench.html`.
 - **Part planning:** `pages/part-planning.md`, status **Implemented**, waiting for the user's review. Mockup in `artifacts/redesign/part-planning.html`, with the old frame around it.
+- **Director's Employees:** `pages/director-employees.md`, status **Implemented**, waiting for the user's review. No mockup (approved 2026-12-20). PPC's Machinists (`pages/ppc-directory.md`) now sets skills only.
 
 Each page file records: who uses it, the main job, what must not break, what moves or is removed, then layout, states and mockup file.
 
@@ -268,3 +269,4 @@ Measured in `client/src` on 2026-12-19, before any change:
 | 2026-12-21 | Line tabs with counts replace the grey switch on every page. The switch stays only for two or three views of the same thing, such as Sheet and Timeline. |
 | 2026-12-21 | Every icon in the app comes from the mockup's icon set (user, after approving step 5). `shared/ui/icons.tsx` holds 93 icons in place of 157 from `lucide-react`; a test keeps `lucide-react` out. The package itself is removed in the clean-up at the end. |
 | 2026-12-21 | Excel stays as it was: step 5 changed no column or value. Where the screen text changed, `data-export-value` keeps the old text, such as "THIS DEVICE" and the assembly rows. |
+| 2026-12-21 | One employee directory on the Director's panel records every person. Machinists are employees with the role Machinist; PPC sets only their skills. Each staff login belongs to one employee, uses the EMP Id as its login ID and takes its name, email and one role from the record; the Developer creates and links logins. Developer accounts and the Job floor screen stay outside the directory. The Employees and Machinists Excel columns change on purpose. |
