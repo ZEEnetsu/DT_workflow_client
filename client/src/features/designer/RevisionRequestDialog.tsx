@@ -79,7 +79,7 @@ export function RevisionRequestDialog({ part, onClose, onRequested }: { part: Pa
 
   const chosen = SLOTS.filter((slot) => files[slot.key]).length
   return <Window size="l" title="Request revision" line={`${part.partNo} · ${part.partName}`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
-    summary={<span className="rv-sum"><b>Rev {rev - 1} → Rev {rev}</b> · {chosen ? `${chosen} new ${chosen === 1 ? 'file' : 'files'}` : 'no files yet'}<small>The current drawing stays in use until the Director approves.</small></span>}
+    summary={<span className="rv-sum"><span><b>Rev {rev - 1} → Rev {rev}</b> · {chosen ? `${chosen} new ${chosen === 1 ? 'file' : 'files'}` : 'no files yet'}</span><small>The current drawing stays in use until the Director approves.</small></span>}
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" icon={I.send} busy={busy} busyLabel="Sending…">Send to the Director</Button></>}>
     <Group title={`In use now · Rev ${rev - 1}`} label="Where the part is now">
       <ul className="rv-now" aria-label="Current files">{SLOTS.map((slot) => <li key={slot.key}>
@@ -88,7 +88,7 @@ export function RevisionRequestDialog({ part, onClose, onRequested }: { part: Pa
       {stages.length > 0 && <ul className="rv-orders" aria-label="Orders with this drawing">
         {stages.map((item) => <li key={item.orderCode}>
           <b>{orderLabel(item.orderCode)}</b>
-          <span>{item.detail}</span>
+          <span className="rv-detail">{item.detail}</span>
           {item.stage && <Status signal={TONE_SIGNAL[REVISION_STAGE_TONE[item.stage]]}>{item.stage}</Status>}
         </li>)}
       </ul>}

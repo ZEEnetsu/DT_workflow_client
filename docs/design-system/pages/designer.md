@@ -67,7 +67,10 @@ Code: `features/designer/Designer.tsx`, `DesignerPartPanel.tsx`, `columns.tsx`, 
 
 ## Built in the new look
 - `SheetPage`: tabs All parts · Needs drawing · Has drawing · At Director, with counts, in the place of the three number cards.
-- ⋯ menu: Sheet history, Download MFG template, the two sample workbooks. Main button: Upload MFG list; second: Add part.
+- Header: tabs, then only Search, Filter, ⋯ and **Add part** (main button, `I.partAdd`: a part with a plus).
+- ⋯ menu, in groups (`ActionItem.group`): **Workbook** · Upload MFG list… — **Download** · This sheet as Excel (blocked with unsaved changes), MFG template, Sample · 5069, Sample · 5070 — then Sheet history. `SheetPage downloadIn="more"` puts the sheet download in ⋯ instead of the bar.
+- Part history and Sheet history (shared `HistoryTimeline`): day headings, one entry per save on a rail with initials in the role colour, name, role, "n changes" and time; the reason in its own block; a box of change rows, each with its field, a tag Added / Changed / Cleared, and the values (old struck through → new).
+- Request revision window: **In use now · Rev n** (current files and the orders using them, with stage), **Files for Rev n+1** (one row per file: current name → the new file, Required or Optional, Choose / Change / Remove, drop on the row) and **Reason for the Director** with a count. The footer reads "Rev n → Rev n+1 · k new files".
 - `SheetTable` with `GroupRow` (folding) and `SheetState`. Part no., Preview and Part name stay pinned.
 - The Part no. cell has an "Open … details" button. The details panel (`DesignerPartPanel`) holds everything that goes to the Director: Request revision, Withdraw request, Delete from an order.
 - A locked Drawing cell says "Locked · details" (or "Rev n at Director") and opens the panel; the request button left the cell.
