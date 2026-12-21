@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, t
 import { changesBetween, chosenVendor, reasonOwner, requiresReason, validatePart, type FieldIssue } from '../../domain/model'
 import { reasonIssue } from '../../domain/input-rules'
 import { removeServerAttachment, uploadServerAttachment } from '../../lib/workflow-api'
-import { firstUploadIssue, pendingUploads, savedSummary, uploadAll, withoutSaved } from './upload-sequence'
+import { firstUploadIssue, pendingUploads, savedSummary, uploadAll, withoutSaved, type PendingUpload, type UploadState } from './upload-sequence'
 import { countCells, useDemo, type CellValue, type PatchMap, type SheetId } from '../../state/store'
 import type { Attachment, Change, DemoUser, Part } from '../../domain/types'
 import { useOnChange } from '../hooks/useOnChange'
@@ -153,6 +153,10 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
   const [reveal, setReveal] = useState<{ partId: string; field: string } | null>(null)
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
+  // The files of the save under way, each with where it is; stored ones stay a moment so the cell can show the check.
+  const [uploadSteps, setUploadSteps] = useState<{ item: PendingUpload; state: UploadState }[]>([])
+  const settle = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(settle.current), [])
   const visualGrid = visualRows ?? rows.map((part) => columns.map((column) => cellKey(part.id, column.key)))
   const rowSignature = visualGrid.map((row) => row.join('|')).join(';')
   useOnChange([rowSignature], () => {
@@ -641,9 +645,12 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
       const uploads = pendingUploads(pendingRows, allColumns)
       const problem = (saveReason ? reasonIssue(saveReason) : undefined) ?? await firstUploadIssue(uploads)
       if (problem) { notify('error', problem); return false }
+      window.clearTimeout(settle.current)
+      setUploadSteps(uploads.map((item) => ({ item, state: 'queued' })))
       const { parts: candidates, saved, error } = await uploadAll(pendingRows.map((item) => item.candidate), uploads, allColumns,
         (item, part) => uploadServerAttachment(part.id, item.type, item.file, saveReason, part.revision ?? 0),
-        (item, part) => removeServerAttachment(part.id, item.type, saveReason, part.revision ?? 0))
+        (item, part) => removeServerAttachment(part.id, item.type, saveReason, part.revision ?? 0),
+        (item, state) => setUploadSteps((steps) => steps.map((step) => step.item === item ? { item, state } : step)))
       if (error) {
         // Files stored before the failure stay stored: drop them from the draft and reload so revisions match.
         if (saved.length) { setPatches(sheet, withoutSaved(patches, saved), saved); await refresh().catch(() => undefined) }
@@ -663,6 +670,8 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
       return false
     } finally {
       setSaving(false)
+      // Stored files show their check briefly; a failed one keeps its mark until the next save.
+      settle.current = window.setTimeout(() => setUploadSteps((steps) => steps.filter((step) => step.state === 'failed')), 1600)
     }
   }
 
@@ -715,7 +724,9 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
     startEdit, setEditValue: (value: string) => { if (editingRef.current) setEditing({ ...editingRef.current, value }) },
     commitEdit, chooseOption, cancelEdit, setCell,
     summary, reason, setReason,
-    saving, saveAll, discard, undo: () => undoPatches(sheet), canUndo: undo.length > 0, revealCell,
+    saving, saveAll, discard,
+    /** The files of the last save and where each is; `uploadOf` gives one cell's. */
+    uploadSteps, uploadOf: (partId: string, key: string) => uploadSteps.find((step) => step.item.partId === partId && step.item.key === key)?.state, undo: () => undoPatches(sheet), canUndo: undo.length > 0, revealCell,
   }
 }
 

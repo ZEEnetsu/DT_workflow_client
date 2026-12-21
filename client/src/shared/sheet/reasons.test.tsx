@@ -7,7 +7,7 @@ const change = (field: string, before: string, after: string, needsReason: boole
 function sheetWith({ overwrites = 0, issues = 0, cells = 2, reason = '', resets = [] as string[], choices = [] as string[] } = {}) {
   const reasonItems = Array.from({ length: overwrites }, () => ({ key: 'p::f', partNo: '5069-001-001', field: 'Name', before: 'Old', after: 'New' }))
   const changes = [{ partId: 'p', partNo: '5069-001-001', changes: [change('Route', 'Unassigned', 'Vendor', false), change('RFQ subject', '', 'Quotation request', false, false), ...(overwrites ? [change('Name', 'Old', 'New', true)] : [])] }]
-  return { summary: { cells, rows: 1, issueCount: issues, reasonItems, changes, resets, choices }, reason, saving: false, saveAll: vi.fn(), setReason: vi.fn(), discard: vi.fn(), undo: vi.fn(), canUndo: true } as unknown as SheetController
+  return { summary: { cells, rows: 1, issueCount: issues, reasonItems, changes, resets, choices }, reason, saving: false, uploadSteps: [], saveAll: vi.fn(), setReason: vi.fn(), discard: vi.fn(), undo: vi.fn(), canUndo: true } as unknown as SheetController
 }
 
 describe('saving a sheet from its header', () => {

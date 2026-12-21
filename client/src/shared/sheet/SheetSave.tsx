@@ -11,6 +11,15 @@ import { Field } from '../ui/Field'
 import { Message } from '../ui/Message'
 import { Status } from '../ui/Status'
 
+/** "Uploading 2 of 5 files…" while the files of a save go up one by one, then plain "Saving…". */
+export function savingLabel(sheet: Pick<SheetController, 'uploadSteps'>) {
+  const steps = sheet.uploadSteps
+  const left = steps.filter((step) => step.state === 'queued' || step.state === 'uploading').length
+  if (!steps.length || !left) return 'Saving…'
+  const at = steps.length - left + 1
+  return steps.length === 1 ? 'Uploading the file…' : `Uploading ${at} of ${steps.length} files…`
+}
+
 /** What the server will say about the batch reason; nothing while no reason is needed or none is typed yet. */
 export function sheetReasonProblem(sheet: Pick<SheetController, 'reason' | 'summary'>) {
   return sheet.summary.reasonItems.length > 0 && sheet.reason.trim() ? reasonIssue(sheet.reason) : undefined
@@ -42,7 +51,7 @@ export function SheetSaveActions({ sheet }: { sheet: SheetController }) {
     <button className={tw('sheet-save-ghost')} type="button" disabled={!sheet.canUndo} onClick={sheet.undo} title="Undo last edit (Ctrl+Z)"><I.back size={15} aria-hidden="true" /><span>Undo</span></button>
     <button className={tw('sheet-save-ghost')} type="button" onClick={sheet.discard}><I.back size={15} aria-hidden="true" /><span>Discard</span></button>
     <button className={tw('button button-primary')} type="button" disabled={issueCount > 0 || sheet.saving} title={issueCount ? 'Fix the highlighted cells first' : 'Review and save (Ctrl+S)'} onClick={() => setReviewing(true)}>
-      <BusyIcon busy={sheet.saving} icon={I.save} /> {sheet.saving ? 'Saving…' : `Save (${cells})`}
+      <BusyIcon busy={sheet.saving} icon={I.save} /> <span aria-live="polite">{sheet.saving ? savingLabel(sheet) : `Save (${cells})`}</span>
     </button>
     {reviewing && <SaveSheetDialog sheet={sheet} onClose={() => setReviewing(false)} />}
   </div></StatusLine>
@@ -69,7 +78,7 @@ export function SaveSheetDialog({ sheet, onClose }: { sheet: SheetController; on
     summary={!needsReason && (sheet.sheet === 'Operations' ? 'No reason needed for operation planning edits.' : 'No reason needed: first entries and normal workflow steps.')}
     actions={<>
       <Button disabled={sheet.saving} onClick={onClose}>Keep editing</Button>
-      <Button ref={confirm} type="submit" kind="main" busy={sheet.saving} busyLabel="Saving…">Save changes</Button>
+      <Button ref={confirm} type="submit" kind="main" busy={sheet.saving} busyLabel={savingLabel(sheet)}>Save changes</Button>
     </>}>
     <ol className="ui-review" aria-label="Changes to save">
       {changes.map((row) => {
@@ -90,8 +99,25 @@ export function SaveSheetDialog({ sheet, onClose }: { sheet: SheetController; on
     </ol>
     {resets.length > 0 && <Message signal="todo" live={false}>Changing the route clears quotation, order, material, assignment or operation-plan details on <b>{resets.join(', ')}</b>. The old actions stay in history.</Message>}
     {choices.length > 0 && <Message signal="hold" live={false}>{choices.length === 1 ? <>Choosing <b>{choices[0]}</b> locks it; only the Director can cancel.</> : <>Choosing these vendors locks the parts; only the Director can cancel: <b>{choices.join(' · ')}</b></>}</Message>}
+    {sheet.uploadSteps.length > 0 && (sheet.saving || sheet.uploadSteps.some((step) => step.state === 'failed')) && <UploadProgress steps={sheet.uploadSteps} />}
     {needsReason && <Field label="Reason for the overwritten values" error={checked && problem}>
       <textarea ref={field} rows={3} maxLength={LIMITS.reason} aria-label="Reason for changes" value={sheet.reason} onChange={(event) => sheet.setReason(event.target.value)} />
     </Field>}
   </Window>
+}
+
+const STEP_WORD = { queued: 'Waiting', uploading: 'Uploading', done: 'Stored', failed: 'Not stored' } as const
+
+/** Each file of the save on its own line, as it goes up; the one on its way carries a moving bar. */
+function UploadProgress({ steps }: { steps: SheetController['uploadSteps'] }) {
+  const stored = steps.filter((step) => step.state === 'done').length
+  return <section className="ui-ups" aria-label="Files">
+    <header><b>Files</b><span aria-live="polite">{stored} of {steps.length} stored</span></header>
+    <ol>{steps.map(({ item, state }) => <li key={`${item.partId}:${item.key}`} data-up={state}>
+      <span className="ui-up-icon" aria-hidden="true">{state === 'done' ? <I.check size={14} /> : state === 'failed' ? <I.x size={14} /> : state === 'uploading' ? <I.spin size={14} /> : <I.up size={14} />}</span>
+      <span className="ui-up-name"><b>{item.file?.name ?? `Delete ${item.label}`}</b><small>{item.label} · {item.partNo}</small></span>
+      <span className="ui-up-word">{STEP_WORD[state]}</span>
+      {state === 'uploading' && <i className="ui-up-bar" aria-hidden="true" />}
+    </li>)}</ol>
+  </section>
 }

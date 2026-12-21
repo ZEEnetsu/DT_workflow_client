@@ -223,7 +223,7 @@ function PartRow({ part, sheet, columns, open, onOpen, onFollow }: {
         const pending = sheet.pendingValue(part.id, fileColumn.key)
         return <InlineFileCell key={fileColumn.key} part={part} type={fileColumn.fileType!} pending={fileValue(pending)} removed={pending === ''}
           onPick={(file) => sheet.setCell(part.id, fileColumn.key, file)} onRemove={fileColumn.removeBlocked ? () => sheet.setCell(part.id, fileColumn.key, '') : undefined}
-          removeBlocked={fileColumn.removeBlocked?.(part)} uploadBlocked={fileColumn.lockReason?.(sheet.candidateOf(part), part)} onDetails={() => onOpen(part.id)} />
+          removeBlocked={fileColumn.removeBlocked?.(part)} uploadBlocked={fileColumn.lockReason?.(sheet.candidateOf(part), part)} upload={sheet.uploadOf(part.id, fileColumn.key)} onDetails={() => onOpen(part.id)} />
       })}</div>}
     </SheetCell>)}
   </tr>

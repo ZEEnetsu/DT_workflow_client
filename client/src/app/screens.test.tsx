@@ -102,10 +102,9 @@ describe('role routes and visible controls', () => {
     const designer = renderRoute('/designer')
     const ppc = renderRoute('/ppc')
     expect(designer).toContain('aria-label="Account options"')
-    expect(designer).toContain('Sample workbooks')
-    expect(designer).toContain('href="/api/imports/samples/5069/MFG"')
-    expect(designer).toContain('href="/api/imports/samples/5070/MFG"')
-    expect(ppc).not.toContain('Sample workbooks')
+    // The template and the samples are in the page's ⋯ menu (Designer.files.test.tsx opens it).
+    expect(designer).toContain('aria-label="More for Design control"')
+    expect(ppc).not.toContain('More for Design control')
   })
 
   it('opens the shared Job Floor for machinists without a separate work page', () => {
@@ -221,7 +220,7 @@ describe('role routes and visible controls', () => {
     const designer = renderRoute('/designer')
     const ppc = renderRoute('/ppc')
     const vendors = renderRoute('/ppc/vendors')
-    expect(designer).toContain('aria-label="Open 5069-001-001 row"')
+    expect(designer).toContain('aria-label="Open 5069-001-001 details"')
     expect(ppc).toContain('aria-label="Open 5069-001-001 details"')
     expect(vendors).toContain('aria-label="Open vendor Apex Precision Works"')
     expect(designer).not.toContain('>Edit row</button>')
@@ -234,7 +233,8 @@ describe('role routes and visible controls', () => {
     expect(designer).toContain('data-cell="mfg-01::partName"')
     expect(designer).toContain('data-cell="mfg-01::priority"')
     expect(designer).toContain('title="Select every Priority cell"')
-    expect(designer).toContain('Sheet history')
+    // Sheet history is in the page's menu.
+    expect(designer).toContain('aria-label="More for Design control"')
     // Cell selection replaced row checkboxes, and dropdowns are no longer native selects in cells.
     expect(designer).not.toContain('type="checkbox"')
     expect(designer).not.toContain('<select class="absolute')

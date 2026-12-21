@@ -335,4 +335,35 @@ describe('Design control page', () => {
     expect(button('Delete from an order…', panel).disabled).toBe(true)
     expect(panel.textContent).toContain('Save or discard sheet changes first')
   })
+
+  it('shows each chosen file waiting, then uploading one by one, then stored', async () => {
+    await render()
+    await pick('STEP', stepFile())
+    await pick('DXF', dxfFile())
+    expect(cadCell().textContent).toContain('Uploads on Save')
+    // Each upload waits until the test lets it through.
+    const served = globalThis.fetch
+    const held: (() => void)[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/parts/a/attachments?')) await new Promise<void>((resolve) => held.push(resolve))
+      return served(url, init)
+    })
+    await click(button('Save (2)'))
+    const dialog = document.querySelector('dialog')!
+    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await flush()
+    const states = () => [...cadCell().querySelectorAll('.dz-up')].map((item) => item.textContent)
+    expect(states()).toEqual(['Uploading…', 'Waiting to upload'])
+    expect(dialog.querySelector('[aria-label="Files"]')!.textContent).toContain('0 of 2 stored')
+    expect(button('Save (2)')).toBeUndefined()
+    expect(document.body.textContent).toContain('Uploading 1 of 2 files…')
+    await act(async () => held.shift()!()); await flush()
+    expect(states()).toEqual(['Stored', 'Uploading…'])
+    expect(document.body.textContent).toContain('Uploading 2 of 2 files…')
+    expect(dialog.querySelector('[aria-label="Files"]')!.textContent).toContain('1 of 2 stored')
+    await act(async () => held.shift()!()); await flush()
+    expect(states()).toEqual([])
+    expect([...cadCell().querySelectorAll('.dz-stored')].map((item) => item.textContent)).toEqual(['STEP stored', 'DXF stored'])
+    expect(context.state.parts[0].dxf?.name).toBe('plate.DXF')
+  })
 })

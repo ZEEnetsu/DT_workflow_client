@@ -2,6 +2,9 @@ import { uploadFileIssue } from '../../lib/attachment-upload'
 import type { Attachment, Part } from '../../domain/types'
 import type { CellValue, PatchMap } from '../../state/store'
 
+/** Where one file of a save is: waiting its turn, on its way, stored, or refused. */
+export type UploadState = 'queued' | 'uploading' | 'done' | 'failed'
+
 /** A file waiting in a sheet cell for Save all; without `file` the saved file is deleted. */
 export interface PendingUpload { partId: string; partNo: string; key: string; label: string; type: Attachment['type']; file?: File }
 interface FileColumn {
@@ -41,6 +44,8 @@ export async function uploadAll(
   candidates: readonly Part[], uploads: readonly PendingUpload[], columns: readonly FileColumn[],
   upload: (item: PendingUpload & { file: File }, part: Part) => Promise<{ attachment: Attachment; revision: number }>,
   remove: (item: PendingUpload, part: Part) => Promise<{ revision: number }>,
+  /** Told as each file starts, is stored or fails, so the sheet can show it. */
+  onStep?: (item: PendingUpload, state: UploadState) => void,
 ): Promise<{ parts: Part[]; saved: PendingUpload[]; error?: unknown }> {
   const parts = [...candidates]
   const saved: PendingUpload[] = []
@@ -49,6 +54,7 @@ export async function uploadAll(
     const column = columns.find((entry) => entry.key === item.key)
     if (index < 0 || !column?.attach) continue
     try {
+      onStep?.(item, 'uploading')
       const { file } = item
       if (file) {
         const uploaded = await upload({ ...item, file }, parts[index])
@@ -59,7 +65,9 @@ export async function uploadAll(
         parts[index] = { ...parts[index], revision }
       }
       saved.push(item)
+      onStep?.(item, 'done')
     } catch (error) {
+      onStep?.(item, 'failed')
       return { parts, saved, error }
     }
   }

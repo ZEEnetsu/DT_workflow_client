@@ -1,5 +1,5 @@
 import { tw } from '../styles/classes'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { I } from '../ui/icons'
 import { uploadFileIssue } from '../../lib/attachment-upload'
 import { acceptsFile } from '../../lib/storage'
@@ -9,6 +9,9 @@ import { Checklist, DropdownMenu } from '../components/Dropdown'
 import { SortHead, type HeadSort } from './sort'
 import { Nil } from '../ui/Status'
 import { canEdit, cellKey, joinChoices, maxChoices, splitChoices, type SheetColumn, type SheetController } from './useSheet'
+
+const DROP_NAME = { PDF: 'PDF', STEP: 'STEP', DXF: 'DXF', IMAGE: 'picture' } as const
+const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes('Files')
 
 /**
  * One sheet cell. Click, Shift/Ctrl+click and drag select. A press opens a list; text needs a double-click, Enter or
@@ -27,6 +30,9 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
 }) {
   const { notify } = useDemo()
   const cell = useRef<HTMLTableCellElement>(null)
+  // A file dragged over the cell lights it up; entering and leaving its children must not make it blink.
+  const [over, setOver] = useState(false)
+  const depth = useRef(0)
   const key = cellKey(part.id, column.key)
   const candidate = sheet.candidateOf(part)
   const applies = column.applies?.(candidate) ?? true
@@ -91,9 +97,14 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     onMouseDown={(event) => sheet.cellMouseDown(key, event)}
     onMouseEnter={() => sheet.cellMouseEnter(key)}
     onDoubleClick={(event) => sheet.cellDoubleClick(key, event)}
+    data-drop={over || undefined}
+    onDragEnter={acceptsDrop ? (event) => { if (!carriesFiles(event)) return; depth.current += 1; setOver(true) } : undefined}
+    onDragLeave={acceptsDrop ? () => { depth.current = Math.max(0, depth.current - 1); if (!depth.current) setOver(false) } : undefined}
     onDragOver={acceptsDrop ? (event) => event.preventDefault() : undefined}
     onDrop={acceptsDrop ? async (event) => {
       event.preventDefault()
+      depth.current = 0
+      setOver(false)
       const file = event.dataTransfer.files[0]
       if (!file) return
       const target = column.fileColumns ? fileColumns.find((item) => item.fileType && acceptsFile(item.fileType, file)) : column
@@ -106,6 +117,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     } : undefined}
   >
     {prefix}{content}{suffix}
+    {over && <span className="ui-drop" aria-hidden="true" data-export="skip"><I.up size={15} />Drop to attach {column.fileColumns ? 'STEP or DXF' : DROP_NAME[column.fileType ?? 'PDF']}</span>}
     {issue && <span className={tw('cell-error')} data-export="skip">{issue}</span>}
     {editing?.mode === 'select' && many && <Checklist
       anchor={cell.current}
