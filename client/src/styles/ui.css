@@ -580,3 +580,6 @@ button.hs-row:focus-visible { outline: 2px solid var(--focus-line); outline-offs
 .rv-sum small { color: var(--muted); font-size: var(--text-small); }
 @media (max-width: 560px) { .rv-row { grid-template-columns: 40px minmax(0, 1fr); } .rv-act { grid-column: 2; } .rv-orders li { grid-template-columns: minmax(0, 1fr) auto; } .rv-orders li > span { grid-column: 1 / -1; grid-row: 2; } }
 @media (prefers-reduced-motion: reduce) { .rv-new b { animation: none; } }
+
+/* A heading over a group of menu items */
+.ui-pop-head { margin: 0; padding: 6px 9px 3px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }

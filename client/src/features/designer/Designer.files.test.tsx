@@ -312,11 +312,38 @@ describe('Design control page', () => {
     expect(host.querySelector('[data-cell="a::partNo"]')).toBeTruthy()
   })
 
+  it('keeps search, filter, ⋯ and Add part in the header, and the rest in ⋯', async () => {
+    await render()
+    const tools = host.querySelector('.sp-tools')!
+    expect([...tools.querySelectorAll('button')].map((item) => item.getAttribute('aria-label') ?? item.textContent?.trim())).toEqual(['Filter', 'More for Design control', 'Add part'])
+    expect(tools.querySelector('input[type="search"], input[placeholder="Search parts"]')).toBeTruthy()
+    // Upload MFG list opens the same file picker.
+    const picker = host.querySelector<HTMLInputElement>('input[aria-label="Select MFG Excel list"]')!
+    const opened = vi.spyOn(picker, 'click').mockImplementation(() => undefined)
+    await click(button('More for Design control'))
+    await click(button('Upload MFG list…'))
+    expect(opened).toHaveBeenCalledOnce()
+    // This sheet as Excel waits for unsaved edits, and says why.
+    await pick('STEP', stepFile())
+    await click(button('More for Design control'))
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((entry) => entry.textContent?.startsWith('This sheet as Excel'))!
+    expect(item.disabled).toBe(true)
+    expect(item.textContent).toContain('Save or discard your changes first')
+  })
+
   it('downloads the template and the sample workbooks from the ⋯ menu', async () => {
     await render()
     const opened: string[] = []
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { opened.push(new URL(this.href).pathname) })
-    for (const item of ['Download MFG template', 'Sample 5069 MFG · Bolt Press Machine', 'Sample 5070 MFG · Rotary Indexing Station']) {
+    await click(button('More for Design control'))
+    const menu = document.querySelector('[role="menu"]')!
+    // Grouped: the workbook, the downloads (this sheet first), then the sheet history.
+    expect([...menu.querySelectorAll('.ui-pop-head, [role="menuitem"]')].map((item) => item.textContent)).toEqual([
+      'Workbook', 'Upload MFG list…', 'Download', 'This sheet as Excel', 'MFG template', 'Sample · 5069 Bolt Press Machine', 'Sample · 5070 Rotary Indexing Station', 'Sheet history',
+    ])
+    await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    await act(async () => (menu as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    for (const item of ['MFG template', 'Sample · 5069 Bolt Press Machine', 'Sample · 5070 Rotary Indexing Station']) {
       await click(button('More for Design control'))
       await click(button(item))
     }

@@ -150,14 +150,16 @@ export function DesignerPage() {
       filters={filters}
       loadedAt={loadedAt}
       download={{ name: `${modelCodeOf(machineCode)} MFG list`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
+      downloadIn="more"
+      moreWidth={272}
       more={[
+        { group: 'Workbook', label: busy ? 'Checking the workbook…' : 'Upload MFG list…', icon: I.up, disabled: busy, onSelect: () => uploadInput.current?.click() },
+        { group: 'Download', label: 'MFG template', icon: I.sheet, onSelect: () => download('/api/imports/templates/MFG') },
+        ...SAMPLES.map(([code, name]) => ({ group: 'Download', label: `Sample · ${code} ${name}`, icon: I.sheet, onSelect: () => download(`/api/imports/samples/${code}/MFG`) })),
         { label: 'Sheet history', icon: I.history, onSelect: () => { setOpenPart(null); setShowHistory(true) } },
-        { label: 'Download MFG template', icon: I.get, onSelect: () => download('/api/imports/templates/MFG') },
-        ...SAMPLES.map(([code, name]) => ({ label: `Sample ${code} MFG · ${name}`, icon: I.sheet, onSelect: () => download(`/api/imports/samples/${code}/MFG`) })),
       ]}
       actions={<>
-        <Button icon={I.plus} onClick={() => setAdding(true)}>Add part</Button>
-        <Button kind="main" icon={I.up} busy={importPhase === 'checking'} busyLabel="Checking the workbook…" disabled={busy} onClick={() => uploadInput.current?.click()}>Upload MFG list</Button>
+        <Button kind="main" icon={I.partAdd} onClick={() => setAdding(true)}>Add part</Button>
         <input ref={uploadInput} className="sr-only" type="file" accept=".xlsx,.xls" tabIndex={-1} aria-label="Select MFG Excel list" onChange={async (event) => {
           const file = event.target.files?.[0]
           event.target.value = ''

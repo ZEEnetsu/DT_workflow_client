@@ -160,7 +160,11 @@ describe('role routes and visible controls', () => {
   it('shows Designer upload and file columns only in the Designer panel', () => {
     const designer = renderRoute('/designer')
     const ppc = renderRoute('/ppc')
-    expect(designer).toContain('Upload MFG list')
+    // Upload and Download are in ⋯; the header keeps search, filter, ⋯ and Add part.
+    expect(designer).not.toContain('Upload MFG list')
+    expect(designer).toContain('aria-label="Select MFG Excel list"')
+    expect(designer).toMatch(/data-icon="partAdd"[^]*?Add part/)
+    expect(designer).not.toContain('title="Download this sheet as Excel, as shown"')
     expect(designer).toContain('Drawing PDF')
     expect(designer).toContain('Other files')
     expect(designer).toContain('Upload PDF for 5069-001-003')

@@ -12,13 +12,15 @@ export interface ActionItem {
   disabled?: boolean
   /** Why it can't be chosen now, shown below the action. */
   reason?: string
+  /** A small heading above the first item of each group, e.g. Download. */
+  group?: string
 }
 
 /**
  * Actions behind one ⋮ button. ↑ ↓ Home End move between items, Enter chooses, Escape closes and returns focus to
  * the button; a click outside closes it. An action that isn't possible stays visible with its reason.
  */
-export function ActionMenu({ label, items, icon: TriggerIcon = I.moreV, look = 'table-action', text }: { label: string; items: ActionItem[]; icon?: IconType; /** Recipe of the button. */ look?: string; /** A grey button with this word instead of the dots. */ text?: string }) {
+export function ActionMenu({ label, items, icon: TriggerIcon = I.moreV, look = 'table-action', text, width = 208 }: { label: string; items: ActionItem[]; icon?: IconType; /** Recipe of the button. */ look?: string; /** A grey button with this word instead of the dots. */ text?: string; width?: number }) {
   const [open, setOpen] = useState<false | 'first' | 'last'>(false)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -56,11 +58,12 @@ export function ActionMenu({ label, items, icon: TriggerIcon = I.moreV, look = '
   return <>
     <button ref={button} type="button" className={text ? `${tw('button button-secondary')} ui-btn` : tw(look)} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!open} aria-controls={open ? id : undefined}
       onClick={() => open ? close() : setOpen('first')} onKeyDown={onTriggerKey}>{text ? <>{text}<I.down size={16} aria-hidden="true" className="ui-btn-more" /></> : <TriggerIcon size={look === 'head-menu' ? 14 : 16} aria-hidden="true" />}</button>
-    {open && <Popup anchor={button.current} align={text ? 'start' : 'end'} width={208} ref={menu} id={id} role="menu" aria-label={label} tabIndex={-1} onClose={() => close(false)} onKeyDown={onMenuKey}>
+    {open && <Popup anchor={button.current} align={text ? 'start' : 'end'} width={width} ref={menu} id={id} role="menu" aria-label={label} tabIndex={-1} onClose={() => close(false)} onKeyDown={onMenuKey}>
       <div className="ui-pop-list">{items.map((item, index) => {
         const Icon = item.icon
         return <div key={item.label} role="none">
           {index === firstDanger && index > 0 && <hr role="separator" />}
+          {item.group !== items[index - 1]?.group && <>{index > 0 && <hr role="separator" />}{item.group && <p className="ui-pop-head" role="presentation">{item.group}</p>}</>}
           <button type="button" role="menuitem" tabIndex={-1} disabled={item.disabled} className="ui-opt" data-s={item.danger && !item.disabled ? 'problem' : undefined} onClick={() => choose(item)}>
             {Icon && <Icon size={16} aria-hidden="true" />}<span className="ui-opt-text"><span>{item.label}</span>{item.disabled && item.reason && <small>{item.reason}</small>}</span>
           </button>

@@ -58,6 +58,8 @@ export const I = {
   truck: icon('truck', '<path d="M1.5 4h8v7h-8zM9.5 6.5h2.7l2.3 2.3V11h-5"/><circle cx="4.5" cy="12" r="1.3"/><circle cx="11.5" cy="12" r="1.3"/>'),
   cog: icon('cog', '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6L5 5M11 11l1.4 1.4M12.4 3.6L11 5M5 11l-1.4 1.4"/>'),
   part: icon('part', '<path d="M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9z"/><circle cx="8" cy="8" r="2"/>'),
+  /** A new part: the part with a plus beside it. */
+  partAdd: icon('partAdd', '<path d="M6.5 1.6l4.3 2.5v5L6.5 11.6l-4.3-2.5v-5z"/><circle cx="6.5" cy="6.6" r="1.6"/><path d="M12.6 10.2v4.6M10.3 12.5h4.6"/>'),
   shop: icon('shop', '<path d="M2.5 13.5v-7L8 2.5l5.5 4v7zM6.3 13.5V9.7h3.4v3.8"/>'),
   bars: icon('bars', '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>'),
   fold: icon('fold', '<rect x="2.5" y="3" width="11" height="10" rx="1.6"/><path d="M6.3 3v10"/>'),
