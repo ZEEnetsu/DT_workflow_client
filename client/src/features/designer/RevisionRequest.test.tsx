@@ -89,8 +89,17 @@ describe('Request revision', () => {
     expect(dialog().textContent).toContain('4 pcs · Apex · PO-26-00012')
     // The vendor holds the old STEP: a later upload would not reach it.
     expect(dialog().textContent).toContain('one uploaded later is not emailed to the vendor')
+    // Each file row reads from what is in use now to the new file.
+    const row = (slot: string) => dialog().querySelector(`[data-slot="${slot}"] .rv-swap`)!.textContent
+    expect(row('drawing')).toBe('plate.pdfChoose the new PDF')
+    expect(row('step')).toBe('plate.STPRemoved on approval')
+    expect(row('dxf')).toBe('none nowStays empty')
+    expect(dialog().textContent).toContain('Rev 0 → Rev 1 · no files yet')
     await choose('drawing', pdf())
     await choose('step', step())
+    expect(row('drawing')).toMatch(/^plate\.pdfplate-rev1\.pdf\d+ KB$/)
+    expect(row('step')).toMatch(/^plate\.STPplate-rev1\.STP\d+ KB$/)
+    expect(dialog().textContent).toContain('Rev 0 → Rev 1 · 2 new files')
     expect(dialog().textContent).not.toContain('is removed on approval')
     await write('Hole moved 2 mm')
     await submit()
