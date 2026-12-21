@@ -33,6 +33,7 @@ import type { MailDeps, PurchaseMailDeps } from './modules/procurement/applicati
 import { MAX_FILE_BYTES, mailRoutes } from './modules/procurement/http/mail.routes.js'
 import { createPdfPages, type PdfPages } from './modules/workflow/infrastructure/pdf-pages.js'
 import { withoutPdfDownloads } from './modules/workflow/application/pdf-access.js'
+import { employeeDirectory } from './modules/workflow/application/employee-directory.js'
 
 export interface AppDeps {
   config: Config
@@ -100,6 +101,8 @@ export async function buildApp({ config, mail, purchaseMail, identity, pool, log
     }
     return payload
   })
+  // Staff logins follow their employee records, which the workflow keeps.
+  if (identity && pool) identity.useEmployees(employeeDirectory(pool))
   if (identity) {
     await app.register(authRoutes, { prefix: '/api/auth', identity, cookieSecure: config.identity.cookieSecure })
     await app.register(deviceRoutes, { prefix: '/api/device', identity })
@@ -119,7 +122,7 @@ export async function buildApp({ config, mail, purchaseMail, identity, pool, log
     await app.register(stdRoutes, { prefix: '/api', pool, identity, deps: purchaseMail })
     await app.register(vendorRoutes, { prefix: '/api', pool })
     await app.register(machinistRoutes, { prefix: '/api', pool })
-    await app.register(employeeRoutes, { prefix: '/api', pool })
+    await app.register(employeeRoutes, { prefix: '/api', pool, identity })
     await app.register(machinePlanRoutes, { prefix: '/api', pool })
     await app.register(shopFloorRoutes, { prefix: '/api', pool })
     await app.register(projectRoutes, { prefix: '/api', pool })

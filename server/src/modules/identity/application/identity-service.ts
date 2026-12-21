@@ -5,6 +5,7 @@ import { addHours } from '../../../shared/domain/time.js'
 import { comingSoonFor, permissionsFor, ROLE_LABELS, ROLE_PERMISSIONS, ROLES, workspacesFor, type Permission, type Role } from '../domain/access.js'
 import { describeHours, ipAllowed, withinHours, type AllowedHours } from '../domain/account-rules.js'
 import type { DeviceRecord } from '../domain/device.js'
+import { cannotSignIn, loginRoleOf, type EmployeeDirectory, type EmployeeSnapshot } from '../domain/employee-link.js'
 import type { EventContext, IdentityEvent } from '../domain/events.js'
 import type { AuthEventLog, DeviceRepository, PasswordHasher, PasswordHistoryRepository, Session, SessionRepository, SettingsRepository, UserRepository } from '../domain/ports.js'
 import { assertPassword, passwordExpired, passwordProblem, type SecurityMode, type SecuritySettings } from '../domain/security-settings.js'
@@ -50,6 +51,8 @@ export interface AuthContext {
   deviceId?: string | null
   /** The password must be changed before anything else. */
   restricted?: boolean
+  /** The employee record this login belongs to; null for Developer and Job floor screen logins and older unlinked ones. */
+  employeeId?: string | null
 }
 
 export interface RequestInfo {
@@ -68,6 +71,8 @@ export interface UserSummary {
   mustChangePassword: boolean
   allowedIps: string[]
   allowedHours: AllowedHours | null
+  /** The employee record this login belongs to, if any. */
+  employeeId: string | null
   createdAt: string
 }
 
@@ -83,6 +88,8 @@ export type AuthResult = { auth: AuthContext; renewedUntil?: Date; proofRequired
 const BAD_CREDENTIALS = 'Login ID or password is incorrect.'
 const NOT_APPROVED = 'This device is not approved. Reload the page to ask the Developer for approval.'
 const DEVELOPER_ON_SERVER = 'Developer accounts are managed on the server (SSH).'
+const FROM_RECORD = "This login's name, email and role come from the employee record. The Director changes them there."
+const SCREEN_ROLE: Role = 'shopfloor'
 // Sliding sessions are extended once less than half their lifetime is left; last-use is written at most every 5 minutes.
 const TOUCH_INTERVAL_MS = 5 * 60_000
 /** In Enforce mode the browser re-proves its device every 10 minutes; a session silent for longer than this must prove again. */
@@ -96,6 +103,7 @@ export class IdentityService {
   private readonly newId: () => string
   private readonly deps: ResolvedDeps
   private cachedSettings?: { value: SecuritySettings; at: number }
+  private employees?: EmployeeDirectory
   readonly devices: DeviceService
   readonly developer: DeveloperService
 
@@ -121,6 +129,11 @@ export class IdentityService {
 
   forgetSettings() {
     this.cachedSettings = undefined
+  }
+
+  /** Connects the employee directory, which staff logins follow (the workflow module provides it). */
+  useEmployees(directory: EmployeeDirectory) {
+    this.employees = directory
   }
 
   // ---- Sign-in and sessions ----
@@ -163,6 +176,8 @@ export class IdentityService {
     }
     if (user.isLocked(now)) throw this.lockedError(user.lockedUntil!, now)
     const matches = await this.deps.hasher.verify(user.passwordHash, password)
+    // A staff login is checked against its record first, in case a change to the record didn't reach it.
+    if (matches && user.employeeId) await this.followRecord(user, { ...request, deviceId: device?.id })
     if (!matches || user.status !== 'active') {
       if (matches) await this.deps.events.record([{ type: 'LoginFailed', userId: user.id, loginId: user.loginId, at: now, deviceId: device?.id, detail: { reason: 'account disabled' } }], request)
       else {
@@ -328,6 +343,7 @@ export class IdentityService {
   /** Sets (or, when blank, clears) your own reminder email. */
   async changeEmail(auth: AuthContext, email: string, request: RequestInfo = {}) {
     const user = await this.requireUser(auth.userId)
+    if (user.employeeId) throw new DomainError('conflict', 'Your email comes from your employee record. Ask the Director to change it.')
     user.setEmail(email, this.deps.clock.now())
     await this.persist(user, request)
     const session = await this.deps.sessions.find(auth.sessionId)
@@ -364,6 +380,9 @@ export class IdentityService {
   async setRoles(userId: string, roles: string[], request: RequestInfo = {}, source: ChangeSource = {}) {
     const user = await this.requireUser(userId)
     if ((user.hasRole('developer') || roles.includes('developer')) && !source.cli) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
+    if (user.employeeId) throw new DomainError('conflict', FROM_RECORD)
+    // A staff login's role is its employee's role; the panel can't hand out access outside the directory.
+    if (!source.cli) throw new DomainError('conflict', 'Roles come from the employee record. Link this login to its employee instead.')
     if (user.hasRole('developer') && user.status === 'active' && !roles.includes('developer')) await this.assertNotLastDeveloper('remove the Developer role from')
     user.setRoles(roles, this.deps.clock.now())
     await this.persist(user, this.context(request, source))
@@ -390,6 +409,7 @@ export class IdentityService {
   async setProfile(userId: string, input: { loginId: string; displayName: string }, request: RequestInfo = {}, source: ChangeSource = {}) {
     const user = await this.requireUser(userId)
     if (user.hasRole('developer') && !source.cli) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
+    if (user.employeeId) throw new DomainError('conflict', FROM_RECORD)
     const loginId = normalizeLoginId(input.loginId)
     const renamed = loginId !== user.loginId
     if (renamed) {
@@ -419,6 +439,7 @@ export class IdentityService {
   async setEmail(userId: string, email: string, request: RequestInfo = {}, source: ChangeSource = {}) {
     const user = await this.requireUser(userId)
     if (user.hasRole('developer') && !source.cli && source.actor?.userId !== user.id) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
+    if (user.employeeId) throw new DomainError('conflict', FROM_RECORD)
     user.setEmail(email, this.deps.clock.now())
     await this.persist(user, this.context(request, source))
     return this.summary(user)
@@ -428,10 +449,141 @@ export class IdentityService {
     const user = await this.requireUser(userId)
     if (user.hasRole('developer') && !source.cli) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
     if (status === 'disabled' && user.hasRole('developer') && user.status === 'active') await this.assertNotLastDeveloper('disable')
+    if (status === 'active' && user.employeeId && this.employees) {
+      const employee = await this.employees.find(user.employeeId)
+      const problem = employee ? cannotSignIn(employee) : 'Its employee record is missing.'
+      if (problem) throw new DomainError('conflict', `${problem} The login follows the record, so it stays disabled.`)
+    }
     user.setStatus(status, this.deps.clock.now())
     await this.persist(user, this.context(request, source))
     if (status === 'disabled') await this.deps.sessions.deleteForUser(user.id)
     return this.summary(user)
+  }
+
+  // ---- Staff logins and the employee directory ----
+
+  private directory(): EmployeeDirectory {
+    if (!this.employees) throw new DomainError('unavailable', 'The employee directory is not available.')
+    return this.employees
+  }
+
+  /** The Developer makes a staff login for an employee: its ID is the EMP Id, its name, email and role the record's. */
+  async createEmployeeLogin(employeeId: string, input: { password?: string; mustChangePassword?: boolean }, request: RequestInfo = {}, source: ChangeSource = {}) {
+    const directory = this.directory()
+    return directory.whileLocked(async () => {
+      const employee = await this.employeeFor(employeeId)
+      const loginId = await this.freeLoginId(employee)
+      const password = await this.passwordOrDefault(input.password)
+      const user = User.create({
+        id: this.newId(), loginId, displayName: employee.name, email: employee.email ?? undefined, roles: [loginRoleOf(employee)!], employeeId: employee.id,
+        passwordHash: await this.deps.hasher.hash(password), now: this.deps.clock.now(), mustChangePassword: input.mustChangePassword ?? !source.cli,
+      })
+      await this.persist(user, this.context(request, source))
+      return this.summary(user)
+    })
+  }
+
+  /** The shared Job floor screen login: the one business login kept outside the employee directory. */
+  async createScreenLogin(input: { loginId: string; displayName: string; password?: string; mustChangePassword?: boolean }, request: RequestInfo = {}, source: ChangeSource = {}) {
+    return this.createUser({ ...input, roles: [SCREEN_ROLE] }, request, source)
+  }
+
+  /**
+   * An older login joins its employee record: its login ID becomes the EMP Id, its name, email and role the
+   * record's, and it is signed out everywhere so it signs in again under the new ID.
+   */
+  async linkEmployee(userId: string, employeeId: string, request: RequestInfo = {}, source: ChangeSource = {}) {
+    const directory = this.directory()
+    return directory.whileLocked(async () => {
+      const user = await this.requireUser(userId)
+      if (user.hasRole('developer')) throw new DomainError('forbidden', DEVELOPER_ON_SERVER)
+      if (user.hasRole(SCREEN_ROLE)) throw new DomainError('conflict', 'The Job floor screen login stays outside the employee directory.')
+      if (user.employeeId) throw new DomainError('conflict', `${user.loginId} already belongs to an employee.`)
+      const employee = await this.employeeFor(employeeId)
+      const loginId = await this.freeLoginId(employee, user.id)
+      const now = this.deps.clock.now()
+      user.setProfile({ loginId, displayName: employee.name }, now)
+      user.linkEmployee(employee.id, now)
+      this.follow(user, employee)
+      await this.persist(user, this.context(request, source))
+      await this.deps.sessions.deleteForUser(user.id)
+      return this.summary(user)
+    })
+  }
+
+  /**
+   * Brings an employee's login in step with their record, after the Director changed it: name and email, the role,
+   * and whether it may sign in (not when the record is on hold or deleted, or its role is on record only). A role
+   * change or a disabled login signs it out everywhere. Null when the employee has no login.
+   */
+  async syncEmployee(employee: EmployeeSnapshot, request: RequestInfo = {}, source: ChangeSource = {}) {
+    const user = await this.deps.users.findByEmployeeId(employee.id)
+    if (!user) return null
+    const { changed, signOut } = this.follow(user, employee)
+    if (changed) await this.persist(user, this.context(request, source))
+    if (signOut) await this.deps.sessions.deleteForUser(user.id)
+    return { loginId: user.loginId, status: user.status, signedOut: signOut }
+  }
+
+  /** Each employee's login, by employee id, with the devices it may sign in on (for the Director's directory). */
+  async employeeLogins() {
+    const [users, links, devices] = await Promise.all([this.deps.users.list(), this.deps.devices.assignments(), this.deps.devices.list()])
+    const byId = new Map(devices.map((device) => [device.id, device]))
+    return new Map(users.filter((user) => user.employeeId).map((user) => [user.employeeId!, {
+      loginId: user.loginId, status: user.status,
+      devices: links.filter((link) => link.userId === user.id).map((link) => byId.get(link.deviceId)).filter((device): device is DeviceRecord => !!device)
+        .map((device) => ({ name: device.name ?? device.requesterName ?? 'Unnamed device', status: device.status })),
+    }]))
+  }
+
+  /** The records the Developer can pick from, each with whether it already has a login. */
+  async employeesForLogins() {
+    const [employees, users] = await Promise.all([this.directory().list(), this.deps.users.list()])
+    const linked = new Set(users.map((user) => user.employeeId).filter(Boolean))
+    return employees.map((employee) => ({ ...employee, loginRole: loginRoleOf(employee), hasLogin: linked.has(employee.id), problem: cannotSignIn(employee) }))
+  }
+
+  private async employeeFor(employeeId: string) {
+    const employee = await this.directory().find(employeeId)
+    if (!employee) throw new DomainError('not_found', 'Employee not found.')
+    const problem = cannotSignIn(employee)
+    if (problem) throw new DomainError('conflict', problem)
+    const existing = await this.deps.users.findByEmployeeId(employee.id)
+    if (existing) throw new DomainError('conflict', `${employee.name} (${employee.empId}) already has a login.`)
+    return employee
+  }
+
+  /** The EMP Id as a login ID, unless another login holds it. */
+  private async freeLoginId(employee: EmployeeSnapshot, own?: string) {
+    const loginId = normalizeLoginId(employee.empId)
+    const holder = await this.deps.users.findByLoginId(loginId)
+    if (holder && holder.id !== own) throw new DomainError('conflict', `Login ID ${loginId} is already used by ${holder.displayName}'s login. Link that login to ${employee.name} instead.`)
+    return loginId
+  }
+
+  /** Applies the record to its login; says whether anything changed and whether the login must sign out. */
+  private follow(user: User, employee: EmployeeSnapshot) {
+    const now = this.deps.clock.now()
+    const before = JSON.stringify([user.displayName, user.email, user.roles, user.status])
+    const role = loginRoleOf(employee)
+    user.setProfile({ loginId: user.loginId, displayName: employee.name }, now)
+    user.setEmail(employee.email ?? '', now)
+    const roleChanged = !!role && !(user.roles.length === 1 && user.roles[0] === role)
+    if (roleChanged) user.setRoles([role], now)
+    const status: UserStatus = role && employee.active ? 'active' : 'disabled'
+    const disabling = user.status === 'active' && status === 'disabled'
+    user.setStatus(status, now)
+    return { changed: JSON.stringify([user.displayName, user.email, user.roles, user.status]) !== before, signOut: roleChanged || disabling }
+  }
+
+  /** At sign-in: a staff login whose record changed meanwhile is brought in step first. */
+  private async followRecord(user: User, context: EventContext) {
+    if (!this.employees || !user.employeeId) return
+    const employee = await this.employees.find(user.employeeId)
+    const { changed, signOut } = employee ? this.follow(user, employee) : { changed: user.status !== 'disabled', signOut: true }
+    if (!employee) user.setStatus('disabled', this.deps.clock.now())
+    if (changed) await this.persist(user, context)
+    if (signOut) await this.deps.sessions.deleteForUser(user.id)
   }
 
   // ---- Helpers shared with the Developer service ----
@@ -443,7 +595,7 @@ export class IdentityService {
       // Only a lock that is still in force; an expired one is just history.
       lockedUntil: user.isLocked(this.deps.clock.now()) ? props.lockedUntil!.toISOString() : null,
       mustChangePassword: props.mustChangePassword, allowedIps: props.allowedIps, allowedHours: props.allowedHours,
-      createdAt: props.createdAt.toISOString(),
+      employeeId: props.employeeId, createdAt: props.createdAt.toISOString(),
     }
   }
 
@@ -467,7 +619,7 @@ export class IdentityService {
     const activeRole = roles.includes('director') && session.activeRole && session.activeRole !== 'developer' ? session.activeRole : null
     return {
       userId: user.id, loginId: user.loginId, displayName: user.displayName, email: user.email, roles, activeRole, permissions: permissionsFor(roles.includes('director') ? [activeRole ?? 'director'] : roles),
-      sessionId: session.id, deviceId: session.deviceId, restricted: session.restricted,
+      sessionId: session.id, deviceId: session.deviceId, restricted: session.restricted, employeeId: user.employeeId,
     }
   }
 

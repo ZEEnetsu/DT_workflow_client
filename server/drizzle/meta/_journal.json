@@ -78,6 +78,13 @@
       "when": 1795996800000,
       "tag": "0010_shopfloor_role",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797811200000,
+      "tag": "0011_employee_logins",
+      "breakpoints": true
     }
   ]
 }

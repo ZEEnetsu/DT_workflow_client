@@ -5,6 +5,8 @@ export const IDENTITY_EVENT_TYPES = [
   'UserProfileChanged',
   /** Written just before the account row is removed; its user_id then becomes null, login_id and detail stay. */
   'UserDeleted',
+  /** An older login joined its employee record (its ID became the EMP Id). */
+  'EmployeeLinked',
   'UserRolesChanged',
   'PasswordChanged',
   'PasswordChangeRequired',

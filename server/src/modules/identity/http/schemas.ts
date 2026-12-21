@@ -23,6 +23,7 @@ export const userSummarySchema = z.object({
   mustChangePassword: z.boolean(),
   allowedIps: z.array(z.string()),
   allowedHours: z.object({ days: z.array(z.number()), from: z.string(), to: z.string() }).nullable(),
+  employeeId: z.string().nullable().describe('The employee record the login belongs to; null for Developer and Job floor screen logins and older unlinked ones.'),
   createdAt: z.string(),
 })
 

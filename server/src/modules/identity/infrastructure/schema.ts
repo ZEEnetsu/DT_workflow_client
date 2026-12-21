@@ -19,6 +19,8 @@ export const users = pgTable('users', {
   email: text('email'),
   passwordHash: text('password_hash').notNull(),
   status: userStatusEnum('status').notNull().default('active'),
+  /** The employee record (workflow directory) this login belongs to; null for Developer and Job floor screen logins. */
+  employeeId: text('employee_id'),
   failedAttempts: integer('failed_attempts').notNull().default(0),
   lastFailedAt: at('last_failed_at'),
   lockedUntil: at('locked_until'),
@@ -28,7 +30,7 @@ export const users = pgTable('users', {
   allowedHours: jsonb('allowed_hours').$type<AllowedHours | null>(),
   createdAt: at('created_at').notNull(),
   updatedAt: at('updated_at').notNull(),
-})
+}, (table) => [uniqueIndex('users_employee_id_idx').on(table.employeeId).where(sql`employee_id is not null`)])
 
 export const userRoles = pgTable('user_roles', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

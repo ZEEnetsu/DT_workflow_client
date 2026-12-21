@@ -5,8 +5,9 @@ import { z } from 'zod'
 import { cleanEmployee, employeeIssues, fullName, roleLabel, type EmployeeFields, type EmployeeRole } from '../../../shared/domain/employee-rules.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { issuesText } from '../../../shared/domain/input-schemas.js'
-import type { AuthContext } from '../../identity/application/identity-service.js'
-import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
+import type { AuthContext, IdentityService } from '../../identity/application/identity-service.js'
+import { requestInfo, requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
+import { snapshotOf } from '../application/employee-directory.js'
 import { nameParts } from '../application/employees.js'
 import { machinePlan } from '../application/machine-plan.js'
 import { hasMachineWork, legacyMachinists, orderedSkills } from '../application/machinists.js'
@@ -102,18 +103,38 @@ function carryRename(state: WorkflowState, before: string, after: string, change
   return state.parts.map((part) => assigned(part) ? { ...part, ppc: { ...part.ppc, material: { ...(part.ppc.material as MaterialFlow), assignedMachinist: after } } } : part)
 }
 
+const directing = (person: EmployeeRecord | null) => !!person && person.role === 'director' && person.status === 'Active' && !person.removedAt
+
+/**
+ * Nobody changes their own role or status (another Director does), and the directory always keeps an active
+ * Director, so the Director's own login is never cut off by a change made here. `after` null: deleted.
+ */
+function assertKeepsDirector(state: WorkflowState, auth: AuthContext, before: EmployeeRecord, after: EmployeeRecord | null) {
+  if (auth.employeeId === before.id && (!after || after.removedAt || after.role !== before.role || after.status !== before.status))
+    throw new DomainError('conflict', "You can't change your own role or status. Ask another Director.")
+  if (directing(before) && !directing(after) && !(state.employees ?? []).some((person) => person.id !== before.id && directing(person)))
+    throw new DomainError('conflict', `${before.name} is the only active Director. Add another Director, or make one active, first.`)
+}
+
 /** What the Director sees of each record's machinist side: skills (set by PPC) and the machines they run. */
 function machinistView(state: WorkflowState, entry: MachinistRecord) {
   return { id: entry.id, skills: entry.skills, machines: (state.shopMachines ?? []).filter((machine) => machine.machinistId === entry.id).map((machine) => machine.code) }
 }
 
 /** The Director's employee directory: add, edit, put on hold, delete (kept on record), restore, and move PPC's older machinists in. */
-export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app, { pool }) => {
+export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentityService }> = async (app, { pool, identity }) => {
+  /**
+   * The record's login follows the change, inside the same lock: a refused login change undoes the record change.
+   * The result says what happened to the login (null: they have none).
+   */
+  const follow = (request: Parameters<typeof requireAuth>[0], auth: AuthContext, employee: EmployeeRecord) => identity.syncEmployee(snapshotOf(employee), requestInfo(request), { actor: auth })
+
   app.get('/employees', { preHandler: requirePermission('employees:read') }, async () => {
-    const { state } = await readState(pool)
+    const [{ state }, logins] = await Promise.all([readState(pool), identity.employeeLogins()])
     const employees = (state.employees ?? []).map((person) => {
       const entry = entryOf(state, person.id)
-      return entry ? { ...person, machinist: machinistView(state, entry) } : person
+      const login = logins.get(person.id)
+      return { ...person, ...(entry ? { machinist: machinistView(state, entry) } : {}), ...(login ? { login } : {}) }
     })
     const legacy = legacyMachinists(state).map((entry) => ({ id: entry.id, code: entry.code, name: entry.name, skills: entry.skills, ...(entry.phone ? { phone: entry.phone } : {}), ...(entry.email ? { email: entry.email } : {}), ...(entry.employeeId ? { typedId: entry.employeeId } : {}), machines: machinistView(state, entry).machines }))
     return { employees, legacyMachinists: legacy, history: state.audit.filter((event) => typeof event.employeeId === 'string') }
@@ -146,12 +167,14 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
       const changes: Change[] = FIELDS.filter(([key]) => shown(before, key) !== shown(after, key)).map(([key, label]) => ({ field: label, before: shown(before, key), after: shown(after, key) }))
       if (!changes.length) throw new DomainError('invalid', 'Nothing changed.')
       const entry = entryOf(state, id)
+      assertKeepsDirector(state, auth, before, after)
       if (before.role === 'machinist' && after.role !== 'machinist') assertNoRunningWork(state, before, 'change their role')
       if (after.role === 'machinist' && after.status === 'Active') assertMachinistNameFree(state, after.name, [entry?.id])
       const parts = entry && after.role === 'machinist' ? carryRename(state, before.name, after.name, changes) : state.parts
       employees[index] = after
       const audit = await record(client, state, auth, { employeeId: id }, 'Employee edited', changes)
-      return { state: { ...state, parts, employees, audit }, result: after }
+      const login = await follow(request, auth, after)
+      return { state: { ...state, parts, employees, audit }, result: { ...after, loginChange: login } }
     })
   })
 
@@ -170,9 +193,11 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
       const at = new Date().toISOString()
       const { heldAt: _at, heldBy: _by, ...rest } = before
       const after: EmployeeRecord = status === 'On hold' ? { ...before, status, heldAt: at, heldBy: auth.displayName, revision: seen + 1 } : { ...rest, status, revision: seen + 1 }
+      assertKeepsDirector(state, auth, before, after)
       employees[index] = after
       const audit = await record(client, state, auth, { employeeId: id }, status === 'On hold' ? 'Employee put on hold' : 'Employee made active', [{ field: 'Status', before: before.status, after: status }])
-      return { state: { ...state, employees, audit }, result: after }
+      const login = await follow(request, auth, after)
+      return { state: { ...state, employees, audit }, result: { ...after, loginChange: login } }
     })
   })
 
@@ -185,11 +210,13 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
       const { employees, index, employee: before } = find(state, id)
       if (before.removedAt) throw new DomainError('conflict', 'This employee was already deleted.')
       assertRevision(before, seen)
+      assertKeepsDirector(state, auth, before, null)
       assertNoRunningWork(state, before, 'delete them')
       const after: EmployeeRecord = { ...before, removedAt: new Date().toISOString(), removedBy: auth.displayName, revision: seen + 1 }
       employees[index] = after
       const audit = await record(client, state, auth, { employeeId: id }, 'Employee deleted', [{ field: 'Status', before: before.status, after: 'Deleted' }])
-      return { state: { ...state, employees, audit }, result: after }
+      const login = await follow(request, auth, after)
+      return { state: { ...state, employees, audit }, result: { ...after, loginChange: login } }
     })
   })
 
@@ -207,7 +234,8 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (app,
       const after: EmployeeRecord = { ...rest, restoredAt: new Date().toISOString(), restoredBy: auth.displayName, revision: seen + 1 }
       employees[index] = after
       const audit = await record(client, state, auth, { employeeId: id }, 'Employee restored', [{ field: 'Status', before: 'Deleted', after: after.status }])
-      return { state: { ...state, employees, audit }, result: after }
+      const login = await follow(request, auth, after)
+      return { state: { ...state, employees, audit }, result: { ...after, loginChange: login } }
     })
   })
 

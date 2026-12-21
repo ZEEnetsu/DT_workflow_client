@@ -27,6 +27,10 @@ const overviewSchema = z.object({
   accounts: z.array(z.object({ id: z.string(), loginId: z.string(), displayName: z.string(), roles: z.array(roleSchema), status: z.enum(['active', 'disabled']) })),
 })
 const accountSchema = userSummarySchema.extend({ deviceIds: z.array(z.string()) })
+const employeeSchema = z.object({
+  id: z.string(), empId: z.string(), name: z.string(), email: z.string().nullable(), role: z.string().nullable(), active: z.boolean(),
+  loginRole: roleSchema.nullable(), hasLogin: z.boolean(), problem: z.string().nullable().describe('Why this record cannot have a working login now'),
+})
 const settingsSchema = z.object({
   mode: z.enum(SECURITY_MODES),
   password: z.object({ minLength: z.number(), requireLetterAndNumber: z.boolean(), expiryDays: z.number(), historyCount: z.number() }),
@@ -68,18 +72,37 @@ export const developerRoutes: FastifyPluginAsyncZod<{ identity: IdentityService 
     schema: { tags: ['developer'], summary: 'Roles and the permissions each one grants', response: { 200: roleMatrixSchema, ...failures } },
   }, async () => identity.roleMatrix())
 
+  app.get('/employees', {
+    preHandler: requirePermission('users:manage'),
+    schema: { tags: ['developer'], summary: 'Employee records a login can be made for or linked to (no phone or address)', response: { 200: z.array(employeeSchema), ...failures } },
+  }, async () => identity.employeesForLogins())
+
   app.post('/users', {
     preHandler: requirePermission('users:manage'),
     schema: {
       tags: ['developer'],
-      summary: 'Create a business account; it chooses its own password at first sign-in unless mustChangePassword is false',
-      body: z.object({
-        loginId: z.string().min(1).max(64), displayName: z.string().min(1).max(80), email: emailInput.optional(), roles: z.array(roleSchema).min(1), password: z.string().max(256).optional(),
-        mustChangePassword: z.boolean().optional(),
-      }),
+      summary: 'Create a staff login for an employee (its ID is the EMP Id; name, email and role come from the record), or the shared Job floor screen login. It chooses its own password at first sign-in unless mustChangePassword is false',
+      body: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('employee'), employeeId: z.string().min(1).max(80), password: z.string().max(256).optional(), mustChangePassword: z.boolean().optional() }).strict(),
+        z.object({ kind: z.literal('screen'), loginId: z.string().min(1).max(64), displayName: z.string().min(1).max(80), password: z.string().max(256).optional(), mustChangePassword: z.boolean().optional() }).strict(),
+      ]),
       response: { 201: userSummarySchema, ...changeFailures },
     },
-  }, async (request, reply) => reply.status(201).send(await identity.createUser(request.body, requestInfo(request), source(request))))
+  }, async (request, reply) => {
+    const body = request.body
+    const created = body.kind === 'employee'
+      ? await identity.createEmployeeLogin(body.employeeId, body, requestInfo(request), source(request))
+      : await identity.createScreenLogin(body, requestInfo(request), source(request))
+    return reply.status(201).send(created)
+  })
+
+  app.post('/users/:id/link-employee', {
+    preHandler: requirePermission('users:manage'),
+    schema: {
+      tags: ['developer'], summary: 'An older login joins its employee record: its ID becomes the EMP Id, its name, email and role the record\'s; it is signed out', params: idParams,
+      body: z.object({ employeeId: z.string().min(1).max(80) }).strict(), response: { 200: userSummarySchema, ...changeFailures },
+    },
+  }, async (request) => identity.linkEmployee(request.params.id, request.body.employeeId, requestInfo(request), source(request)))
 
   app.put('/users/:id/profile', {
     preHandler: requirePermission('users:manage'),

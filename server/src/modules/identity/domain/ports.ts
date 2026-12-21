@@ -28,6 +28,8 @@ export type SessionChanges = Partial<Pick<Session, 'lastUsedAt' | 'expiresAt' | 
 export interface UserRepository {
   findById(id: string): Promise<User | null>
   findByLoginId(loginId: string): Promise<User | null>
+  /** The login that belongs to an employee record, if any. */
+  findByEmployeeId(employeeId: string): Promise<User | null>
   list(): Promise<User[]>
   /** Inserts or updates the user and its roles together. */
   save(user: User): Promise<void>

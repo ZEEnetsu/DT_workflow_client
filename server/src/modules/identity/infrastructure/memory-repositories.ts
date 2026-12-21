@@ -25,6 +25,11 @@ export class MemoryUserRepository implements UserRepository {
     return props ? User.restore(props) : null
   }
 
+  async findByEmployeeId(employeeId: string) {
+    const props = [...this.rows.values()].find((row) => row.employeeId === employeeId)
+    return props ? User.restore(props) : null
+  }
+
   async list() {
     return [...this.rows.values()].sort((a, b) => a.loginId.localeCompare(b.loginId)).map((props) => User.restore(props))
   }

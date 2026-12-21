@@ -83,7 +83,11 @@ describe('role permissions (RBAC matrix)', () => {
 describe('user rules', () => {
   it('normalizes login IDs and names, and validates roles', () => {
     expect(normalizeLoginId('  Priya.Nair ')).toBe('priya.nair')
-    expect(() => normalizeLoginId('ab')).toThrow(/3–32/)
+    // A staff login's ID is its EMP Id: short ones and "/" are fine.
+    expect(normalizeLoginId('E7')).toBe('e7')
+    expect(normalizeLoginId(' DT/2026_07 ')).toBe('dt/2026_07')
+    expect(() => normalizeLoginId('---')).toThrow(/1–32/)
+    expect(() => normalizeLoginId('x'.repeat(33))).toThrow(/1–32/)
     expect(() => normalizeLoginId('has space')).toThrow()
     expect(newUser().loginId).toBe('ppc')
     expect(newUser().displayName).toBe('Rahul Mehta')

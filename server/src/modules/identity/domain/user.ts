@@ -10,16 +10,20 @@ export type UserStatus = 'active' | 'disabled'
 /** Default lockout: five failed sign-ins within 15 minutes lock the account for 15 minutes. The Developer can change it. */
 export const LOCKOUT: LockoutRules = DEFAULT_SECURITY_SETTINGS.lockout
 
-/** Login IDs are case-insensitive: stored lower-case, 3–32 of a–z, 0–9, dot, dash, underscore. */
+/**
+ * Login IDs are case-insensitive: stored lower-case, 1–32 of a–z, 0–9, dot, dash, underscore or slash, with a letter
+ * or digit. A staff login's ID is its employee's EMP Id (letters, digits, "/", "_", "-").
+ */
 export function normalizeLoginId(raw: string): string {
   const loginId = raw.trim().toLowerCase()
-  if (!/^[a-z0-9._-]{3,32}$/.test(loginId)) throw new DomainError('invalid', 'Login ID must be 3–32 characters: letters, numbers, dot, dash or underscore.')
+  if (!/^[a-z0-9._/-]{1,32}$/.test(loginId) || !/[a-z0-9]/.test(loginId)) throw new DomainError('invalid', 'Login ID must be 1–32 characters: letters, numbers, dot, dash, underscore or slash.')
   return loginId
 }
 
 export function normalizeDisplayName(raw: string): string {
   const name = raw.trim().replace(/\s+/g, ' ')
-  if (name.length < 1 || name.length > 80) throw new DomainError('invalid', 'Name must be 1–80 characters.')
+  // Up to 130: a staff login takes its employee's full name (three parts of up to 40).
+  if (name.length < 1 || name.length > 130) throw new DomainError('invalid', 'Name must be 1–130 characters.')
   return name
 }
 
@@ -49,6 +53,8 @@ export interface UserProps {
   email: string | null
   roles: Role[]
   status: UserStatus
+  /** The employee record this login belongs to (its id in the directory); null for Developer and Job floor screen logins and for older logins not linked yet. */
+  employeeId: string | null
   passwordHash: string
   failedAttempts: number
   lastFailedAt: Date | null
@@ -69,7 +75,7 @@ export class User {
 
   private constructor(private props: UserProps) {}
 
-  static create(input: { id: string; loginId: string; displayName: string; email?: string; roles: readonly string[]; passwordHash: string; now: Date; mustChangePassword?: boolean }): User {
+  static create(input: { id: string; loginId: string; displayName: string; email?: string; roles: readonly string[]; passwordHash: string; now: Date; mustChangePassword?: boolean; employeeId?: string }): User {
     const user = new User({
       id: input.id,
       loginId: normalizeLoginId(input.loginId),
@@ -77,6 +83,7 @@ export class User {
       email: normalizeEmail(input.email ?? ''),
       roles: normalizeRoles(input.roles),
       status: 'active',
+      employeeId: input.employeeId ?? null,
       passwordHash: input.passwordHash,
       failedAttempts: 0,
       lastFailedAt: null,
@@ -88,13 +95,13 @@ export class User {
       createdAt: input.now,
       updatedAt: input.now,
     })
-    user.record('UserCreated', input.now, { roles: user.props.roles })
+    user.record('UserCreated', input.now, { roles: user.props.roles, ...(input.employeeId ? { employeeId: input.employeeId } : {}) })
     return user
   }
 
   static restore(props: UserProps): User {
     return new User({
-      ...props, email: props.email ?? null, roles: [...props.roles], mustChangePassword: props.mustChangePassword ?? false,
+      ...props, email: props.email ?? null, roles: [...props.roles], mustChangePassword: props.mustChangePassword ?? false, employeeId: props.employeeId ?? null,
       allowedIps: [...(props.allowedIps ?? [])], allowedHours: props.allowedHours ?? null,
     })
   }
@@ -105,6 +112,7 @@ export class User {
   get email() { return this.props.email }
   get roles(): readonly Role[] { return this.props.roles }
   get status() { return this.props.status }
+  get employeeId() { return this.props.employeeId }
   get passwordHash() { return this.props.passwordHash }
   get lockedUntil() { return this.props.lockedUntil }
   get passwordChangedAt() { return this.props.passwordChangedAt }
@@ -194,6 +202,14 @@ export class User {
     this.record('UserProfileChanged', now, { from: { loginId: this.props.loginId, displayName: this.props.displayName }, to: { loginId, displayName } })
     this.props.loginId = loginId
     this.props.displayName = displayName
+    this.touch(now)
+  }
+
+  /** An older login joins its employee record: from now on its ID, name, email, role and status follow the record. */
+  linkEmployee(employeeId: string, now: Date): void {
+    if (this.props.employeeId === employeeId) return
+    this.record('EmployeeLinked', now, { employeeId, loginId: this.props.loginId })
+    this.props.employeeId = employeeId
     this.touch(now)
   }
 

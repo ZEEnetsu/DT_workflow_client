@@ -23,6 +23,10 @@ export class DrizzleUserRepository implements UserRepository {
     return this.one(await this.db.select().from(users).where(eq(users.loginId, loginId)).limit(1))
   }
 
+  async findByEmployeeId(employeeId: string) {
+    return this.one(await this.db.select().from(users).where(eq(users.employeeId, employeeId)).limit(1))
+  }
+
   async list() {
     return this.hydrate(await this.db.select().from(users).orderBy(users.loginId))
   }
