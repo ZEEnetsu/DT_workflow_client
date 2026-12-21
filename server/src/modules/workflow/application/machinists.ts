@@ -1,5 +1,5 @@
 import { isQuickType, OPERATION_TYPES } from './operation-plan.js'
-import type { MachinistRecord, WorkflowState } from './state.js'
+import type { EmployeeRecord, MachinistRecord, WorkflowState } from './state.js'
 
 export const MACHINIST_SKILLS = OPERATION_TYPES
 
@@ -17,6 +17,11 @@ export const orderedSkills = (skills: readonly string[]) => MACHINIST_SKILLS.fil
  * Deterministic and returns the same state when nothing changes, so it can run on every read.
  */
 export function normalizeMachinists(state: WorkflowState): WorkflowState {
+  return projectDirectory(codeLegacy(state))
+}
+
+/** Older entries from before IDs and skills existed get an MCH ID (in the order they were added) and an empty skill list. */
+function codeLegacy(state: WorkflowState): WorkflowState {
   const list = state.machinists as Partial<MachinistRecord>[] | undefined
   if (!list?.some((person) => !person.code || !Array.isArray(person.skills))) return state
   let last = Math.max(0, ...list.map((person) => number(person.code)))
@@ -25,6 +30,74 @@ export function normalizeMachinists(state: WorkflowState): WorkflowState {
   const codes = new Map(missing.map((person) => [person, format(++last)]))
   const machinists = list.map((person) => ({ ...person, code: person.code || codes.get(person)!, skills: Array.isArray(person.skills) ? person.skills : [] }) as MachinistRecord)
   return { ...state, machinists }
+}
+
+/** The same fields and values, whatever their order. */
+function sameFields(a: object, b: object) {
+  const fields = (value: object) => Object.entries(value).filter(([, item]) => item !== undefined)
+  const left = fields(a), right = new Map(fields(b))
+  return left.length === right.size && left.every(([key, item]) => right.has(key) && JSON.stringify(item) === JSON.stringify(right.get(key)))
+}
+
+/** Why a directory machinist is not offered now, if they aren't. */
+function inactiveOf(person: EmployeeRecord): MachinistRecord['inactive'] {
+  return person.removedAt ? 'Deleted' : person.status === 'On hold' ? 'On hold' : person.role !== 'machinist' ? 'Not a machinist' : undefined
+}
+
+/**
+ * Machinists come from the employee directory: every employee with the role Machinist has an entry (its id is the
+ * employee's, unless the Director moved an older entry into the directory, which keeps the older id). A directory
+ * entry takes its ID (EMP Id), name and contacts from the record; it stops being offered (`removedAt`, `inactive`)
+ * while the record is deleted or on hold or the role is no longer Machinist, and keeps its skills for a return.
+ * Deterministic and returns the same state when nothing changes, so it can run on every read.
+ */
+function projectDirectory(state: WorkflowState): WorkflowState {
+  const employees = state.employees ?? []
+  const list = state.machinists ?? []
+  if (!employees.length && !list.some((entry) => entry.employeeRef)) return state
+  const byId = new Map(employees.map((person) => [person.id, person]))
+  let changed = false
+  const machinists = list.map((entry) => {
+    const person = entry.employeeRef ? byId.get(entry.employeeRef) : undefined
+    if (!person) return entry
+    const inactive = inactiveOf(person)
+    const { phone: _phone, email: _email, inactive: _inactive, removedAt: _removedAt, removedBy: _removedBy, accountLoginId: _login, employeeId: _typed, restoredAt: _restoredAt, restoredBy: _restoredBy, ...kept } = entry
+    // An entry already inactive for the same reason keeps its time; otherwise the record says when.
+    const since = entry.inactive === inactive && entry.removedAt ? { at: entry.removedAt, by: entry.removedBy ?? '' }
+      : inactive === 'Deleted' ? { at: person.removedAt!, by: person.removedBy ?? '' }
+        : inactive === 'On hold' ? { at: person.heldAt ?? person.updatedAt ?? person.addedAt, by: person.heldBy ?? '' }
+          : { at: person.updatedAt ?? person.addedAt, by: person.updatedBy ?? person.addedBy }
+    const next: MachinistRecord = {
+      ...kept, code: person.empId, name: person.name,
+      ...(person.phone ? { phone: person.phone } : {}), ...(person.email ? { email: person.email } : {}),
+      ...(inactive ? { inactive, removedAt: since.at, removedBy: since.by } : {}),
+    }
+    if (sameFields(next, entry)) return entry
+    changed = true
+    return next
+  })
+  const referenced = new Set(machinists.map((entry) => entry.employeeRef).filter(Boolean))
+  for (const person of employees) {
+    if (person.role !== 'machinist' || referenced.has(person.id)) continue
+    const inactive = inactiveOf(person)
+    machinists.push({
+      id: person.id, employeeRef: person.id, code: person.empId, name: person.name, skills: [],
+      ...(person.phone ? { phone: person.phone } : {}), ...(person.email ? { email: person.email } : {}),
+      addedAt: person.addedAt, addedBy: person.addedBy, revision: 0,
+      ...(inactive ? { inactive, removedAt: person.removedAt ?? person.heldAt ?? person.addedAt, removedBy: person.removedBy ?? person.heldBy ?? '' } : {}),
+    })
+    changed = true
+  }
+  return changed ? { ...state, machinists } : state
+}
+
+/** Entries from PPC's older list that are still in use and not yet moved into the directory. */
+export const legacyMachinists = (state: WorkflowState) => (state.machinists ?? []).filter((entry) => !entry.employeeRef && !entry.removedAt)
+
+/** Whether a machinist runs, or has run, any machine work: it then keeps its own entry. */
+export function hasMachineWork(state: WorkflowState, machinistId: string) {
+  return (state.shopMachines ?? []).some((machine) => machine.machinistId === machinistId)
+    || Object.values(state.machineJobs ?? {}).some((job) => job.machinistId === machinistId || job.takenBy === machinistId || (job.workedBy ?? []).includes(machinistId))
 }
 
 /**

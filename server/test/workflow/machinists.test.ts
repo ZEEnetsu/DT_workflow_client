@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { emptyState, type MachinistRecord, type PartRecord } from '../../src/modules/workflow/application/state.js'
 import { normalizeState } from '../../src/modules/workflow/application/models.js'
+import { emptyState, type EmployeeRecord, type MachineJobRecord, type MachinistRecord, type PartRecord, type ShopMachineRecord } from '../../src/modules/workflow/application/state.js'
 import { signIn, testApp } from '../support/harness.js'
 import { workflowPool } from '../support/workflow-pool.js'
 
@@ -8,136 +8,137 @@ const material = (assignedMachinist: string) => ({ supplier: 'Steel Works', pric
 const part = (assignedMachinist = '', id = 'p1'): PartRecord => ({ id, machineCode: '5069', kind: 'MFG', partNo: `5069-001-00${id.slice(1)}`, partName: 'Plate', assemblyName: 'Frame', priority: 'Normal', quantity: 1, material: 'EN8', hardening: '', surfaceTreatment: '', drawnBy: '', drawing: { id: 'd.pdf', name: 'd.pdf', type: 'PDF', attachedAt: '' }, ppc: { route: 'In-house', material: material(assignedMachinist) }, revision: 0 })
 // Saved before machinist IDs and skills existed.
 const legacy = (id: string, name: string, addedAt: string, removed = false) => ({ id, employeeId: `DT-${id}`, name, addedAt, addedBy: 'PPC', ...(removed ? { removedAt: '2026-10-01', removedBy: 'PPC' } : {}) }) as unknown as MachinistRecord
+const person = (id: string, empId: string, firstName: string, lastName: string, extra: Partial<EmployeeRecord> = {}): EmployeeRecord =>
+  ({ id, empId, firstName, lastName, name: `${firstName} ${lastName}`, role: 'machinist', email: `${firstName.toLowerCase()}@denso.in`, phone: '9876543210', status: 'Active', revision: 0, addedAt: '2026-12-01T05:00:00.000Z', addedBy: 'Director', ...extra })
+const machine = (id: string, code: string, machinistId: string | null): ShopMachineRecord => ({ id, code, type: 'VMC', status: 'Active', revision: 0, createdAt: '', createdBy: '', machinistId })
+const arvind = person('e1', 'EMP-101', 'Arvind', 'Patel')
+const neha = person('e2', 'EMP-102', 'Neha', 'Joshi', { status: 'On hold', heldAt: '2026-12-03T05:00:00.000Z', heldBy: 'Director' })
+const old: MachinistRecord = { id: 'm1', code: 'MCH-001', name: 'Imran Shaikh', skills: ['VMC', 'CNC'], phone: '9123456780', employeeId: 'DT-7', addedAt: '2026-10-01', addedBy: 'PPC', revision: 2 }
 
-describe('PPC machinist directory', () => {
-  it('links only an active Mechanist login and keeps that link unique', async () => {
-    const database = workflowPool(emptyState(), { mechanistLogins: ['mechanist'] })
-    const { app } = await testApp({ pool: database.pool })
-    try {
-      const headers = await signIn(app, 'ppc')
-      const add = (name: string, accountLoginId: string) => app.inject({ method: 'POST', url: '/api/machinists', headers, payload: { name, skills: ['CNC'], accountLoginId } })
-      expect((await add('Sanjay', 'mechanist')).json()).toMatchObject({ accountLoginId: 'mechanist' })
-      expect((await add('Neha', 'MECHANIST')).statusCode).toBe(409)
-      expect((await add('Neha', 'quality')).statusCode).toBe(400)
-    } finally { await app.close() }
-  })
-
-  it('lets only PPC read and change the directory', async () => {
-    const database = workflowPool(emptyState())
-    const { app } = await testApp({ pool: database.pool })
-    try {
-      expect((await app.inject({ method: 'GET', url: '/api/machinists' })).statusCode).toBe(401)
-      for (const role of ['developer', 'director', 'designer', 'ppc', 'mechanist', 'quality', 'assembly', 'electrical']) {
-        const headers = await signIn(app, role)
-        expect((await app.inject({ method: 'GET', url: '/api/machinists', headers })).statusCode).toBe(role === 'ppc' ? 200 : 403)
-        expect((await app.inject({ method: 'POST', url: '/api/machinists', headers, payload: { name: `Person ${role}`, skills: ['VMC'] } })).statusCode).toBe(role === 'ppc' ? 200 : 403)
-        expect((await app.inject({ method: 'POST', url: '/api/machinists/x/restore', headers })).statusCode).toBe(role === 'ppc' ? 404 : 403)
-      }
-    } finally { await app.close() }
-  })
-
-  it('gives each new machinist the next MCH ID, checks every field and cleans what it stores', async () => {
-    const database = workflowPool(emptyState())
-    const { app } = await testApp({ pool: database.pool })
-    try {
-      const headers = await signIn(app, 'ppc')
-      const add = (payload: object) => app.inject({ method: 'POST', url: '/api/machinists', headers, payload })
-      const sanjay = (await add({ name: ' Sanjay Kumar ', skills: ['Lathe', 'VMC', 'Lathe'], phone: ' +91 98765 43210 ', email: 'Sanjay@Denso.EXAMPLE' })).json()
-      expect(sanjay).toMatchObject({ code: 'MCH-001', name: 'Sanjay Kumar', skills: ['VMC', 'Lathe'], phone: '+91 98765 43210', email: 'Sanjay@denso.example', addedBy: 'ppc user', revision: 0 })
-      const neha = (await add({ name: 'Neha Joshi', skills: ['Welding'] })).json()
-      expect(neha.code).toBe('MCH-002')
-      expect(neha).not.toHaveProperty('phone')
-      const refused = async (payload: object) => { const response = await add(payload); expect(response.statusCode).toBe(400); return response.json().error as string }
-      expect(await refused({ name: 'No Skills', skills: [] })).toContain('Choose at least one skill.')
-      expect(await refused({ name: 'Painter', skills: ['Paint'] })).toContain('"Paint" is not a listed skill.')
-      expect(await refused({ name: '', skills: ['VMC'] })).toMatch(/Name/)
-      expect(await refused({ name: 'Bad Phone', skills: ['VMC'], phone: '12' })).toMatch(/phone number/i)
-      expect(await refused({ name: 'Bad Email', skills: ['VMC'], email: 'not-an-email' })).toMatch(/email/i)
-      expect(await refused({ name: 'Typed ID', skills: ['VMC'], employeeId: 'DT-9' })).toMatch(/Unknown field/)
-      expect((await add({ name: 'sanjay kumar', skills: ['CNC'] })).statusCode).toBe(409)
-      // A deleted machinist's ID is never given again.
-      await app.inject({ method: 'DELETE', url: `/api/machinists/${neha.id}`, headers })
-      expect((await add({ name: 'Imran Shaikh', skills: ['Tapping'] })).json().code).toBe('MCH-003')
-    } finally { await app.close() }
-  })
-
-  it('edits details with a revision check, records only what changed and carries a rename to assigned parts', async () => {
-    const roster: MachinistRecord[] = [
-      { id: 'm1', code: 'MCH-001', name: 'Arvind Patel', skills: ['VMC'], addedAt: '', addedBy: 'PPC' },
-      { id: 'm2', code: 'MCH-002', name: 'Neha Joshi', skills: ['Lathe'], addedAt: '', addedBy: 'PPC' },
-    ]
-    const database = workflowPool({ ...emptyState(), machinists: roster, machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts: [part('Arvind Patel', 'p1'), part('Someone Else', 'p2')] })
-    const { app } = await testApp({ pool: database.pool })
-    try {
-      const headers = await signIn(app, 'ppc')
-      const edit = (id: string, payload: object) => app.inject({ method: 'PUT', url: `/api/machinists/${id}`, headers, payload })
-      const saved = await edit('m1', { name: 'Arvind K Patel', skills: ['VMC', 'CNC'], phone: '9876543210', email: '', revision: 0 })
-      expect(saved.statusCode).toBe(200)
-      expect(saved.json()).toMatchObject({ code: 'MCH-001', name: 'Arvind K Patel', skills: ['VMC', 'CNC'], phone: '9876543210', revision: 1, updatedBy: 'ppc user' })
-      const parts = database.getState().parts.map((item) => (item.ppc.material as { assignedMachinist: string }).assignedMachinist)
-      expect(parts).toEqual(['Arvind K Patel', 'Someone Else'])
-      const history = (await app.inject({ method: 'GET', url: '/api/machinists', headers })).json().history
-      expect(history[0]).toMatchObject({ reason: 'Machinist edited', machinistId: 'm1' })
-      expect(history[0].changes.map((change: { field: string }) => change.field)).toEqual(['name', 'skills', 'phone', 'assignments'])
-      expect((await edit('m1', { name: 'Arvind K Patel', skills: ['VMC', 'CNC'], phone: '9876543210', email: '', revision: 0 })).statusCode).toBe(409)
-      expect((await edit('m1', { name: 'Arvind K Patel', skills: ['CNC', 'VMC'], phone: '9876543210', email: '', revision: 1 })).json().error).toBe('Nothing changed.')
-      expect((await edit('m1', { name: 'neha joshi', skills: ['VMC'], revision: 1 })).statusCode).toBe(409)
-      expect((await edit('m1', { name: 'Arvind', skills: [], revision: 1 })).statusCode).toBe(400)
-      // Optional contact details can be cleared.
-      expect((await edit('m1', { name: 'Arvind K Patel', skills: ['VMC', 'CNC'], phone: '', email: '', revision: 1 })).json()).not.toHaveProperty('phone')
-      expect((await edit('missing', { name: 'X', skills: ['VMC'], revision: 0 })).statusCode).toBe(404)
-    } finally { await app.close() }
-  })
-
-  it('deletes and restores machinists, keeping history and refusing a restore that would duplicate an active name', async () => {
-    const database = workflowPool(emptyState())
-    const { app } = await testApp({ pool: database.pool })
-    try {
-      const headers = await signIn(app, 'ppc')
-      const add = (name: string) => app.inject({ method: 'POST', url: '/api/machinists', headers, payload: { name, skills: ['VMC'] } })
-      const sanjay = (await add('Sanjay Kumar')).json()
-      const remove = () => app.inject({ method: 'DELETE', url: `/api/machinists/${sanjay.id}`, headers })
-      const restore = () => app.inject({ method: 'POST', url: `/api/machinists/${sanjay.id}/restore`, headers })
-      expect((await remove()).json()).toMatchObject({ removedBy: 'ppc user', revision: 1 })
-      expect((await remove()).statusCode).toBe(409)
-      expect((await app.inject({ method: 'PUT', url: `/api/machinists/${sanjay.id}`, headers, payload: { name: 'Sanjay', skills: ['VMC'], revision: 1 } })).statusCode).toBe(409)
-      const restored = (await restore()).json()
-      expect(restored).toMatchObject({ code: 'MCH-001', restoredBy: 'ppc user', revision: 2 })
-      expect(restored).not.toHaveProperty('removedAt')
-      expect((await restore()).statusCode).toBe(409)
-      await remove()
-      expect((await add('Sanjay Kumar')).json().code).toBe('MCH-002')
-      expect((await restore()).statusCode).toBe(409)
-      const roster = (await app.inject({ method: 'GET', url: '/api/machinists', headers })).json()
-      expect(roster.history.map((event: { reason: string }) => event.reason)).toEqual(['Machinist added', 'Machinist deleted', 'Machinist restored', 'Machinist deleted', 'Machinist added'].reverse())
-      expect(database.getEvents()).toHaveLength(5)
-    } finally { await app.close() }
+describe('machinists come from the employee directory', () => {
+  it('gives every Machinist employee an entry with their EMP Id, name and contacts, offered only while active', () => {
+    const office = person('e3', 'EMP-103', 'Kiran', 'Rao', { role: 'office' })
+    const state = normalizeState({ ...emptyState(), employees: [arvind, neha, office], machinists: [old] })
+    expect(state.machinists!.map(({ id, code, name, employeeRef, inactive, removedAt, email }) => ({ id, code, name, employeeRef, inactive, removedAt, email }))).toEqual([
+      { id: 'm1', code: 'MCH-001', name: 'Imran Shaikh', employeeRef: undefined, inactive: undefined, removedAt: undefined, email: undefined },
+      { id: 'e1', code: 'EMP-101', name: 'Arvind Patel', employeeRef: 'e1', inactive: undefined, removedAt: undefined, email: 'arvind@denso.in' },
+      { id: 'e2', code: 'EMP-102', name: 'Neha Joshi', employeeRef: 'e2', inactive: 'On hold', removedAt: '2026-12-03T05:00:00.000Z', email: 'neha@denso.in' },
+    ])
+    expect(normalizeState(state)).toBe(state)
+    // A role change away from Machinist keeps the entry (and its skills) but stops offering it.
+    const moved = normalizeState({ ...state, employees: [{ ...arvind, role: 'helper', updatedAt: '2026-12-05T05:00:00.000Z', updatedBy: 'Director' }, neha, office] })
+    expect(moved.machinists!.find((entry) => entry.id === 'e1')).toMatchObject({ inactive: 'Not a machinist', removedAt: '2026-12-05T05:00:00.000Z' })
   })
 
   it('gives machinists saved before IDs existed an ID in the order they were added, and an empty skill list', () => {
     const state = { ...emptyState(), machinists: [legacy('b', 'Second', '2026-09-02'), { ...legacy('c', 'Coded', '2026-09-03'), code: 'MCH-004', skills: ['VMC'] }, legacy('a', 'First', '2026-09-01', true)] }
     const normalized = normalizeState(state)
-    expect(normalized.machinists!.map((person) => [person.name, person.code, person.skills])).toEqual([['Second', 'MCH-006', []], ['Coded', 'MCH-004', ['VMC']], ['First', 'MCH-005', []]])
+    expect(normalized.machinists!.map((entry) => [entry.name, entry.code, entry.skills])).toEqual([['Second', 'MCH-006', []], ['Coded', 'MCH-004', ['VMC']], ['First', 'MCH-005', []]])
     expect(normalized.machinists![0].employeeId).toBe('DT-b')
     expect(normalizeState(normalized)).toBe(normalized)
   })
 
-  it('keeps a deleted machinist on existing parts while blocking new PPC assignments', async () => {
-    const roster = [legacy('m1', 'Arvind Patel', ''), legacy('m2', 'Imran Shaikh', '', true)]
-    const database = workflowPool({ ...emptyState(), machinists: roster, machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts: [part('Legacy Name')] })
+  it('lets PPC read the machinists and change only their skills', async () => {
+    const database = workflowPool({ ...emptyState(), employees: [arvind, neha], machinists: [old] })
     const { app } = await testApp({ pool: database.pool })
     try {
-      const headers = await signIn(app, 'ppc')
-      const save = (assignedMachinist: string, reason = 'Reassign') => app.inject({ method: 'POST', url: '/api/parts/batch', headers, payload: { sheet: 'PPC', parts: [{ ...database.getState().parts[0], ppc: { route: 'In-house', material: { ...material(assignedMachinist), supplier: 'New supplier' } } }], reason } })
-      expect((await save('Legacy Name', 'Supplier update')).statusCode).toBe(200)
-      expect((await save('Imran Shaikh')).json().error).toContain('machinist roster')
-      expect((await save('Not On Roster')).statusCode).toBe(400)
-      expect((await save('Arvind Patel')).statusCode).toBe(403)
-      expect((database.getState().parts[0].ppc.material as { assignedMachinist: string }).assignedMachinist).toBe('Legacy Name')
-      const workspace = (await app.inject({ method: 'GET', url: '/api/workspace', headers })).json()
-      expect(workspace.machinists.map((person: MachinistRecord) => person.code)).toEqual(['MCH-001', 'MCH-002'])
-      const designer = (await app.inject({ method: 'GET', url: '/api/workspace', headers: await signIn(app, 'designer') })).json()
-      expect(designer.machinists).toEqual([])
+      expect((await app.inject({ method: 'GET', url: '/api/machinists' })).statusCode).toBe(401)
+      for (const role of ['developer', 'director', 'designer', 'mechanist', 'quality']) {
+        const headers = await signIn(app, role)
+        expect((await app.inject({ method: 'GET', url: '/api/machinists', headers })).statusCode).toBe(403)
+        expect((await app.inject({ method: 'PUT', url: '/api/machinists/e1/skills', headers, payload: { skills: ['VMC'], revision: 0 } })).statusCode).toBe(403)
+      }
+      const ppc = await signIn(app, 'ppc')
+      // Adding, editing, deleting and restoring people belong to the Director now.
+      expect((await app.inject({ method: 'POST', url: '/api/machinists', headers: ppc, payload: { name: 'X', skills: ['VMC'] } })).statusCode).toBe(404)
+      expect((await app.inject({ method: 'DELETE', url: '/api/machinists/e1', headers: ppc })).statusCode).toBe(404)
+      const roster = (await app.inject({ method: 'GET', url: '/api/machinists', headers: ppc })).json()
+      expect(roster.machinists.map((entry: MachinistRecord) => entry.code)).toEqual(['MCH-001', 'EMP-101', 'EMP-102'])
+      const skills = (id: string, payload: object) => app.inject({ method: 'PUT', url: `/api/machinists/${id}/skills`, headers: ppc, payload })
+      const saved = await skills('e1', { skills: ['Lathe', 'VMC', 'Lathe'], revision: 0 })
+      expect(saved.statusCode).toBe(200)
+      expect(saved.json()).toMatchObject({ code: 'EMP-101', skills: ['VMC', 'Lathe'], revision: 1, updatedBy: 'ppc user' })
+      expect((await skills('e1', { skills: ['VMC', 'Lathe'], revision: 0 })).statusCode).toBe(409)
+      expect((await skills('e1', { skills: ['Lathe', 'VMC'], revision: 1 })).json().error).toBe('Nothing changed.')
+      expect((await skills('e1', { skills: [], revision: 1 })).json().error).toContain('Choose at least one skill.')
+      expect((await skills('e1', { skills: ['Paint'], revision: 1 })).json().error).toContain('"Paint" is not a listed skill.')
+      expect((await skills('e2', { skills: ['VMC'], revision: 0 })).json().error).toBe("Neha Joshi is on hold, so their skills can't be changed.")
+      expect((await skills('m1', { skills: ['CNC'], revision: 2 })).json()).toMatchObject({ code: 'MCH-001', skills: ['CNC'], revision: 3 })
+      expect((await skills('missing', { skills: ['VMC'], revision: 0 })).statusCode).toBe(404)
+      const history = (await app.inject({ method: 'GET', url: '/api/machinists', headers: ppc })).json().history
+      expect(history[1]).toMatchObject({ reason: 'Skills changed', machinistId: 'e1', role: 'PPC', changes: [{ field: 'skills', before: null, after: 'VMC, Lathe' }] })
+      // The workspace carries them for Machine settings and the sheets; the Designer never sees them.
+      expect((await app.inject({ method: 'GET', url: '/api/workspace', headers: ppc })).json().machinists.map((entry: MachinistRecord) => entry.code)).toEqual(['MCH-001', 'EMP-101', 'EMP-102'])
+      expect((await app.inject({ method: 'GET', url: '/api/workspace', headers: await signIn(app, 'designer') })).json().machinists).toEqual([])
+    } finally { await app.close() }
+  })
+
+  it('keeps two offered machinists from sharing a name, and carries a rename to the parts PPC assigned', async () => {
+    const database = workflowPool({ ...emptyState(), employees: [arvind, neha], machinists: [old], machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts: [part('Arvind Patel', 'p1'), part('Someone Else', 'p2')] })
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const director = await signIn(app, 'director')
+      const add = (payload: object) => app.inject({ method: 'POST', url: '/api/employees', headers: director, payload: { empId: 'EMP-200', role: 'machinist', email: 'x@denso.in', phone: '9876543210', ...payload } })
+      expect((await add({ firstName: 'imran', lastName: 'shaikh' })).json().error).toBe('Imran Shaikh (MCH-001) is already a machinist. Add a middle name or initial to tell them apart.')
+      // Neha is on hold, so her name is free until she returns; making her active then is refused.
+      expect((await add({ firstName: 'Neha', lastName: 'Joshi' })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: `/api/employees/${neha.id}/status`, headers: director, payload: { status: 'Active', revision: 0 } })).json().error).toMatch(/Neha Joshi \(EMP-200\) is already a machinist/)
+      const renamed = await app.inject({ method: 'PUT', url: `/api/employees/${arvind.id}`, headers: director, payload: { firstName: 'Arvind', middleName: 'K', lastName: 'Patel', role: 'machinist', email: 'arvind@denso.in', phone: '9876543210', revision: 0 } })
+      expect(renamed.statusCode).toBe(200)
+      expect(database.getState().parts.map((item) => (item.ppc.material as { assignedMachinist: string }).assignedMachinist)).toEqual(['Arvind K Patel', 'Someone Else'])
+      expect(database.getState().audit[0].changes).toContainEqual({ field: 'Assignments', before: '1 part as Arvind Patel', after: '1 part as Arvind K Patel' })
+      expect(database.getState().machinists!.find((entry) => entry.id === arvind.id)).toMatchObject({ code: 'EMP-101', name: 'Arvind K Patel' })
+    } finally { await app.close() }
+  })
+
+  it('refuses to hold, delete or re-role a machinist while their machine work runs', async () => {
+    const plate: PartRecord = { ...part('', 'p1'), quantity: 2, ppc: { route: 'In-house', material: material(''), operations: [{ id: 'op-1', type: 'VMC', hoursPerPiece: '1:00' }] } }
+    const running: MachineJobRecord = { machineId: 'v1', status: 'Running', startedAt: new Date().toISOString(), completedPieces: 0, actualSeconds: 0 }
+    const database = workflowPool({ ...emptyState(), employees: [arvind], machinists: [], machines: [{ code: '5069', name: 'Machine', status: 'Active' }], parts: [plate], shopMachines: [machine('v1', 'VMC-1', arvind.id)], machineJobs: { 'p1/op-1': running } })
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const director = await signIn(app, 'director')
+      expect((await app.inject({ method: 'POST', url: `/api/employees/${arvind.id}/status`, headers: director, payload: { status: 'On hold', revision: 0 } })).json().error).toBe('Arvind Patel has machine work running or paused. Ask PPC to stop it before you put them on hold.')
+      expect((await app.inject({ method: 'DELETE', url: `/api/employees/${arvind.id}`, headers: director, payload: { revision: 0 } })).statusCode).toBe(409)
+      expect((await app.inject({ method: 'PUT', url: `/api/employees/${arvind.id}`, headers: director, payload: { firstName: 'Arvind', lastName: 'Patel', role: 'helper', email: 'arvind@denso.in', phone: '9876543210', revision: 0 } })).json().error).toMatch(/change their role/)
+    } finally { await app.close() }
+  })
+
+  it('moves an older machinist into the directory as a new record or as an existing Machinist, keeping its id, machines and skills', async () => {
+    const fresh = person('e5', 'EMP-105', 'Imran', 'Shaikh')
+    const busy = person('e6', 'EMP-106', 'Busy', 'Person')
+    const second: MachinistRecord = { ...old, id: 'm2', code: 'MCH-002', name: 'Sunil Rao', skills: ['Lathe'], employeeId: undefined }
+    const database = workflowPool({ ...emptyState(), employees: [fresh, busy], machinists: [old, second, { ...old, id: 'e5', code: 'EMP-105', name: 'Imran Shaikh', employeeRef: 'e5', skills: ['Welding'] }], shopMachines: [machine('v1', 'VMC-1', 'm1'), machine('v2', 'VMC-2', 'e6')] })
+    const { app } = await testApp({ pool: database.pool })
+    try {
+      const director = await signIn(app, 'director'), ppc = await signIn(app, 'ppc')
+      expect((await app.inject({ method: 'GET', url: '/api/employees/from-machinist/m1', headers: ppc })).statusCode).toBe(404)
+      expect((await app.inject({ method: 'POST', url: '/api/employees/from-machinist/m1', headers: ppc, payload: { mode: 'link', employeeId: 'e5', revision: 0 } })).statusCode).toBe(403)
+      const listed = (await app.inject({ method: 'GET', url: '/api/employees', headers: director })).json()
+      // The active older entries show as "not in the directory yet" (Imran's name is taken by an EMP-105 entry with its own, joined below).
+      expect(listed.legacyMachinists.map((entry: { code: string; typedId?: string; machines: string[] }) => [entry.code, entry.typedId, entry.machines])).toEqual([['MCH-001', 'DT-7', ['VMC-1']], ['MCH-002', undefined, []]])
+      expect(listed.employees.find((entry: EmployeeRecord) => entry.id === 'e6').machinist).toEqual({ id: 'e6', skills: [], machines: ['VMC-2'] })
+      const move = (id: string, payload: object) => app.inject({ method: 'POST', url: `/api/employees/from-machinist/${id}`, headers: director, payload })
+      // Joined to an employee whose own entry already ran machines: refused.
+      expect((await move('m1', { mode: 'link', employeeId: 'e6', revision: 0 })).json().error).toBe("Busy Person (EMP-106) already has machine work of their own, so Imran Shaikh (MCH-001) can't be joined to them.")
+      const joined = await move('m1', { mode: 'link', employeeId: 'e5', revision: 0 })
+      expect(joined.statusCode).toBe(200)
+      let state = database.getState()
+      expect(state.machinists!.filter((entry) => entry.employeeRef === 'e5')).toEqual([expect.objectContaining({ id: 'm1', code: 'EMP-105', name: 'Imran Shaikh', skills: ['VMC', 'CNC', 'Welding'] })])
+      expect(state.shopMachines!.find((item) => item.code === 'VMC-1')?.machinistId).toBe('m1')
+      expect(state.audit[0]).toMatchObject({ reason: 'Machinist joined to their record', employeeId: 'e5', machinistId: 'm1' })
+      expect((await move('m1', { mode: 'link', employeeId: 'e5', revision: 1 })).json().error).toBe('Imran Shaikh is already in the directory.')
+      // As a new record: the role must be Machinist, the EMP Id unused.
+      const details = { firstName: 'Sunil', lastName: 'Rao', email: 'sunil@denso.in', phone: '9876543210' }
+      expect((await move('m2', { mode: 'new', empId: 'EMP-300', role: 'helper', ...details })).statusCode).toBe(400)
+      expect((await move('m2', { mode: 'new', empId: 'emp-105', role: 'machinist', ...details })).statusCode).toBe(409)
+      const added = await move('m2', { mode: 'new', empId: 'EMP-300', role: 'machinist', ...details })
+      expect(added.json()).toMatchObject({ empId: 'EMP-300', name: 'Sunil Rao', role: 'machinist' })
+      state = database.getState()
+      expect(state.machinists!.find((entry) => entry.id === 'm2')).toMatchObject({ employeeRef: added.json().id, code: 'EMP-300', skills: ['Lathe'] })
+      expect(state.machinists!.some((entry) => entry.id === added.json().id)).toBe(false)
+      expect((await app.inject({ method: 'GET', url: '/api/employees', headers: director })).json().legacyMachinists).toEqual([])
     } finally { await app.close() }
   })
 })
+

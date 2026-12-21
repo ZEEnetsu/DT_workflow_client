@@ -3,6 +3,7 @@ import { compareOrderKeys, modelCodeOf, orderLabel, parseOrderKey } from '../../
 import { dayOf } from '../../notifications/domain/time.js'
 import { lifecycleOf } from './order-status.js'
 import { normalizeMachineCrew, normalizeMachinists } from './machinists.js'
+import { normalizeEmployees } from './employees.js'
 import { normalizeOperationQueues } from './operation-queue.js'
 import type { ArchivedOrder, ReworkBatch } from './quality.js'
 import type { AttachmentRecord, DesignPart, MachineRecord, ModelRecord, PartRecord, VendorFlow, WorkflowState } from './state.js'
@@ -133,7 +134,7 @@ export function migrateReceiving(part: PartRecord): PartRecord {
  * - a machine never given a machinist takes the one its older operations named (normalizeMachineCrew).
  */
 export function normalizeState(state: WorkflowState): WorkflowState {
-  return normalizeMachineCrew(normalizeOperationQueues(normalizeMachinists(normalizeOrders(state))))
+  return normalizeMachineCrew(normalizeOperationQueues(normalizeMachinists(normalizeEmployees(normalizeOrders(state)))))
 }
 
 function normalizeOrders(state: WorkflowState): WorkflowState {

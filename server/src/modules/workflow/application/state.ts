@@ -5,6 +5,7 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { priorityIssue, priorityOf } from '../../../shared/domain/design-rules.js'
 import { cleanLine, dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, reasonIssue, textIssue } from '../../../shared/domain/input-rules.js'
 import { partNumberPattern } from '../../../shared/domain/orders.js'
+import type { EmployeeRole } from '../../../shared/domain/employee-rules.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import type { PoTextTerms, RfqTextTerms } from '../../procurement/domain/email-templates.js'
 import { notify, resolveNotices } from '../../notifications/application/notify.js'
@@ -116,23 +117,36 @@ export interface MachineRecord {
   pauses?: OrderPause[]
 }
 /**
- * A person in PPC's machinist directory. `code` (MCH-001…) is assigned by the server and never reused;
- * `employeeId` is only on records typed before codes existed. Deleted machinists stay on record for history.
+ * A machinist: an employee with the role Machinist (`employeeRef`), with the skills PPC sets. The entry is kept in
+ * step with the employee record on every read (machinists.ts normalizeMachinists): `code` is the EMP Id and `name`,
+ * `phone` and `email` come from the record; `removedAt` + `inactive` say when and why they are no longer offered.
+ * Entries without `employeeRef` are from PPC's older list ("not in the directory yet"): they keep their MCH code
+ * until the Director moves them into the directory, which keeps their id, so machine and job references stay.
+ * `employeeId` and `accountLoginId` are only on those older entries.
  */
 export interface MachinistRecord {
   id: string; code: string; name: string; skills: string[]; phone?: string; email?: string; employeeId?: string
-  /** Mechanist account login ID, linked by PPC after the account exists. */
+  /** The employee record this machinist is; absent on entries from PPC's older list. */
+  employeeRef?: string
+  /** Why a directory machinist is not offered: their record is deleted or on hold, or their role is no longer Machinist. */
+  inactive?: 'Deleted' | 'On hold' | 'Not a machinist'
+  /** Older entries only: a Mechanist login PPC once linked. No longer used. */
   accountLoginId?: string
   addedAt: string; addedBy: string; revision?: number; updatedAt?: string; updatedBy?: string
   removedAt?: string; removedBy?: string; restoredAt?: string; restoredBy?: string
 }
 /**
- * A person in the Director's employee records. `empId` is typed by the Director, unique in any case (deleted
- * records included) and never changes. Deleted records stay for history and can be restored. Separate from
- * PPC's machinist directory.
+ * A person in the Director's employee directory, the one place a person is recorded. `empId` is typed by the
+ * Director, unique in any case (deleted records included) and never changes; it is also their login ID.
+ * `name` is the full name made from the parts (normalizeEmployees). Records saved before the parts and the fixed
+ * role list existed may lack a last name, email or phone, or carry a free-text `legacyRole` instead of `role`,
+ * until the Director edits them. Deleted records stay for history and can be restored.
  */
 export interface EmployeeRecord {
-  id: string; empId: string; name: string; role: string; email?: string; phone?: string; address?: string
+  id: string; empId: string; name: string; firstName: string; middleName?: string; lastName?: string
+  /** A key from EMPLOYEE_ROLES (shared/domain/employee-rules.ts); absent while a `legacyRole` waits to be picked. */
+  role?: EmployeeRole; legacyRole?: string
+  email?: string; phone?: string; address?: string
   status: 'Active' | 'On hold'; revision: number
   addedAt: string; addedBy: string; updatedAt?: string; updatedBy?: string
   heldAt?: string; heldBy?: string

@@ -32,8 +32,8 @@ export const PERMISSIONS = {
   'projects:write': 'Create and edit projects',
   'projects:publish': 'Publish and complete projects, and put them on hold and resume them',
   'projects:delete': 'Delete projects and restore deleted ones',
-  'employees:read': 'View employee records',
-  'employees:write': 'Add, edit, hold, delete and restore employee records',
+  'employees:read': 'View the employee directory',
+  'employees:write': 'Add, edit, hold, delete and restore employees, and move older machinists into the directory',
   // engineering (Designer)
   'machines:read': 'View machines and assemblies',
   'parts:read': 'View part lists',
@@ -47,8 +47,8 @@ export const PERMISSIONS = {
   'sheet-history:read': 'View sheet and part change history',
   // planning (PPC)
   'parts.planning:write': 'Set routes, raw material, machine settings (machinist, setup, availability) and delivery status',
-  'machinists:read': 'View the machinist roster',
-  'machinists:write': 'Add, edit, delete and restore machinists',
+  'machinists:read': 'View the machinists (employees with the role Machinist)',
+  'machinists:write': 'Set what each machinist can run (skills)',
   'shopmachines:write': 'Add physical machines and edit their code, type and setup time',
   'shopfloor:read': 'View every machine\'s work on the shop-floor screen',
   'shopfloor:write': 'Take a quick job or mark running machine work done on the shared Job Floor screen',
