@@ -633,3 +633,48 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(mailer.sent[0].text).toContain('Packing and forwarding: Included')
   })
 })
+
+describe('one STD part\'s quotations from its details', () => {
+  async function quoted() {
+    const context = await setup()
+    const { database, buyer1 } = context
+    const state = database.getState(), today = todayIst(), due = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
+    database.setState({ ...state, stdLines: state.stdLines!.map((line) => line.id === 'line-1' ? { ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, assigneeName: buyer1.displayName, purchaseRoute: 'major', sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': today }, quotes: [{ vendorCode: 'VEN-001', price: '90', expectedAt: '' }] } : line) })
+    const save = (payload: unknown, headers = context.purchase) => context.action('PUT', 'orders/5069/lines/line-1/quotations', headers, payload)
+    return { ...context, today, due, save, line: () => context.database.getState().stdLines!.find((line) => line.id === 'line-1')! }
+  }
+
+  it('saves the emailed vendors\' prices and an off-system RFQ in one step, with one revision', async () => {
+    const { save, line, today, due, database } = await quoted()
+    const result = await save({ revision: 1, quotes: [{ vendorCode: 'VEN-001', price: '85', expectedAt: due }], offSystem: [{ name: 'Counter supplier', requestedDate: today, price: '80', expectedAt: due }] })
+    expect(result.statusCode).toBe(200)
+    expect(result.json()).toMatchObject({ updated: 1, revision: 2 })
+    const saved = line()
+    expect(saved.revision).toBe(2)
+    expect(saved.rfqVendorCodes).toEqual(['VEN-001', 'VEN-002', expect.stringMatching(/^external:/)])
+    expect(saved.quotes).toEqual([{ vendorCode: 'VEN-001', price: '85', expectedAt: due }, { vendorCode: expect.stringMatching(/^external:/), price: '80', expectedAt: due }])
+    expect(saved.rfqSource).toEqual({ [saved.rfqVendorCodes![2]]: 'manual' })
+    expect(database.getState().audit.map((entry) => entry.reason)).toEqual(expect.arrayContaining(['Saved STD quotation sheet', 'Saved off-system RFQ sheet', 'Added off-system RFQ vendor']))
+    // The recorded RFQ is corrected later from the same details; it can't be dropped.
+    expect((await save({ revision: 2, quotes: [{ vendorCode: 'VEN-001', price: '85', expectedAt: due }], offSystem: [] })).statusCode).toBe(409)
+    expect((await save({ revision: 2, quotes: [{ vendorCode: 'VEN-001', price: '85', expectedAt: due }], offSystem: [{ vendorCode: saved.rfqVendorCodes![2], name: 'Counter supplier', requestedDate: today, price: '78', expectedAt: '' }] })).statusCode).toBe(200)
+    expect(line().quotes![1]).toMatchObject({ price: '78', expectedAt: '' })
+  })
+
+  it('saves nothing when the off-system part is refused, and keeps the sheet\'s rules', async () => {
+    const { save, line, today, due, other } = await quoted()
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+    expect((await save({ revision: 1, quotes: [{ vendorCode: 'VEN-001', price: '85', expectedAt: '' }], offSystem: [{ name: 'Counter supplier', requestedDate: tomorrow, price: '80', expectedAt: '' }] })).statusCode).toBe(400)
+    expect(line()).toMatchObject({ revision: 1, quotes: [{ vendorCode: 'VEN-001', price: '90', expectedAt: '' }] })
+    // A price only from a vendor who had the RFQ, valid money, the current revision and the assigned buyer.
+    expect((await save({ revision: 1, quotes: [{ vendorCode: 'VEN-002', price: '70', expectedAt: '' }] })).statusCode).toBe(400)
+    expect((await save({ revision: 1, quotes: [{ vendorCode: 'VEN-001', price: 'abc', expectedAt: '' }] })).statusCode).toBe(400)
+    expect((await save({ revision: 0, quotes: [{ vendorCode: 'VEN-001', price: '70', expectedAt: '' }] })).statusCode).toBe(409)
+    expect((await save({ revision: 1, quotes: [{ vendorCode: 'VEN-001', price: '70', expectedAt: due }] }, other)).statusCode).toBe(403)
+    expect((await save({ revision: 1, quotes: [{ vendorCode: 'VEN-001', price: '70', expectedAt: due }] })).statusCode).toBe(200)
+    expect(line().quotes).toEqual([{ vendorCode: 'VEN-001', price: '70', expectedAt: due }])
+    // Six vendors are refused, as on the sheet.
+    const many = Array.from({ length: 4 }, (_, index) => ({ name: `Supplier ${index}`, requestedDate: today, price: '', expectedAt: '' }))
+    expect((await save({ revision: 2, quotes: [{ vendorCode: 'VEN-001', price: '70', expectedAt: due }], offSystem: many })).statusCode).toBe(400)
+  })
+})
