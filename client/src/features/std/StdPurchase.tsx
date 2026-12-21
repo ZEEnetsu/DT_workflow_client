@@ -56,7 +56,8 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
   const mail: MailAction = async (kind, lines) => { if (lines.length) setReview({ kind, ids: lines.map((line) => line.id) }) }
 
   return <>
-    <PageHeading eyebrow="PURCHASE / STD" title={titles[page]} />
+    {/* The rebuilt Get quotation names itself with its open tab; the others keep their heading until the Purchase step. */}
+    {page !== 'quotations' && <PageHeading eyebrow="PURCHASE / STD" title={titles[page]} />}
     <nav className="mb-4 flex flex-wrap gap-2" aria-label="STD Purchase sheets">{pages.map(({ key, icon: Icon }) => <Link key={key} to={`/purchase/${key}`} aria-current={page === key ? 'page' : undefined} className={tw(`button ${page === key ? 'button-primary' : 'button-secondary'}`)}><Icon size={16} />{titles[key]}</Link>)}<Link to="/purchase/vendors" className={tw('button button-secondary')}><I.shop size={16} />Vendor directory</Link>{data && <button type="button" className={tw('button button-secondary')} onClick={() => setExternalVendorOpen(true)}><I.shop size={16} />External vendor</button>}</nav>
     {sender.state === 'ready' && <p className="mb-3 break-words text-body text-muted">Purchase sender: <strong className="text-ink">{sender.account ?? sender.fromAddress ?? 'Purchase preview mailbox'}</strong> · {sender.mode}</p>}
     {mailNotice(sender) && <p role="status" className={`${tw('mail-banner')} mb-4 text-body`}>{mailNotice(sender)?.text}</p>}

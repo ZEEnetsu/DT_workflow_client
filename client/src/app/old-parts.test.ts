@@ -28,7 +28,6 @@ const WAITING = new Set([
   'std/StdOrders.tsx',
   'std/StdPurchase.tsx',
   'std/StdPurchaseMinor.tsx',
-  'std/StdQuotation.tsx',
   'std/StdReceiving.tsx',
   'vendors/PurchaseVendorProfile.tsx',
   // Step 10 Quality, Assembly

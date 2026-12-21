@@ -206,6 +206,11 @@ th.ui-name-col { z-index: 4 !important; }
 .ui-quotes > small { overflow: hidden; color: var(--muted); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
 .ui-quotes:hover > span, .ui-quotes:focus-visible > span { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .ui-quotes:focus-visible { border-radius: 4px; outline: 2px solid var(--focus-line); outline-offset: 2px; }
+/* A cell that opens a list or a checklist (sheets without the sheet engine) */
+.ui-cell-btn { max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ui-cell-btn:focus-visible { border-radius: 4px; outline: 2px solid var(--focus-line); outline-offset: 2px; }
+.ui-cell-btn:focus-visible > svg, .ui-cell-btn[aria-expanded='true'] > svg { opacity: 1; }
+.ui-date > input.ui-cell-date { width: 156px; height: 32px; min-height: 32px; }
 /* The best of several values, such as the lowest price */
 .ui-best { display: inline-flex; align-items: center; gap: 5px; color: var(--s-ink); font-weight: 600; }
 .ui-best > .ui-mark { width: 13px; height: 13px; }
@@ -289,6 +294,14 @@ tr:hover .ui-pick > svg, td:focus-visible .ui-pick > svg, td[aria-selected='true
 @media (max-width: 420px) { .pn-quote-fields { grid-template-columns: 1fr; } }
 .pn-quote-save { display: grid; gap: 10px; padding: 12px; border-radius: 8px; background: var(--fill); }
 .pn-quote-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.pn-quote-fields > .ui-wide { grid-column: 1 / -1; }
+.pn-quote-sub { display: grid; gap: 1px; margin-top: 4px; }
+.pn-quote-sub > b { font-weight: 600; }
+.pn-quote-sub > small { color: var(--muted); font-size: var(--text-small); }
+/* Rows to tick in a window, e.g. the parts of one RFQ */
+.ui-pick-rows { display: grid; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ui-pick-rows > li { padding: 8px 0; border-bottom: 1px solid var(--hair); }
+.ui-pick-rows > li:last-child { border: 0; }
 .pn-rows li > .ui-mark { margin-top: 2px; }
 .pn-rows li > div { flex: 1; min-width: 0; }
 .pn-rows b { font-weight: 600; }

@@ -37,15 +37,40 @@ async function render(page: PurchasePage) {
   await act(async () => { await Promise.resolve(); await Promise.resolve() })
 }
 
-it('shows a separate quotation sheet with five vendor slots and no STD drawer', async () => {
+/** Every request, with its method and body; writes answer as the server does. */
+function record() {
+  const requests: { url: string; method?: string; body?: unknown }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    requests.push({ url, method: options?.method, body: options?.body ? JSON.parse(String(options.body)) : undefined })
+    const value = url === '/api/std/orders' ? { orders: [view.order] } : url.endsWith('/major-overview') ? currentOverview : options?.method ? { updated: 1 } : currentView
+    return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+  }))
+  return requests
+}
+const button = (label: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.getAttribute('aria-label') === label || item.textContent?.trim() === label)!
+const click = async (element: Element | null | undefined) => { await act(async () => (element as HTMLElement).click()) }
+const input = (scope: ParentNode, label: string) => scope.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+const type = async (field: HTMLInputElement, value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })) })
+/** Opens a checklist cell, ticks the named choices and applies them. */
+async function tick(cell: string, names: string[]) {
+  await click(button(cell))
+  for (const name of names) await click([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent?.includes(name)))
+  await click(button('Done', document.body))
+}
+
+it('shows one Vendors and one Quotes column, with the details beside the sheet', async () => {
   await render('quotations')
-  const sheet = document.querySelector('section[aria-label="STD Get quotation sheet"]')!
-  expect(sheet).toBeTruthy()
-  expect(sheet.querySelectorAll('thead th').length).toBe(18)
-  expect(sheet.querySelectorAll('thead th[class*="sticky"]').length).toBe(1)
-  expect(sheet.textContent).toContain('Main relay')
+  const heads = [...document.querySelectorAll('thead th')].map((cell) => cell.textContent)
+  expect(heads).toEqual(['Part', 'Stage', 'Winner', 'Delivery date', 'Email', 'Sourcing', 'Vendors', 'Quotes', 'Order qty', 'Label No.', 'Make', 'Category', 'Assembly'])
+  expect(document.querySelector('h1')?.textContent).toBe('Get quotation')
+  expect(document.body.textContent).toContain('Main relay')
+  expect(document.querySelector('[role="tablist"]')?.textContent).toContain('RFQ to send1')
   expect(document.querySelector('[data-row-editor]')).toBeNull()
   expect([...document.querySelectorAll('nav[aria-label="STD Purchase sheets"] a')].map((link) => link.textContent)).toEqual(['Main sheet', 'Get quotation', 'Purchase orders', 'Receiving', 'Vendor directory'])
+  await click(button('Open 5069-001-001 details'))
+  const drawer = document.querySelector('[data-row-editor]')!
+  expect(drawer.textContent).toContain('Order qty2')
+  expect(drawer.querySelector('form[aria-label="Quotations"]')?.textContent).toContain('0 of 5 vendors')
 })
 
 it('edits an off-system PO in the sheet and reviews without sending email', async () => {
@@ -104,47 +129,84 @@ it('accepts a free-text vendor and validates the price in the PO sheet', async (
   expect(requests.some((request) => request.url.endsWith('/external-vendors') || request.url.endsWith('/mail/batch'))).toBe(false)
 })
 
-it('double-clicks an RFQ vendor into an editable off-system sheet record', async () => {
-  const requests: { url: string; body?: Record<string, unknown> }[] = []
-  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-    requests.push({ url, body: options?.body ? JSON.parse(String(options.body)) : undefined })
-    return new Response(JSON.stringify(url === '/api/std/orders' ? { orders: [view.order] } : currentView), { headers: { 'Content-Type': 'application/json' } })
-  }))
+it('records an off-system RFQ in the part details and saves the part in one step', async () => {
+  const requests = record()
   await render('quotations')
-  const sheet = document.querySelector('section[aria-label="STD Get quotation sheet"]')!
-  await act(async () => sheet.querySelector<HTMLElement>('[aria-label="Edit off-system vendor 1 for 5069-001-001"]')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
-  const setField = async (label: string, value: string) => {
-    const cue = sheet.querySelector<HTMLElement>(`[aria-label="Edit ${label}"]`)
-    if (cue) await act(async () => cue.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
-    const input = sheet.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
-  }
-  await setField('RFQ vendor 1 for 5069-001-001', 'Walk-in supplier')
+  await click(button('Open 5069-001-001 details'))
+  const drawer = document.querySelector<HTMLElement>('[data-row-editor]')!
+  await click(button('Add off-system RFQ', drawer))
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
   const due = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
-  await setField('Request date from RFQ vendor 1 for 5069-001-001', today)
-  await setField('Unit price from RFQ vendor 1 for 5069-001-001', '80')
-  await setField('Expected date from RFQ vendor 1 for 5069-001-001', due)
-  const winner = sheet.querySelector<HTMLSelectElement>('select[aria-label="Winning off-system vendor for 5069-001-001"]')!
-  await act(async () => { winner.value = 'manual:0'; winner.dispatchEvent(new Event('change', { bubbles: true })) })
-  await act(async () => [...sheet.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Save off-system (1)'))!.click())
-  const review = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="offline-review-title"]')!
-  expect(review.textContent).toContain('Walk-in supplier')
-  await act(async () => [...review.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Save all')!.click())
-  expect(requests.find((request) => request.url.endsWith('/off-system/rfqs/save'))?.body).toMatchObject({ rows: [{ id: 'line-1', revision: 3, slots: [{ name: 'Walk-in supplier', requestedDate: today, price: '80', expectedAt: due }], winnerSlot: 0 }] })
+  expect(input(drawer, 'Request date from off-system vendor 1').value).toBe(today)
+  await click(button('Save quotations', drawer))
+  expect(drawer.textContent).toContain('Enter the vendor name.')
+  await type(input(drawer, 'Vendor of new off-system RFQ 1'), 'Walk-in supplier')
+  await type(input(drawer, 'Unit price from Walk-in supplier'), '80.5.1')
+  expect(drawer.textContent).toContain('Enter the unit price as a number')
+  await type(input(drawer, 'Unit price from Walk-in supplier'), '80')
+  await type(input(drawer, 'Expected date from Walk-in supplier'), due)
+  expect(drawer.querySelector('[aria-label="Quotation changes"]')?.textContent).toContain('Walk-in supplier · New off-system RFQ')
+  await click(button('Save quotations', drawer))
+  const saved = requests.find((request) => request.url.endsWith('/lines/line-1/quotations'))
+  expect(saved?.method).toBe('PUT')
+  expect(saved?.body).toEqual({ revision: 3, quotes: [], offSystem: [{ name: 'Walk-in supplier', requestedDate: today, price: '80', expectedAt: due }], reason: '' })
   expect(requests.some((request) => request.url.endsWith('/mail/batch'))).toBe(false)
 })
 
-it('offers a priced RFQ vendor as winner before a delivery date is entered', async () => {
-  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: '' }] }] }
+it('records an emailed vendor\'s price in the details, and not before its RFQ', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' }, quotes: [] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  const requests = record()
   await render('quotations')
-  const price = document.querySelector<HTMLInputElement>('input[aria-label="Quote price from Apex for 5069-001-001"]')!
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(price, '80'); price.dispatchEvent(new Event('input', { bubbles: true })) })
-  const winner = document.querySelector<HTMLSelectElement>('select[aria-label="Winning vendor for 5069-001-001"]')!
-  expect([...winner.options].map((option) => option.value)).toContain('VEN-001')
-  await act(async () => { winner.value = 'VEN-001'; winner.dispatchEvent(new Event('change', { bubbles: true })) })
-  expect(document.querySelector<HTMLInputElement>('input[aria-label="Delivery date for 5069-001-001"]')?.disabled).toBe(false)
-  expect(document.body.textContent).toContain('Required before sending PO')
+  await click(button('Quotes for 5069-001-001: 0 of 2 priced. Open the part\'s details'))
+  const drawer = document.querySelector<HTMLElement>('[data-row-editor]')!
+  expect(input(drawer, 'Unit price from Beacon').disabled).toBe(true)
+  expect(drawer.textContent).toContain('Send the RFQ first')
+  await type(input(drawer, 'Unit price from Apex'), '120.50')
+  await click(button('Save quotations', drawer))
+  expect(requests.find((request) => request.url.endsWith('/lines/line-1/quotations'))?.body).toEqual({ revision: 3, quotes: [{ vendorCode: 'VEN-001', price: '120.50', expectedAt: '' }, { vendorCode: 'VEN-002', price: '', expectedAt: '' }], reason: '' })
+})
+
+it('keeps the details read-only while the row has unsaved sheet edits', async () => {
+  currentView = { ...view, vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  await render('quotations')
+  await tick('Vendors for 5069-001-001', ['Beacon'])
+  await click(button('Open 5069-001-001 details'))
+  const drawer = document.querySelector<HTMLElement>('[data-row-editor]')!
+  expect(drawer.textContent).toContain('Save or discard this part\'s changes on the sheet first.')
+  expect(button('Add off-system RFQ', drawer)).toBeUndefined()
+})
+
+it('records one off-system RFQ for several parts from the page menu', async () => {
+  currentView = { ...view, lines: [line, { ...line, id: 'line-2', revision: 4, catalogId: 'catalog-2', part: { ...line.part, id: 'catalog-2', partNo: '5069-001-002', description: 'Fuse' } }, { ...line, id: 'line-3', poSentAt: '2026-11-20T00:00:00Z', part: { ...line.part, partNo: '5069-001-003' } }] }
+  const requests = record()
+  await render('quotations')
+  await click(button('More for Get quotation', document.body))
+  await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.startsWith('Record off-system RFQ for several parts')))
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-rfq-record-title"]')!
+  expect(dialog.querySelectorAll('ul[aria-label="Parts for this RFQ"] li')).toHaveLength(2)
+  await click(button('Record RFQ', dialog))
+  expect(dialog.textContent).toContain('Choose the vendor, or New vendor.')
+  expect(dialog.textContent).toContain('Choose at least one part.')
+  const vendor = dialog.querySelector<HTMLSelectElement>('select')!
+  await act(async () => { vendor.value = 'VEN-001'; vendor.dispatchEvent(new Event('change', { bubbles: true })) })
+  await click(dialog.querySelector('label.ui-check input'))
+  expect(dialog.textContent).toContain('Apex · ')
+  await click(button('Record RFQ', dialog))
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  expect(requests.find((request) => request.url.endsWith('/rfqs/record'))?.body).toEqual({ vendorCode: 'VEN-001', requestedDate: today, rows: [{ id: 'line-1', revision: 3 }, { id: 'line-2', revision: 4 }] })
+  expect(requests.some((request) => request.url.endsWith('/mail/batch'))).toBe(false)
+})
+
+it('offers only priced RFQ vendors as winner, then asks for the delivery date', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z', 'VEN-002': '2026-11-18T09:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '80', expectedAt: '' }] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  await render('quotations')
+  await click(button('Winner for 5069-001-001'))
+  const options = [...document.querySelectorAll('[role="option"]')]
+  expect(options.map((option) => option.textContent)).toEqual(['No winner yet', 'Apex₹80'])
+  await act(async () => (options[1] as HTMLElement).click())
+  expect(input(document, 'Delivery date for 5069-001-001').value).toBe('')
+  expect(document.body.textContent).toContain('Needed before the PO')
+  expect(document.body.textContent).toContain('1 unsaved')
 })
 
 it('reviews STD PO recipients and parts before sending', async () => {
@@ -211,7 +273,7 @@ it('prefills a failed PO retry with its saved vendor terms', async () => {
 it('reviews only unsent RFQ recipients before sending', async () => {
   currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' } }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
   await render('quotations')
-  const send = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD Get quotation sheet"] button')].find((button) => button.textContent?.includes('Send all pending RFQs'))!
+  const send = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Send all pending RFQs'))!
   await act(async () => send.click())
   const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
   expect(dialog.textContent).toContain('beacon@example.com')
@@ -228,7 +290,7 @@ it('reviews and validates separate RFQ wording for each vendor', async () => {
     return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
   }))
   await render('quotations')
-  const send = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD Get quotation sheet"] button')].find((button) => button.textContent?.includes('Send all pending RFQs'))!
+  const send = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Send all pending RFQs'))!
   await act(async () => send.click())
   const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
   const apex = dialog.querySelector('section[aria-label="Email to Apex"]')!
@@ -294,31 +356,39 @@ it('shows all routes in the Major main sheet while Minor and unassigned rows sta
   expect(sheet.textContent).not.toContain('Unrouted fuse')
 })
 
-it('lets description, label and make scroll while retaining readable long text', async () => {
+it('keeps the part, model and description in one Part column', async () => {
   const description = 'IV3 CAMERA COMMUNICATION CABLE [SAMPLE: VERIFY TYPE]'
-  currentView = { ...view, lines: [{ ...line, part: { ...line.part, description } }] }
+  currentView = { ...view, lines: [{ ...line, part: { ...line.part, description, shortForm: 'K12' } }] }
   await render('quotations')
-  const cells = document.querySelectorAll('section[aria-label="STD Get quotation sheet"] tbody tr td')
-  expect(cells[0].className.split(' ')).not.toContain('sticky')
-  expect(cells[1].className).toContain('left-0')
-  expect(cells[2].className).not.toContain('sticky')
-  const clipped = cells[2].querySelector(`[aria-label="${description}"]`)
-  expect(clipped?.querySelector('[class*="text-ellipsis"]')?.textContent).toBe(description)
-  expect(clipped?.querySelector('[data-export="skip"]')?.textContent).toBe(description)
-  expect(cells[1].querySelector('[class*="max-[900px]:block"]')).toBeNull()
-  expect([...document.querySelectorAll('section[aria-label="STD Get quotation sheet"] thead th')].map((cell) => cell.textContent)).toEqual(expect.arrayContaining(['Label No.', 'Make', 'Category']))
+  const part = document.querySelector('tbody td.ui-part-col')!
+  expect(part.querySelector('[data-export-part="Description"]')?.textContent).toBe(description)
+  expect(part.querySelector('[data-export-part="Part no."]')?.textContent).toBe('5069-001-001')
+  expect(part.querySelector('[data-export-part="Model no."]')?.textContent).toBe('R-100')
+  expect(document.querySelector('thead th.ui-part-col')?.getAttribute('data-export-columns')).toBe('Part no.|Model no.|Description')
+  expect(document.querySelector('tbody tr')?.textContent).toContain('K12')
 })
 
-it('keeps unsaved quotation cells when returning to the sheet', async () => {
+it('keeps unsaved quotation cells when returning to the sheet, and saves them after a review', async () => {
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' } }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  const requests = record()
   await render('quotations')
-  const vendor = document.querySelector<HTMLSelectElement>('select[aria-label="Vendor 1 for 5069-001-001"]')!
-  await act(async () => { vendor.value = 'VEN-001'; vendor.dispatchEvent(new Event('change', { bubbles: true })) })
-  expect(document.body.textContent).toContain('Save (1)')
+  await click(button('Vendors for 5069-001-001'))
+  const apex = [...document.querySelectorAll('[role="option"]')].find((option) => option.textContent?.includes('Apex'))!
+  expect(apex.getAttribute('aria-disabled')).toBe('true')
+  expect(apex.textContent).toContain('RFQ sent')
+  await click(button('Cancel', document.body))
+  await tick('Vendors for 5069-001-001', ['Beacon'])
+  expect(document.body.textContent).toContain('1 unsaved')
   act(() => root.unmount())
   document.body.innerHTML = '<div id="test-root"></div>'
   root = createRoot(document.getElementById('test-root')!)
   await render('quotations')
-  expect(document.querySelector<HTMLSelectElement>('select[aria-label="Vendor 1 for 5069-001-001"]')?.value).toBe('VEN-001')
+  expect(button('Vendors for 5069-001-001').textContent).toContain('Apex, Beacon')
+  await click(button('Save (1)', document.body))
+  const review = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-quote-save-title"]')!
+  expect(review.textContent).toContain('Apex, Beacon')
+  await click(button('Save changes', review))
+  expect(requests.find((request) => request.url.endsWith('/sourcing/batch'))?.body).toEqual({ rows: [{ id: 'line-1', revision: 3, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], quotes: [] }] })
 })
 
 it('shows direct ordering and delay on the PO sheet', async () => {

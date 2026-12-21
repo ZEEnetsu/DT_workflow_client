@@ -1,159 +1,319 @@
-import { useEffect, useMemo, useState, type SetStateAction } from 'react'
-import { I } from '../../shared/ui/icons'
-import { ListHeader } from '../../shared/components/ListHeader'
-import { Pagination, usePagination } from '../../shared/components/Pagination'
-import { ScrollableTable } from '../../shared/components/ScrollableTable'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react'
+import { dayLabel } from '../../domain/days'
+import { dueDayIssue } from '../../domain/input-rules'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
-import { DirectOrderBadge, SearchBox, StatCard, StatusBadge } from '../../shared/components/ui'
-import { tw } from '../../shared/styles/classes'
-import { stdAction, type StdLine, type StdQuote } from './std-api'
-import { stdDay } from './std-flow'
-import { useAuth } from '../../state/auth'
-import { useStdOrder, useStdDirty } from './StdOrderScope'
-import { StdIdentityCells, StdIdentityHead, type PurchaseProps } from './StdPurchase'
-import { dayIssue, moneyIssue } from '../../domain/input-rules'
-import { CategorySort, sortByCategory, type CategoryOrder } from './StdCategory'
-import { OfflineField, StdOfflineReview, actualDateIssue, priceIssue, type OfflineRfqDraft, type OfflineRfqSlot } from './StdOfflineEdit'
+import { Checklist, DropdownMenu, type ChecklistOption } from '../../shared/components/Dropdown'
+import { Pagination, usePagination } from '../../shared/components/Pagination'
+import { money, StatusBadge } from '../../shared/components/ui'
+import { StatusLine } from '../../shared/frame/page-frame'
 import { useOnChange } from '../../shared/hooks/useOnChange'
-import { Select } from '../../shared/ui/Select'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
+import { tw } from '../../shared/styles/classes'
+import { Button } from '../../shared/ui/Button'
+import { CountTabs } from '../../shared/ui/CountTabs'
 import { DateInput } from '../../shared/ui/DateInput'
+import { I } from '../../shared/ui/icons'
+import { SheetPage } from '../../shared/ui/SheetPage'
+import { SheetState, SheetTable } from '../../shared/ui/SheetTable'
+import { PanelHead, SidePanel, useDetailsBeside, useSideButton } from '../../shared/ui/SidePanel'
+import { Mark, Nil, Note, Status, type Signal } from '../../shared/ui/Status'
+import { Changes, Window } from '../../shared/ui/Window'
+import { useAuth } from '../../state/auth'
+import { showDateTime, stdAction, type StdLine } from './std-api'
+import { stdDay } from './std-flow'
+import { STAGES, STAGE_SIGNAL, fromLine, pendingRfq, pricedQuote, quoteSummary, stage, unsentCodes, vendorNamer, type Draft, type Stage } from './std-quotes'
+import { StdLineDrawer } from './StdLineDrawer'
+import { useStdDirty, useStdOrder } from './StdOrderScope'
+import type { PurchaseProps } from './StdPurchase'
+import { StdRfqRecord, recordable } from './StdRfqRecord'
 
-type Draft = { codes: string[]; quotes: StdQuote[]; winner: string }
-const fromLine = (line: StdLine): Draft => ({ codes: [...line.rfqVendorCodes ?? []], quotes: [...line.quotes ?? []], winner: line.chosenVendorCode ?? '' })
-const stage = (line: StdLine) => line.poSentAt ? 'Ordered' : !line.approvedAt ? 'Awaiting approval' : line.sourcing === 'Direct' ? 'Direct order' : line.chosenVendorCode ? line.quotes?.find((quote) => quote.vendorCode === line.chosenVendorCode)?.expectedAt ? 'Ready for PO' : 'Delivery date needed' : !(line.rfqVendorCodes ?? []).length ? 'Needs vendors' : (line.rfqVendorCodes ?? []).some((code) => !line.rfqSentTo?.[code]) ? 'Ready for RFQ' : 'Awaiting quotation'
-const pendingRfq = (line: StdLine) => !!line.approvedAt && !line.cancelledAt && !line.poSentAt && line.sourcing !== 'Direct' && (line.rfqVendorCodes ?? []).some((code) => !line.rfqSentTo?.[code])
-const editCue = 'enabled:border-accent-ink/40 enabled:bg-accent-soft/40 enabled:hover:border-accent-ink enabled:focus-visible:outline-2 enabled:focus-visible:outline-[var(--focus-line)] disabled:cursor-not-allowed disabled:bg-surface-soft disabled:text-muted'
+type Tab = 'all' | 'send' | 'awaiting' | 'date' | 'ready' | 'ordered'
+const TABS: readonly Tab[] = ['all', 'send', 'awaiting', 'date', 'ready', 'ordered']
+const TAB_LABEL: Record<Tab, string> = { all: 'All', send: 'RFQ to send', awaiting: 'Awaiting quotation', date: 'Date needed', ready: 'Ready for PO', ordered: 'Ordered' }
+const TAB_STAGES: Record<Tab, readonly Stage[]> = {
+  all: STAGES, send: ['Needs vendors', 'Ready for RFQ'], awaiting: ['Awaiting quotation'], date: ['Delivery date needed'], ready: ['Ready for PO', 'Direct order'], ordered: ['Ordered'],
+}
+const TAB_SIGNAL: Partial<Record<Tab, Signal>> = { send: 'todo', date: 'todo' }
+const MAX_VENDORS = 5
+const day = (value?: string) => { const plain = stdDay(value); return plain ? dayLabel(plain) : '' }
+const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b)
 
+/**
+ * Purchase's STD quotation sheet: up to five RFQ vendors per part in one cell, the quotes in brief, the winner and its
+ * delivery date. Prices and RFQs made off-system are recorded in the part's details beside the sheet; the sheet's own
+ * edits stay in this tab until they are reviewed and saved together.
+ */
 export function StdQuotation({ data, busy, act, mail }: PurchaseProps) {
   const { code } = useStdOrder()
   const { profile } = useAuth()
   const draftKey = `denso-std-quotation-drafts:${profile?.user.id ?? ''}`
+  const [tab, setTab] = useState<Tab>('all')
   const [search, setSearch] = useState('')
-  const [categoryOrder, setCategoryOrder] = useState<CategoryOrder>('original')
   const [draftBook, setDraftBook] = useState<Record<string, Record<string, Draft>>>(() => {
     try { return JSON.parse(window.sessionStorage.getItem(draftKey) ?? '{}') }
     catch { return {} }
   })
   const drafts = draftBook[code] ?? {}
   const setDrafts = (next: SetStateAction<Record<string, Draft>>) => setDraftBook((before) => ({ ...before, [code]: typeof next === 'function' ? next(before[code] ?? {}) : next }))
-  const [selected, setSelected] = useState<string[]>([])
+  const [openLine, setOpenLine] = useState<string | null>(null)
+  const [toQuotes, setToQuotes] = useState(false)
   const [history, setHistory] = useState(false)
-  const [offline, setOffline] = useState<Record<string, OfflineRfqDraft>>({})
-  const [offlineReview, setOfflineReview] = useState(false)
-  const [focusCell, setFocusCell] = useState('')
+  const [reviewing, setReviewing] = useState(false)
+  const [recording, setRecording] = useState(false)
+  const beside = useDetailsBeside()
+  const name = vendorNamer(data)
+  const active = data.order.status === 'Active'
   const lines = data.lines.filter((line) => line.orderQty > 0)
-  const vendorName = (code: string) => data.vendors.find((vendor) => vendor.code === code)?.name ?? code
+
   const fields = useMemo<FilterField<StdLine>[]>(() => [
     { key: 'assembly', label: 'Assembly', values: (line) => line.part.assemblyName },
     { key: 'category', label: 'Category', values: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] },
     { key: 'sourcing', label: 'Sourcing', values: (line) => line.sourcing === 'Direct' ? 'Direct order' : 'RFQ' },
-    { key: 'stage', label: 'Stage', values: stage, order: ['Awaiting approval', 'Needs vendors', 'Ready for RFQ', 'Awaiting quotation', 'Delivery date needed', 'Ready for PO', 'Direct order', 'Ordered'] },
-    { key: 'vendor', label: 'Vendor', values: (line) => line.rfqVendorCodes ?? [], format: vendorName },
+    { key: 'stage', label: 'Stage', values: stage, order: STAGES },
+    { key: 'vendor', label: 'Vendor', values: (line) => line.rfqVendorCodes ?? [], format: name },
   ], [data.vendors])
-  const searched = lines.filter((line) => `${line.part.partNo} ${line.part.modelNo} ${line.part.description} ${line.part.shortForm ?? ''} ${line.part.make} ${line.part.assemblyName}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const sort = useSheetSort<StdLine>({ category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
+  const query = search.trim().toLowerCase()
+  const searched = lines.filter((line) => `${line.part.partNo} ${line.part.modelNo} ${line.part.description} ${line.part.shortForm ?? ''} ${line.part.make} ${line.part.assemblyName}`.toLowerCase().includes(query))
   const filters = useListFilters(fields, searched)
-  const visible = sortByCategory(filters.apply(searched), categoryOrder)
-  const paging = usePagination(visible, `${code}|${search}|${categoryOrder}|${JSON.stringify(filters.selected)}`)
-  const candidate = (line: StdLine) => drafts[line.id] ?? fromLine(line)
-  const changed = Object.entries(drafts).filter(([id, draft]) => {
-    const line = lines.find((item) => item.id === id)
-    return line && JSON.stringify(draft) !== JSON.stringify(fromLine(line))
-  })
-  const invalidDraft = changed.some(([, draft]) => draft.quotes.some((quote) => !!quote.price && !!moneyIssue(quote.price, { label: 'Unit price' })))
-  const offlineRows = lines.filter((line) => !!offline[line.id])
-  useStdDirty(changed.length > 0 || offlineRows.length > 0, () => { setDrafts({}); setOffline({}) })
-  useEffect(() => { try { window.sessionStorage.setItem(draftKey, JSON.stringify(draftBook)) } catch { /* Session storage is optional. */ } }, [draftBook, draftKey])
-  useOnChange([code], () => { setSelected([]); setHistory(false); setOffline({}); setOfflineReview(false); setFocusCell(''); setSearch('') })
-  const manualCodes = (line: StdLine) => (line.rfqVendorCodes ?? []).filter((vendorCode) => line.rfqSource?.[vendorCode] === 'manual')
-  const systemCodes = (line: StdLine) => (line.rfqVendorCodes ?? []).filter((vendorCode) => line.rfqSource?.[vendorCode] !== 'manual')
-  const fromOfflineLine = (line: StdLine): OfflineRfqDraft => {
-    const slots = manualCodes(line).map((vendorCode) => { const quote = line.quotes?.find((item) => item.vendorCode === vendorCode); return { vendorCode, name: vendorName(vendorCode), requestedDate: stdDay(line.rfqSentTo?.[vendorCode]) ?? '', price: quote?.price ?? '', expectedAt: stdDay(quote?.expectedAt) ?? '' } })
-    return { slots, winnerSlot: slots.findIndex((slot) => slot.vendorCode === line.chosenVendorCode) >= 0 ? slots.findIndex((slot) => slot.vendorCode === line.chosenVendorCode) : undefined, winnerCode: systemCodes(line).includes(line.chosenVendorCode ?? '') ? line.chosenVendorCode : undefined }
-  }
-  const emptySlot = (): OfflineRfqSlot => ({ name: '', requestedDate: '', price: '', expectedAt: '' })
-  const startOffline = (line: StdLine, focus?: string) => {
-    if (changed.length || data.order.status !== 'Active' || !line.approvedAt || line.cancelledAt || line.poSentAt && line.poSource !== 'manual') return
-    setOffline((before) => before[line.id] ? before : { ...before, [line.id]: { ...fromOfflineLine(line), slots: fromOfflineLine(line).slots.length ? fromOfflineLine(line).slots : [emptySlot()] } })
-    if (focus) setFocusCell(focus)
-  }
-  const patchOffline = (line: StdLine, slot: number, change: Partial<OfflineRfqSlot>) => setOffline((before) => {
-    const draft = before[line.id] ?? fromOfflineLine(line), slots = [...draft.slots]
-    while (slots.length <= slot) slots.push(emptySlot())
-    slots[slot] = { ...slots[slot], ...change }
-    return { ...before, [line.id]: { ...draft, slots } }
-  })
-  const offlineIssue = (line: StdLine, draft: OfflineRfqDraft) => draft.slots.length + systemCodes(line).length > 5 || draft.slots.some((slot) => !slot.name.trim() || !!actualDateIssue(slot.requestedDate, 'RFQ date') || !!priceIssue(slot.price) || !!slot.expectedAt && (!!dayIssue(slot.expectedAt, 'Expected date') || slot.expectedAt < slot.requestedDate)) || draft.winnerSlot !== undefined && (!draft.slots[draft.winnerSlot]?.price || !!line.poSentAt && !draft.slots[draft.winnerSlot]?.expectedAt)
-  const offlineInvalid = offlineRows.some((line) => offlineIssue(line, offline[line.id]))
-  const dueCorrection = offlineRows.some((line) => line.poSource === 'manual' && offline[line.id].slots.find((_, index) => index === offline[line.id].winnerSlot)?.expectedAt !== stdDay(line.revisedExpectedAt ?? line.expectedAt) && offline[line.id].winnerSlot !== undefined)
-  const saveOffline = async (reason: string) => {
-    const rows = offlineRows.map((line) => ({ id: line.id, revision: line.revision, ...offline[line.id] }))
-    await act(() => stdAction(`orders/${encodeURIComponent(code)}/off-system/rfqs/save`, 'POST', { rows, reason }), `Saved ${rows.length} off-system RFQ record${rows.length === 1 ? '' : 's'}.`)
-    setOffline({}); setOfflineReview(false); setSelected([]); setFocusCell('')
-  }
-  const patch = (line: StdLine, change: (draft: Draft) => Draft) => setDrafts((before) => ({ ...before, [line.id]: change(before[line.id] ?? fromLine(line)) }))
-  const setVendor = (line: StdLine, slot: number, code: string) => patch(line, (before) => {
-    const old = before.codes[slot]
-    if (old === code) return before
-    if (code && before.codes.some((item, index) => item === code && index !== slot)) return before
-    const codes = [...before.codes]; codes[slot] = code
-    const used = codes.filter(Boolean)
-    return { codes: used, quotes: before.quotes.filter((quote) => quote.vendorCode !== old && used.includes(quote.vendorCode)).concat(code ? [{ vendorCode: code, price: '', expectedAt: '' }] : []), winner: before.winner === old ? '' : before.winner }
-  })
-  const setQuote = (line: StdLine, code: string, field: 'price' | 'expectedAt', value: string) => patch(line, (before) => ({ ...before, winner: field === 'price' && !value && before.winner === code ? '' : before.winner, quotes: before.quotes.some((quote) => quote.vendorCode === code) ? before.quotes.map((quote) => quote.vendorCode === code ? { ...quote, [field]: value } : quote) : [...before.quotes, { vendorCode: code, price: field === 'price' ? value : '', expectedAt: field === 'expectedAt' ? value : '' }] }))
-  const save = async () => {
-    if (!changed.length) return
-    const rows = changed.map(([id, draft]) => ({ id, revision: lines.find((line) => line.id === id)!.revision, sourcing: 'RFQ', rfqVendorCodes: draft.codes, quotes: draft.quotes, chosenVendorCode: draft.winner || undefined }))
-    await act(() => stdAction(`orders/${encodeURIComponent(code)}/sourcing/batch`, 'PUT', { rows }), `${rows.length} quotation row${rows.length === 1 ? '' : 's'} saved.`)
-    setDrafts({})
-  }
-  const eligible = visible.filter(pendingRfq)
-  const picked = eligible.filter((line) => selected.includes(line.id))
-  const manualEligible = visible.filter((line) => line.orderQty > 0 && !!line.approvedAt && !line.cancelledAt && !line.poSentAt)
-  const manualPicked = manualEligible.filter((line) => selected.includes(line.id))
-  const allPicked = manualEligible.length > 0 && manualPicked.length === manualEligible.length
+  const base = filters.apply(searched)
+  const inTab = (line: StdLine, key: Tab) => TAB_STAGES[key].includes(stage(line))
+  const counts = Object.fromEntries(TABS.map((key) => [key, base.filter((line) => inTab(line, key)).length])) as Record<Tab, number>
+  const visible = sort.apply(base.filter((line) => inTab(line, tab)))
+  const paging = usePagination(visible, `${code}|${tab}|${search}|${JSON.stringify(sort.by)}|${JSON.stringify(filters.selected)}`)
 
+  // The sheet's edits: kept for this order in this browser tab until saved or discarded.
+  const candidate = (line: StdLine) => drafts[line.id] ?? fromLine(line)
+  const changed = lines.flatMap((line) => drafts[line.id] && !same(drafts[line.id], fromLine(line)) ? [{ line, draft: drafts[line.id] }] : [])
+  const pending = (line: StdLine) => changed.some((item) => item.line.id === line.id)
+  const winnerDay = (draft: Draft) => stdDay(draft.quotes.find((quote) => quote.vendorCode === draft.winner)?.expectedAt) ?? ''
+  const issuesOf = (line: StdLine, draft: Draft) => ({
+    vendors: !draft.codes.length && !!(line.rfqVendorCodes ?? []).length ? 'Keep at least one vendor.' : undefined,
+    date: draft.winner && winnerDay(draft) && winnerDay(draft) !== winnerDay(fromLine(line)) ? dueDayIssue(winnerDay(draft), 'Delivery date') : undefined,
+  })
+  const issueCount = changed.filter(({ line, draft }) => Object.values(issuesOf(line, draft)).some(Boolean)).length
+  useStdDirty(changed.length > 0, () => setDrafts({}))
+  useEffect(() => { try { window.sessionStorage.setItem(draftKey, JSON.stringify(draftBook)) } catch { /* Session storage is optional. */ } }, [draftBook, draftKey])
+  useOnChange([code], () => { setHistory(false); setOpenLine(null); setReviewing(false); setRecording(false); setSearch(''); setTab('all') })
+  useEffect(() => { if (!changed.length) setReviewing(false) }, [changed.length])
+
+  const patch = (line: StdLine, change: (draft: Draft) => Draft) => setDrafts((before) => {
+    const next = change(before[line.id] ?? fromLine(line))
+    const rest = { ...before }
+    delete rest[line.id]
+    return same(next, fromLine(line)) ? rest : { ...rest, [line.id]: next }
+  })
+  const setVendors = (line: StdLine, values: string[]) => patch(line, (before) => {
+    const codes = [...before.codes.filter((item) => values.includes(item)), ...values.filter((item) => !before.codes.includes(item))]
+    return { codes, quotes: before.quotes.filter((quote) => codes.includes(quote.vendorCode)), winner: codes.includes(before.winner) ? before.winner : '' }
+  })
+  const setWinner = (line: StdLine, winner: string) => patch(line, (before) => ({ ...before, winner }))
+  const setDue = (line: StdLine, expectedAt: string) => patch(line, (before) => ({
+    ...before,
+    quotes: before.quotes.some((quote) => quote.vendorCode === before.winner)
+      ? before.quotes.map((quote) => quote.vendorCode === before.winner ? { ...quote, expectedAt } : quote)
+      : [...before.quotes, { vendorCode: before.winner, price: '', expectedAt }],
+  }))
+  const save = async () => {
+    const rows = changed.map(({ line, draft }) => ({ id: line.id, revision: line.revision, sourcing: 'RFQ', rfqVendorCodes: draft.codes, quotes: draft.quotes, chosenVendorCode: draft.winner || undefined }))
+    await act(() => stdAction(`orders/${encodeURIComponent(code)}/sourcing/batch`, 'PUT', { rows }), `${rows.length} quotation row${rows.length === 1 ? '' : 's'} saved.`)
+    setDrafts({}); setReviewing(false)
+  }
+
+  /** Why a row's vendors and winner can't change on the sheet, or null. */
+  const lockOf = (line: StdLine) => !active ? `This order is ${data.order.status.toLowerCase()}`
+    : !line.approvedAt ? 'Waiting for approval'
+    : line.cancelledAt ? 'This part was cancelled'
+    : line.poSentAt ? `The purchase order is sent${line.poSource === 'manual' ? ' off-system; correct its RFQs in the details' : ''}`
+    : line.sourcing === 'Direct' ? 'A direct order has no RFQ' : null
+
+  const waiting = lines.filter(pendingRfq)
+  const sendAllBlocker = !active ? `This order is ${data.order.status.toLowerCase()}` : busy ? 'Working…' : changed.length ? 'Save or discard your changes first' : !waiting.length ? 'No vendors are waiting for an RFQ' : undefined
+  const recordLines = lines.filter(recordable)
+  const recordBlocker = !active ? `This order is ${data.order.status.toLowerCase()}` : changed.length ? 'Save or discard your changes first' : !recordLines.length ? 'No part can take an RFQ now' : undefined
+
+  // The part's details: a press on its name or its quotes opens them; beside the sheet they follow the row in use.
+  const selected = lines.find((line) => line.id === openLine)
+  const lastOpen = useRef(openLine)
+  if (openLine) lastOpen.current = openLine
+  const openDetails = (id: string, quotes = false) => { setHistory(false); setOpenLine(id); setToQuotes(quotes) }
+  const follow = (id: string) => { if (beside && openLine && openLine !== id) setOpenLine(id) }
+  useSideButton('part details', visible.length ? () => openDetails((visible.find((line) => line.id === lastOpen.current) ?? visible[0]).id) : undefined)
+  const showAll = () => { setSearch(''); filters.clear(); setTab('all') }
+
+  const vendorsCell = (line: StdLine) => {
+    const draft = candidate(line), lock = lockOf(line), issue = pending(line) ? issuesOf(line, draft).vendors : undefined
+    const sent = draft.codes.filter((item) => line.rfqSentTo?.[item]).length
+    const display = draft.codes.length ? <span className="ui-vendor" data-export-value={draft.codes.map(name).join('; ')}>
+      <span><strong>{draft.codes.slice(0, 2).map(name).join(', ')}</strong>{draft.codes.length > 2 && <small className="shrink-0 text-muted">&nbsp;+{draft.codes.length - 2} more</small>}</span>
+      <small className="text-muted">{sent === draft.codes.length ? `RFQ to all ${draft.codes.length}` : `${sent} of ${draft.codes.length} RFQs sent`}</small>
+    </span> : null
+    const options: ChecklistOption[] = data.vendors.map((vendor) => {
+      const at = line.rfqSentTo?.[vendor.code]
+      return { value: vendor.code, label: vendor.name, note: vendor.external ? 'This order only' : undefined, locked: at ? `${line.rfqSource?.[vendor.code] === 'manual' ? 'Off-system RFQ' : 'RFQ sent'} ${day(at)}` : undefined }
+    })
+    return <EditCell lock={lock} pending={pending(line)} issue={issue} label={`Vendors for ${line.part.partNo}`} display={display} empty={<span className="ui-ask">Choose vendors</span>}
+      popup={(anchor, close) => <Checklist anchor={anchor} anchorCloses={false} label={`Vendors for ${line.part.partNo}`} noun="vendors" max={MAX_VENDORS} options={options} value={draft.codes} onClose={close} onDone={(values) => { setVendors(line, values); close() }} />} />
+  }
+
+  const winnerCell = (line: StdLine) => {
+    const draft = candidate(line), lock = lockOf(line)
+    const choices = draft.codes.filter((item) => !!line.rfqSentTo?.[item] && pricedQuote(draft.quotes.find((quote) => quote.vendorCode === item)))
+    const priceOf = (item: string) => Number(draft.quotes.find((quote) => quote.vendorCode === item)!.price)
+    const lowest = choices.length > 1 ? Math.min(...choices.map(priceOf)) : undefined
+    const display = draft.winner ? <b>{name(draft.winner)}</b> : null
+    if (!lock && !draft.winner && !choices.length) return <td className="text-muted">{draft.codes.length ? 'No prices yet' : <Nil />}</td>
+    return <EditCell lock={lock} pending={pending(line)} label={`Winner for ${line.part.partNo}`} display={display} empty={<span className="ui-ask">Choose winner</span>}
+      popup={(anchor, close) => <DropdownMenu anchor={anchor} anchorCloses={false} label={`Winner for ${line.part.partNo}`} value={draft.winner} width={240}
+        options={[{ value: '', label: 'No winner yet' }, ...choices.map((item) => ({ value: item, label: name(item), note: `${money(priceOf(item))}${priceOf(item) === lowest ? ' · lowest' : ''}` }))]}
+        onSelect={(value) => { setWinner(line, value); close() }} onClose={close} />} />
+  }
+
+  const dueCell = (line: StdLine) => {
+    const draft = candidate(line), lock = lockOf(line), value = winnerDay(draft), issue = pending(line) ? issuesOf(line, draft).date : undefined
+    if (lock || !draft.winner) return <td className={lock && value ? undefined : 'text-muted'}>{value ? dayLabel(value) : lock ? <Nil /> : <span data-export-value="">Choose winner first</span>}</td>
+    return <td className={tw(`${pending(line) && value !== winnerDay(fromLine(line)) ? 'cell-pending' : ''} ${issue ? 'cell-invalid' : ''}`)}>
+      <DateInput away={false} className={`${tw('field-control')} ui-cell-date`} value={value} aria-label={`Delivery date for ${line.part.partNo}`} aria-invalid={!!issue} onChange={(event) => setDue(line, event.target.value)} />
+      {issue ? <span className={tw('cell-error')} data-export="skip">{issue}</span> : !value && <small className="ui-ask block" data-export="skip">Needed before the PO</small>}
+    </td>
+  }
+
+  const emailCell = (line: StdLine) => {
+    if (line.poSentAt) return <span className="text-muted">PO {line.poSource === 'manual' ? 'recorded' : 'sent'} {day(line.poSentAt)}</span>
+    if (line.sourcing === 'Direct') return <span className="text-muted">Direct order</span>
+    const unsent = unsentCodes(line).length
+    if (pendingRfq(line) && active) {
+      const blocker = busy ? 'Working…' : pending(line) ? 'Save this row before sending' : undefined
+      return <button className="ui-link" type="button" disabled={!!blocker} aria-label={`Send RFQ for ${line.part.partNo}`} title={blocker ?? `Email the RFQ to ${unsent} ${unsent === 1 ? 'vendor' : 'vendors'}`} onClick={(event) => { event.stopPropagation(); void mail('RFQ', [line]).catch(() => undefined) }}><I.send size={14} aria-hidden="true" /> Send RFQ ({unsent})</button>
+    }
+    const last = Object.values(line.rfqSentTo ?? {}).sort().at(-1)
+    return <span className="text-muted">{last ? `RFQ sent · ${day(last)}` : 'Choose vendors'}</span>
+  }
+
+  const quotesCell = (line: StdLine) => {
+    const summary = quoteSummary(line, name)
+    if (line.sourcing === 'Direct') {
+      const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
+      return <button type="button" className="ui-quotes" data-export-value={quote?.price ? money(quote.price) : ''} aria-label={`Quotes for ${line.part.partNo}: direct order. Open the part's details`} onClick={(event) => { event.stopPropagation(); openDetails(line.id, true) }}>
+        <span>{pricedQuote(quote) ? money(quote!.price) : 'No price'}</span><small>Direct order</small>
+      </button>
+    }
+    if (!summary.codes.length) return <Nil />
+    const sent = summary.codes.filter((item) => line.rfqSentTo?.[item]).length
+    const [first, second] = !sent ? ['No RFQ sent', 'Prices come after the RFQ']
+      : [`${summary.priced.length} of ${summary.codes.length} priced`, summary.lowest !== undefined ? `Lowest ${money(summary.lowest)} · ${summary.best}` : 'Record prices as replies come']
+    return <button type="button" className="ui-quotes" data-export-value={summary.every} aria-label={`Quotes for ${line.part.partNo}: ${first}. Open the part's details`} onClick={(event) => { event.stopPropagation(); openDetails(line.id, true) }}>
+      <span>{summary.lowest !== undefined && summary.priced.length > 1 ? <Mark signal="done" /> : null}{first}</span><small>{second}</small>
+    </button>
+  }
+
+  const events = data.events.filter((event) => /quotation|RFQ|sourcing|direct/i.test(event.reason ?? ''))
+  const partNo = (id: string) => data.lines.find((line) => line.id === id)?.part.partNo
   return <>
-    <div className={tw('stat-grid')}><StatCard icon={<I.box size={19} />} label="Assigned parts" value={lines.length} detail="Routed to your account" /><StatCard icon={<I.send size={19} />} label="RFQs to send" value={lines.filter(pendingRfq).length} detail="Vendor requests waiting" tone="amber" /><StatCard icon={<I.clipboard size={19} />} label="Awaiting quotation" value={lines.filter((line) => stage(line) === 'Awaiting quotation').length} detail="Requests recorded or sent" tone="purple" /><StatCard icon={<I.award size={19} />} label="Ready for PO" value={lines.filter((line) => stage(line) === 'Ready for PO').length} detail="Winner and date saved" tone="green" /></div>
-    <section className={tw('surface table-surface')} aria-label="STD Get quotation sheet">
-      <ListHeader title="Get quotation" count={lines.length} search={<SearchBox value={search} onChange={setSearch} placeholder="Search part, model or assembly" />} filters={filters}
-        download={{ name: `STD quotations ${code}`, blocked: changed.length || offlineRows.length ? 'Save or discard changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
-        actions={<div className="flex flex-wrap items-center gap-2"><CategorySort value={categoryOrder} onChange={setCategoryOrder} /><button className={tw('button button-secondary toolbar-button')} disabled={!changed.length && !offlineRows.length || busy} onClick={() => { setDrafts({}); setOffline({}); setFocusCell('') }}>Discard</button><button className={tw('button button-primary toolbar-button')} disabled={!changed.length || invalidDraft || busy || !!offlineRows.length} title={invalidDraft ? 'Correct the highlighted unit price before saving.' : undefined} onClick={() => void save().catch(() => undefined)}><I.save size={15} /> Save ({changed.length})</button>{offlineRows.length > 0 && <button className={tw('button button-primary toolbar-button')} disabled={offlineInvalid || busy} onClick={() => setOfflineReview(true)}><I.save size={15} /> Save off-system ({offlineRows.length})</button>}<button className={tw('button button-secondary toolbar-button')} disabled={!picked.length || !!changed.length || !!offlineRows.length || busy || data.order.status !== 'Active'} onClick={() => void mail('RFQ', picked).catch(() => undefined)}><I.send size={15} /> Send selected RFQs ({picked.length})</button><button className={tw('button button-secondary toolbar-button')} disabled={!eligible.length || !!changed.length || !!offlineRows.length || busy || data.order.status !== 'Active'} onClick={() => void mail('RFQ', eligible).catch(() => undefined)}>Send all pending RFQs ({eligible.length})</button><button className={tw('button button-secondary toolbar-button')} disabled={!manualPicked.length || !!changed.length || busy || data.order.status !== 'Active'} onClick={() => { manualPicked.forEach((line) => startOffline(line)); setSelected([]) }}>Record off-system RFQ ({manualPicked.length})</button><button className={tw('button button-secondary toolbar-button')} aria-pressed={history} onClick={() => setHistory(!history)}><I.history size={15} /> History</button></div>}
-        meta={<span><b>{visible.length}</b> of {lines.length} parts · {picked.length} selected</span>} />
-      <p className="px-5 py-2 text-small text-muted">Email RFQs use the vendor selectors. For off-system RFQs, double-click an empty vendor cell or choose Record off-system RFQ, then edit each vendor, request date, price and expected date in the sheet. Save off-system reviews the records without sending email.</p>
-      <ScrollableTable><table className={`${tw('data-table')} min-w-[2900px]`}><thead><tr><StdIdentityHead scrollDescription first={<><input type="checkbox" aria-label="Select all available RFQ parts" data-export="skip" checked={allPicked} disabled={!manualEligible.length} onChange={() => setSelected(allPicked ? [] : manualEligible.map((line) => line.id))} /> Part no.</>} /><th>Label No.</th><th>Make</th><th>Category</th><th>Assembly</th><th className={tw('number-col')}>Order qty</th><th>Sourcing</th>{Array.from({ length: 5 }, (_, slot) => <th key={slot}>Vendor {slot + 1} / Unit price</th>)}<th>Winning vendor</th><th>Delivery date</th><th>Stage</th><th data-export="skip">RFQ</th></tr></thead><tbody>{paging.rows.map((line) => {
-        const draft = candidate(line), locked = !line.approvedAt || !!line.cancelledAt || !!line.poSentAt || line.sourcing === 'Direct' || data.order.status !== 'Active'
-        const offlineMode = !!offline[line.id] || manualCodes(line).length > 0
-        const off = offline[line.id] ?? fromOfflineLine(line)
-        const fixedCodes = systemCodes(line)
-        const offEditable = data.order.status === 'Active' && !!line.approvedAt && !line.cancelledAt && (!line.poSentAt || line.poSource === 'manual')
-        return <tr key={line.id} className={tw('part-row')}><StdIdentityCells scrollDescription line={line} first={manualEligible.includes(line) && <input type="checkbox" aria-label={`Select RFQ ${line.part.partNo}`} data-export="skip" checked={selected.includes(line.id)} onChange={() => setSelected((before) => before.includes(line.id) ? before.filter((id) => id !== line.id) : [...before, line.id])} />} /><td>{line.part.shortForm || '—'}</td><td>{line.part.make || '—'}</td><td>{line.part.category}</td><td>{line.part.assemblyName}</td><td className={tw('number-col')}>{line.orderQty}</td><td>{line.sourcing === 'Direct' ? <DirectOrderBadge /> : 'RFQ'}</td>
-          {Array.from({ length: 5 }, (_, slot) => {
-            if (offlineMode) {
-              const fixedCode = fixedCodes[slot]
-              if (fixedCode) { const fixedQuote = draft.quotes.find((item) => item.vendorCode === fixedCode); return <td key={slot} className="min-w-[210px]"><strong className="text-small">{vendorName(fixedCode)}</strong><small className="mt-1 block text-muted">{line.rfqSentTo?.[fixedCode] ? `RFQ sent by email · ${stdDay(line.rfqSentTo[fixedCode])}` : 'RFQ awaiting email'}</small><input aria-label={`Quote price from ${vendorName(fixedCode)} for ${line.part.partNo}`} className={`w-full rounded border border-line px-2 py-1 text-small ${editCue}`} inputMode="decimal" placeholder="Unit price ₹" value={fixedQuote?.price ?? ''} disabled={locked || !line.rfqSentTo?.[fixedCode] || !!offline[line.id]} onChange={(event) => setQuote(line, fixedCode, 'price', event.target.value)} />{fixedQuote?.price && moneyIssue(fixedQuote.price, { label: 'Unit price' }) && <small className="text-danger-ink">{moneyIssue(fixedQuote.price, { label: 'Unit price' })}</small>}</td> }
-              const index = slot - fixedCodes.length, entry = off.slots[index], canAdd = index === off.slots.length && fixedCodes.length + off.slots.length < 5 && !line.poSentAt
-              if (!entry && !canAdd) return <td key={slot}>—</td>
-              const value = entry ?? emptySlot(), prefix = `RFQ vendor ${slot + 1} for ${line.part.partNo}`
-              return <td key={slot} className="min-w-[210px]"><div className="grid gap-1.5">
-                <OfflineField label={prefix} value={value.name} disabled={!offEditable} autoStart={focusCell === `${line.id}:${slot}:vendor`} onStart={() => startOffline(line)} onChange={(name) => patchOffline(line, index, { name })} issue={offline[line.id] && !value.name.trim() && !!entry ? 'Vendor is required.' : undefined} placeholder="Vendor name" />
-                {entry && <><OfflineField label={`Request date from ${prefix}`} value={value.requestedDate} kind="date" disabled={!offEditable} onStart={() => startOffline(line)} onChange={(requestedDate) => patchOffline(line, index, { requestedDate })} issue={offline[line.id] ? actualDateIssue(value.requestedDate, 'RFQ date') : undefined} />
-                  <OfflineField label={`Unit price from ${prefix}`} value={value.price} kind="price" disabled={!offEditable} onStart={() => startOffline(line)} onChange={(price) => patchOffline(line, index, { price })} issue={priceIssue(value.price)} placeholder="Optional price ₹" />
-                  <OfflineField label={`Expected date from ${prefix}`} value={value.expectedAt} kind="date" disabled={!offEditable} onStart={() => startOffline(line)} onChange={(expectedAt) => patchOffline(line, index, { expectedAt })} issue={value.expectedAt ? dayIssue(value.expectedAt, 'Expected date') || (value.requestedDate && value.expectedAt < value.requestedDate ? 'Expected date must follow RFQ date.' : undefined) : undefined} />
-                  {value.vendorCode && <small className="text-muted">Recorded off-system</small>}</>}
-              </div></td>
-            }
-            const code = draft.codes[slot] ?? '', quote = draft.quotes.find((item) => item.vendorCode === code), sent = !!line.rfqSentTo?.[code]
-            const quotePriceIssue = quote?.price ? moneyIssue(quote.price, { label: 'Unit price' }) : undefined
-            return <td key={slot} className="min-w-[210px]"><div className="grid gap-1"><Select aria-label={`Vendor ${slot + 1} for ${line.part.partNo}`} className={`${tw('toolbar-select')} ${editCue}`} value={code} disabled={locked || sent || !!offlineRows.length} title={sent ? 'RFQ already recorded for this vendor.' : undefined} onChange={(event) => setVendor(line, slot, event.target.value)}><option value="">Choose vendor</option>{data.vendors.map((vendor) => <option key={vendor.code} value={vendor.code} disabled={draft.codes.includes(vendor.code) && vendor.code !== code}>{vendor.name}</option>)}</Select>{code ? <><span className="text-small text-muted">{sent ? 'RFQ sent · enter price' : 'Save, then send RFQ'}</span><input aria-label={`Quote price from ${vendorName(code)} for ${line.part.partNo}`} aria-invalid={!!quotePriceIssue} className={`w-full rounded border border-line px-2 py-1 text-small ${editCue}`} inputMode="decimal" placeholder="Unit price ₹" value={quote?.price ?? ''} disabled={locked || !sent || !!offlineRows.length} onChange={(event) => setQuote(line, code, 'price', event.target.value)} />{quotePriceIssue && <small className="text-danger-ink">{quotePriceIssue}</small>}</> : <div className="rounded border border-accent-ink/30 bg-accent-soft/30 px-2 py-1 text-small text-muted" tabIndex={locked ? undefined : 0} role={locked ? undefined : 'button'} aria-label={`Edit off-system vendor ${slot + 1} for ${line.part.partNo}`} onDoubleClick={() => startOffline(line, `${line.id}:${systemCodes(line).length}:vendor`)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); startOffline(line, `${line.id}:${systemCodes(line).length}:vendor`) } }}>Double-click for off-system vendor</div>}</div></td>
-          })}{(() => {
-            if (offlineMode) return <><td className="min-w-[185px]"><Select aria-label={`Winning off-system vendor for ${line.part.partNo}`} className={`${tw('toolbar-select')} ${editCue}`} value={off.winnerSlot !== undefined ? `manual:${off.winnerSlot}` : off.winnerCode ? `system:${off.winnerCode}` : ''} disabled={!offEditable || !!line.poSentAt} onChange={(event) => { const value = event.target.value; startOffline(line); setOffline((before) => ({ ...before, [line.id]: { ...(before[line.id] ?? off), winnerSlot: value.startsWith('manual:') ? Number(value.slice(7)) : undefined, winnerCode: value.startsWith('system:') ? value.slice(7) : undefined } })) }}><option value="">Choose winner</option>{fixedCodes.filter((code) => !!line.rfqSentTo?.[code] && !!draft.quotes.find((quote) => quote.vendorCode === code && !!quote.price && !moneyIssue(quote.price, { label: 'Unit price' }))).map((code) => <option key={code} value={`system:${code}`}>{vendorName(code)} · email</option>)}{off.slots.map((slot, index) => slot.name && slot.price && !priceIssue(slot.price) ? <option key={index} value={`manual:${index}`}>{slot.name}</option> : null)}</Select><small className="mt-1 block text-muted">Choose a priced vendor before placing the PO.</small></td><td className="min-w-[170px]">{off.winnerSlot !== undefined ? off.slots[off.winnerSlot]?.expectedAt || 'Date needed before PO' : off.winnerCode ? stdDay(draft.quotes.find((quote) => quote.vendorCode === off.winnerCode)?.expectedAt) ?? 'Date needed before PO' : 'Choose winner'}</td></>
-            const choices = draft.codes.filter((code) => !!line.rfqSentTo?.[code] && !!draft.quotes.find((quote) => quote.vendorCode === code && !!quote.price && !moneyIssue(quote.price, { label: 'Unit price' })))
-            const winningQuote = draft.quotes.find((quote) => quote.vendorCode === draft.winner)
-            return <><td className="min-w-[185px]"><Select aria-label={`Winning vendor for ${line.part.partNo}`} className={`${tw('toolbar-select')} ${editCue}`} value={draft.winner} disabled={locked} onChange={(event) => patch(line, (before) => ({ ...before, winner: event.target.value }))}><option value="">Choose winner</option>{choices.map((code) => <option key={code} value={code}>{vendorName(code)}</option>)}</Select><small className="mt-1 block text-muted">{draft.winner ? 'Can change until PO is placed' : choices.length ? 'Choose a priced RFQ vendor' : 'Send or record RFQ, then enter a price'}</small></td><td className="min-w-[170px]"><DateInput aria-label={`Delivery date for ${line.part.partNo}`} className={`w-full rounded border border-line px-2 py-1 text-small ${editCue}`} value={stdDay(winningQuote?.expectedAt) ?? ''} disabled={locked || !draft.winner} onChange={(event) => setQuote(line, draft.winner, 'expectedAt', event.target.value)} /><small className="mt-1 block text-muted">{draft.winner ? winningQuote?.expectedAt ? 'Agreed date saved with winner' : 'Required before sending PO' : 'Choose winner first'}</small></td></>
-          })()}<td><StatusBadge tone={line.poSentAt ? 'green' : 'amber'}>{stage(line)}</StatusBadge></td><td data-export="skip">{offlineMode ? <button className={tw('button button-secondary')} disabled={busy || !offEditable} onClick={() => startOffline(line)}>Correct RFQ</button> : <button className={tw('button button-secondary')} disabled={busy || locked || !pendingRfq(line) || !!changed.length || !!offlineRows.length} title={changed.length ? 'Save changes before sending RFQ.' : undefined} onClick={() => void mail('RFQ', [line]).catch(() => undefined)}>Send RFQ</button>}</td></tr>
-      })}</tbody></table>{!visible.length && <div className={tw('empty-table')}>No assigned STD parts match.</div>}</ScrollableTable><Pagination {...paging} noun="parts" />
-    </section>
-    {history && <section className={`${tw('surface')} mt-4 p-4`} aria-label="STD quotation history"><h2 className="font-bold">Quotation history</h2><ul className="mt-2 max-h-72 space-y-1 overflow-y-auto text-small text-muted">{data.events.filter((event) => /quotation|RFQ|sourcing|direct/i.test(event.reason ?? '')).map((event) => <li key={event.id}>{event.at} · {event.actor} · {event.reason}</li>)}</ul></section>}
-    {offlineReview && <StdOfflineReview title="Review off-system RFQs" rows={offlineRows.map((line) => ({ partNo: line.part.partNo, correction: manualCodes(line).length > 0, summary: offline[line.id].slots.map((slot) => `${slot.name} · requested ${slot.requestedDate}${slot.price ? ` · ₹${slot.price}` : ''}${slot.expectedAt ? ` · expected ${slot.expectedAt}` : ''}`).join('; ') }))} requiresReason={dueCorrection} busy={busy} onClose={() => setOfflineReview(false)} onConfirm={saveOffline} />}
+    <SheetPage
+      title="Get quotation"
+      line={waiting.length > 0 && `${waiting.length} ${waiting.length === 1 ? 'part' : 'parts'} waiting for an RFQ`}
+      notices={!active && <Note signal="hold">This order is {data.order.status.toLowerCase()}: the sheet is read-only and no RFQ can be sent.</Note>}
+      tabs={<CountTabs label="Quotation stages" value={tab} onChange={setTab} tabs={TABS.map((key) => ({ key, label: TAB_LABEL[key], count: counts[key], signal: active ? TAB_SIGNAL[key] : undefined }))} />}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search part, model, label or assembly' }}
+      filters={filters}
+      download={{ name: `STD quotations ${code}`, blocked: changed.length ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
+      more={[
+        { label: 'Quotation history', icon: I.history, onSelect: () => { setOpenLine(null); setHistory(true) } },
+        { label: 'Record off-system RFQ for several parts…', icon: I.clipboard, disabled: !!recordBlocker, reason: recordBlocker, onSelect: () => setRecording(true) },
+      ]}
+      actions={active && <Button kind="main" icon={I.send} disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for every part waiting for an RFQ'} onClick={() => void mail('RFQ', waiting).catch(() => undefined)}>Send all pending RFQs ({waiting.length})</Button>}
+    >
+      <SheetTable width={1560} state={!visible.length && <SheetState noun="parts" filtered={lines.length > 0} onShowAll={showAll} title="No STD parts to quote yet">
+        Approved STD parts routed to you appear here.
+      </SheetState>}>
+        <thead><tr>
+          <th className="ui-part-col" data-export-columns="Part no.|Model no.|Description">Part</th>
+          <th>Stage</th>
+          <th><span data-export-value="Winning vendor">Winner</span></th>
+          <th>Delivery date</th>
+          <th data-export="skip">Email</th>
+          <th>Sourcing</th>
+          <th>Vendors</th>
+          <th>Quotes</th>
+          <th className="ui-num">Order qty</th>
+          <th>Label No.</th>
+          <th>Make</th>
+          <SortHead sort={sort} name="category" label="Category" />
+          <th>Assembly</th>
+        </tr></thead>
+        <tbody>{paging.rows.map((line) => {
+          const current = stage(line)
+          const marked = line.id === openLine
+          return <tr key={line.id} className={tw(`part-row ${marked ? 'selected-row' : ''}`)} data-selected={marked ? 'true' : 'false'} onClick={() => follow(line.id)}>
+            <td className="ui-part-col"><div className="ui-part"><span className="ui-part-text">
+              <button type="button" title={line.part.description || line.part.modelNo} aria-label={`Open ${line.part.partNo} details`} aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); openDetails(line.id) }}>
+                <span data-export-part="Description" data-export-value={line.part.description}>{line.part.description || line.part.modelNo || line.part.partNo}</span>
+              </button>
+              <small title={`${line.part.partNo} · ${line.part.modelNo}`}><span data-export-part="Part no.">{line.part.partNo}</span>{line.part.modelNo && <> · <span data-export-part="Model no.">{line.part.modelNo}</span></>}</small>
+            </span></div></td>
+            <td><Status signal={STAGE_SIGNAL[current]}>{current}</Status></td>
+            {winnerCell(line)}
+            {dueCell(line)}
+            <td data-export="skip">{emailCell(line)}</td>
+            <td>{line.sourcing === 'Direct' ? 'Direct order' : 'RFQ'}</td>
+            {vendorsCell(line)}
+            <td>{quotesCell(line)}</td>
+            <td className="ui-num">{line.orderQty}</td>
+            <td>{line.part.shortForm || <Nil />}</td>
+            <td>{line.part.make || <Nil />}</td>
+            <td>{line.part.category}</td>
+            <td>{line.part.assemblyName}</td>
+          </tr>
+        })}</tbody>
+      </SheetTable>
+    </SheetPage>
+    <Pagination {...paging} noun="parts" />
+    {changed.length > 0 && <StatusLine side="end"><div className={tw('sheet-save')} role="group" aria-label="Unsaved sheet changes">
+      <span className={tw('sheet-save-count')}><i aria-hidden="true" />{changed.length} unsaved</span>
+      {issueCount > 0 && <StatusBadge tone="red">{issueCount} to fix</StatusBadge>}
+      <button className={tw('sheet-save-ghost')} type="button" disabled={busy} onClick={() => setDrafts({})}><I.back size={15} aria-hidden="true" /><span>Discard</span></button>
+      <Button kind="main" icon={I.save} disabled={issueCount > 0 || busy} title={issueCount ? 'Fix the highlighted cells first' : 'Review and save'} onClick={() => setReviewing(true)}>Save ({changed.length})</Button>
+    </div></StatusLine>}
+    {reviewing && <Window id="std-quote-save" title="Save quotation changes" line={`${changed.length} ${changed.length === 1 ? 'part' : 'parts'}, saved together`} busy={busy} onClose={() => setReviewing(false)}
+      summary="No email is sent."
+      actions={<><Button disabled={busy} onClick={() => setReviewing(false)}>Keep editing</Button><Button kind="main" busy={busy} busyLabel="Saving…" onClick={() => void save().catch(() => undefined)}>Save changes</Button></>}>
+      <ol className="ui-review" aria-label="Changes to save">{changed.map(({ line, draft }) => {
+        const saved = fromLine(line)
+        const items = [
+          draft.codes.join() !== saved.codes.join() && { name: 'Vendors', before: saved.codes.map(name).join(', '), after: draft.codes.map(name).join(', ') },
+          draft.winner !== saved.winner && { name: 'Winner', before: saved.winner ? name(saved.winner) : '', after: draft.winner ? name(draft.winner) : '' },
+          draft.winner && winnerDay(draft) !== (draft.winner === saved.winner ? winnerDay(saved) : '') && { name: 'Delivery date', before: draft.winner === saved.winner ? day(winnerDay(saved)) : '', after: day(winnerDay(draft)) },
+        ].filter((item): item is { name: string; before: string; after: string } => !!item)
+        return <li key={line.id}><strong>{line.part.partNo}<small>{line.part.description || line.part.modelNo}</small></strong><Changes label={`Changes to ${line.part.partNo}`} items={items} /></li>
+      })}</ol>
+    </Window>}
+    {history && <SidePanel label="Quotation history" onClose={() => setHistory(false)}><div className="pn">
+      <PanelHead title="Quotation history" line={`${events.length} ${events.length === 1 ? 'event' : 'events'} on this order`} closeLabel="Close quotation history" onClose={() => setHistory(false)} />
+      <div className="pn-body">{events.length ? <ul className="pn-rows" aria-label="Quotation events">{events.map((event) => <li key={event.id}><div>
+        <b>{event.reason}</b>
+        <small className="block text-muted">{[partNo(event.partId), event.actor, showDateTime(event.at)].filter(Boolean).join(' · ')}</small>
+      </div></li>)}</ul> : <p className="text-muted">No quotation changes yet.</p>}</div>
+    </div></SidePanel>}
+    {selected && <StdLineDrawer key={selected.id} line={selected} data={data} busy={busy} act={act} unsaved={pending(selected)} start={toQuotes ? 'quotes' : undefined} onClose={() => setOpenLine(null)} />}
+    {recording && <StdRfqRecord data={data} lines={recordLines} act={act} onClose={() => setRecording(false)} />}
   </>
+}
+
+/** A sheet cell that opens a list: what it holds, a lock with its reason, or a prompt while empty. */
+function EditCell({ label, lock, pending, issue, display, empty, popup }: {
+  label: string; lock: string | null; pending: boolean; issue?: string
+  display: ReactNode; empty: ReactNode
+  popup: (anchor: HTMLElement, close: () => void) => ReactNode
+}) {
+  const cell = useRef<HTMLTableCellElement>(null)
+  const [open, setOpen] = useState(false)
+  if (lock) return <td title={lock}>{display ? <span className={tw('cell-locked')}>{display}<I.lock size={12} aria-hidden="true" /></span> : <Nil />}</td>
+  return <td ref={cell} className={tw(`${pending ? 'cell-pending' : ''} ${issue ? 'cell-invalid' : ''}`)}>
+    <button type="button" className="ui-pick ui-cell-btn" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={(event) => { event.stopPropagation(); setOpen(!open) }}>
+      {display ?? <span data-export-value="">{empty}</span>}<I.down size={13} aria-hidden="true" />
+    </button>
+    {issue && <span className={tw('cell-error')} data-export="skip">{issue}</span>}
+    {open && cell.current && popup(cell.current, () => setOpen(false))}
+  </td>
 }
