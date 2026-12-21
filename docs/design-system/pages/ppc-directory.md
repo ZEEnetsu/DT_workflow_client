@@ -24,23 +24,27 @@ Step 6 of the redesign. Both pages become simple lists, as in `workbench.html` (
 
 ## Machinists (`/ppc/machinists`)
 
+Since the employee directory (2026-12-21), machinists are the employees with the role Machinist in the Director's Employees page. PPC sets only their skills.
+
 ### Must keep
 
-- [ ] Tabs Active and Deleted with counts. Search by name, ID, phone and email. Filter by skills.
-- [ ] Columns and Excel: Machinist ID, Name, Skills, Machines, Work account, Phone, Email, Added (or Deleted on that tab).
+- [ ] Tabs Active and Inactive with counts. Inactive: on hold, deleted, or given another role in the employee directory, with the reason. Search by name, ID, phone and email. Filter by skills.
+- [ ] Columns and Excel: Machinist ID (the EMP Id; MCH-… for an older entry), Name, Skills, Machines, Phone, Email, Status.
 - [ ] Phone and email are links (`tel:`, `mailto:`).
-- [ ] Add machinist (main button), Edit, Delete with its question, Restore on the Deleted tab. Only for PPC with the right permission, exactly as today; the server decides.
-- [ ] The Add and Edit window: checks beside each field, the review of changes, Reset, and the ID that the server assigns.
-- [ ] Deleting tells which parts and machines keep the name, and that Machine planning shows "Machinist is unavailable".
-- [ ] Directory history: who added, edited, deleted or restored whom, with the changes.
+- [ ] Edit skills in the row menu, only for PPC with `machinists:write`; the server decides. Not offered for an inactive machinist, with the reason.
+- [ ] The Edit skills window: at least one skill, the error beside the ticks, the skills added and taken away in the foot, Reset.
+- [ ] "Not in directory yet" on an older entry until the Director moves it into the employee directory; it keeps working meanwhile.
+- [ ] Skills history: who changed whose skills, and the older directory's changes.
 - [ ] Messages after saving, and errors that stay until closed.
 
 ### What moves or goes
 
 | What | Where now | Why |
 | --- | --- | --- |
-| Page heading | Gone. "Add machinist" is the main button on the right of the tools | Same as every rebuilt page |
+| Page heading | Gone. The tab names the page | Same as every rebuilt page |
 | Machinist ID, Name, Skills | One Machinist column: the name, then the ID and skills in a quiet line. Excel keeps three columns | As in the mockup |
 | Skill and machine chips | Plain words, separated by commas | Quiet look: no box for each word |
-| Edit and Delete buttons | The row menu (⋯): Edit, Delete. Deleted tab: Restore | As the Director's Employees page |
-| Directory history below the list | ⋯ beside Download, "Directory history", opens a drawer | The list fills the window, so nothing can stand below it |
+| Add machinist, Edit, Delete, Restore | The Director's Employees page. PPC keeps Edit skills | One place records a person |
+| Work account column and Mechanist login ID | Gone | Machinists don't sign in; the Job floor screen login is shared |
+| Added / Deleted column | Status, with the date for an inactive one | The directory keeps the dates |
+| Directory history below the list | ⋯ beside Download, "Skills history", opens a drawer | The list fills the window, so nothing can stand below it |

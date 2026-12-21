@@ -337,8 +337,10 @@ export interface Vendor {
 }
 
 /**
- * A person in PPC's machinist directory. `code` (MCH-001…) is assigned by the server; `employeeId` exists only on
- * records typed before codes existed. Deleted machinists (removedAt) keep their existing assignments and can be restored.
+ * A machinist PPC plans with: an employee with the role Machinist in the Director's directory (`employeeRef`), whose
+ * `code` is their EMP Id and whose name and contact come from the record. PPC sets only the skills. Entries without
+ * `employeeRef` come from PPC's older list ("Not in directory yet") and keep their MCH code until the Director moves
+ * them in. `removedAt` marks one no longer offered, and `inactive` says why; earlier assignments stay.
  */
 export interface Machinist {
   id: string
@@ -347,6 +349,10 @@ export interface Machinist {
   skills: OperationStep['type'][]
   phone?: string
   email?: string
+  /** The employee record this machinist is; unset on an older entry not in the directory yet. */
+  employeeRef?: string
+  inactive?: 'Deleted' | 'On hold' | 'Not a machinist'
+  /** Older entries only: the ID typed before codes existed, and a login linked before logins belonged to records. */
   employeeId?: string
   accountLoginId?: string
   addedAt: string
