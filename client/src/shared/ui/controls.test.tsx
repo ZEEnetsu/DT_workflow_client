@@ -2,6 +2,7 @@
 import { act, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Checklist } from '../components/Dropdown'
 import { Bar, Ring } from './Progress'
 import { Button } from './Button'
 import { DateInput } from './DateInput'
@@ -222,5 +223,46 @@ describe('File and progress', () => {
     expect(all('[role="img"]').map((item) => item.getAttribute('aria-label'))).toEqual(['5069: OK 6', '6 of 10 pieces OK'])
     expect(all('.ui-bar i').map((item) => item.style.flexGrow)).toEqual(['6', '4'])
     expect(all('.ui-legend li').map((item) => item.textContent)).toEqual(['6OK'])
+  })
+})
+
+describe('Checklist', () => {
+  const options = [
+    { value: 'A', label: 'Acme', locked: 'RFQ sent 22 Oct' },
+    { value: 'B', label: 'Blueforge' },
+    { value: 'C', label: 'Castor' },
+    { value: 'D', label: 'Delta' },
+  ]
+  const options_ = () => all('[role="option"]')
+  it('keeps locked choices, stops at the limit and applies the ticks in list order with Done', async () => {
+    const done = vi.fn(), close = vi.fn()
+    const anchor = document.createElement('button'); host.append(anchor)
+    await render(<Checklist anchor={anchor} label="Vendors" noun="vendors" max={2} value={['A']} options={options} onDone={done} onClose={close} />)
+    expect(find('[role="listbox"]')!.getAttribute('aria-multiselectable')).toBe('true')
+    expect(options_()[0].getAttribute('aria-selected')).toBe('true')
+    expect(options_()[0].getAttribute('aria-disabled')).toBe('true')
+    expect(options_()[0].textContent).toContain('RFQ sent 22 Oct')
+    await tap(options_()[0])
+    expect(options_()[0].getAttribute('aria-selected')).toBe('true')
+    await tap(options_()[2])
+    expect(find('.ui-pop-foot')!.textContent).toContain('2 of 2 chosen')
+    expect(options_()[1].getAttribute('aria-disabled')).toBe('true')
+    expect(options_()[1].textContent).toContain('Up to 2 vendors')
+    await tap(byName('Done'))
+    expect(done).toHaveBeenCalledWith(['A', 'C'])
+    expect(close).not.toHaveBeenCalled()
+  })
+  it('ticks with Space, applies with Enter and cancels with Escape', async () => {
+    const done = vi.fn(), close = vi.fn()
+    const anchor = document.createElement('button'); host.append(anchor)
+    await render(<Checklist anchor={anchor} label="Vendors" max={5} value={[]} options={options.slice(1)} onDone={done} onClose={close} />)
+    const list = find('[role="listbox"]')!
+    await press(list, 'ArrowDown')
+    await press(list, ' ')
+    expect(options_()[1].getAttribute('aria-selected')).toBe('true')
+    await press(list, 'Enter')
+    expect(done).toHaveBeenCalledWith(['C'])
+    await press(list, 'Escape')
+    expect(close).toHaveBeenCalledOnce()
   })
 })

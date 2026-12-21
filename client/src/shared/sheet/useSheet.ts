@@ -21,6 +21,11 @@ export interface SheetColumn {
   set: (part: Part, value: CellValue) => Part
   options?: (part: Part) => string[]
   optionLabel?: (value: string) => string
+  /**
+   * Several choices in one cell (a select column only): ticked in a checklist and kept as the values joined with ", ".
+   * `locked` says why a value on the row can't be taken away; `noun` names the choices ("vendors").
+   */
+  multiple?: { max: number | ((part: Part) => number); locked?: (part: Part, value: string) => string | null; noun?: string }
   /** Rich option content in the dropdown for this row, matching how the cell displays the value. */
   renderOption?: (value: string, part: Part) => ReactNode
   /** False renders a muted dash: the column does not apply to this row. */
@@ -63,6 +68,22 @@ interface Editing {
   initial: string
   /** The edit began with a keystroke, so the editor keeps that character instead of selecting all. */
   typed?: boolean
+}
+
+/** The values of a multiple-choice cell, and the cell value they make. */
+export const splitChoices = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean)
+export const joinChoices = (values: string[]) => values.join(', ')
+export const maxChoices = (column: SheetColumn, part: Part) => typeof column.multiple?.max === 'function' ? column.multiple.max(part) : column.multiple?.max ?? 1
+
+/**
+ * Whether a multiple-choice cell of this row may take `value`: known, distinct choices within the limit, and every
+ * locked choice still there.
+ */
+export function acceptsChoices(column: SheetColumn, part: Part, value: string) {
+  const next = splitChoices(value), now = splitChoices(column.get(part))
+  const known = new Set([...(column.options?.(part) ?? []), ...now])
+  if (new Set(next).size !== next.length || next.length > maxChoices(column, part) || next.some((item) => !known.has(item))) return false
+  return now.every((item) => next.includes(item) || !column.multiple?.locked?.(part, item))
 }
 
 export const cellKey = (partId: string, columnKey: string) => `${partId}::${columnKey}`
@@ -169,6 +190,7 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
       const original = partById(edit.partId)
       const column = columnByKey(edit.key)
       if (!original || !column || !canEdit(column, candidateOf(original, next), original)) continue
+      if (column.multiple && !acceptsChoices(column, candidateOf(original, next), String(edit.value ?? ''))) continue
       const row = sheet === 'Operations'
         ? (() => {
           const target = column.set(candidateOf(original, next), edit.value)
@@ -340,7 +362,7 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
       const column = columnByKey(columnKey)
       const part = partById(partId)
       if (!column || !part || column.kind !== source.kind || column.kind === 'file') return []
-      if (column.kind === 'select' && !(column.options?.(candidateOf(part)) ?? []).includes(value)) return []
+      if (column.kind === 'select' && !column.multiple && !(column.options?.(candidateOf(part)) ?? []).includes(value)) return []
       return [{ partId, key: columnKey, value }]
     })
     const applied = applyEdits(edits)
@@ -370,7 +392,7 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
       const column = columnByKey(columnKey)
       const part = partById(partId)
       if (!column || !part) return []
-      const clearable = isTyped(column.kind) || (column.kind === 'select' && (column.options?.(candidateOf(part)) ?? []).includes(''))
+      const clearable = isTyped(column.kind) || !!column.multiple || (column.kind === 'select' && (column.options?.(candidateOf(part)) ?? []).includes(''))
       return clearable ? [{ partId, key: columnKey, value: '' }] : []
     })
     applyEdits(edits)
@@ -422,6 +444,13 @@ export function useSheet({ sheet, user, rows, visualRows, columns, allColumns = 
     const value = raw.trim()
     if (column.kind === 'file') return undefined
     if (column.kind !== 'select') return value
+    if (column.multiple) {
+      // Pasted as codes or names, separated by commas or semicolons.
+      const options = column.options?.(candidateOf(part)) ?? []
+      const items = value.split(/[;,]/).map((item) => item.trim()).filter(Boolean)
+      const found = items.map((item) => options.find((option) => [option, column.optionLabel?.(option) ?? option].some((label) => label.toLowerCase() === item.toLowerCase())))
+      return found.every(Boolean) ? joinChoices(found as string[]) : undefined
+    }
     return column.options?.(candidateOf(part)).find((option) => [option, column.optionLabel?.(option) ?? option].some((label) => label.toLowerCase() === value.toLowerCase()))
   }
 

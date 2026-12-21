@@ -95,6 +95,14 @@ input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-o
 .ui-opt[data-dim] { opacity: .55; }
 .ui-pop-foot { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 12px; padding: 6px 8px 6px 14px; border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--text-small); }
 .ui-opt > b { color: var(--muted); font-size: var(--text-small); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ui-checklist .ui-opt > input { pointer-events: none; }
+.ui-checklist .ui-opt[aria-disabled='true'] > input:checked { border-color: var(--muted); background: var(--muted); }
+.ui-pop-acts { display: flex; gap: 4px; }
+.ui-btn-text { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: var(--text-body); font-weight: 600; cursor: pointer; }
+.ui-btn-text:hover, .ui-btn-text:focus-visible { background: var(--fill); outline: 0; }
+.ui-btn-text:focus-visible { box-shadow: 0 0 0 2px var(--focus-line); }
+.ui-btn-text[data-main] { background: var(--accent); color: var(--accent-on); }
+.ui-btn-text[data-main]:hover { background: var(--accent); filter: brightness(1.08); }
 
 /* Calendar and times */
 .ui-cal { width: 292px; padding: 12px; overflow: auto; }

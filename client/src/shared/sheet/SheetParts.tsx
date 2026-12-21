@@ -5,10 +5,10 @@ import { uploadFileIssue } from '../../lib/attachment-upload'
 import { acceptsFile } from '../../lib/storage'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
-import { DropdownMenu } from '../components/Dropdown'
+import { Checklist, DropdownMenu } from '../components/Dropdown'
 import { SortHead, type HeadSort } from './sort'
 import { Nil } from '../ui/Status'
-import { canEdit, cellKey, type SheetColumn, type SheetController } from './useSheet'
+import { canEdit, cellKey, joinChoices, maxChoices, splitChoices, type SheetColumn, type SheetController } from './useSheet'
 
 /**
  * One sheet cell. Click, Shift/Ctrl+click and drag select. A press opens a list; text needs a double-click, Enter or
@@ -105,7 +105,19 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   >
     {prefix}{content}{suffix}
     {issue && <span className={tw('cell-error')} data-export="skip">{issue}</span>}
-    {editing?.mode === 'select' && <DropdownMenu
+    {editing?.mode === 'select' && column.multiple && <Checklist
+      anchor={cell.current}
+      label={`${column.label} for ${part.partNo}`}
+      note={sheet.selectionCount > 1 ? `Sets ${sheet.selectionCount} selected parts` : undefined}
+      noun={column.multiple.noun}
+      max={maxChoices(column, candidate)}
+      value={splitChoices(value)}
+      options={[...new Set([...splitChoices(value), ...(column.options?.(candidate) ?? [])])].filter(Boolean).map((option) => ({ value: option, label: column.optionLabel?.(option) ?? option, locked: splitChoices(value).includes(option) ? column.multiple?.locked?.(candidate, option) ?? undefined : undefined }))}
+      renderOption={column.renderOption && ((option) => column.renderOption!(option, candidate))}
+      onDone={(values) => sheet.chooseOption(joinChoices(values))}
+      onClose={sheet.cancelEdit}
+    />}
+    {editing?.mode === 'select' && !column.multiple && <DropdownMenu
       anchor={cell.current}
       label={`${column.label} for ${part.partNo}`}
       note={sheet.selectionCount > 1 ? `Sets ${sheet.selectionCount} selected parts` : undefined}
