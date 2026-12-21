@@ -162,7 +162,7 @@ export function StdQuotation({ data, busy, act, mail }: PurchaseProps) {
     const priceOf = (item: string) => Number(draft.quotes.find((quote) => quote.vendorCode === item)!.price)
     const lowest = choices.length > 1 ? Math.min(...choices.map(priceOf)) : undefined
     const display = draft.winner ? <b>{name(draft.winner)}</b> : null
-    if (!lock && !draft.winner && !choices.length) return <td className="text-muted">{draft.codes.length ? 'No prices yet' : <Nil />}</td>
+    if (!lock && !draft.winner && !choices.length) return <td className="text-muted"><span data-export-value="">{draft.codes.length ? 'No prices yet' : <Nil />}</span></td>
     return <EditCell lock={lock} pending={pending(line)} label={`Winner for ${line.part.partNo}`} display={display} empty={<span className="ui-ask">Choose winner</span>}
       popup={(anchor, close) => <DropdownMenu anchor={anchor} anchorCloses={false} label={`Winner for ${line.part.partNo}`} value={draft.winner} width={240}
         options={[{ value: '', label: 'No winner yet' }, ...choices.map((item) => ({ value: item, label: name(item), note: `${money(priceOf(item))}${priceOf(item) === lowest ? ' · lowest' : ''}` }))]}
@@ -171,7 +171,7 @@ export function StdQuotation({ data, busy, act, mail }: PurchaseProps) {
 
   const dueCell = (line: StdLine) => {
     const draft = candidate(line), lock = lockOf(line), value = winnerDay(draft), issue = pending(line) ? issuesOf(line, draft).date : undefined
-    if (lock || !draft.winner) return <td className={lock && value ? undefined : 'text-muted'}>{value ? dayLabel(value) : lock ? <Nil /> : <span data-export-value="">Choose winner first</span>}</td>
+    if (lock || !draft.winner) return <td className={lock && value ? undefined : 'text-muted'}><span data-export-value={value}>{value ? dayLabel(value) : lock ? <Nil /> : 'Choose winner first'}</span></td>
     return <td className={tw(`${pending(line) && value !== winnerDay(fromLine(line)) ? 'cell-pending' : ''} ${issue ? 'cell-invalid' : ''}`)}>
       <DateInput away={false} className={`${tw('field-control')} ui-cell-date`} value={value} aria-label={`Delivery date for ${line.part.partNo}`} aria-invalid={!!issue} onChange={(event) => setDue(line, event.target.value)} />
       {issue ? <span className={tw('cell-error')} data-export="skip">{issue}</span> : !value && <small className="ui-ask block" data-export="skip">Needed before the PO</small>}
@@ -230,12 +230,12 @@ export function StdQuotation({ data, busy, act, mail }: PurchaseProps) {
         <thead><tr>
           <th className="ui-part-col" data-export-columns="Part no.|Model no.|Description">Part</th>
           <th>Stage</th>
-          <th><span data-export-value="Winning vendor">Winner</span></th>
+          <th className="min-w-[180px]"><span data-export-value="Winning vendor">Winner</span></th>
           <th>Delivery date</th>
           <th data-export="skip">Email</th>
           <th>Sourcing</th>
-          <th>Vendors</th>
-          <th>Quotes</th>
+          <th className="min-w-[240px]">Vendors</th>
+          <th className="min-w-[200px]">Quotes</th>
           <th className="ui-num">Order qty</th>
           <th>Label No.</th>
           <th>Make</th>

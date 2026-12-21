@@ -76,7 +76,7 @@ export function QuoteEditor({ part, flow, vendors }: { part: Part; flow: VendorF
   }))
   const reasonProblem = needsReason ? reasonIssue(reason.trim()) : undefined
   const invalid = Object.values(issues).some((item) => item.price || item.date) || !!reasonProblem
-  const prices = codes.map((code) => Number(entries[code]?.price)).filter((price) => price > 0)
+  const prices = codes.map((code) => entries[code]?.price.trim() ?? '').filter((price) => price && !moneyIssue(price, { label: 'Unit price' })).map(Number)
   const lowest = prices.length > 1 ? Math.min(...prices) : undefined
 
   if (!has('quotations:write')) return null
@@ -100,7 +100,7 @@ export function QuoteEditor({ part, flow, vendors }: { part: Part; flow: VendorF
       const entry = entries[code] ?? { price: '', date: '' }
       const vendor = vendors.find((item) => item.code === code)
       const won = flow.winningVendorCode === code && !direct
-      const best = lowest !== undefined && Number(entry.price) === lowest
+      const best = lowest !== undefined && !!entry.price.trim() && !moneyIssue(entry.price.trim(), { label: 'Unit price' }) && Number(entry.price) === lowest
       return <li key={code} className="pn-quote" data-won={won || undefined}>
         <div className="pn-quote-head">
           <b>{name(code)}</b>{vendor && <VendorInfoButton vendor={vendor} />}
@@ -113,7 +113,7 @@ export function QuoteEditor({ part, flow, vendors }: { part: Part; flow: VendorF
             <input inputMode="decimal" autoComplete="off" placeholder="e.g. 1250.50" disabled={!open(code) || busy} value={entry.price} aria-label={`${direct ? 'Agreed' : 'Unit'} price from ${name(code)}`} onChange={(event) => set(code, 'price', event.target.value)} />
           </Field>
           <Field label="Delivery date" optional error={issues[code]?.date}>
-            <DateInput disabled={!dateOpen(code) || busy} value={entry.date} aria-label={`Delivery date from ${name(code)}`} onChange={(event) => set(code, 'date', event.target.value)} />
+            <DateInput away={false} disabled={!dateOpen(code) || busy} value={entry.date} aria-label={`Delivery date from ${name(code)}`} onChange={(event) => set(code, 'date', event.target.value)} />
           </Field>
         </div>
       </li>

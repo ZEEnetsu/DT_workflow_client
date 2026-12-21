@@ -27,6 +27,8 @@ const slotsOf = (line: StdLine, name: (code: string) => string): OfflineRfqSlot[
   vendorCode: code, name: name(code), requestedDate: stdDay(line.rfqSentTo?.[code]) ?? '', price: quoteOf(line, code)?.price ?? '', expectedAt: stdDay(quoteOf(line, code)?.expectedAt) ?? '',
 }))
 const day = (value: string) => value ? dayLabel(value) : ''
+/** A price as typed: rounded only when it is a valid amount. */
+const shownPrice = (value: string) => !value ? '' : moneyIssue(value, { label: 'Unit price' }) ? `₹${value}` : money(value)
 
 /** Why this part's quotations can't be changed here, or null. */
 function blockedBy(line: StdLine, data: StdView, unsaved: boolean) {
@@ -97,16 +99,16 @@ export function StdLineDrawer({ line, data, busy, unsaved, start, act, onClose }
   const changes: { name: string; before?: string; after: string }[] = []
   for (const code of emailed) {
     const entry = entries[code], saved = savedEntries[code]
-    if (entry.price.trim() !== saved.price.trim()) changes.push({ name: `${name(code)} · Unit price`, before: saved.price ? money(saved.price) : '', after: entry.price.trim() ? money(entry.price.trim()) : '' })
+    if (entry.price.trim() !== saved.price.trim()) changes.push({ name: `${name(code)} · Unit price`, before: shownPrice(saved.price), after: shownPrice(entry.price.trim()) })
     if (entry.date !== saved.date) changes.push({ name: `${name(code)} · Delivery date`, before: day(saved.date), after: day(entry.date) })
   }
   slots.forEach((slot, index) => {
     const saved = savedSlots.find((item) => item.vendorCode && item.vendorCode === slot.vendorCode)
     const who = slot.name.trim() || `Off-system vendor ${index + 1}`
-    if (!saved) { changes.push({ name: `${who} · New off-system RFQ`, after: [slot.requestedDate && `Requested ${day(slot.requestedDate)}`, slot.price.trim() && money(slot.price.trim()), slot.expectedAt && `expected ${day(slot.expectedAt)}`].filter(Boolean).join(' · ') }); return }
+    if (!saved) { changes.push({ name: `${who} · New off-system RFQ`, after: [slot.requestedDate && `Requested ${day(slot.requestedDate)}`, shownPrice(slot.price.trim()), slot.expectedAt && `expected ${day(slot.expectedAt)}`].filter(Boolean).join(' · ') }); return }
     if (slot.name.trim() !== saved.name) changes.push({ name: `${saved.name} · Vendor`, before: saved.name, after: slot.name.trim() })
     if (slot.requestedDate !== saved.requestedDate) changes.push({ name: `${who} · Request date`, before: day(saved.requestedDate), after: day(slot.requestedDate) })
-    if (slot.price.trim() !== saved.price.trim()) changes.push({ name: `${who} · Unit price`, before: saved.price ? money(saved.price) : '', after: slot.price.trim() ? money(slot.price.trim()) : '' })
+    if (slot.price.trim() !== saved.price.trim()) changes.push({ name: `${who} · Unit price`, before: shownPrice(saved.price), after: shownPrice(slot.price.trim()) })
     if (slot.expectedAt !== saved.expectedAt) changes.push({ name: `${who} · Expected date`, before: day(saved.expectedAt), after: day(slot.expectedAt) })
   })
   const offChanged = JSON.stringify(slots.map((slot) => ({ ...slot, name: slot.name.trim(), price: slot.price.trim() }))) !== JSON.stringify(savedSlots)
@@ -165,6 +167,7 @@ export function StdLineDrawer({ line, data, busy, unsaved, start, act, onClose }
           {blocked && <Note signal={unsaved ? 'todo' : 'hold'}>{blocked}</Note>}
           {direct ? <p>A direct order has no quotations. Its vendor, price and delivery date are on Purchase orders.</p> : <>
             {!count && <p>Choose vendors in the Vendors cell of the sheet and send the RFQ, or record an RFQ made off-system below.</p>}
+            {emailed.length > 0 && <div className="pn-quote-sub"><b>Emailed RFQs</b><small>A price opens once the vendor has the RFQ.</small></div>}
             {emailed.length > 0 && <ul className="pn-quote-list" aria-label="Emailed RFQs">{emailed.map((code) => {
               const entry = entries[code], sentAt = stdDay(line.rfqSentTo?.[code])
               return <li key={code} className="pn-quote" data-won={code === winner || undefined}>
@@ -174,7 +177,7 @@ export function StdLineDrawer({ line, data, busy, unsaved, start, act, onClose }
                     <input inputMode="decimal" autoComplete="off" placeholder="e.g. 1250.50" disabled={!priceOpen(code) || busy} value={entry.price} aria-label={`Unit price from ${name(code)}`} onChange={(event) => setEntry(code, 'price', event.target.value)} />
                   </Field>
                   <Field label="Delivery date" optional error={entryIssues[code].date}>
-                    <DateInput disabled={!priceOpen(code) || busy} value={entry.date} aria-label={`Delivery date from ${name(code)}`} onChange={(event) => setEntry(code, 'date', event.target.value)} />
+                    <DateInput away={false} disabled={!priceOpen(code) || busy} value={entry.date} aria-label={`Delivery date from ${name(code)}`} onChange={(event) => setEntry(code, 'date', event.target.value)} />
                   </Field>
                 </div>
               </li>
@@ -199,7 +202,7 @@ export function StdLineDrawer({ line, data, busy, unsaved, start, act, onClose }
                     <input inputMode="decimal" autoComplete="off" placeholder="e.g. 1250.50" disabled={!offOpen || busy} value={slot.price} aria-label={`Unit price from ${label}`} onChange={(event) => setSlot(index, { price: event.target.value })} />
                   </Field>
                   <Field label="Expected date" optional={!(line.poSource === 'manual' && index === winnerSlot)} error={issues.expectedAt}>
-                    <DateInput min={slot.requestedDate || undefined} disabled={!offOpen || busy} value={slot.expectedAt} aria-label={`Expected date from ${label}`} onChange={(event) => setSlot(index, { expectedAt: event.target.value })} />
+                    <DateInput away={false} min={slot.requestedDate || undefined} disabled={!offOpen || busy} value={slot.expectedAt} aria-label={`Expected date from ${label}`} onChange={(event) => setSlot(index, { expectedAt: event.target.value })} />
                   </Field>
                 </div>
               </li>
