@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyPluginAsync } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
-import { cleanEmployee, employeeIssues, fullName, roleLabel, type EmployeeFields, type EmployeeRole } from '../../../shared/domain/employee-rules.js'
+import { cleanEmployee, employeeIssues, fullName, roleLabel, signsIn, type EmployeeFields, type EmployeeRole } from '../../../shared/domain/employee-rules.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { issuesText } from '../../../shared/domain/input-schemas.js'
 import type { AuthContext, IdentityService } from '../../identity/application/identity-service.js'
@@ -103,6 +103,8 @@ function carryRename(state: WorkflowState, before: string, after: string, change
   return state.parts.map((part) => assigned(part) ? { ...part, ppc: { ...part.ppc, material: { ...(part.ppc.material as MaterialFlow), assignedMachinist: after } } } : part)
 }
 
+/** Whether the record lets its login sign in: active, not deleted, with a role that signs in. */
+const canSignIn = (person: EmployeeRecord) => { const snapshot = snapshotOf(person); return snapshot.active && signsIn(snapshot.role) }
 const directing = (person: EmployeeRecord | null) => !!person && person.role === 'director' && person.status === 'Active' && !person.removedAt
 
 /**
@@ -127,17 +129,19 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: Ident
    * The record's login follows the change, inside the same lock: a refused login change undoes the record change.
    * The result says what happened to the login (null: they have none).
    */
-  const follow = (request: Parameters<typeof requireAuth>[0], auth: AuthContext, employee: EmployeeRecord) => identity.syncEmployee(snapshotOf(employee), requestInfo(request), { actor: auth })
+  const follow = (request: Parameters<typeof requireAuth>[0], auth: AuthContext, before: EmployeeRecord, after: EmployeeRecord) =>
+    identity.syncEmployee(snapshotOf(after), requestInfo(request), { actor: auth }, !canSignIn(before) && canSignIn(after))
 
   app.get('/employees', { preHandler: requirePermission('employees:read') }, async () => {
-    const [{ state }, logins] = await Promise.all([readState(pool), identity.employeeLogins()])
+    const [{ state }, logins, deviceLock] = await Promise.all([readState(pool), identity.employeeLogins(), identity.mode()])
     const employees = (state.employees ?? []).map((person) => {
       const entry = entryOf(state, person.id)
       const login = logins.get(person.id)
       return { ...person, ...(entry ? { machinist: machinistView(state, entry) } : {}), ...(login ? { login } : {}) }
     })
     const legacy = legacyMachinists(state).map((entry) => ({ id: entry.id, code: entry.code, name: entry.name, skills: entry.skills, ...(entry.phone ? { phone: entry.phone } : {}), ...(entry.email ? { email: entry.email } : {}), ...(entry.employeeId ? { typedId: entry.employeeId } : {}), machines: machinistView(state, entry).machines }))
-    return { employees, legacyMachinists: legacy, history: state.audit.filter((event) => typeof event.employeeId === 'string') }
+    // The device lock mode tells the Director whether a login without a device can sign in at all.
+    return { employees, legacyMachinists: legacy, deviceLock, history: state.audit.filter((event) => typeof event.employeeId === 'string') }
   })
 
   app.post('/employees', { preHandler: requirePermission('employees:write') }, async (request) => {
@@ -173,7 +177,7 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: Ident
       const parts = entry && after.role === 'machinist' ? carryRename(state, before.name, after.name, changes) : state.parts
       employees[index] = after
       const audit = await record(client, state, auth, { employeeId: id }, 'Employee edited', changes)
-      const login = await follow(request, auth, after)
+      const login = await follow(request, auth, before, after)
       return { state: { ...state, parts, employees, audit }, result: { ...after, loginChange: login } }
     })
   })
@@ -196,7 +200,7 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: Ident
       assertKeepsDirector(state, auth, before, after)
       employees[index] = after
       const audit = await record(client, state, auth, { employeeId: id }, status === 'On hold' ? 'Employee put on hold' : 'Employee made active', [{ field: 'Status', before: before.status, after: status }])
-      const login = await follow(request, auth, after)
+      const login = await follow(request, auth, before, after)
       return { state: { ...state, employees, audit }, result: { ...after, loginChange: login } }
     })
   })
@@ -215,7 +219,7 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: Ident
       const after: EmployeeRecord = { ...before, removedAt: new Date().toISOString(), removedBy: auth.displayName, revision: seen + 1 }
       employees[index] = after
       const audit = await record(client, state, auth, { employeeId: id }, 'Employee deleted', [{ field: 'Status', before: before.status, after: 'Deleted' }])
-      const login = await follow(request, auth, after)
+      const login = await follow(request, auth, before, after)
       return { state: { ...state, employees, audit }, result: { ...after, loginChange: login } }
     })
   })
@@ -234,7 +238,7 @@ export const employeeRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: Ident
       const after: EmployeeRecord = { ...rest, restoredAt: new Date().toISOString(), restoredBy: auth.displayName, revision: seen + 1 }
       employees[index] = after
       const audit = await record(client, state, auth, { employeeId: id }, 'Employee restored', [{ field: 'Status', before: 'Deleted', after: after.status }])
-      const login = await follow(request, auth, after)
+      const login = await follow(request, auth, before, after)
       return { state: { ...state, employees, audit }, result: { ...after, loginChange: login } }
     })
   })

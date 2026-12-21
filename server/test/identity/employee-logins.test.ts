@@ -42,7 +42,7 @@ describe('staff logins belong to employee records', () => {
       expect(made.statusCode).toBe(201)
       expect(made.json()).toMatchObject({ loginId: 'dt/2026_07', displayName: 'Ravi Kumar', email: 'ravi@denso.in', roles: ['ppc'], employeeId: 'e1', mustChangePassword: false })
       const session = await signIn(app, 'dt/2026_07'.toUpperCase(), 'own-pass-2026')
-      expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: session })).json()).toMatchObject({ user: { loginId: 'dt/2026_07', roles: ['ppc'] }, workspaces: [{ key: 'ppc' }] })
+      expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: session })).json()).toMatchObject({ user: { loginId: 'dt/2026_07', roles: ['ppc'], employeeId: expect.any(String) }, workspaces: [{ key: 'ppc' }] })
       // One login per record; records that can't sign in get none.
       expect((await create(ravi.id)).json().error).toBe('Ravi Kumar (DT/2026_07) already has a login.')
       expect((await create(held.id)).statusCode).toBe(409)
@@ -105,6 +105,7 @@ describe('staff logins belong to employee records', () => {
       // The Director's list shows each login with its devices.
       const listed = (await app.inject({ method: 'GET', url: '/api/employees', headers: director })).json()
       expect(listed.employees.find((item: { id: string }) => item.id === ravi.id).login).toEqual({ loginId: 'dt/2026_07', status: 'disabled', devices: [] })
+      expect(listed.deviceLock).toBe('watch')
       expect(listed.employees.find((item: { id: string }) => item.id === meera.id).login).toBeUndefined()
       // A record changed without reaching its login (a crash between the two): the sign-in brings the login in step first.
       expect((await edit({ role: 'quality' }, 7)).statusCode).toBe(200)
@@ -112,6 +113,30 @@ describe('staff logins belong to employee records', () => {
       database.setState({ ...state, employees: state.employees!.map((item) => item.id === ravi.id ? { ...item, status: 'On hold' } : item) })
       expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { loginId: 'dt/2026_07', password: 'own-pass-2026' } })).statusCode).toBe(401)
       expect((await account()).status).toBe('disabled')
+    } finally { await app.close() }
+  })
+
+  it('keeps a login the Developer disabled: record edits and sign-ins leave it off; Make active or Restore turns it on', async () => {
+    const { app, developer, create } = await setup()
+    try {
+      const { id } = (await create(ravi.id)).json()
+      const director = await signIn(app, 'director')
+      const signInStatus = async () => (await app.inject({ method: 'POST', url: '/api/auth/login', payload: { loginId: 'dt/2026_07', password: 'own-pass-2026' } })).statusCode
+      expect((await app.inject({ method: 'PUT', url: `/api/developer/users/${id}/status`, headers: developer, payload: { status: 'disabled' } })).statusCode).toBe(200)
+      // A phone edit and a change to another role that signs in keep it disabled; so does the right password.
+      const edit = (payload: object, revision: number) => app.inject({ method: 'PUT', url: `/api/employees/${ravi.id}`, headers: director, payload: { firstName: 'Ravi', lastName: 'Kumar', role: 'ppc', email: 'ravi@denso.in', phone: '9876543210', revision, ...payload } })
+      expect((await edit({ phone: '9876543211' }, 0)).json().loginChange).toEqual({ loginId: 'dt/2026_07', status: 'disabled', signedOut: false })
+      expect((await edit({ role: 'designer' }, 1)).json().loginChange).toMatchObject({ status: 'disabled' })
+      expect(await signInStatus()).toBe(401)
+      // Back from a role kept on record only: the record can sign in again, so its login is enabled.
+      expect((await edit({ role: 'stores' }, 2)).json().loginChange).toMatchObject({ status: 'disabled' })
+      expect((await edit({ role: 'quality' }, 3)).json().loginChange).toMatchObject({ status: 'active', signedOut: true })
+      expect(await signInStatus()).toBe(200)
+      // Disabled again, then on hold and active: the Director's Make active enables it.
+      await app.inject({ method: 'PUT', url: `/api/developer/users/${id}/status`, headers: developer, payload: { status: 'disabled' } })
+      const status = (value: string, revision: number) => app.inject({ method: 'POST', url: `/api/employees/${ravi.id}/status`, headers: director, payload: { status: value, revision } })
+      expect((await status('On hold', 4)).json().loginChange).toEqual({ loginId: 'dt/2026_07', status: 'disabled', signedOut: false })
+      expect((await status('Active', 5)).json().loginChange).toMatchObject({ status: 'active' })
     } finally { await app.close() }
   })
 

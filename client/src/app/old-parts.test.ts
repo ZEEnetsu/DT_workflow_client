@@ -14,7 +14,6 @@ const OLD: Record<string, RegExp> = {
 const WAITING = new Set([
   // Step 7 Director
   'director/Director.tsx',
-  'director/Employees.tsx',
   'director/Machines.tsx',
   'director/PartJourney.tsx',
   'director/Revisions.tsx',

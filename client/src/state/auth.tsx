@@ -7,8 +7,11 @@ import { clearMessagesForUser } from '../shared/components/message-storage'
 
 export type Role = 'developer' | 'director' | 'designer' | 'ppc' | 'mechanist' | 'quality' | 'assembly' | 'electrical' | 'purchase' | 'purchase_minor' | 'shopfloor'
 export interface Profile {
-  /** `email` receives the daily reminder digest; null when not set. */
-  user: { id: string; loginId: string; displayName: string; email?: string | null; roles: Role[] }
+  /**
+   * `email` receives the daily reminder digest; null when not set. `employeeId`: the employee record this login
+   * belongs to (its name, email and role come from there); null for logins outside the directory.
+   */
+  user: { id: string; loginId: string; displayName: string; email?: string | null; roles: Role[]; employeeId?: string | null }
   permissions: string[]
   workspaces: { key: string; label: string; path: string }[]
   comingSoon: { role: Role; label: string }[]

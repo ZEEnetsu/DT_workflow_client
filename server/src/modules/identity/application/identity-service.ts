@@ -299,7 +299,7 @@ export class IdentityService {
   profile(auth: AuthContext) {
     const workspaceRoles = auth.roles.includes('director') ? [auth.activeRole ?? 'director'] : auth.roles
     return {
-      user: { id: auth.userId, loginId: auth.loginId, displayName: auth.displayName, email: auth.email ?? null, roles: auth.roles },
+      user: { id: auth.userId, loginId: auth.loginId, displayName: auth.displayName, email: auth.email ?? null, roles: auth.roles, employeeId: auth.employeeId ?? null },
       permissions: auth.restricted ? [] : auth.permissions,
       workspaces: auth.restricted ? [] : workspacesFor(workspaceRoles),
       comingSoon: comingSoonFor(workspaceRoles),
@@ -514,12 +514,14 @@ export class IdentityService {
   /**
    * Brings an employee's login in step with their record, after the Director changed it: name and email, the role,
    * and whether it may sign in (not when the record is on hold or deleted, or its role is on record only). A role
-   * change or a disabled login signs it out everywhere. Null when the employee has no login.
+   * change or a disabled login signs it out everywhere. `enable`: the change made the record able to sign in again
+   * (made active, restored, or given a role that signs in), so its login is enabled; any other change leaves a login
+   * the Developer disabled as it is. Null when the employee has no login.
    */
-  async syncEmployee(employee: EmployeeSnapshot, request: RequestInfo = {}, source: ChangeSource = {}) {
+  async syncEmployee(employee: EmployeeSnapshot, request: RequestInfo = {}, source: ChangeSource = {}, enable = false) {
     const user = await this.deps.users.findByEmployeeId(employee.id)
     if (!user) return null
-    const { changed, signOut } = this.follow(user, employee)
+    const { changed, signOut } = this.follow(user, employee, enable)
     if (changed) await this.persist(user, this.context(request, source))
     if (signOut) await this.deps.sessions.deleteForUser(user.id)
     return { loginId: user.loginId, status: user.status, signedOut: signOut }
@@ -561,8 +563,12 @@ export class IdentityService {
     return loginId
   }
 
-  /** Applies the record to its login; says whether anything changed and whether the login must sign out. */
-  private follow(user: User, employee: EmployeeSnapshot) {
+  /**
+   * Applies the record to its login; says whether anything changed and whether the login must sign out. A record
+   * that can't sign in disables its login; only `enable` turns one on, so the record never undoes a Developer's
+   * disable by itself (not at the next edit, nor at a sign-in with the right password).
+   */
+  private follow(user: User, employee: EmployeeSnapshot, enable = false) {
     const now = this.deps.clock.now()
     const before = JSON.stringify([user.displayName, user.email, user.roles, user.status])
     const role = loginRoleOf(employee)
@@ -570,7 +576,7 @@ export class IdentityService {
     user.setEmail(employee.email ?? '', now)
     const roleChanged = !!role && !(user.roles.length === 1 && user.roles[0] === role)
     if (roleChanged) user.setRoles([role], now)
-    const status: UserStatus = role && employee.active ? 'active' : 'disabled'
+    const status: UserStatus = !role || !employee.active ? 'disabled' : enable ? 'active' : user.status
     const disabling = user.status === 'active' && status === 'disabled'
     user.setStatus(status, now)
     return { changed: JSON.stringify([user.displayName, user.email, user.roles, user.status]) !== before, signOut: roleChanged || disabling }

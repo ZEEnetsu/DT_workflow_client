@@ -204,7 +204,7 @@ describe('role routes and visible controls', () => {
     const page = renderRoute('/director/employees', director)
     expect(page).toContain('href="/director/employees"')
     expect(page).toContain('href="/director/machines"')
-    expect(page).toContain('Employee records')
+    expect(page).toContain('<h1 class="sr-only">Employees</h1>')
     expect(renderRoute('/ppc')).not.toContain('href="/director/employees"')
     expect(renderRoute('/ppc')).not.toContain('href="/director/machines"')
     expect(renderRoute('/director/employees')).toContain('Access denied')
