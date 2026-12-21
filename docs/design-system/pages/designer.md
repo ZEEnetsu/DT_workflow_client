@@ -2,7 +2,7 @@
 
 The Designer's page at `/designer`, called "Design control" in the app. Read from the code on 2026-12-21. Use this list to design the page, and again to check it when it is built.
 
-**Status:** Being rebuilt on 2026-12-21 on the branch `redesign/workbench`.
+**Status:** Implemented on 2026-12-21 on the branch `redesign/workbench`, waiting for the user's review. No mockup.
 
 Code: `features/designer/Designer.tsx`, `DesignerPartPanel.tsx`, `columns.tsx`, `InlineFileCell.tsx`, `designer-list.ts`, `design-sheet-rules.ts`, `ImportReview.tsx`, `AddPartDialog.tsx`, `DeletePartDialog.tsx`, `RevisionRequestDialog.tsx`, and `shared/sheet/*`.
 
@@ -66,9 +66,11 @@ Code: `features/designer/Designer.tsx`, `DesignerPartPanel.tsx`, `columns.tsx`, 
 - [ ] Download as Excel: all filtered rows on all pages, assembly rows and pictures included. Not possible with unsaved changes. Columns: Part no., Preview, Part name, Assembly name, Priority, Qty / machine, Material, Hardening, Surface treatment, Drawn by, Drawing PDF, Other files.
 
 ## Built in the new look
-- `SheetPage`: tabs All parts · Needs drawing · Drawing attached · Revision at Director, with counts, in the place of the three number cards.
+- `SheetPage`: tabs All parts · Needs drawing · Has drawing · At Director, with counts, in the place of the three number cards.
 - ⋯ menu: Sheet history, Download MFG template, the two sample workbooks. Main button: Upload MFG list; second: Add part.
 - `SheetTable` with `GroupRow` (folding) and `SheetState`. Part no., Preview and Part name stay pinned.
 - The Part no. cell has an "Open … details" button. The details panel (`DesignerPartPanel`) holds everything that goes to the Director: Request revision, Withdraw request, Delete from an order.
-- A locked Drawing cell says "Locked · details" and opens the panel; the request button left the cell.
+- A locked Drawing cell says "Locked · details" (or "Rev n at Director") and opens the panel; the request button left the cell.
+- The workbook import review opens as a window (`ImportReview`), with the rows to fix or the rows to import, and the reason beside the commit.
+- Part no. is 176 px wide so its lock and the details button fit; on phones only Part no. stays pinned.
 - Uploads stay in the cells, with motion: a drop target that lights up, a chosen file that rises in and pulses "Uploads on Save", and each file's own state while saving (waiting, uploading, saved, failed).

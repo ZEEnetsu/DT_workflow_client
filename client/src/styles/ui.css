@@ -474,7 +474,7 @@ button.hs-row:hover { background: var(--hover); }
 .dz-sweep::after, .ui-up-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 45%; border-radius: 2px; background: var(--accent-ink); animation: dz-sweep 1.1s var(--ease) infinite; }
 @keyframes dz-rise { from { opacity: 0; transform: translateY(6px); } }
 @keyframes dz-sweep { from { transform: translateX(-100%); } to { transform: translateX(240%); } }
-.dz-up { display: inline-flex; align-items: center; gap: 6px; margin-top: 3px; color: var(--muted); font-size: var(--text-small); white-space: nowrap; animation: dz-rise var(--med) var(--ease) 60ms both; }
+.dz-up, .ui-sheet td small.dz-up { display: flex; width: max-content; align-items: center; gap: 6px; margin-top: 3px; color: var(--muted); font-size: var(--text-small); white-space: nowrap; animation: dz-rise var(--med) var(--ease) 60ms both; }
 .dz-up > i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--accent-ink); animation: dz-pulse 1.6s ease-in-out infinite; }
 .dz-up[data-up='uploading'] { color: var(--accent-ink); }
 .dz-up[data-up='uploading'] > svg { animation: ui-spin .8s linear infinite; }
@@ -509,3 +509,14 @@ button.hs-row:hover { background: var(--hover); }
 .dz-chip[data-up='done'] > svg { color: var(--done-ink); animation: dz-pop var(--med) var(--ease) both; }
 .dz-up[data-up='done'] { color: var(--done-ink); }
 @media (prefers-reduced-motion: reduce) { .dz-chip[data-up='done'] > svg { animation: none; } }
+/* Design control pins Part no. (wide enough for its lock and the details button), Preview and Part name */
+/* Tailwind's pinned widths are important in its utilities layer: these join that layer to replace them. */
+@layer utilities {
+  .dz-sheet :is(thead th:nth-child(1), td[data-cell$='::partNo']) { width: 176px !important; min-width: 176px !important; max-width: 176px !important; }
+  .dz-sheet :is(thead th:nth-child(2), td[data-cell$='::preview']) { left: 176px !important; width: 72px !important; min-width: 72px !important; max-width: 72px !important; }
+  .dz-sheet :is(thead th:nth-child(3), td[data-cell$='::partName']) { left: 248px !important; }
+  .dz-sheet td[data-cell$='::partNo'] { white-space: nowrap; }
+  .dz-sheet td[data-cell$='::partName'] > span { display: flex; max-width: 100%; }
+  .dz-sheet td[data-cell$='::partName'] strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 640px) { .dz-sheet :is(thead th:nth-child(1), td[data-cell$='::partNo']) { width: 150px !important; min-width: 150px !important; max-width: 150px !important; } }
+}

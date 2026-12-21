@@ -305,7 +305,7 @@ describe('Design control page', () => {
     await render({}, false, [])
     const tabs = [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)
     // The STD row of the same model is not on the Designer's MFG sheet.
-    expect(tabs).toEqual(['All parts1', 'Needs drawing1', 'Drawing attached0', 'Revision at Director0'])
+    expect(tabs).toEqual(['All parts1', 'Needs drawing1', 'Has drawing0', 'At Director0'])
     await click([...host.querySelectorAll<HTMLElement>('[role="tab"]')][2])
     expect(host.querySelector('[data-cell="a::partNo"]')).toBeNull()
     await click(button('Show all parts'))

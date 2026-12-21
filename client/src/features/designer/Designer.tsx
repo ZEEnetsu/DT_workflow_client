@@ -143,8 +143,8 @@ export function DesignerPage() {
       tabs={<CountTabs<DesignTab> label="Parts" value={tab} onChange={setTab} tabs={[
         { key: 'all', label: 'All parts', count: list.length },
         { key: 'todo', label: 'Needs drawing', count: countOf('todo'), signal: 'todo' },
-        { key: 'attached', label: 'Drawing attached', count: countOf('attached') },
-        { key: 'revision', label: 'Revision at Director', count: countOf('revision'), signal: 'hold' },
+        { key: 'attached', label: 'Has drawing', count: countOf('attached') },
+        { key: 'revision', label: 'At Director', count: countOf('revision'), signal: 'hold' },
       ]} />}
       search={{ value: search, onChange: setSearch, placeholder: 'Search parts' }}
       filters={filters}

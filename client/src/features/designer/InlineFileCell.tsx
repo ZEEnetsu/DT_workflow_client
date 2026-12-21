@@ -54,7 +54,7 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
           : attachment && <span className={tw("file-name")}><AttachmentButton attachment={attachment} label={attachment.name} /></span>}
       {upload === 'done' && !pending && attachment && <span className="dz-stored" role="status"><I.check size={13} aria-hidden="true" /><span className="sr-only">{kind.short} stored</span></span>}
       {!uploadBlocked && <button className={tw(`file-upload-button ${hasFile ? 'replace' : ''}`)} type="button" data-export="skip" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 1 MB' : ''}`}>
-        {hasFile ? <I.turn size={14} className={pending ? 'dz-turn' : undefined} /> : <><I.up size={15} />{`Upload ${kind.short}`}</>}
+        {hasFile ? <I.turn size={14} className={pending ? 'dz-turn' : undefined} /> : type === 'IMAGE' ? <I.photo size={15} /> : <><I.up size={15} />{`Upload ${kind.short}`}</>}
       </button>}
       {uploadBlocked && !hasFile && <span className={`${tw('muted-cell')} py-1.5`} title={uploadBlocked}>No {kind.short}</span>}
       {hasFile && onRemove && type !== 'IMAGE' && (!uploadBlocked || pending) && <button className={tw('file-upload-button replace file-delete')} type="button" data-export="skip" disabled={!!blocked} onClick={onRemove} aria-label={`Delete ${kind.short} for ${part.partNo}`} title={blocked ?? `Delete ${kind.short} (on Save all)`}>

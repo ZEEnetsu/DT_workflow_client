@@ -30,7 +30,7 @@ export function ImportReview({ kind, file, phase, preview, reason, onReason, onC
   const commit = !!preview?.id
   return <Window id="import-review" size="l" title={file} line={`${kind} workbook review`} busy={working} closeLabel="Close import review" onClose={onClose}
     onSubmit={(event) => { event.preventDefault(); if (!working && !finished && !reasonProblem) onCommit() }}
-    summary={preview && phase !== 'checking' && `${preview.summary.add} new · ${preview.summary.update} changed`}
+    summary={commit && phase !== 'checking' && `${preview!.summary.add} new · ${preview!.summary.update} changed`}
     actions={phase !== 'checking' && <>
       {!finished && <Button kind="quiet" disabled={working} onClick={onClose}>{commit ? 'Cancel' : 'Close'}</Button>}
       {commit && (finished
