@@ -137,7 +137,7 @@ function EmployeeDialog({ employee, from, records, me, onClose, onSaved }: {
         <Field label="Email" error={shown.email} hint={employee?.login ? 'Their login and daily reminder use it.' : undefined}><input aria-required type="email" inputMode="email" autoComplete="off" spellCheck={false} placeholder="name@example.com" maxLength={LIMITS.email} value={fields.email} onChange={set('email')} /></Field>
         <Field className="ui-wide" label="Address" aside={<span aria-live="polite">Optional · {clean.address.length} / {LIMITS.address}</span>} error={shown.address}><textarea rows={3} maxLength={LIMITS.address + 40} placeholder="House, street, area, city, PIN" value={fields.address} onChange={set('address')} /></Field>
       </Group>
-      <Group title="Role">
+      <Group title="Role and login">
         {from
           ? <Field label="Role" hint="They join as a Machinist. Change the role later if needed."><input value="Machinist" readOnly aria-readonly="true" /></Field>
           : <Field label="Role" error={shown.role} hint={roleHint(clean.role, clean.empId)}>
@@ -189,10 +189,12 @@ function JoinDialog({ machinist, records, onClose, onDone }: { machinist: Legacy
   const target = choices.find((person) => person.id === picked)
   const skills = target ? [...new Set([...machinist.skills, ...target.machinist?.skills ?? []])] : machinist.skills
   const issue = tried && !target ? 'Choose who they are in the directory.' : undefined
+  // Each machine has one machinist, so a record that already runs one can't take over another entry's machines.
+  const blocked = !!target?.machinist?.machines.length
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setTried(true); setError('')
-    if (!target || busy) return
+    if (!target || blocked || busy) return
     setBusy(true)
     try { onDone(await joinMachinist(machinist, target)) }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not join the records.') }
@@ -200,12 +202,12 @@ function JoinDialog({ machinist, records, onClose, onDone }: { machinist: Legacy
   }
   const title = `Who is ${machinist.name} in the directory?`
   return <Window title={title} line={`${machinist.code} from PPC's machinist list. Pick their record; the list keeps one entry for them.`} closeLabel="Close" busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
-    summary={target && <Changes items={[
+    summary={target && !blocked && <Changes items={[
       { name: 'Machinist', before: `${machinist.name} (${machinist.code})`, after: `${target.name} (${target.empId})` },
       { name: 'Skills', after: skills.join(', ') || 'None yet' },
       ...machinist.machines.length ? [{ name: 'Machines', after: machinist.machines.join(', ') }] : [],
     ]} label="What joining saves" />}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy} busyLabel="Joining…">Join records</Button></>}>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" disabled={blocked} busy={busy} busyLabel="Joining…">Join records</Button></>}>
     {choices.length
       ? <Field label="Same person as" error={issue} hint="Machinists in the directory, on hold included.">
         <Select aria-required value={picked} onChange={(event) => setPicked(event.target.value)}>
@@ -214,10 +216,10 @@ function JoinDialog({ machinist, records, onClose, onDone }: { machinist: Legacy
         </Select>
       </Field>
       : <Note signal="todo">No one in the directory has the role Machinist yet. Use Add to directory instead.</Note>}
-    {target && <Effects label="What happens">
+    {target && blocked && <Note signal="problem">{`${target.name} already runs ${target.machinist!.machines.join(', ')}, so the two can't be joined. Ask PPC to give ${target.machinist!.machines.length === 1 ? 'it' : 'them'} to someone else in Machine settings first, or use Add to directory.`}</Note>}
+    {target && !blocked && <Effects label="What happens">
       <Effect signal="done">{`${target.name} keeps ${machinist.name}'s machines and recorded work${machinist.machines.length ? ` (${machinist.machines.join(', ')})` : ''}.`}</Effect>
       {target.name !== machinist.name && <Effect>{`Parts PPC assigned to ${machinist.name} show ${target.name}.`}</Effect>}
-      {!!target.machinist?.machines.length && <Effect signal="todo">{`${target.name} already runs ${target.machinist.machines.join(', ')}. If they have recorded work of their own, the server refuses the join.`}</Effect>}
     </Effects>}
     {error && <Message>{error}</Message>}
   </Window>

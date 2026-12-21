@@ -89,7 +89,8 @@ describe.skipIf(!safe)('identity on PostgreSQL', () => {
     await devices.changeAssignments({ add: [{ deviceId: seen!.id, userId: ppcUser.id }], remove: [] }, null, new Date())
     expect(await devices.isAssigned(seen!.id, ppcUser.id)).toBe(true)
 
-    await identity.setRoles(ppcUser.id, ['ppc'])
+    // Roles of a business login change only on the server (CLI) since logins follow employee records.
+    await identity.setRoles(ppcUser.id, ['ppc'], {}, { cli: true })
     expect((await users.findByLoginId('ppc'))?.roles).toEqual(['ppc'])
     await identity.resetPassword(ppcUser.id, undefined)
     expect(await identity.authenticate(token)).toBeNull()
@@ -99,6 +100,17 @@ describe.skipIf(!safe)('identity on PostgreSQL', () => {
     await expect(identity.setStatus(developer.id, 'disabled', {}, { cli: true })).rejects.toThrow(/last active Developer/)
     const events = await database.db.select().from(authEvents)
     expect(events.map((event) => event.type)).toEqual(expect.arrayContaining(['UserCreated', 'LoginSucceeded', 'DeviceSeen', 'DeviceRequested', 'UserRolesChanged', 'PasswordChanged']))
+  })
+
+  it('stores the employee a login belongs to, finds it by that record, and allows one login per employee', async () => {
+    const now = new Date()
+    const { User } = await import('../../src/modules/identity/domain/user.js')
+    const make = (id: string, loginId: string) => User.create({ id, loginId, displayName: 'Ravi Kumar', roles: ['ppc'], employeeId: 'emp-record-1', passwordHash: 'x', now })
+    await users.save(make('00000000-0000-4000-8000-0000000000e1', 'DT/2026_07'))
+    expect((await users.findByEmployeeId('emp-record-1'))?.loginId).toBe('dt/2026_07')
+    expect((await users.findByLoginId('dt/2026_07'))?.employeeId).toBe('emp-record-1')
+    await expect(users.save(make('00000000-0000-4000-8000-0000000000e2', 'emp-other'))).rejects.toThrow()
+    expect(await users.findByEmployeeId('missing')).toBeNull()
   })
 
   it('cascades account deletion while preserving audit and notification history', async () => {

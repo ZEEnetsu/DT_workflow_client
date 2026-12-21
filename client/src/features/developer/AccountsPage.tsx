@@ -312,7 +312,7 @@ function NewAccountDialog({ employees, onClose, onCreated }: { employees: Employ
         <ChoiceCard name="account-kind" checked={kind === 'screen'} onChange={() => { setKind('screen'); setTried(false) }} line="The one shared login of the shop-floor screen, outside the directory.">Job floor screen</ChoiceCard>
       </Group>
       {kind === 'employee'
-        ? <Group title="Employee">
+        ? <Group label="Employee">
           {ready || employees.length ? <EmployeePicker employees={employees} value={employeeId} error={shown.employee} hint="Active records with a role that signs in and no login yet." onChange={setEmployeeId} />
             : <Note signal="todo">No employee records yet. The Director adds people in Employees first.</Note>}
           {employee && <EmployeeFacts employee={employee} />}
@@ -321,7 +321,7 @@ function NewAccountDialog({ employees, onClose, onCreated }: { employees: Employ
           <Field label="Login ID" hint="1–32 letters, numbers, dot, dash, underscore or slash" error={shown.loginId}><input required maxLength={32} autoComplete="off" spellCheck={false} value={form.loginId} onChange={set('loginId')} /></Field>
           <Field label="Name" error={shown.displayName}><input required maxLength={80} placeholder="Job floor screen" value={form.displayName} onChange={set('displayName')} /></Field>
         </Group>}
-      <Group title="Password">
+      <Group title="First sign-in">
         <Field label="Password" hint="Give this password to the account holder."><input type="text" autoComplete="off" spellCheck={false} maxLength={128} value={form.password} onChange={set('password')} /></Field>
         <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} />
       </Group>

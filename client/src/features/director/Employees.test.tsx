@@ -125,7 +125,7 @@ describe('employee directory page', () => {
     await renderPage((_url, init) => init?.method === 'POST' ? response(made, 201) : undefined)
     await click(buttonIn(host, 'Add employee'))
     expect(dialog().getAttribute('aria-labelledby')).toBeTruthy()
-    expect([...dialog().querySelectorAll('.ui-group h3')].map((heading) => heading.firstChild?.textContent)).toEqual(['Identity', 'Contact', 'Role'])
+    expect([...dialog().querySelectorAll('.ui-group h3')].map((heading) => heading.firstChild?.textContent)).toEqual(['Identity', 'Contact', 'Role and login'])
     await submit()
     expect(input('EMP Id').getAttribute('aria-invalid')).toBe('true')
     expect(errorOf(input('EMP Id'))).toBe('EMP Id is required.')
@@ -223,8 +223,19 @@ describe('employee directory page', () => {
     expect(buttonIn(panel, 'Make active')).toBeTruthy()
   })
 
+  it("won't join an older machinist to a Machinist who already runs a machine", async () => {
+    await renderPage()
+    await click(buttonIn(host, 'Not in directory yet1'))
+    await choose('Imran Ali Shaikh', 'Same person as')
+    await setValue(select('Same person as'), 'e2')
+    expect(dialog().textContent).toContain("Ravi Kumar already runs CNC-1, so the two can't be joined. Ask PPC to give it to someone else in Machine settings first, or use Add to directory.")
+    expect(buttonIn(dialog(), 'Join records').disabled).toBe(true)
+  })
+
   it("moves PPC's older machinists in: Add to directory prefilled, or Same person as a Machinist", async () => {
-    await renderPage((url) => url.includes('/from-machinist/') ? response({ ...records[1], revision: 2 }) : undefined)
+    // Ravi runs no machine here, so the older entry can be joined to him.
+    const free = { ...listed, employees: records.map((person) => person.id === 'e2' ? { ...person, machinist: { id: 'e2', skills: ['CNC', 'Lathe'], machines: [] } } : person) }
+    await renderPage((url, init) => url.includes('/from-machinist/') ? response({ ...records[1], revision: 2 }) : (init?.method ?? 'GET') === 'GET' ? response(free) : undefined)
     await click(buttonIn(host, 'Not in directory yet1'))
     expect(rows()).toEqual(['MCH-001'])
     await choose('Imran Ali Shaikh', 'Add to directory')
