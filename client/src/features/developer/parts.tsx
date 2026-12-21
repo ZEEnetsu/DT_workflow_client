@@ -88,6 +88,7 @@ export const EVENT_LABEL: Record<string, { label: string; tone: 'neutral' | 'blu
   UserCreated: { label: 'Account created', tone: 'blue' },
   UserProfileChanged: { label: 'Profile changed', tone: 'blue' },
   UserDeleted: { label: 'Account deleted', tone: 'red' },
+  EmployeeLinked: { label: 'Linked to employee', tone: 'blue' },
   UserRolesChanged: { label: 'Roles changed', tone: 'blue' },
   PasswordChanged: { label: 'Password changed', tone: 'blue' },
   PasswordChangeRequired: { label: 'Must change password', tone: 'amber' },
@@ -121,6 +122,7 @@ export function eventSummary(row: LogRow): string {
       const to = (detail.to ?? {}) as { loginId?: string; displayName?: string }
       return [from.loginId !== to.loginId ? `${from.loginId ?? '—'} → ${to.loginId ?? '—'}` : '', from.displayName !== to.displayName ? `Name: ${from.displayName ?? '—'} → ${to.displayName ?? '—'}` : ''].filter(Boolean).join(' · ')
     }
+    case 'EmployeeLinked': return detail.loginId ? `Signs in as ${String(detail.loginId)}` : ''
     case 'UserDeleted': return [detail.displayName, roleList(Array.isArray(detail.roles) ? detail.roles : [])].filter(Boolean).join(' · ')
     case 'PasswordChanged': return detail.reset ? detail.mustChange === false ? 'Reset; password can be kept' : 'Reset; must choose a new one' : 'By the account'
     case 'UserStatusChanged': return String(detail.status ?? '')

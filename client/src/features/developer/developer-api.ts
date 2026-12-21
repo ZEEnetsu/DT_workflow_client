@@ -45,6 +45,22 @@ export interface Account {
   allowedHours: AllowedHours | null
   createdAt: string
   deviceIds: string[]
+  /** The employee record the login belongs to; null for Developer and Job floor screen logins and older unlinked ones. */
+  employeeId: string | null
+}
+
+/** An employee record as the Developer sees it, to make or link a login: no phone or address. */
+export interface EmployeeChoice {
+  id: string; empId: string; name: string; email: string | null
+  /** A key from the employee role list; null while an older record has no listed role. */
+  role: string | null
+  /** Not on hold and not deleted. */
+  active: boolean
+  /** The app role its login gets; null when its role is kept on record only. */
+  loginRole: Role | null
+  hasLogin: boolean
+  /** Why it can't have a working login now; null when it can. */
+  problem: string | null
 }
 
 export interface SecuritySettings {
@@ -88,9 +104,15 @@ export const signOutDevice = (id: string) => call<{ sessionsEnded: number }>(`/d
 export const saveMatrix = (changes: { deviceId: string; userId: string; assigned: boolean }[]) => call<Overview>('/matrix', 'PUT', { changes })
 
 export const loadAccounts = () => call<Account[]>('/users')
-export const createAccount = (input: { loginId: string; displayName: string; email: string; roles: Role[]; password: string; mustChangePassword?: boolean }) =>
-  call<Account>('/users', 'POST', { ...input, email: input.email.trim(), password: input.password || undefined })
-export const setRoles = (id: string, roles: Role[]) => call<Account>(`/users/${id}/roles`, 'PUT', { roles })
+export const loadEmployees = () => call<EmployeeChoice[]>('/employees')
+/** A staff login for an employee: its login ID is the EMP Id, its name, email and role the record's. */
+export const createEmployeeLogin = (input: { employeeId: string; password: string; mustChangePassword?: boolean }) =>
+  call<Account>('/users', 'POST', { kind: 'employee', ...input, password: input.password || undefined })
+/** The shared Job floor screen login, kept outside the employee directory. */
+export const createScreenLogin = (input: { loginId: string; displayName: string; password: string; mustChangePassword?: boolean }) =>
+  call<Account>('/users', 'POST', { kind: 'screen', ...input, password: input.password || undefined })
+/** An older login joins its employee record: the EMP Id becomes its login ID, and it is signed out. */
+export const linkEmployee = (id: string, employeeId: string) => call<Account>(`/users/${id}/link-employee`, 'POST', { employeeId })
 export const setProfile = (id: string, profile: { loginId: string; displayName: string }) => call<Account>(`/users/${id}/profile`, 'PUT', profile)
 export const deleteAccount = (id: string) => call<void>(`/users/${id}`, 'DELETE')
 export const resetPassword = (id: string, password: string, mustChangePassword = true) => call<Account>(`/users/${id}/reset-password`, 'POST', { password: password || undefined, mustChangePassword })

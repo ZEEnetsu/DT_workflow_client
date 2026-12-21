@@ -16,7 +16,7 @@ const GROUPS: { key: string; label: string; types?: string[] }[] = [
   { key: 'blocked', label: 'Blocked', types: ['LoginBlocked', 'WouldBlock', 'AccountLocked', 'SessionEnded'] },
   { key: 'signin', label: 'Sign-ins', types: ['LoginSucceeded', 'LoginFailed', 'LoginBlocked', 'WouldBlock', 'AccountLocked', 'LoggedOut', 'RoleSwitched'] },
   { key: 'devices', label: 'Devices', types: ['DeviceRequested', 'DeviceSeen', 'DeviceChanged', 'DeviceApproved', 'DeviceRenamed', 'DeviceRevoked', 'DeviceAccountsChanged'] },
-  { key: 'accounts', label: 'Accounts & settings', types: ['UserCreated', 'UserProfileChanged', 'UserDeleted', 'UserRolesChanged', 'PasswordChanged', 'PasswordChangeRequired', 'UserStatusChanged', 'EmailChanged', 'AccountRulesChanged', 'SecuritySettingsChanged'] },
+  { key: 'accounts', label: 'Accounts & settings', types: ['UserCreated', 'UserProfileChanged', 'UserDeleted', 'EmployeeLinked', 'UserRolesChanged', 'PasswordChanged', 'PasswordChangeRequired', 'UserStatusChanged', 'EmailChanged', 'AccountRulesChanged', 'SecuritySettingsChanged'] },
 ]
 const PAGE = 50
 

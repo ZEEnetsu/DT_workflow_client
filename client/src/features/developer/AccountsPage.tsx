@@ -1,29 +1,41 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { I } from '../../shared/ui/icons'
-import { emailIssue } from '../../domain/input-rules'
 import { fieldClass } from '../../shared/components/Dialog'
 import { ListHeader } from '../../shared/components/ListHeader'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { BusyIcon, PageHeading, SearchBox, StatusBadge } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
-import { useAuth, type Role } from '../../state/auth'
+import { useAuth } from '../../state/auth'
+import { roleLabel, roleOpens } from '../../domain/employee-rules'
 import {
-  BUSINESS_ROLES, createAccount, DAY_NAMES, deleteAccount, deviceName, istDateTime, loadAccounts, loadLog, loadOverview, resetPassword, setEmail, setProfile, setRoles, setRules, setStatus,
-  setUserDevices, signOutAccount, type Account, type AllowedHours, type LogRow, type Overview,
+  createEmployeeLogin, createScreenLogin, DAY_NAMES, deleteAccount, deviceName, istDateTime, linkEmployee, loadAccounts, loadEmployees, loadLog, loadOverview, resetPassword, setEmail, setProfile, setRules, setStatus,
+  setUserDevices, signOutAccount, type Account, type AllowedHours, type EmployeeChoice, type LogRow, type Overview,
 } from './developer-api'
 import { DeviceStatusBadge, EVENT_LABEL, eventSummary, ModeBadge, ModeNotice, roleList, SaveButton } from './parts'
 import { TimeInput } from '../../shared/ui/DateInput'
-import { Window, Group } from '../../shared/ui/Window'
+import { Window, Group, Changes } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
 import { Field } from '../../shared/ui/Field'
-import { Check } from '../../shared/ui/Choice'
-import { Section } from '../../shared/ui/Details'
+import { Check, ChoiceCard } from '../../shared/ui/Choice'
+import { Effect, Effects, Facts, Section } from '../../shared/ui/Details'
+import { Select } from '../../shared/ui/Select'
+import { Note } from '../../shared/ui/Status'
 import { DetailsDrawer } from '../../shared/ui/SidePanel'
 import { CountTabs } from '../../shared/ui/CountTabs'
 
-const loadBoth = () => Promise.all([loadAccounts(), loadOverview()]).then(([accounts, overview]) => ({ accounts, overview }))
+// The directory may be unavailable (no workflow database); the accounts still load without it.
+const loadAll = () => Promise.all([loadAccounts(), loadOverview(), loadEmployees().catch(() => [] as EmployeeChoice[])]).then(([accounts, overview, employees]) => ({ accounts, overview, employees }))
+
+const SCREEN = 'shopfloor'
+/** A business login that should belong to an employee record but doesn't yet. */
+const unlinked = (account: Account) => !account.employeeId && !account.roles.includes('developer') && !account.roles.includes(SCREEN)
+/** What the employee picker says of a record: its EMP Id, role and email. */
+const employeeNote = (employee: EmployeeChoice) => [employee.empId, roleLabel(employee.role ?? undefined) || 'No role from the list', employee.email].filter(Boolean).join(' · ')
+/** Why a record can't get a login now, or ''. */
+const notPickable = (employee: EmployeeChoice) => employee.hasLogin ? 'Already has a login.' : employee.problem ?? ''
+const byName = (a: EmployeeChoice, b: EmployeeChoice) => a.name.localeCompare(b.name)
 
 function describeHours(hours: AllowedHours) {
   return `${hours.days.map((day) => DAY_NAMES[day - 1]).join(' ')} · ${hours.from}–${hours.to}`
@@ -32,16 +44,20 @@ function describeHours(hours: AllowedHours) {
 /** Every account: its roles, devices, sign-in rules and password. Developer accounts are read-only here. */
 export function AccountsPage() {
   const [busy, setBusy] = useState(false)
-  const query = useLiveQuery(loadBoth, { busy })
-  const [view, setView] = useState<'active' | 'disabled'>('active')
+  const query = useLiveQuery(loadAll, { busy })
+  const [view, setView] = useState<'active' | 'disabled' | 'unlinked'>('active')
   const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [linking, setLinking] = useState<Account | null>(null)
   const [notice, setNotice] = useState('')
   const accounts = query.data?.accounts ?? []
   const devices = useMemo(() => new Map(query.data?.overview.devices.map((device) => [device.id, device]) ?? []), [query.data])
-  const counts = { active: accounts.filter((account) => account.status === 'active').length, disabled: accounts.filter((account) => account.status === 'disabled').length }
-  const rows = accounts.filter((account) => account.status === view && `${account.loginId} ${account.displayName} ${roleList(account.roles)}`.toLowerCase().includes(search.toLowerCase()))
+  const employees = useMemo(() => query.data?.employees ?? [], [query.data])
+  const employeeOf = (account: Account) => employees.find((employee) => employee.id === account.employeeId)
+  const counts = { active: accounts.filter((account) => account.status === 'active').length, disabled: accounts.filter((account) => account.status === 'disabled').length, unlinked: accounts.filter(unlinked).length }
+  const inView = (account: Account) => view === 'unlinked' ? unlinked(account) : account.status === view
+  const rows = accounts.filter((account) => inView(account) && `${account.loginId} ${account.displayName} ${roleList(account.roles)} ${employeeOf(account)?.empId ?? ''}`.toLowerCase().includes(search.toLowerCase()))
   const open = accounts.find((account) => account.id === openId)
   const approvedDevices = (account: Account) => account.deviceIds.map((id) => devices.get(id)).filter((device) => device?.status === 'approved')
 
@@ -55,15 +71,20 @@ export function AccountsPage() {
         title="Accounts"
         count={counts.active}
         download={{ name: view === 'disabled' ? 'Disabled accounts' : 'Accounts' }}
-        tabs={<CountTabs label="Account status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'disabled', label: 'Disabled', count: counts.disabled }]} />}
-        search={<SearchBox value={search} onChange={setSearch} placeholder="Search login ID, name or role" />}
+        tabs={<CountTabs label="Account status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'disabled', label: 'Disabled', count: counts.disabled }, ...counts.unlinked || view === 'unlinked' ? [{ key: 'unlinked' as const, label: 'Not linked', count: counts.unlinked }] : []]} />}
+        search={<SearchBox value={search} onChange={setSearch} placeholder="Search login ID, EMP Id, name or role" />}
       />
       {query.loading && !query.data ? <p role="status" className="p-8 text-center text-body text-muted">Loading accounts…</p> : <ScrollableTable><table className={tw('data-table')}>
-        <thead><tr><th className={tw('sticky-col sticky-head')}>Account</th><th>Roles</th><th>Approved devices</th><th>Sign-in rules</th><th>State</th><th className={tw('action-col')} data-export="skip">Open</th></tr></thead>
+        <thead><tr><th className={tw('sticky-col sticky-head')}>Account</th><th>Employee</th><th>Roles</th><th>Approved devices</th><th>Sign-in rules</th><th>State</th><th className={tw('action-col')} data-export="skip">Open</th></tr></thead>
         <tbody>{rows.map((account) => {
           const ready = approvedDevices(account)
           return <tr key={account.id} className="cursor-pointer" onClick={() => setOpenId(account.id)}>
             <td className={tw('sticky-col sticky-body')}><strong className="block">{account.displayName}</strong><span className="text-small text-muted">{account.loginId}</span></td>
+            <td data-export-value={employeeOf(account)?.empId ?? (unlinked(account) ? 'Not linked' : '')}>{account.employeeId
+              ? <span className="font-semibold text-ink">{employeeOf(account)?.empId ?? account.loginId.toUpperCase()}</span>
+              : unlinked(account)
+                ? <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><StatusBadge tone="amber">Not linked</StatusBadge><button type="button" className={tw('text-link')} aria-label={`Link ${account.loginId} to an employee`} onClick={(event) => { event.stopPropagation(); setNotice(''); setLinking(account) }}>Link…</button></span>
+                : <span className="text-small text-muted">{account.roles.includes('developer') ? 'Developer, outside the directory' : 'Job floor screen, outside the directory'}</span>}</td>
             <td>{roleList(account.roles)}</td>
             <td>{ready.length ? ready.map((device) => deviceName(device!)).join(', ') : <span className="font-bold text-danger-ink">None: can't sign in under Enforce</span>}</td>
             <td className="text-small">{[account.allowedIps.length ? `${account.allowedIps.length} network${account.allowedIps.length === 1 ? '' : 's'}` : '', account.allowedHours ? describeHours(account.allowedHours) : ''].filter(Boolean).join(' · ') || <span className="text-muted">Any network, any time</span>}</td>
@@ -76,24 +97,27 @@ export function AccountsPage() {
           </tr>
         })}</tbody>
       </table></ScrollableTable>}
-      {query.data && !rows.length && <p className="p-8 text-center text-body text-muted">{search ? 'No matching accounts.' : view === 'disabled' ? 'No disabled accounts.' : 'No accounts yet.'}</p>}
+      {query.data && !rows.length && <p className="p-8 text-center text-body text-muted">{search ? 'No matching accounts.' : view === 'unlinked' ? 'Every staff login belongs to an employee.' : view === 'disabled' ? 'No disabled accounts.' : 'No accounts yet.'}</p>}
     </section>
-    {open && query.data && <AccountDrawer key={open.id} account={open} overview={query.data.overview} onBusy={setBusy} onClose={() => setOpenId(null)} onSaved={() => void query.refresh()} onDeleted={() => { setOpenId(null); setNotice(`${open.loginId} deleted.`); void query.refresh() }} />}
-    {creating && <NewAccountDialog onClose={() => setCreating(false)} onCreated={(account) => { setCreating(false); setNotice(`${account.loginId} created. ${account.mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Assign a device so they can sign in under Enforce.`); void query.refresh(); setOpenId(account.id) }} />}
+    {open && query.data && <AccountDrawer key={open.id} account={open} employee={employeeOf(open)} overview={query.data.overview} onBusy={setBusy} onClose={() => setOpenId(null)} onSaved={() => void query.refresh()} onLink={() => { setNotice(''); setLinking(open) }} onDeleted={() => { setOpenId(null); setNotice(`${open.loginId} deleted.`); void query.refresh() }} />}
+    {creating && <NewAccountDialog employees={employees} onClose={() => setCreating(false)} onCreated={(account, who) => { setCreating(false); setNotice(`${who} created. ${account.mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Assign a device so they can sign in under Enforce.`); void query.refresh(); setOpenId(account.id) }} />}
+    {linking && <LinkDialog account={linking} employees={employees} onClose={() => setLinking(null)} onLinked={(account, employee) => { setLinking(null); setNotice(`${linking.loginId} now belongs to ${employee.name} and signs in as ${employee.empId}. It was signed out everywhere: tell them the new login ID; the password stays.`); void query.refresh(); setOpenId(account.id) }} />}
   </>
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join()
 
-function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted }: { account: Account; overview: Overview; onBusy: (busy: boolean) => void; onClose: () => void; onSaved: () => void; onDeleted: () => void }) {
+function AccountDrawer({ account, employee, overview, onBusy, onClose, onSaved, onLink, onDeleted }: { account: Account; employee?: EmployeeChoice; overview: Overview; onBusy: (busy: boolean) => void; onClose: () => void; onSaved: () => void; onLink: () => void; onDeleted: () => void }) {
   const { profile } = useAuth()
   const self = account.id === profile?.user.id
   const developer = account.roles.includes('developer')
+  // A linked login's name, email and role come from its employee record; the Director changes them there.
+  const linked = !!account.employeeId
+  const screen = account.roles.includes(SCREEN)
   // Another Developer's account is changed on the server; your own takes devices, rules and email here.
   const locked = developer && !self
   const [loginId, setLoginId] = useState(account.loginId)
   const [displayName, setDisplayName] = useState(account.displayName)
-  const [roles, setRoleDraft] = useState<Role[]>(account.roles)
   const [deviceIds, setDeviceIds] = useState(account.deviceIds)
   const [ips, setIps] = useState(account.allowedIps.join('\n'))
   const [hoursOn, setHoursOn] = useState(!!account.allowedHours)
@@ -110,7 +134,7 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
   const ipList = ips.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean)
   const rulesDirty = !sameList(ipList, account.allowedIps) || JSON.stringify(hoursOn ? hours : null) !== JSON.stringify(account.allowedHours)
   const profileDirty = loginId !== account.loginId || displayName !== account.displayName
-  const dirty = profileDirty || !!password || deleting || !sameList(roles, account.roles) || !sameList(deviceIds, account.deviceIds) || rulesDirty || email !== (account.email ?? '')
+  const dirty = profileDirty || !!password || deleting || !sameList(deviceIds, account.deviceIds) || rulesDirty || email !== (account.email ?? '')
   useEffect(() => { onBusy(!!busy || dirty) }, [busy, dirty, onBusy])
   useEffect(() => () => onBusy(false), [onBusy])
   useEffect(() => { let live = true; loadLog({ userId: account.id, limit: 8 }).then((page) => { if (live) setActivity(page.rows) }).catch(() => { if (live) setActivity([]) }); return () => { live = false } }, [account.id])
@@ -134,7 +158,18 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
         <PersistentMessage scope={`developer-account-${account.id}-notice`} text={message} kind="success" onDismiss={() => setMessage('')} className="rounded-xl bg-positive-soft p-3 text-body text-positive-ink" />
         {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-small text-muted"><I.lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your profile, roles, password reset, status and deletion are managed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
 
-        {!developer && <Section title="Profile">
+        {linked && <Section title="Employee record">
+          <Facts items={[
+            ['Employee', employee ? `${employee.name} (${employee.empId})` : 'Not in the directory list (deleted?)'],
+            ['Role', employee?.role ? `${roleLabel(employee.role)}${roleOpens(employee.role) ? ` · opens ${roleOpens(employee.role)}` : ''}` : roleList(account.roles)],
+            ['Login ID', account.loginId],
+            ['Email', account.email ?? 'None'],
+          ]} />
+          <p className="m-0 text-small text-muted">The name, email and role come from this record: the Director changes them in Employees. Holding or deleting the record disables this login.</p>
+        </Section>}
+
+        {!developer && !linked && <Section title="Profile">
+          {unlinked(account) && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-soft p-3 text-small text-muted"><span>Not linked to an employee yet. Link it so the record decides its name, email and role.</span><button type="button" className={tw('button button-secondary')} onClick={onLink}><I.users size={15} />Link to employee</button></div>}
           <Field label="Name"><input className={fieldClass} maxLength={80} value={displayName} disabled={!!busy} onChange={(event) => setDisplayName(event.target.value)} /></Field>
           <Field label="Login ID" hint="Changing it signs them out; tell them the new ID."><input className={fieldClass} maxLength={32} autoComplete="off" spellCheck={false} value={loginId} disabled={!!busy} onChange={(event) => setLoginId(event.target.value)} /></Field>
           <div className="flex justify-end"><SaveButton busy={busy === 'profile'} saved={saved === 'profile'} disabled={!!busy || !profileDirty || !loginId.trim() || !displayName.trim()} onClick={() => void run('profile', async () => {
@@ -143,12 +178,9 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
           }, loginId.trim().toLowerCase() !== account.loginId ? 'Profile saved. The account is signed out everywhere; tell them the new login ID.' : 'Profile saved.')} /></div>
         </Section>}
 
-        {!developer && <Section title="Roles">
-          <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-3">{BUSINESS_ROLES.map(({ role, label }) => {
-            const on = roles.includes(role)
-            return <Check key={role} checked={on} onChange={() => setRoleDraft((list) => on ? list.filter((item) => item !== role) : [...list, role])}>{label}</Check>
-          })}</div>
-          <div className="flex justify-end"><SaveButton busy={busy === 'roles'} saved={saved === 'roles'} disabled={!roles.length || sameList(roles, account.roles)} onClick={() => void run('roles', () => setRoles(account.id, roles))} /></div>
+        {!developer && !linked && <Section title="Roles">
+          <p className="m-0 font-semibold text-ink">{roleList(account.roles) || 'None'}</p>
+          <p className="m-0 text-small text-muted">{screen ? 'The Job floor screen login keeps the Job floor role.' : 'Roles come from the employee record. Link this login to its employee to change them.'}</p>
         </Section>}
 
         <Section title="Devices" aside={<span className={tw('count-chip')}>{deviceIds.length}</span>}>
@@ -183,7 +215,7 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
           {!locked && <div className="flex justify-end"><SaveButton busy={busy === 'rules'} saved={saved === 'rules'} disabled={!rulesDirty || (hoursOn && !hours.days.length)} onClick={() => void run('rules', () => setRules(account.id, { allowedIps: ipList, allowedHours: hoursOn ? hours : null }))} /></div>}
         </Section>
 
-        {!locked && <Section title="Email">
+        {!locked && !linked && <Section title="Email">
           <input className={fieldClass} type="email" aria-label="Email address" maxLength={254} placeholder={developer ? 'Where security alerts go' : 'Daily reminder digest'} value={email} onChange={(event) => setEmailDraft(event.target.value)} />
           <div className="flex justify-end"><SaveButton busy={busy === 'email'} saved={saved === 'email'} disabled={email === (account.email ?? '')} onClick={() => void run('email', () => setEmail(account.id, email))} /></div>
         </Section>}
@@ -222,43 +254,111 @@ function AccountDrawer({ account, overview, onBusy, onClose, onSaved, onDeleted 
   </>
 }
 
-function NewAccountDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (account: Account) => void }) {
-  const [form, setForm] = useState({ loginId: '', displayName: '', email: '', password: '' })
-  const [roles, setRoleDraft] = useState<Role[]>([])
+/** What a new staff login takes from its record, shown before it is made. */
+function EmployeeFacts({ employee }: { employee: EmployeeChoice }) {
+  return <Facts items={[
+    ['Login ID', <>{employee.empId}<small className="block text-muted">Their EMP Id, in any case</small></>],
+    ['Name', employee.name],
+    ['Email', employee.email ?? 'None: the Director can add one'],
+    ['Role', employee.role ? `${roleLabel(employee.role)}${roleOpens(employee.role) ? ` · opens ${roleOpens(employee.role)}` : ''}` : '—'],
+  ]} />
+}
+
+/** The employee records to pick from: the ones that can get a login first; the others say why not. */
+function EmployeePicker({ employees, value, error, hint, onChange }: { employees: EmployeeChoice[]; value: string; error?: string; hint: string; onChange: (id: string) => void }) {
+  const ready = employees.filter((employee) => !notPickable(employee)).sort(byName)
+  const others = employees.filter((employee) => notPickable(employee)).sort(byName)
+  return <Field label="Employee" error={error} hint={hint}>
+    <Select aria-required value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="" disabled hidden>{ready.length ? 'Choose an employee' : 'No employee can get a login now'}</option>
+      {ready.length > 0 && <optgroup label="Can get a login">{ready.map((employee) => <option key={employee.id} value={employee.id} data-note={employeeNote(employee)}>{`${employee.name} · ${employee.empId}`}</option>)}</optgroup>}
+      {others.length > 0 && <optgroup label="Can't get one now">{others.map((employee) => <option key={employee.id} value={employee.id} disabled title={notPickable(employee)}>{`${employee.name} · ${employee.empId}`}</option>)}</optgroup>}
+    </Select>
+  </Field>
+}
+
+function NewAccountDialog({ employees, onClose, onCreated }: { employees: EmployeeChoice[]; onClose: () => void; onCreated: (account: Account, who: string) => void }) {
+  const [kind, setKind] = useState<'employee' | 'screen'>('employee')
+  const [employeeId, setEmployeeId] = useState('')
+  const [form, setForm] = useState({ loginId: '', displayName: '', password: '' })
   const [mustChangePassword, setMustChangePassword] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [tried, setTried] = useState(false)
+  const employee = employees.find((item) => item.id === employeeId && !notPickable(item))
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) => setForm((value) => ({ ...value, [key]: event.target.value }))
-  const problems = tried ? {
-    loginId: !form.loginId.trim() && 'Enter a login ID.', displayName: !form.displayName.trim() && 'Enter a name.',
-    email: form.email.trim() && emailIssue(form.email), roles: !roles.length && 'Choose at least one role.',
-  } : {}
-  return <Window id="new-account" title="New account" line={`${mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Developer accounts are created on the server.`} busy={busy} onClose={onClose}
+  const issues: Record<string, string> = kind === 'employee'
+    ? { employee: !employee ? 'Choose the employee this login is for.' : '' }
+    : { loginId: !form.loginId.trim() ? 'Enter a login ID.' : '', displayName: !form.displayName.trim() ? 'Enter a name.' : '' }
+  const shown: Record<string, string | undefined> = tried ? issues : {}
+  const ready = employees.some((item) => !notPickable(item))
+  return <Window id="new-account" title="New account" line="A login for an employee, or the shared Job floor screen. Developer accounts are created on the server." busy={busy} onClose={onClose}
     onSubmit={async (event) => {
       event.preventDefault()
       setTried(true)
-      if (busy || !form.loginId.trim() || !form.displayName.trim() || (form.email.trim() && emailIssue(form.email)) || !roles.length) return
+      if (busy || Object.values(issues).some(Boolean)) return
       setBusy(true); setError('')
-      try { onCreated({ ...(await createAccount({ ...form, roles, mustChangePassword })), deviceIds: [] }) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not create the account.') } finally { setBusy(false) }
+      try {
+        const created = kind === 'employee' && employee
+          ? await createEmployeeLogin({ employeeId: employee.id, password: form.password, mustChangePassword })
+          : await createScreenLogin({ loginId: form.loginId, displayName: form.displayName, password: form.password, mustChangePassword })
+        onCreated({ ...created, deviceIds: [] }, employee && kind === 'employee' ? `Login ${employee.empId} for ${employee.name}` : created.loginId)
+      } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not create the account.') } finally { setBusy(false) }
     }}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" disabled={!roles.length} busy={busy} busyLabel="Creating…">Create account</Button></>}>
-    <fieldset disabled={busy}>
-      <Group columns={2}>
-        <Field label="Login ID" hint="3–32 letters, numbers, dot, dash or underscore" error={problems.loginId}><input required maxLength={32} autoComplete="off" value={form.loginId} onChange={set('loginId')} /></Field>
-        <Field label="Name" error={problems.displayName}><input required maxLength={80} value={form.displayName} onChange={set('displayName')} /></Field>
-        <Field className="ui-wide" label="Email" optional error={problems.email}><input type="email" maxLength={254} value={form.email} onChange={set('email')} /></Field>
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy} busyLabel="Creating…">Create account</Button></>}>
+    <fieldset disabled={busy} className="grid gap-6">
+      <Group title="For" label="Kind of account" columns={2}>
+        <ChoiceCard name="account-kind" checked={kind === 'employee'} onChange={() => { setKind('employee'); setTried(false) }} line="Login ID is the EMP Id; name, email and role come from the record.">Employee</ChoiceCard>
+        <ChoiceCard name="account-kind" checked={kind === 'screen'} onChange={() => { setKind('screen'); setTried(false) }} line="The one shared login of the shop-floor screen, outside the directory.">Job floor screen</ChoiceCard>
       </Group>
-      <Group title="Roles" aside={roles.length ? `${roles.length} chosen` : 'Choose at least one'}><div className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-3">{BUSINESS_ROLES.map(({ role, label }) => {
-        const on = roles.includes(role)
-        return <Check key={role} checked={on} onChange={() => setRoleDraft((list) => on ? list.filter((item) => item !== role) : [...list, role])}>{label}</Check>
-      })}</div></Group>
-      <Group>
+      {kind === 'employee'
+        ? <Group title="Employee">
+          {ready || employees.length ? <EmployeePicker employees={employees} value={employeeId} error={shown.employee} hint="Active records with a role that signs in and no login yet." onChange={setEmployeeId} />
+            : <Note signal="todo">No employee records yet. The Director adds people in Employees first.</Note>}
+          {employee && <EmployeeFacts employee={employee} />}
+        </Group>
+        : <Group columns={2}>
+          <Field label="Login ID" hint="1–32 letters, numbers, dot, dash, underscore or slash" error={shown.loginId}><input required maxLength={32} autoComplete="off" spellCheck={false} value={form.loginId} onChange={set('loginId')} /></Field>
+          <Field label="Name" error={shown.displayName}><input required maxLength={80} placeholder="Job floor screen" value={form.displayName} onChange={set('displayName')} /></Field>
+        </Group>}
+      <Group title="Password">
         <Field label="Password" hint="Give this password to the account holder."><input type="text" autoComplete="off" spellCheck={false} maxLength={128} value={form.password} onChange={set('password')} /></Field>
         <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} />
       </Group>
     </fieldset>
     <PersistentMessage scope="developer-account-create-error" text={error} onDismiss={() => setError('')} />
+  </Window>
+}
+
+/** An older login joins its employee record, after a review of what changes. */
+function LinkDialog({ account, employees, onClose, onLinked }: { account: Account; employees: EmployeeChoice[]; onClose: () => void; onLinked: (account: Account, employee: EmployeeChoice) => void }) {
+  const [employeeId, setEmployeeId] = useState('')
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [tried, setTried] = useState(false)
+  const employee = employees.find((item) => item.id === employeeId && !notPickable(item))
+  const nextRoles = employee?.loginRole ? [employee.loginRole] : []
+  return <Window id="link-account" title={`Link ${account.loginId} to an employee`} line={`${account.displayName}. The login keeps its password and devices; the record decides the rest from now on.`} busy={busy} onClose={onClose}
+    onSubmit={async (event) => {
+      event.preventDefault()
+      setTried(true)
+      if (busy || !employee) return
+      setBusy(true); setError('')
+      try { onLinked(await linkEmployee(account.id, employee.id), employee) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not link the login.') } finally { setBusy(false) }
+    }}
+    summary={employee && <Changes label="What linking changes" items={[
+      { name: 'Login ID', before: account.loginId, after: employee.empId },
+      ...account.displayName !== employee.name ? [{ name: 'Name', before: account.displayName, after: employee.name }] : [],
+      ...(account.email ?? '') !== (employee.email ?? '') ? [{ name: 'Email', before: account.email ?? '', after: employee.email ?? '' }] : [],
+      ...!sameList(account.roles, nextRoles) ? [{ name: 'Roles', before: roleList(account.roles), after: roleList(nextRoles) }] : [],
+    ]} />}
+    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy} busyLabel="Linking…">Link and sign out</Button></>}>
+    <fieldset disabled={busy} className="grid gap-5">
+      <EmployeePicker employees={employees} value={employeeId} error={tried && !employee ? 'Choose the employee this login belongs to.' : undefined} hint="The person who uses this login. Records that already have a login can't be chosen." onChange={setEmployeeId} />
+      {employee && <Effects label="What happens">
+        <Effect signal="active">{`They are signed out everywhere. Tell them to sign in with ${employee.empId}; the password stays the same.`}</Effect>
+        <Effect>The Director's record decides the name, email and role, and whether the login can sign in.</Effect>
+      </Effects>}
+    </fieldset>
+    <PersistentMessage scope={`developer-account-${account.id}-link-error`} text={error} onDismiss={() => setError('')} />
   </Window>
 }
 

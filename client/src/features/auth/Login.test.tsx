@@ -51,16 +51,20 @@ describe('password visibility on sign-in', () => {
   })
 
   it('hides the password again when the form is sent, and it stays hidden after a failed sign-in', async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: 'Login ID or password is incorrect.' }), { status: 401, headers: { 'Content-Type': 'application/json' } }))
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: 'Employee ID or password is incorrect.' }), { status: 401, headers: { 'Content-Type': 'application/json' } }))
     const { password, toggle } = await render(fetcher)
-    await type(host.querySelector<HTMLInputElement>('[autocomplete="username"]')!, 'ppc')
+    // Staff sign in with their Employee ID.
+    const id = host.querySelector<HTMLInputElement>('[autocomplete="username"]')!
+    expect(id.closest('label')!.firstChild!.textContent).toBe('Employee ID')
+    expect(id.placeholder).toBe('e.g. EMP-014')
+    await type(id, 'ppc')
     await type(password, 'wrong')
     await act(async () => toggle().click())
     expect(password.type).toBe('text')
 
     await act(async () => host.querySelector('form')!.requestSubmit())
     expect(fetcher).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({ method: 'POST', body: JSON.stringify({ loginId: 'ppc', password: 'wrong' }) }))
-    expect(host.querySelector('[role="alert"]')!.textContent).toBe('Login ID or password is incorrect.')
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe('Employee ID or password is incorrect.')
     expect(password.type).toBe('password')
     expect(toggle().getAttribute('aria-label')).toBe('Show password')
   })

@@ -33,7 +33,7 @@ export const demoUsers: Record<'designer' | 'ppc', DemoUser> = {
   ppc: { name: 'Rahul Mehta', role: 'PPC', initials: 'RM' },
 }
 
-// Demo roster; in the workspace PPC maintains machinists on the Machinists page.
+// Demo roster; in the workspace machinists come from the Director's employee directory and PPC sets their skills.
 const demoSkills: Machinist['skills'][] = [['VMC', 'CNC'], ['Lathe', 'Milling M/C'], ['Welding', 'Drilling M/C', 'Tapping'], ['Surface Grinder']]
 const demoMachinists: Machinist[] = ['Sanjay Kumar', 'Arvind Patel', 'Neha Joshi', 'Imran Shaikh'].map((name, index) => ({ id: `mch-${index + 1}`, code: `MCH-00${index + 1}`, name, skills: demoSkills[index], phone: `+91 98111 2000${index + 1}`, addedAt: '2026-09-20T09:00:00.000Z', addedBy: 'Rahul Mehta' }))
 

@@ -85,7 +85,7 @@ export interface ChangeSource {
 
 export type AuthResult = { auth: AuthContext; renewedUntil?: Date; proofRequired?: false } | { proofRequired: true }
 
-const BAD_CREDENTIALS = 'Login ID or password is incorrect.'
+const BAD_CREDENTIALS = 'Employee ID or password is incorrect.'
 const NOT_APPROVED = 'This device is not approved. Reload the page to ask the Developer for approval.'
 const DEVELOPER_ON_SERVER = 'Developer accounts are managed on the server (SSH).'
 const FROM_RECORD = "This login's name, email and role come from the employee record. The Director changes them there."

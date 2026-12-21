@@ -66,7 +66,7 @@ export function MachineSettingsDialog({ machine, view, people, onClose, onSaved 
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="main" disabled={!changes.length || Object.values(issues).some(Boolean)} busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save settings</Button></>}>
     <fieldset disabled={busy}>
       {quick ? <Message signal="idle" live={false}>{handover}</Message>
-        : <Field label="Machinist" error={issues.machinist} hint={<span aria-live="polite">{handover}{!skilled.length && ` Nobody in the machinist directory has the ${machine.type} skill yet.`}</span>}>
+        : <Field label="Machinist" error={issues.machinist} hint={<span aria-live="polite">{handover}{!skilled.length && ` No machinist has the ${machine.type} skill yet. Set skills on the Machinists page.`}</span>}>
           <Select ref={first} value={machinistId} onChange={(event) => setMachinistId(event.target.value)}>
             <option value="">No machinist</option>
             {current && !skilled.includes(current) && <option value={current.id}>{current.name} ({current.code}) · {current.removedAt ? 'removed' : `no ${machine.type} skill`}</option>}

@@ -68,3 +68,14 @@ it('lets a Director choose a business role without changing the signed-in name',
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Account options"]')!.click())
   expect(host.textContent).toContain('Currently PPC · changes by Asha Director')
 })
+
+it('shows a staff login its reminder email from the employee record, without editing it here', async () => {
+  const staff: Profile = { ...profile(['ppc']), user: { ...profile(['ppc']).user, email: 'ravi@denso.in', employeeId: 'e1' } }
+  await openMenu(staff)
+  expect(host.textContent).toContain('ravi@denso.in')
+  expect(host.textContent).toContain('From your employee record. Ask the Director to change it.')
+  expect([...host.querySelectorAll('button')].some((item) => item.textContent?.startsWith('Reminder email'))).toBe(false)
+  await act(async () => root.unmount()); root = createRoot(host)
+  await openMenu(profile(['ppc']))
+  expect([...host.querySelectorAll('button')].some((item) => item.textContent?.startsWith('Reminder email'))).toBe(true)
+})

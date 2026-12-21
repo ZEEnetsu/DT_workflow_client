@@ -6,9 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, type Profile } from '../../state/auth'
 import { AccountsPage } from './AccountsPage'
 import { SecurityLogPage } from './SecurityLogPage'
-import type { Account, LogRow } from './developer-api'
+import type { Account, EmployeeChoice, LogRow } from './developer-api'
 
-const account = (patch: Partial<Account> = {}): Account => ({ id: 'u1', loginId: 'ravi.ppc', displayName: 'Ravi Kumar', email: null, roles: ['ppc'], status: 'active', lockedUntil: null, mustChangePassword: false, allowedIps: [], allowedHours: null, createdAt: '2026-11-13T08:00:00Z', deviceIds: [], ...patch })
+const account = (patch: Partial<Account> = {}): Account => ({ id: 'u1', loginId: 'ravi.ppc', displayName: 'Ravi Kumar', email: null, roles: ['ppc'], status: 'active', lockedUntil: null, mustChangePassword: false, allowedIps: [], allowedHours: null, createdAt: '2026-11-13T08:00:00Z', deviceIds: [], employeeId: null, ...patch })
+const staff: EmployeeChoice[] = [
+  { id: 'e1', empId: 'EMP-014', name: 'Ravi Kumar', email: 'ravi@denso.in', role: 'quality', active: true, loginRole: 'quality', hasLogin: false, problem: null },
+  { id: 'e2', empId: 'EMP-015', name: 'Imran Shaikh', email: 'imran@denso.in', role: 'machinist', active: true, loginRole: null, hasLogin: false, problem: "Imran Shaikh (EMP-015) is Machinist, a role kept on record only; it doesn't sign in." },
+  { id: 'e3', empId: 'EMP-016', name: 'Meera Iyer', email: 'meera@denso.in', role: 'ppc', active: true, loginRole: 'ppc', hasLogin: true, problem: null },
+]
 const developer: Profile = { user: { id: 'dev', loginId: 'developer', displayName: 'Developer', roles: ['developer'] }, permissions: ['users:read', 'users:manage', 'devices:manage', 'security:read'], workspaces: [], comingSoon: [] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let host: HTMLDivElement, root: Root
@@ -41,9 +46,20 @@ async function render(rows = [account()], options: { deleteFails?: boolean; prof
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/developer/users' && (!init?.method || init.method === 'GET')) return json(accounts)
     if (url === '/api/developer/devices') return json({ mode: 'watch', currentDeviceId: null, devices: [], accounts })
+    if (url === '/api/developer/employees') return json(staff)
     if (url.startsWith('/api/developer/log')) return json({ total: options.log?.length ?? 0, rows: options.log ?? [] })
     if (url === '/api/developer/users' && init?.method === 'POST') {
-      const created = account({ id: 'created', ...JSON.parse(String(init.body)) }); accounts.push(created); return json(created, 201)
+      const { kind, employeeId, password: _password, ...body } = JSON.parse(String(init.body))
+      const person = staff.find((item) => item.id === employeeId)
+      const created = account({ id: 'created', ...body, ...kind === 'employee' && person ? { loginId: person.empId.toLowerCase(), displayName: person.name, email: person.email, roles: [person.loginRole!], employeeId } : { roles: ['shopfloor'] } })
+      accounts.push(created); return json(created, 201)
+    }
+    const link = url.match(/^\/api\/developer\/users\/([^/]+)\/link-employee$/)
+    if (link) {
+      const current = accounts.find((row) => row.id === link[1])!
+      const person = staff.find((item) => item.id === JSON.parse(String(init!.body)).employeeId)!
+      Object.assign(current, { loginId: person.empId.toLowerCase(), displayName: person.name, email: person.email, roles: [person.loginRole!], employeeId: person.id })
+      return json(current)
     }
     const match = url.match(/^\/api\/developer\/users\/([^/]+)(?:\/(profile|status|reset-password))?$/)
     if (match) {
@@ -128,20 +144,81 @@ describe('Developer accounts', () => {
     expect(button('Delete account')).toBeUndefined()
   })
 
-  it.each([true, false])('creates with mustChangePassword=%s and matching notice', async (mustChangePassword) => {
+  it.each([true, false])('creates a login for an employee with mustChangePassword=%s, showing what it takes from the record', async (mustChangePassword) => {
     const fetcher = await render()
     await click(button('New account'))
     const dialog = document.querySelector<HTMLDialogElement>('dialog')!
     expect(choice(dialog).checked).toBe(true)
-    await type(field('Login ID', dialog), 'new.user'); await type(field('Name', dialog), 'New User')
-    await type(field('Password', dialog), 'new-user-2026')
-    await click([...dialog.querySelectorAll('label')].find((label) => label.textContent === 'PPC')!.querySelector('input')!)
-    expect([...dialog.querySelectorAll('label')].some((label) => label.textContent === 'Developer')).toBe(false)
+    expect([...dialog.querySelectorAll('label')].some((label) => label.textContent?.startsWith('Developer'))).toBe(false)
+    await click(button('Create account', dialog))
+    expect(dialog.textContent).toContain('Choose the employee this login is for.')
+    expect(fetcher.mock.calls.some(([url, init]) => url === '/api/developer/users' && init?.method === 'POST')).toBe(false)
+    // Records that can't get a login are listed, but can't be chosen, and say why.
+    const picker = dialog.querySelector('select')!
+    expect([...picker.querySelectorAll('option')].map((option) => [option.textContent, option.disabled, option.title])).toEqual([
+      ['Choose an employee', true, ''], ['Ravi Kumar · EMP-014', false, ''],
+      ['Imran Shaikh · EMP-015', true, "Imran Shaikh (EMP-015) is Machinist, a role kept on record only; it doesn't sign in."], ['Meera Iyer · EMP-016', true, 'Already has a login.']])
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(picker, 'e1'); picker.dispatchEvent(new Event('change', { bubbles: true })) })
+    expect(dialog.textContent).toContain('EMP-014Their EMP Id, in any case')
+    expect(dialog.textContent).toContain('Quality · opens Quality')
+    await type(field('Password', dialog), 'ravi-pass-2026')
     if (!mustChangePassword) await click(choice(dialog))
     await click(button('Create account', dialog))
     const call = fetcher.mock.calls.find(([url, init]) => url === '/api/developer/users' && init?.method === 'POST')!
-    expect(JSON.parse(String(call[1]?.body)).mustChangePassword).toBe(mustChangePassword)
-    expect(document.body.textContent).toContain(mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.')
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ kind: 'employee', employeeId: 'e1', password: 'ravi-pass-2026', mustChangePassword })
+    expect(document.body.textContent).toContain(`Login EMP-014 for Ravi Kumar created. ${mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'}`)
+  })
+
+  it('creates the Job floor screen login with its own login ID', async () => {
+    const fetcher = await render()
+    await click(button('New account'))
+    const dialog = document.querySelector<HTMLDialogElement>('dialog')!
+    await click([...dialog.querySelectorAll('label')].find((label) => label.textContent?.startsWith('Job floor screen'))!.querySelector('input')!)
+    await click(button('Create account', dialog))
+    expect(dialog.textContent).toContain('Enter a login ID.')
+    await type(field('Login ID', dialog), 'floor'); await type(field('Name', dialog), 'Job floor')
+    await click(button('Create account', dialog))
+    const call = fetcher.mock.calls.find(([url, init]) => url === '/api/developer/users' && init?.method === 'POST')!
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ kind: 'screen', loginId: 'floor', displayName: 'Job floor', mustChangePassword: true })
+  })
+
+  it('links an older login to its employee after a review, and shows a linked login read-only', async () => {
+    const fetcher = await render([account(), account({ id: 'u2', loginId: 'emp-016', displayName: 'Meera Iyer', email: 'meera@denso.in', employeeId: 'e3' })])
+    // The older login is flagged and has its own tab.
+    const row = [...document.querySelectorAll('tbody tr')].find((item) => item.textContent?.includes('ravi.ppc'))!
+    expect(row.textContent).toContain('Not linked')
+    expect([...document.querySelectorAll('tbody tr')].find((item) => item.textContent?.includes('emp-016'))!.textContent).toContain('EMP-016')
+    await click([...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent?.startsWith('Not linked'))!)
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(1)
+    await click(button('Link ravi.ppc to an employee'))
+    const dialog = document.querySelector<HTMLDialogElement>('dialog')!
+    await click(button('Link and sign out', dialog))
+    expect(dialog.textContent).toContain('Choose the employee this login belongs to.')
+    const picker = dialog.querySelector('select')!
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(picker, 'e1'); picker.dispatchEvent(new Event('change', { bubbles: true })) })
+    expect(dialog.textContent).toContain('Login IDravi.ppcEMP-014')
+    expect(dialog.textContent).toContain('Email—ravi@denso.in')
+    expect(dialog.textContent).toContain('RolesPPCQuality')
+    expect(dialog.textContent).toContain('They are signed out everywhere. Tell them to sign in with EMP-014; the password stays the same.')
+    await click(button('Link and sign out', dialog))
+    const call = fetcher.mock.calls.find(([url]) => url.endsWith('/u1/link-employee'))!
+    expect([call[1]?.method, JSON.parse(String(call[1]?.body))]).toEqual(['POST', { employeeId: 'e1' }])
+    expect(document.body.textContent).toContain('ravi.ppc now belongs to Ravi Kumar and signs in as EMP-014.')
+    // Linked: the record's name, email and role show; nothing of them can be edited here.
+    const drawer = document.querySelector('[role="dialog"][aria-label="Account emp-014"]')!
+    expect(section('Employee record').textContent).toContain('Ravi Kumar (EMP-014)')
+    expect(section('Profile')).toBeUndefined()
+    expect(section('Roles')).toBeUndefined()
+    expect(section('Email')).toBeUndefined()
+    expect(drawer.textContent).toContain('Password and access')
+  })
+
+  it('keeps roles read-only on a login not linked yet', async () => {
+    await render()
+    await click(button('Open ravi.ppc'))
+    expect(section('Roles').querySelectorAll('input')).toHaveLength(0)
+    expect(section('Roles').textContent).toContain('Link this login to its employee to change them.')
+    expect(button('Link to employee', section('Profile'))).toBeTruthy()
   })
 
   it.each([true, false])('resets with mustChangePassword=%s and matching notice', async (mustChangePassword) => {
@@ -167,5 +244,6 @@ describe('Developer accounts', () => {
     expect(document.body.textContent).toContain('Ravi Shah · PPC')
     expect(document.body.textContent).toContain('Profile changed')
     expect(document.body.textContent).toContain('ravi.ppc → ravi.shah · Name: Ravi Kumar → Ravi Shah')
+    expect(new URL(url, 'http://test').searchParams.getAll('type')).toContain('EmployeeLinked')
   })
 })

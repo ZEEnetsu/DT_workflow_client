@@ -41,7 +41,7 @@ describe('sign-in and sessions', () => {
     const messageOf = (attempt: Promise<unknown>) => attempt.then(() => 'signed in', (error: DomainError) => error.message)
     const unknown = await messageOf(identity.login('nobody', DEV_PASSWORD))
     const wrong = await messageOf(identity.login('ppc', 'wrong-password'))
-    expect([unknown, wrong]).toEqual(['Login ID or password is incorrect.', 'Login ID or password is incorrect.'])
+    expect([unknown, wrong]).toEqual(['Employee ID or password is incorrect.', 'Employee ID or password is incorrect.'])
     expect(events.events.filter((event) => event.type === 'LoginFailed').map((event) => event.loginId)).toEqual(['nobody', 'ppc'])
   })
 
