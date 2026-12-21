@@ -4,7 +4,7 @@ import { I } from '../../shared/ui/icons'
 import { uploadFileIssue } from '../../lib/attachment-upload'
 import type { Attachment, Part } from '../../domain/types'
 import { AttachmentButton, PartPreview } from '../../shared/components/ui'
-import { RevBadge, RevisionPendingTag } from '../../shared/components/Revision'
+import { RevBadge } from '../../shared/components/Revision'
 
 const fileKinds = {
   PDF: { field: 'drawing', short: 'PDF', accept: '.pdf,application/pdf' },
@@ -27,12 +27,12 @@ interface InlineFileCellProps {
   removeBlocked?: string | null
   /** A locked file can still be viewed, but its upload control stays hidden. */
   uploadBlocked?: string | null
-  /** Drawings only: asks the Director to approve a new one while this one is locked. */
-  onRequestRevision?: () => void
+  /** Opens the part's details, where a locked drawing's revision is asked for. */
+  onDetails?: () => void
 }
 
 /** File column content. A chosen file, or a deletion, stays pending in the sheet until Save all. */
-export function InlineFileCell({ part, type, pending, removed = false, onPick, onRemove, removeBlocked, uploadBlocked, onRequestRevision }: InlineFileCellProps) {
+export function InlineFileCell({ part, type, pending, removed = false, onPick, onRemove, removeBlocked, uploadBlocked, onDetails }: InlineFileCellProps) {
   const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const kind = fileKinds[type]
@@ -66,10 +66,12 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
         if (!issue) onPick(file)
       }} />}
     </div>
-    {type === 'PDF' && attachment && !pending && (!!attachment.rev || uploadBlocked) && <div data-export="skip" className="mt-1 flex flex-wrap items-center gap-1.5">
+    {type === 'PDF' && attachment && !pending && (!!attachment.rev || uploadBlocked) && <div data-export="skip" className="dz-lock">
       <RevBadge rev={attachment.rev} />
-      {part.pendingRevision ? <RevisionPendingTag pending={part.pendingRevision} />
-        : uploadBlocked && onRequestRevision && <button type="button" className={tw('file-upload-button')} title={uploadBlocked} aria-label={`Request revision of ${part.partNo}`} onClick={onRequestRevision}><I.turn size={13} aria-hidden="true" />Request revision</button>}
+      {uploadBlocked && onDetails && <button type="button" className="dz-lock-link" title={uploadBlocked} aria-label={`${part.pendingRevision ? `Rev ${part.pendingRevision.rev} of ${part.partNo} is at the Director` : `${part.partNo} drawing is locked`}: open details`}
+        onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onDetails() }}>
+        {part.pendingRevision ? <><I.clock size={12} aria-hidden="true" />Rev {part.pendingRevision.rev} at Director</> : <><I.lock size={12} aria-hidden="true" />Locked · details</>}
+      </button>}
     </div>}
     {type !== 'IMAGE' && !hasFile && !uploadBlocked && <span data-export="skip" className="mt-1 block max-w-[240px] whitespace-normal text-small leading-tight text-muted">{type === 'DXF' ? 'Optional · ' : ''}1 MB max</span>}
     {error && <span role="alert" data-export="skip" className={tw("file-cell-error")}>{error}</span>}

@@ -191,6 +191,7 @@ describe('Designer PDF and separate CAD attachments', () => {
   it('reveals the shared visible cell and focuses DXF from its own history entry', async () => {
     await render({}, false, [{ id: 'dxf-event', partId: 'a', actor: 'Designer', role: 'Designer', at, reason: '', changes: [{ field: 'dxf', before: '', after: JSON.stringify(attachment('DXF', 'plate.DXF')) }] }])
     await pick('DXF', dxfFile())
+    await click(button('More for Design control'))
     await click(button('Sheet history'))
     await click([...document.querySelectorAll<HTMLButtonElement>('button[title="Show this cell in the sheet"]')].find((item) => item.textContent?.includes('DXF file'))!)
     expect(document.activeElement?.getAttribute('aria-label')).toBe(`Replace DXF for ${basePart.partNo}`)
@@ -296,5 +297,42 @@ describe('Designer PDF and separate CAD attachments', () => {
     expect(context.drafts.Designer.patches).toEqual({})
     await pick('DXF', dxfFile())
     expect(context.drafts.Designer.patches.a.dxf).toBeInstanceOf(File)
+  })
+})
+
+describe('Design control page', () => {
+  it('counts parts in the tabs and filters the sheet by them', async () => {
+    await render({}, false, [])
+    const tabs = [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)
+    // The STD row of the same model is not on the Designer's MFG sheet.
+    expect(tabs).toEqual(['All parts1', 'Needs drawing1', 'Drawing attached0', 'Revision at Director0'])
+    await click([...host.querySelectorAll<HTMLElement>('[role="tab"]')][2])
+    expect(host.querySelector('[data-cell="a::partNo"]')).toBeNull()
+    await click(button('Show all parts'))
+    expect(host.querySelector('[data-cell="a::partNo"]')).toBeTruthy()
+  })
+
+  it('downloads the template and the sample workbooks from the ⋯ menu', async () => {
+    await render()
+    const opened: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { opened.push(new URL(this.href).pathname) })
+    for (const item of ['Download MFG template', 'Sample 5069 MFG · Bolt Press Machine', 'Sample 5070 MFG · Rotary Indexing Station']) {
+      await click(button('More for Design control'))
+      await click(button(item))
+    }
+    expect(opened).toEqual(['/api/imports/templates/MFG', '/api/imports/samples/5069/MFG', '/api/imports/samples/5070/MFG'])
+  })
+
+  it('keeps Delete from an order in the details, blocked while the sheet has changes', async () => {
+    await render()
+    await click(button(`Open ${basePart.partNo} details`))
+    const panel = document.querySelector<HTMLElement>('[data-row-editor]')!
+    expect(panel.textContent).toContain('Needs drawing')
+    expect(button('Delete from an order…', panel).disabled).toBe(false)
+    // Nothing is locked yet, so nothing goes to the Director.
+    expect(button('Request revision', panel)).toBeUndefined()
+    await pick('STEP', stepFile())
+    expect(button('Delete from an order…', panel).disabled).toBe(true)
+    expect(panel.textContent).toContain('Save or discard sheet changes first')
   })
 })

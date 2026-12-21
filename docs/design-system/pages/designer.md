@@ -1,0 +1,74 @@
+# Design control: what must not break
+
+The Designer's page at `/designer`, called "Design control" in the app. Read from the code on 2026-12-21. Use this list to design the page, and again to check it when it is built.
+
+**Status:** Being rebuilt on 2026-12-21 on the branch `redesign/workbench`.
+
+Code: `features/designer/Designer.tsx`, `DesignerPartPanel.tsx`, `columns.tsx`, `InlineFileCell.tsx`, `designer-list.ts`, `design-sheet-rules.ts`, `ImportReview.tsx`, `AddPartDialog.tsx`, `DeletePartDialog.tsx`, `RevisionRequestDialog.tsx`, and `shared/sheet/*`.
+
+## Who and why
+
+- The Designer only (`parts.design:write`). Others see the "no access" page.
+- **Main job:** keep the MFG list of the model right, and attach each part's drawing PDF, STEP and DXF so PPC can plan it.
+- It shows one model at a time, the one chosen in the top bar.
+
+## Must keep
+
+### Rows
+- [ ] Every MFG part of the model, with or without a drawing.
+- [ ] Grouped by assembly, with code, name and number of parts.
+- [ ] 50 rows on a page, or 25 or 100. Search and filters work on all rows, not only on the page shown.
+
+### What each row shows
+
+| Column | Content | Can edit |
+| --- | --- | --- |
+| Part no. | Stays in view when scrolling sideways | **Yes** |
+| Preview | Picture, opens large. A dropped PNG or JPG replaces it | **Yes** |
+| Part name | Stays in view when scrolling sideways (not on phones) | **Yes** |
+| Assembly name | Text | **Yes** |
+| Priority | Urgent, High or Normal | **Yes** |
+| Qty / machine | Number | **Yes** |
+| Material, Hardening, Surface treatment, Drawn by | Text | **Yes** |
+| Drawing PDF | The file by name, Rev n, "Rev n pending" while the Director decides | **Yes**, until locked |
+| Other files | STEP, then the optional DXF, stacked in one cell | **Yes**, until locked |
+
+### Sheet
+- [ ] Everything listed for the Sheet in `components.md`: select, fill many cells, undo, discard with a question, "N to fix".
+- [ ] Review before saving, with a reason when a saved value is overwritten or a file replaced or deleted.
+- [ ] Files: choose or drop on the cell. The name, size and content checks run as soon as a file is chosen, so a bad file never waits in the sheet. STEP and DXF dropped on Other files go to the right slot by extension.
+- [ ] Files upload first on Save, one by one with the part's revision. A failed upload keeps the files stored before it, reloads and says what was saved; Save again retries the rest.
+- [ ] A chosen file can be dropped again without calling the server. A saved file is deleted on Save, with a reason.
+- [ ] Sheet history, with filters. A press on a change jumps to its cell, DXF included.
+
+### Rules that stay exactly as they are
+- [ ] `designSheetIssues`: the same checks as the workbook import.
+- [ ] `dataLockReason` locks the data cells of a part, with its reason.
+- [ ] The drawing and CAD files are locked once an RFQ or PO is out (`drawingLock`) or while a revision waits. The reason is shown.
+- [ ] An empty STEP or DXF slot opened by an approved revision (`lateCadUpload`) can still be filled once.
+
+### Import and new parts
+- [ ] Upload MFG list: the import review, with a reason in words before corrections are committed.
+- [ ] Download the MFG template, and the sample workbooks of 5069 and 5070.
+- [ ] Add part: the next number suggested, the import rules beside each field; the new row is revealed.
+- [ ] Delete from an order: only the eligible order copies, reviewed first. Not possible while the sheet has unsaved changes.
+
+### Revisions
+- [ ] Request revision (to the Director) while the drawing is locked: new PDF, STEP and DXF, and a reason.
+- [ ] The waiting request: its Rev, reason, who and when. Withdraw it in two steps, which deletes its files.
+- [ ] The orders using the drawing, each with its stage.
+- [ ] The drawings it replaced, each opening as it was.
+
+### The rest
+- [ ] "No open orders on this model: changes apply to future orders only."
+- [ ] The file the list was imported from.
+- [ ] Search by number, name, assembly and material. 11 filters: Assembly, Priority, Material, Hardening, Surface treatment, Drawn by, Drawing PDF, STEP file, DXF file, Preview (Type only on the merged list).
+- [ ] Download as Excel: all filtered rows on all pages, assembly rows and pictures included. Not possible with unsaved changes. Columns: Part no., Preview, Part name, Assembly name, Priority, Qty / machine, Material, Hardening, Surface treatment, Drawn by, Drawing PDF, Other files.
+
+## Built in the new look
+- `SheetPage`: tabs All parts · Needs drawing · Drawing attached · Revision at Director, with counts, in the place of the three number cards.
+- ⋯ menu: Sheet history, Download MFG template, the two sample workbooks. Main button: Upload MFG list; second: Add part.
+- `SheetTable` with `GroupRow` (folding) and `SheetState`. Part no., Preview and Part name stay pinned.
+- The Part no. cell has an "Open … details" button. The details panel (`DesignerPartPanel`) holds everything that goes to the Director: Request revision, Withdraw request, Delete from an order.
+- A locked Drawing cell says "Locked · details" and opens the panel; the request button left the cell.
+- Uploads stay in the cells, with motion: a drop target that lights up, a chosen file that rises in and pulses "Uploads on Save", and each file's own state while saving (waiting, uploading, saved, failed).

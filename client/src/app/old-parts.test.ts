@@ -19,7 +19,6 @@ const WAITING = new Set([
   'director/Revisions.tsx',
   'director/Vendors.tsx',
   // Step 8 Designer
-  'designer/Designer.tsx',
   'std/StdSheet.tsx',
   'std/StdWorkspace.tsx',
   // Step 9 Purchase

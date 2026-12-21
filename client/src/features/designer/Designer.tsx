@@ -1,23 +1,18 @@
-import { tw } from '../../shared/styles/classes'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import { demoUsers } from '../../data/demo'
-import { designerFilterFields, selectDesignerParts, type ListView } from './designer-list'
+import { designerFilterFields, selectDesignerParts } from './designer-list'
 import { groupPartsByAssembly } from '../../domain/grouping'
-import { assemblyLabel, modelCodeOf, orderLabel } from '../../domain/orders'
+import { assemblyLabel, modelCodeOf } from '../../domain/orders'
 import { InlineFileCell } from './InlineFileCell'
-import { designerColumns, drawingLockReason, stdColumns } from './columns'
-import { ScrollableTable } from '../../shared/components/ScrollableTable'
-import { SelectionHint, SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
+import { designerColumns } from './columns'
+import { SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
 import { SheetSaveActions } from '../../shared/sheet/SheetSave'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
-import { useSheet } from '../../shared/sheet/useSheet'
+import { splitKey, useSheet, type SheetColumn, type SheetController } from '../../shared/sheet/useSheet'
 import { useDemo } from '../../state/store'
 import { commitImport, previewImport, type ImportPreview } from '../../lib/workflow-api'
 import type { Part } from '../../domain/types'
-import { AttachmentButton, BusyIcon, PageHeading, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
-import { PartHistory } from '../../shared/components/HistoryChange'
-import { ListHeader } from '../../shared/components/ListHeader'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { useListFilters } from '../../shared/components/Filters'
 import { ImportReview, type ImportPhase } from './ImportReview'
@@ -25,29 +20,54 @@ import { AddPartDialog } from './AddPartDialog'
 import { DeletePartDialog } from './DeletePartDialog'
 import { designSheetIssues } from './design-sheet-rules'
 import { RevisionRequestDialog } from './RevisionRequestDialog'
-import { withdrawRevision } from '../../lib/revisions-api'
-import { DrawingVersions, REVISION_STAGE_TONE } from '../../shared/components/Revision'
+import { DesignerPartPanel } from './DesignerPartPanel'
 import { useOnChange } from '../../shared/hooks/useOnChange'
 import { CountTabs } from '../../shared/ui/CountTabs'
+import { SheetPage } from '../../shared/ui/SheetPage'
+import { GroupRow, SheetState, SheetTable, useFolds } from '../../shared/ui/SheetTable'
+import { useDetailsBeside, useSideButton } from '../../shared/ui/SidePanel'
+import { Button } from '../../shared/ui/Button'
+import { Note } from '../../shared/ui/Status'
+import { tw } from '../../shared/styles/classes'
 
-type Panel = { kind: 'part'; id: string } | { kind: 'history' } | null
+type DesignTab = 'all' | 'todo' | 'attached' | 'revision'
+const inTab: Record<DesignTab, (part: Part) => boolean> = {
+  all: () => true,
+  todo: (part) => !part.drawing,
+  attached: (part) => !!part.drawing,
+  revision: (part) => !!part.pendingRevision,
+}
+const SAMPLES = [['5069', 'Bolt Press Machine'], ['5070', 'Rotary Indexing Station']] as const
+/** The server answers a download link with the file itself, so the page stays where it is. */
+function download(href: string) {
+  const link = document.createElement('a')
+  link.href = href
+  link.download = ''
+  document.body.append(link)
+  link.click()
+  link.remove()
+}
+/** Part no., Preview and Part name stay in view when the sheet scrolls sideways; on phones only Part no. */
+const PIN: Record<string, string> = { partNo: 'mfg-pin-no', preview: 'mfg-pin-preview designer-mobile-unpin', partName: 'mfg-pin-name designer-mobile-unpin' }
+const fileValue = (value: unknown) => value instanceof File ? value : undefined
 
 export function DesignerPage() {
-  const { state, refresh, notify } = useDemo()
-  const [kind] = useState<ListView>('MFG')
+  const { state, refresh, notify, loadedAt } = useDemo()
+  const [tab, setTab] = useState<DesignTab>('all')
   const [search, setSearch] = useState('')
-  const [panel, setPanel] = useState<Panel>(null)
+  // What stands beside the sheet: one part's details or the sheet history.
+  const [openPart, setOpenPart] = useState<string | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
   const [jump, setJump] = useState<{ id: string; field: string } | null>(null)
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<Part | null>(null)
   const [revising, setRevising] = useState<Part | null>(null)
-  // The sample menu opens to the right of its button when there is no room to its left (narrow windows).
-  const [samplesLeft, setSamplesLeft] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
   const [importFile, setImportFile] = useState('')
   const [importReason, setImportReason] = useState('')
   const [importPhase, setImportPhase] = useState<ImportPhase>('idle')
+  const beside = useDetailsBeside()
   const machineCode = state.selectedMachineCode
   const model = state.models?.find((item) => item.code === machineCode)
   // Commit, hold the success state briefly, then collapse the review (instantly with reduced motion).
@@ -67,117 +87,115 @@ export function DesignerPage() {
       setImportPhase('review')
     }
   }
-  const { list, visible: searched } = selectDesignerParts(state.parts, machineCode, kind, search)
-  const filterFields = useMemo(() => designerFilterFields(kind), [kind])
+  const { list, visible: found } = selectDesignerParts(state.parts, machineCode, 'MFG', search)
+  const searched = found.filter(inTab[tab])
+  const filterFields = useMemo(() => designerFilterFields('MFG'), [])
   const filters = useListFilters(filterFields, searched)
   const visible = filters.apply(searched)
-  const paging = usePagination(visible, `${machineCode}|${kind}|${search}|${JSON.stringify(filters.selected)}`)
-  const selectedId = panel?.kind === 'part' ? panel.id : null
-  const selected = state.parts.find((part) => part.id === selectedId && part.machineCode === machineCode)
-  const mfg = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG')
+  const paging = usePagination(visible, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}`)
+  const folds = useFolds(paging.exporting)
   const groups = groupPartsByAssembly(paging.rows)
-  const columns = (kind === 'STD' ? stdColumns : designerColumns).filter((column) => !column.visibleColumnKey).map((column) =>
-    column.fileType ? column : { ...column, lockReason: (_candidate: Part, saved: Part) => saved.dataLockReason ?? null })
-  const sheet = useSheet({ sheet: 'Designer', user: demoUsers.designer, rows: groups.flatMap((group) => group.parts), columns, allColumns: designerColumns, validate: designSheetIssues })
+  // The heading counts the whole assembly, also the parts on the next page.
+  const sizeOf = useMemo(() => new Map(groupPartsByAssembly(visible).map((group) => [group.key, group.parts.length])), [visible])
+  const selected = list.find((part) => part.id === openPart)
+  const columns = useMemo(() => designerColumns.filter((column) => !column.visibleColumnKey).map((column) =>
+    column.fileType ? column : { ...column, lockReason: (_candidate: Part, saved: Part) => saved.dataLockReason ?? null }), [])
+  const sheet = useSheet({ sheet: 'Designer', user: demoUsers.designer, rows: groups.flatMap((group) => folds.isOpen(group.key) ? group.parts : []), columns, allColumns: designerColumns, validate: designSheetIssues })
+
   useEffect(() => {
     if (!jump) return
     const index = visible.findIndex((part) => part.id === jump.id)
     if (index < 0) return
     const targetPage = Math.floor(index / paging.size) + 1
     if (paging.page !== targetPage) { paging.setPage(targetPage); return }
+    folds.open(groupPartsByAssembly([visible[index]])[0].key)
     sheet.revealCell(jump.id, jump.field)
     setJump(null)
   }, [jump, visible])
-  const [partNoColumn, previewColumn, ...dataColumns] = columns
-  // Part no., Preview, the merged list's Type, the data columns, then Action.
-  const columnCount = columns.length + (kind === 'MERGED' ? 1 : 0) + 1
-  const toggleRow = (id: string) => setPanel(selectedId === id ? null : { kind: 'part', id })
-  // Assemblies and materials differ per machine, so filters start over.
-  useOnChange([machineCode], () => { setPanel(null); filters.clear() })
-  useEffect(() => {
-    if (!panel) return
-    const frame = requestAnimationFrame(() => document.querySelector('[data-row-editor]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-    return () => cancelAnimationFrame(frame)
-  }, [panel])
+  // Assemblies and materials differ per model, so the view starts over.
+  useOnChange([machineCode], () => { setOpenPart(null); setShowHistory(false); setTab('all'); filters.clear() })
 
+  const lastOpen = useRef(openPart)
+  const openDetails = (id: string) => { setShowHistory(false); setOpenPart(id) }
+  /** Details that stand beside the sheet follow the row the user works in. */
+  const follow = (id: string) => { if (beside && openPart && openPart !== id) setOpenPart(id) }
+  const activePart = sheet.active ? splitKey(sheet.active).partId : null
+  useOnChange([activePart], () => { if (activePart) follow(activePart) })
+  if (openPart) lastOpen.current = openPart
+  useSideButton('part details', visible.length ? () => openDetails((visible.find((part) => part.id === activePart) ?? visible.find((part) => part.id === lastOpen.current) ?? visible[0]).id) : undefined)
+
+  const showAll = () => { setTab('all'); setSearch(''); filters.clear() }
   const jumpToCell = (partId: string, field: string) => {
     const part = state.parts.find((item) => item.id === partId)
-    if (!part) return
-    if (part.kind !== 'MFG') return
-    setSearch('')
-    filters.clear()
+    if (part?.kind !== 'MFG') return
+    showAll()
     setJump({ id: partId, field })
   }
+  const countOf = (key: DesignTab) => list.filter(inTab[key]).length
+  const source = state.importedFiles[machineCode]?.MFG
+  const busy = importPhase !== 'idle' && importPhase !== 'review'
 
   return <>
-    <PageHeading eyebrow={`ENGINEERING / MODEL ${modelCodeOf(machineCode)}`} title="Design control" />
-    {model && !model.openOrders.length && <p className={`${tw('mail-banner')} mb-4`} role="status"><I.info size={14} aria-hidden="true" /> No open orders on this model: changes apply to future orders only.</p>}
-    <div className={tw("stat-grid")}>
-      <StatCard icon={<I.layers size={19} />} label="MFG parts" value={mfg.length} detail="Manufacturing list" />
-      <StatCard icon={<I.file size={19} />} label="Drawings attached" value={mfg.filter((part) => !!part.drawing).length} detail="Available to PPC" tone="green" />
-      <StatCard icon={<I.file size={19} />} label="Pending drawings" value={mfg.filter((part) => !part.drawing).length} detail="Designer action needed" tone="amber" animatedPending />
-    </div>
-
-    <section className={tw("surface table-surface")}>
-      <ListHeader
-        title="Design lists"
-        count={list.length}
-        download={{ name: `${modelCodeOf(machineCode)} ${kind === 'MERGED' ? 'merged' : kind} list`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
-        tabs={<CountTabs label="Design lists" tabs={[{ key: 'MFG', label: 'MFG list', count: mfg.length }]} value="MFG" onChange={() => undefined} />}
-        search={<SearchBox value={search} onChange={setSearch} />}
-        filters={filters}
-        actions={<>
-          <SheetSaveActions sheet={sheet} />
-          <button className={tw("button button-secondary toolbar-button")} type="button" aria-pressed={panel?.kind === 'history'} onClick={() => setPanel(panel?.kind === 'history' ? null : { kind: 'history' })}><I.history size={16} /> Sheet history</button>
-          {kind !== 'MERGED' && <a className={tw("button button-secondary toolbar-button")} href={`/api/imports/templates/${kind}`}>Download {kind} template</a>}
-          {kind !== 'MERGED' && <details className="relative z-20" onToggle={(event) => {
-            const box = event.currentTarget
-            if (!box.open) return
-            const edge = box.closest('section')?.getBoundingClientRect().left ?? 0
-            setSamplesLeft(box.getBoundingClientRect().right - 240 < edge + 8)
-          }}>
-            <summary className={`${tw('button button-secondary')} list-none select-none [&::-webkit-details-marker]:hidden`}>Sample workbooks <span aria-hidden="true">⌄</span></summary>
-            <div className={`absolute z-30 mt-2 min-w-60 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl bg-surface p-1.5 text-ink shadow-[var(--shadow-panel)] ring-1 ring-line-soft ${samplesLeft ? 'left-0' : 'right-0'}`}>
-              {([['5069', 'Bolt Press Machine'], ['5070', 'Rotary Indexing Station']] as const).map(([code, name]) => <a key={code} className="block rounded-lg px-3 py-2.5 text-small font-semibold text-ink-soft transition-colors hover:bg-accent-soft hover:text-accent-ink focus-visible:bg-accent-soft focus-visible:text-accent-ink focus-visible:outline-none" href={`/api/imports/samples/${code}/${kind}`} onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Download {code} {kind} · {name}</a>)}
-            </div>
-          </details>}
-          <button className={tw("button button-secondary toolbar-button")} type="button" onClick={() => setAdding(true)}><I.plus size={16} /> Add part</button>
-          {kind !== 'MERGED' && <button className={tw("button button-primary toolbar-button")} type="button" disabled={importPhase !== 'idle' && importPhase !== 'review'} onClick={() => uploadInput.current?.click()}><BusyIcon busy={importPhase === 'checking'} icon={I.up} /> {importPhase === 'checking' ? 'Checking…' : `Upload ${kind} list`}</button>}
-          {kind !== 'MERGED' && <input ref={uploadInput} className={tw("sr-only")} type="file" accept=".xlsx,.xls" aria-label={`Select ${kind} Excel list`} onChange={async (event) => {
-            const file = event.target.files?.[0]
-            if (file) {
-              setImportPhase('checking'); setImportPreview(null); setImportReason(''); setImportFile(file.name)
-              try { setImportPreview(await previewImport(machineCode, kind, file)); setImportPhase('review') }
-              catch (error) { notify('error', error instanceof Error ? error.message : 'Could not preview workbook.'); setImportPhase('idle') }
-            }
-            event.target.value = ''
-          }} />}
-        </>}
-        meta={<><SelectionHint sheet={sheet}><span><b>{visible.length}</b> of {list.length} rows · {groups.length} assemblies</span></SelectionHint>{kind === 'MERGED' ? <span className={tw("source-files")}>MFG: <b>{state.importedFiles[machineCode]?.MFG ?? 'Not imported'}</b> · STD: <b>{state.importedFiles[machineCode]?.STD ?? 'Not imported'}</b></span> : <span>Source: <b>{state.importedFiles[machineCode]?.[kind] ?? 'Not imported'}</b></span>}</>}
-      />
-      <ScrollableTable>
-        <table className={tw(`data-table designer-table ${kind === 'MERGED' ? 'designer-table-merged' : kind === 'STD' ? 'designer-table-std' : ''}`)} {...sheet.tableProps}>
-          <thead><tr><SheetHeader sheet={sheet} column={partNoColumn} className="mfg-pin-no sticky-head" /><SheetHeader sheet={sheet} column={previewColumn} className="mfg-pin-preview designer-mobile-unpin sticky-head" />{dataColumns.map((column) => <Fragment key={column.key}><SheetHeader sheet={sheet} column={column} className={column.key === 'partName' ? 'mfg-pin-name designer-mobile-unpin sticky-head' : column.fileColumns ? 'other-files-col' : undefined} />{kind === 'MERGED' && column.key === 'partName' && <th>Type</th>}</Fragment>)}<th className={tw("action-col")} data-export="skip">Action</th></tr></thead>
-          <tbody>{groups.flatMap((group) => [<tr className={tw("assembly-group-row")} key={`assembly-${group.key}`}><td colSpan={columnCount}><span className={tw("group-row-label")}><span className={tw("assembly-group-code")}>{assemblyLabel(machineCode, group.code)}</span><strong>{group.name}</strong><span>{group.parts.length} {group.parts.length === 1 ? 'part' : 'parts'}</span></span></td></tr>, ...group.parts.map((part) => <tr className={tw(`part-row ${selectedId === part.id ? 'selected-row' : ''}`)} data-selected={selectedId === part.id ? 'true' : 'false'} key={part.id}>
-            <SheetCell sheet={sheet} part={part} column={partNoColumn} className="mfg-pin-no sticky-body" suffix={<RowButton part={part} open={selectedId === part.id} onToggle={toggleRow} mobile />} />
-            {[previewColumn, ...dataColumns].map((column, index) => <Fragment key={column.key}>
-              <SheetCell sheet={sheet} part={part} column={column} className={column.key === 'preview' ? 'mfg-pin-preview designer-mobile-unpin sticky-body' : column.key === 'partName' ? 'mfg-pin-name designer-mobile-unpin sticky-body' : column.fileColumns ? 'other-files-col' : undefined}>
-                {column.fileType && <div className={column.fileColumns ? tw('other-files-stack') : undefined}>{(column.fileColumns ?? [column]).map((fileColumn) => <InlineFileCell key={fileColumn.key} part={part} type={fileColumn.fileType!} pending={fileValue(sheet.pendingValue(part.id, fileColumn.key))} removed={sheet.pendingValue(part.id, fileColumn.key) === ''} onPick={(file) => sheet.setCell(part.id, fileColumn.key, file)} onRemove={fileColumn.removeBlocked ? () => sheet.setCell(part.id, fileColumn.key, '') : undefined} removeBlocked={fileColumn.removeBlocked?.(part)} uploadBlocked={fileColumn.lockReason?.(sheet.candidateOf(part), part)} onRequestRevision={() => setRevising(part)} />)}</div>}
-              </SheetCell>
-              {index === 1 && kind === 'MERGED' && <td><span className={tw(`type-badge type-${part.kind.toLowerCase()}`)}>{part.kind}</span></td>}
-            </Fragment>)}
-            <td className={tw("action-col")}><RowButton part={part} open={selectedId === part.id} onToggle={toggleRow} /></td>
-          </tr>)])}</tbody>
-        </table>
-        {!visible.length && <div className={tw("empty-table")}>{list.length ? <>No parts match. <button type="button" className={tw("text-link")} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : `No ${kind === 'MERGED' ? '' : `${kind} `}parts yet.`}</div>}
-      </ScrollableTable>
-      <Pagination {...paging} noun="parts" />
-    </section>
-    <ImportReview kind={kind} file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
-    {panel?.kind === 'history' && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setPanel(null)} />}
-    {selected && <PartPanel key={selected.id} part={selected} onClose={() => setPanel(null)} onDelete={() => setDeleting(selected)} onRevise={() => setRevising(selected)} deleteBlocked={sheet.summary.cells > 0} />}
+    <SheetPage
+      title="Design control"
+      line={<>Source: <b>{source ?? 'Not imported'}</b></>}
+      notices={model && !model.openOrders.length && <Note signal="idle">No open orders on this model: changes apply to future orders only.</Note>}
+      tabs={<CountTabs<DesignTab> label="Parts" value={tab} onChange={setTab} tabs={[
+        { key: 'all', label: 'All parts', count: list.length },
+        { key: 'todo', label: 'Needs drawing', count: countOf('todo'), signal: 'todo' },
+        { key: 'attached', label: 'Drawing attached', count: countOf('attached') },
+        { key: 'revision', label: 'Revision at Director', count: countOf('revision'), signal: 'hold' },
+      ]} />}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search parts' }}
+      filters={filters}
+      loadedAt={loadedAt}
+      download={{ name: `${modelCodeOf(machineCode)} MFG list`, blocked: sheet.summary.cells ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
+      more={[
+        { label: 'Sheet history', icon: I.history, onSelect: () => { setOpenPart(null); setShowHistory(true) } },
+        { label: 'Download MFG template', icon: I.get, onSelect: () => download('/api/imports/templates/MFG') },
+        ...SAMPLES.map(([code, name]) => ({ label: `Sample ${code} MFG · ${name}`, icon: I.sheet, onSelect: () => download(`/api/imports/samples/${code}/MFG`) })),
+      ]}
+      actions={<>
+        <Button icon={I.plus} onClick={() => setAdding(true)}>Add part</Button>
+        <Button kind="main" icon={I.up} busy={importPhase === 'checking'} busyLabel="Checking the workbook…" disabled={busy} onClick={() => uploadInput.current?.click()}>Upload MFG list</Button>
+        <input ref={uploadInput} className="sr-only" type="file" accept=".xlsx,.xls" tabIndex={-1} aria-label="Select MFG Excel list" onChange={async (event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (!file) return
+          setImportPhase('checking'); setImportPreview(null); setImportReason(''); setImportFile(file.name)
+          try { setImportPreview(await previewImport(machineCode, 'MFG', file)); setImportPhase('review') }
+          catch (error) { notify('error', error instanceof Error ? error.message : 'Could not preview workbook.'); setImportPhase('idle') }
+        }} />
+      </>}
+    >
+      <SheetTable width={1690} className="dz-sheet" {...sheet.tableProps} state={!visible.length && <SheetState noun="parts" filtered={!!list.length} onShowAll={showAll} title="No MFG parts yet">
+        Upload the MFG list, or add parts one by one.
+      </SheetState>}>
+        <thead><tr>{columns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} className={column.key in PIN ? `${PIN[column.key]} sticky-head` : column.fileColumns ? 'other-files-col' : undefined} />)}</tr></thead>
+        <tbody>
+          {groups.flatMap((group) => {
+            const size = sizeOf.get(group.key) ?? group.parts.length
+            const count = `${size} ${size === 1 ? 'part' : 'parts'}`
+            return [
+              <GroupRow key={`assembly-${group.key}`} columns={columns.length} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
+                note={`${assemblyLabel(machineCode, group.code)}, ${count}`} exportAs={`${assemblyLabel(machineCode, group.code)} · ${group.name} · ${count}`} />,
+              ...(folds.isOpen(group.key) ? group.parts : []).map((part) => <PartRow key={part.id} {...{ part, sheet, columns }} open={openPart === part.id} onOpen={openDetails} onFollow={follow} />),
+            ]
+          })}
+        </tbody>
+      </SheetTable>
+    </SheetPage>
+    <Pagination {...paging} noun="parts" selection={{
+      count: sheet.selectionCount, onClear: sheet.clearSelection,
+      choose: sheet.selectionColumn && { label: `Choose a ${sheet.selectionColumn.label.toLowerCase()}`, onSelect: sheet.chooseForSelection },
+    }} />
+    <SheetSaveActions sheet={sheet} />
+    <ImportReview kind="MFG" file={importFile} phase={importPhase} preview={importPreview} reason={importReason} onReason={setImportReason} onCommit={() => void commitReviewed()} onClose={() => { setImportPhase('idle'); setImportPreview(null) }} />
+    {showHistory && <SheetHistoryPanel sheet="Designer" onJump={jumpToCell} onClose={() => setShowHistory(false)} />}
+    {selected && <DesignerPartPanel key={selected.id} part={selected} unsaved={sheet.summary.cells > 0} onClose={() => setOpenPart(null)}
+      onDelete={() => setDeleting(selected)} onRevise={() => setRevising(selected)} />}
     {deleting && <DeletePartDialog part={deleting} modelCode={machineCode} onClose={() => setDeleting(null)} onDeleted={(orderCode) => {
-      setDeleting(null); setPanel(null); notify('success', `${deleting.partNo} removed from order ${orderCode}.`); void refresh()
+      setDeleting(null); setOpenPart(null); notify('success', `${deleting.partNo} removed from order ${orderCode}.`); void refresh()
     }} />}
     {revising && <RevisionRequestDialog part={revising} onClose={() => setRevising(null)} onRequested={(rev) => {
       setRevising(null); notify('success', `Rev ${rev} of ${revising.partNo} sent to the Director. The current drawing stays in use until it is approved.`); void refresh()
@@ -186,60 +204,27 @@ export function DesignerPage() {
       setAdding(false)
       notify('success', part.kind === 'MFG' ? `${part.partNo} added. Attach its PDF drawing to send it to PPC.` : `${part.partNo} added.`)
       // The sheet reveals the row once the refreshed list contains it.
-      setSearch('')
-      filters.clear()
+      showAll()
       setJump({ id: part.id, field: 'Part number' })
       void refresh()
     }} />}
   </>
 }
 
-const fileValue = (value: unknown) => value instanceof File ? value : undefined
-
-function RowButton({ part, open, onToggle, mobile = false }: { part: Part; open: boolean; onToggle: (id: string) => void; mobile?: boolean }) {
-  return <button className={tw(mobile ? 'mobile-row-action' : 'table-action')} type="button" data-export="skip" aria-label={`${open ? 'Close' : 'Open'} ${part.partNo} row`} title={open ? 'Close part history' : 'Open part history'} aria-expanded={open} onMouseDown={(event) => event.stopPropagation()} onClick={() => onToggle(part.id)}>{open ? <I.x size={mobile ? 14 : 15} /> : <I.edit size={mobile ? 14 : 15} />}</button>
-}
-
-/** The drawing while it is locked: what locks it, the request waiting for the Director, and the earlier drawings. */
-function DrawingPanel({ part, onRevise }: { part: Part; onRevise: () => void }) {
-  const { refresh, notify } = useDemo()
-  const [asking, setAsking] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const pending = part.pendingRevision
-  if (!part.drawing || (!pending && !drawingLockReason(part) && !part.revisions?.length)) return null
-  const withdraw = async () => {
-    setBusy(true); setError('')
-    try {
-      await withdrawRevision(pending!.id)
-      notify('success', `Rev ${pending!.rev} of ${part.partNo} withdrawn.`)
-      await refresh()
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not withdraw the request.') }
-    finally { setBusy(false); setAsking(false) }
-  }
-  return <div className="my-4 grid gap-4 rounded-2xl border border-line p-4">
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <h3 className="m-0 text-body font-extrabold text-ink">Drawing · Rev {part.drawing.rev ?? 0}</h3>
-      <AttachmentButton attachment={part.drawing} />
-      {!pending && !!part.drawingLock && <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={onRevise}><I.turn size={15} aria-hidden="true" />Request revision</button>}
-    </div>
-    {!!part.drawingStages?.length && <ul className="m-0 grid list-none gap-1.5 p-0" aria-label="Orders with this drawing">{part.drawingStages.map((item) => <li key={item.orderCode} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-ink-soft"><b className="text-ink">{orderLabel(item.orderCode)}</b>{item.stage && <StatusBadge tone={REVISION_STAGE_TONE[item.stage]}>{item.stage}</StatusBadge>}<span className="min-w-0 break-words">{item.detail}</span></li>)}</ul>}
-    {pending && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-warning-soft px-3.5 py-3 text-body text-warning-ink" role="group" aria-label={`Rev ${pending.rev} request`}>
-      <p className="m-0 min-w-[200px] flex-1 break-words"><b>Rev {pending.rev} is waiting for the Director</b> · {pending.reason}<span className="block text-small">{pending.requestedBy}, {shortDate(pending.requestedAt)}</span></p>
-      {asking ? <span className="ml-auto flex flex-wrap items-center gap-2"><button type="button" className={tw('button button-ghost')} disabled={busy} onClick={() => setAsking(false)}>Keep it</button><button type="button" className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} disabled={busy} onClick={() => void withdraw()}><BusyIcon busy={busy} icon={I.trash} size={14} />Withdraw and delete its files</button></span>
-        : <button type="button" className={`${tw('button button-secondary')} ml-auto`} onClick={() => setAsking(true)}><I.back size={15} aria-hidden="true" />Withdraw request</button>}
-    </div>}
-    {error && <p role="alert" className={tw('q-error')}>{error}</p>}
-    <DrawingVersions versions={part.revisions} />
-  </div>
-}
-
-function PartPanel({ part, onClose, onDelete, onRevise, deleteBlocked }: { part: Part; onClose: () => void; onDelete: () => void; onRevise: () => void; deleteBlocked: boolean }) {
-  const { state } = useDemo()
-  return <section className={tw("surface editor-surface")} data-row-editor aria-label={`Part ${part.partNo}`}>
-    <div className={tw("editor-header")}><div><div className={tw("section-kicker")}>DESIGNER / PART HISTORY</div><h2>{part.partNo} <span>· {part.partName}</span></h2><p>{part.assemblyName} · {part.quantity} required · {part.material}</p></div><button className={tw("icon-button")} type="button" onClick={onClose} aria-label="Close part history"><I.x size={18} /></button></div>
-    <DrawingPanel part={part} onRevise={onRevise} />
-    <PartHistory state={state} part={part} />
-    <div className="mt-4 flex justify-end border-t border-line pt-4"><button className={`${tw('button')} border border-line bg-danger-soft text-danger-ink`} type="button" disabled={deleteBlocked} title={deleteBlocked ? 'Save or discard sheet changes first.' : undefined} onClick={onDelete}><I.trash size={16} />Delete from an order…</button></div>
-  </section>
+function PartRow({ part, sheet, columns, open, onOpen, onFollow }: {
+  part: Part; sheet: SheetController; columns: SheetColumn[]; open: boolean; onOpen: (id: string) => void; onFollow: (id: string) => void
+}) {
+  return <tr className={tw(`part-row ${open ? 'selected-row' : ''}`)} data-selected={open ? 'true' : 'false'} onClick={() => onFollow(part.id)}>
+    {columns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column}
+      className={column.key in PIN ? `${PIN[column.key]} sticky-body` : column.fileColumns ? 'other-files-col' : undefined}
+      suffix={column.key === 'partNo' && <button type="button" className="dz-open" data-export="skip" aria-label={`Open ${part.partNo} details`} title="Details, revisions and history" aria-haspopup="dialog" aria-expanded={open}
+        onMouseDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onOpen(part.id) }}><I.open size={14} aria-hidden="true" /></button>}>
+      {column.fileType && <div className={column.fileColumns ? tw('other-files-stack') : undefined}>{(column.fileColumns ?? [column]).map((fileColumn) => {
+        const pending = sheet.pendingValue(part.id, fileColumn.key)
+        return <InlineFileCell key={fileColumn.key} part={part} type={fileColumn.fileType!} pending={fileValue(pending)} removed={pending === ''}
+          onPick={(file) => sheet.setCell(part.id, fileColumn.key, file)} onRemove={fileColumn.removeBlocked ? () => sheet.setCell(part.id, fileColumn.key, '') : undefined}
+          removeBlocked={fileColumn.removeBlocked?.(part)} uploadBlocked={fileColumn.lockReason?.(sheet.candidateOf(part), part)} onDetails={() => onOpen(part.id)} />
+      })}</div>}
+    </SheetCell>)}
+  </tr>
 }

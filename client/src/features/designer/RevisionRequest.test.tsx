@@ -38,6 +38,10 @@ const write = (text: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text)
   field.dispatchEvent(new Event('input', { bubbles: true }))
 })
+/** Requests go to the Director from the part's details. */
+const details = () => click(button('Open 5069-001-001 details'))
+const openRequest = async () => { await details(); await click(button('Request revision')) }
+const panel = () => document.querySelector<HTMLElement>('[data-row-editor]')!
 const submit = async () => { await act(async () => dialog().querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
 
 async function render(extra: Partial<Part> = {}, answer: () => Response = () => reply({ pendingRevision })) {
@@ -79,7 +83,7 @@ afterEach(async () => {
 describe('Request revision', () => {
   it('sends the revised drawing, STEP and reason for a locked part, then shows the request as pending', async () => {
     const { sent } = await render()
-    await click(button('Request revision of 5069-001-001'))
+    await openRequest()
     expect(dialog().textContent).toContain('Rev 1')
     expect(dialog().textContent).toContain('PO sent')
     expect(dialog().textContent).toContain('4 pcs · Apex · PO-26-00012')
@@ -94,13 +98,15 @@ describe('Request revision', () => {
     expect([form.get('revision'), form.get('reason'), (form.get('drawing') as File).name, (form.get('step') as File).name, form.get('dxf')]).toEqual(['3', 'Hole moved 2 mm', 'plate-rev1.pdf', 'plate-rev1.STP', null])
     expect(document.querySelector('dialog')).toBeNull()
     expect(context.notice?.text).toContain('Rev 1 of 5069-001-001 sent to the Director')
-    expect(host.textContent).toContain('Rev 1 pending')
-    expect(button('Request revision of 5069-001-001')).toBeUndefined()
+    // The sheet only says where the request is; the details hold it.
+    expect(host.querySelector('[data-file-field="drawing"]')!.textContent).toContain('Rev 1 at Director')
+    expect(panel().textContent).toContain('Rev 1 is waiting for the Director')
+    expect(button('Request revision')).toBeUndefined()
   })
 
   it('needs a valid PDF and a reason in words before it sends anything', async () => {
     const { sent } = await render()
-    await click(button('Request revision of 5069-001-001'))
+    await openRequest()
     await submit()
     expect(dialog().textContent).toContain('Choose the revised PDF drawing.')
     expect(dialog().textContent).toContain('Reason is required.')
@@ -115,7 +121,7 @@ describe('Request revision', () => {
 
   it('keeps the files and reason when the server refuses the request', async () => {
     await render({}, () => reply({ error: '5069-001-001 changed. Refresh and try again.' }, 409))
-    await click(button('Request revision of 5069-001-001'))
+    await openRequest()
     await choose('drawing', pdf())
     await write('Hole moved 2 mm')
     await submit()
@@ -127,29 +133,37 @@ describe('Request revision', () => {
 
   it('offers no request while the drawing is still open to change', async () => {
     await render({ drawingLock: undefined, drawingStages: undefined })
-    expect(button('Request revision of 5069-001-001')).toBeUndefined()
     expect(button('Replace PDF for 5069-001-001')).toBeTruthy()
+    await details()
+    expect(panel().textContent).toContain('Drawing attached')
+    expect(button('Request revision')).toBeUndefined()
   })
 
   it('locks every file while a request waits, and withdraws it after a second step', async () => {
     const { fetcher } = await render({ pendingRevision, lateCadUpload: ['DXF'] })
     expect(button('Upload DXF for 5069-001-001')).toBeUndefined()
-    await click(button('Open 5069-001-001 row'))
-    const panel = host.querySelector('[data-row-editor]')!
-    expect(panel.textContent).toContain('Rev 1 is waiting for the Director')
-    await click(button('Withdraw request', panel))
+    // The locked cell opens the details, where the request waits.
+    await click(button('Rev 1 of 5069-001-001 is at the Director: open details'))
+    expect(panel().textContent).toContain('Rev 1 is waiting for the Director')
+    expect(button('Request revision')).toBeUndefined()
+    await click(button('Withdraw request', panel()))
     expect(fetcher.mock.calls.some(([url]) => url.endsWith('/withdraw'))).toBe(false)
-    await click(button('Withdraw and delete its files', panel))
+    expect(panel().textContent).toContain('Its files are deleted')
+    await click(button('Keep it', panel()))
+    await click(button('Withdraw request', panel()))
+    await click(button('Withdraw and delete its files', panel()))
     expect(fetcher.mock.calls.some(([url]) => url.endsWith('/withdraw'))).toBe(true)
-    expect(host.textContent).not.toContain('Rev 1 pending')
-    expect(button('Request revision of 5069-001-001')).toBeTruthy()
+    expect(host.textContent).not.toContain('Rev 1 at Director')
+    expect(panel().textContent).not.toContain('waiting for the Director')
+    expect(button('Request revision', panel())).toBeTruthy()
   })
 
   it('shows the Rev number and the drawings it replaced', async () => {
     await render({ drawing: attachment('PDF', 'plate-rev1.pdf', 1), revisions: [{ rev: 0, drawing: attachment('PDF', 'plate.pdf'), replacedAt: at, requestedBy: 'Dev Shah', approvedBy: 'Meera Iyer', reason: 'Hole moved 2 mm' }] })
     expect(host.querySelector('[data-file-field="drawing"]')!.textContent).toContain('Rev 1')
-    await click(button('Open 5069-001-001 row'))
-    const earlier = host.querySelector('[aria-label="Earlier drawings"]')!
+    await details()
+    await click(button('Earlier drawings1'))
+    const earlier = panel().querySelector('section[aria-label="Earlier drawings"]')!
     expect(earlier.textContent).toContain('Hole moved 2 mm')
     expect(earlier.textContent).toContain('Dev Shah, approved by Meera Iyer')
     expect(button('PDF', earlier)).toBeTruthy()
