@@ -87,16 +87,77 @@
   .sp-tools:has(.sp-main) { flex-wrap: wrap; }
 }
 
-/* Rows */
-.ui-sheet td { line-height: 1.3; }
-.ui-sheet :is(th, td):first-child { padding-left: 12px; }
-.ui-sheet :is(th, td).ui-apart { padding-left: 20px; }
+/*
+ * One column grid. Every heading and cell has 12px on both sides, so neighbouring columns stand 24px apart and the
+ * first and last columns line up with the tabs and the tools above. Each column is as wide as its kind (`data-w` on
+ * the heading) whatever its text; one column fills what is left. Text that doesn't fit ends in "…" (SheetTable shows
+ * all of it in a hint).
+ */
+.ui-sheet { --cell-h: var(--row); table-layout: fixed; }
+.ui-sheet[data-list] { --cell-h: var(--row-list); }
+.ui-sheet :is(th, td) { padding-inline: 12px; }
+.ui-sheet th { overflow: hidden; text-overflow: ellipsis; }
+.ui-sheet td { height: var(--cell-h); line-height: 1.3; }
+.ui-sheet:not(.ui-ops) td:not(.sticky) { overflow: hidden; text-overflow: ellipsis; }
 .ui-sheet td small { display: block; color: var(--muted); font-size: var(--text-small); }
-.ui-sheet[data-list] td { height: var(--row-list); }
-.ui-sheet[data-list] .number-col + :is(th, td):not(.number-col), .ui-sheet .ui-num + :is(th, td):not(.ui-num) { padding-left: 26px; }
-.ui-sheet .ui-num { text-align: right; font-variant-numeric: tabular-nums; }
-.ui-sheet .ui-go { width: 1%; padding-right: 12px; text-align: right; white-space: nowrap; }
 .ui-sheet tr[data-open] { cursor: pointer; }
+.ui-sheet th[data-w='tick'] { width: 42px; }
+.ui-sheet th[data-w='part'] { width: 216px; }
+.ui-sheet th[data-w='name'] { width: 212px; }
+.ui-sheet th[data-w='code'] { width: 136px; }
+.ui-sheet th[data-w='num'] { width: 104px; }
+.ui-sheet th[data-w='money'] { width: 128px; }
+.ui-sheet th[data-w='date'] { width: 128px; }
+.ui-sheet th[data-w='date-edit'] { width: 184px; }
+.ui-sheet th[data-w='status'] { width: 184px; }
+.ui-sheet th[data-w='tag'] { width: 120px; }
+.ui-sheet th[data-w='text'] { width: 176px; }
+.ui-sheet th[data-w='file'] { width: 152px; }
+.ui-sheet th[data-w='files'] { width: 290px; }
+.ui-sheet th[data-w='act'] { width: 136px; }
+.ui-sheet th[data-w='code-open'] { width: 176px; }
+.ui-sheet th[data-w='photo'] { width: 72px; }
+.ui-sheet th[data-w='name-pin'] { width: 210px; }
+.ui-sheet th[data-w='fill'] { width: auto; }
+@media (max-width: 640px) {
+  .ui-sheet, .ui-sheet[data-list] { --cell-h: 48px; }
+  .ui-sheet th[data-w='tick'] { width: 38px; }
+  .ui-sheet th[data-w='part'] { width: 148px; }
+  .ui-sheet th[data-w='name'] { width: 156px; }
+  .ui-sheet th[data-w='code-open'] { width: 150px; }
+}
+/* Numbers and money stand on the right, and so do their headings: the arrow and the menu go before the label. */
+.ui-sheet :is(th:is([data-w='num'], [data-w='money']), .ui-num) { text-align: right; font-variant-numeric: tabular-nums; }
+.ui-sheet .ui-num :is(.ui-head, .ui-sort, .ui-locked) { flex-direction: row-reverse; }
+.ui-sheet .ui-num .ui-head > [aria-haspopup='menu'] { margin: 0 8px 0 -8px; }
+/* The row's own action stands at the end, a menu with its dots on the edge like the words of a link. */
+.ui-sheet .ui-go { text-align: right; white-space: nowrap; }
+.ui-sheet td.ui-go > button[aria-haspopup='menu'] { margin: -7.5px -8px -7.5px auto; }
+
+/*
+ * The values of a row stand on one line. In a row with a quiet second line (part number, flags, what is pending), every
+ * cell starts at the top and the two lines sit in the middle of the row; one-line rows stay in the middle. Things that
+ * are taller than a line of text (file buttons, a problem's grey, menus) reach out of it evenly above and below, and
+ * things with their own padding reach out to the left by it, so their words keep to the column's edge.
+ */
+.ui-sheet td { --edit-pt: calc((var(--cell-h) - 17px) / 2); }
+.ui-sheet:not(.ui-ops) tbody tr:not(.ui-group-row):has(td small:not(.ui-prio + small)) > td { --edit-pt: max(3px, calc((var(--cell-h) - 32.5px) / 2)); vertical-align: top; padding-top: var(--edit-pt); }
+/* Typing in a cell: the box covers the cell and its words stay where the value stood. */
+.ui-sheet :where(td:has(> .ui-cell-editor)) { position: relative; }
+.ui-sheet td > .ui-cell-editor { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; min-width: 0; margin: 0; padding: var(--edit-pt) 12px max(0px, calc(var(--cell-h) - var(--edit-pt) - 17px)); border-radius: 0; outline-offset: -2px; text-align: inherit; }
+.ui-sheet td :is(.ui-status, .ui-pick, .ui-prio, .ui-tag, .ui-file-btn, .ui-link, .ui-locked, .ui-best, .ui-delay, .ui-cell-btn, .dz-open) { vertical-align: top; }
+.ui-sheet td .ui-status[data-s='problem'] { margin: -2px 0 -2px -5px; }
+.ui-sheet td .ui-delay[data-s='problem'] { margin: -2px 0 -2px -8px; }
+.ui-sheet td .ui-file-btn { max-width: calc(100% + 8px); margin-block: -5.5px; }
+.ui-sheet td .ui-cell-btn { margin-block: -5.5px; }
+.ui-sheet td .dz-open { margin-block: -3.5px; }
+.ui-sheet td .pp-also { margin-block: -5.5px; }
+.ui-sheet td .ui-vendor > span > :not(strong) { margin-block: -3.5px; }
+.ui-sheet td .ui-date > input.ui-cell-date { margin: -7.5px 0 -7.5px -10px; }
+/* Urgent's flag hangs in the gutter, so "Urgent", "High" and "Normal" start at one edge. */
+.ui-sheet td .ui-prio { position: relative; }
+.ui-sheet td .ui-prio[data-p='Urgent']::before { position: absolute; top: 50%; right: calc(100% + 3px); translate: 0 -50%; }
+.ui-sheet td small.ui-flags { display: flex; }
 .ui-nil { color: var(--muted); }
 /* What a press on a row opens, or a row's own action */
 .ui-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: var(--text-body); font-weight: 600; text-align: left; cursor: pointer; }
@@ -105,9 +166,9 @@
 .ui-link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 
 /* Headings of groups: more air above than below */
-.ui-group-row td { height: var(--row-group) !important; padding: 0 0 8px 16px; background: var(--surface) !important; vertical-align: bottom; }
-:root[data-density='roomy'] .ui-group-row td { padding-bottom: 12px; }
-.ui-group-row td > span { position: sticky; left: 16px; display: inline-flex; align-items: center; gap: 14px; }
+.ui-group-row td { height: var(--row-group) !important; padding: 0 0 8px 12px !important; background: var(--surface) !important; vertical-align: bottom; }
+:root[data-density='roomy'] .ui-group-row td { padding-bottom: 12px !important; }
+.ui-group-row td > span { position: sticky; left: 12px; display: inline-flex; align-items: center; gap: 14px; }
 .ui-group-row button { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--text-body); white-space: nowrap; cursor: pointer; }
 .ui-group-row button > svg { flex: none; transition: rotate var(--med) var(--ease); }
 .ui-group-row [aria-expanded='false'] > svg { rotate: -90deg; }
@@ -141,7 +202,7 @@ th.ui-part-col { z-index: 4 !important; }
 .ui-part-text > button::after { content: ''; position: absolute; inset: -4px 0; }
 .ui-part-text > button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ui-part-text small { display: block; overflow: hidden; color: var(--muted); font-size: var(--text-small); font-variant-numeric: tabular-nums; text-overflow: ellipsis; }
-@media (max-width: 640px) { :is(th, td).ui-part-col { width: 148px; min-width: 148px; max-width: 148px; } .ui-part-photo { display: none; } .ui-sheet td { height: 48px; } }
+@media (max-width: 640px) { :is(th, td).ui-part-col { width: 148px; min-width: 148px; max-width: 148px; } .ui-part-photo { display: none; } }
 
 /* Tick boxes in a pinned first column; the Part column is pinned right after them */
 :is(th, td).ui-tick-col { position: sticky; left: 0; z-index: 3; width: 42px; min-width: 42px; max-width: 42px; padding: 0 0 0 12px !important; }
@@ -155,12 +216,12 @@ th.ui-tick-col { z-index: 4 !important; }
 .ui-order-next .ui-link { font-size: var(--text-small); }
 
 /* The first column of a list that isn't about parts: a name, and one quiet line */
-:is(th, td).ui-name-col { position: sticky; left: 0; width: 212px; min-width: 212px; }
+:is(th, td).ui-name-col { position: sticky; left: 0; width: 212px; min-width: 212px; max-width: 212px; }
 td.ui-name-col { z-index: 3; }
 th.ui-name-col { z-index: 4 !important; }
 .ui-name-col > strong { display: block; color: var(--ink); font-weight: 600; }
 [data-scrolled='true'] .ui-name-col { box-shadow: 10px 0 14px -10px #10162438; }
-@media (max-width: 640px) { :is(th, td).ui-name-col { width: 156px; min-width: 156px; } }
+@media (max-width: 640px) { :is(th, td).ui-name-col { width: 156px; min-width: 156px; max-width: 156px; } }
 
 /* The line below a sheet */
 .ui-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 18px; min-height: 34px; color: var(--muted); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
@@ -197,11 +258,11 @@ th.ui-name-col { z-index: 4 !important; }
 .ui-flags { display: flex; flex-wrap: wrap; gap: 0 10px; }
 .ui-flags > [data-s] { color: var(--s-ink); font-weight: 600; }
 /* A vendor in a cell: the name, its details button, one quiet line */
-.ui-vendor { display: grid; min-width: 0; max-width: 232px; line-height: 1.3; }
+.ui-vendor { display: grid; min-width: 0; max-width: 100%; line-height: 1.3; }
 .ui-vendor > span { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .ui-vendor strong { overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ui-vendor > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-quotes { display: grid; gap: 1px; max-width: 220px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; line-height: 1.3; text-align: left; cursor: pointer; }
+.ui-quotes { display: grid; gap: 1px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; line-height: 1.3; text-align: left; cursor: pointer; }
 .ui-quotes > span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .ui-quotes > small { overflow: hidden; color: var(--muted); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
 .ui-quotes:hover > span, .ui-quotes:focus-visible > span { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }

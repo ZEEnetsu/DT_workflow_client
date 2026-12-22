@@ -6,6 +6,7 @@ import { firstUploadIssue, pendingUploads, savedSummary, uploadAll, withoutSaved
 import { countCells, useDemo, type CellValue, type PatchMap, type SheetId } from '../../state/store'
 import type { Attachment, Change, DemoUser, Part } from '../../domain/types'
 import { useOnChange } from '../hooks/useOnChange'
+import type { ColumnWidth } from '../ui/SheetTable'
 
 export type CellKind = 'text' | 'number' | 'date' | 'select' | 'file'
 
@@ -37,6 +38,8 @@ export interface SheetColumn {
   ask?: { value: string; label: string }
   /** Class recipe names for the cell. */
   className?: string
+  /** How wide the column is, by what it holds; numbers and money also stand on the right. */
+  width?: ColumnWidth
   fileType?: Attachment['type']
   attach?: (part: Part, attachment: Attachment) => Part
   /** File columns that can be deleted: why this row's file can't be (a message), or null. */
