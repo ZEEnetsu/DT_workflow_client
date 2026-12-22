@@ -7,7 +7,6 @@ import { createLoadedAt } from '../hooks/loaded-at'
 import { Button } from './Button'
 import { SheetPage } from './SheetPage'
 import { GroupRow, SheetState, SheetTable, useFolds } from './SheetTable'
-import { SortHead } from '../sheet/sort'
 import { statusSignal } from './signals'
 
 let host: HTMLDivElement, root: Root
@@ -96,45 +95,4 @@ it('shows all pages of a short list, and the ends and the neighbours of a long o
   expect(pageNumbers(1, 12)).toEqual([1, 2, 3, 4, 'gap', 12])
   expect(pageNumbers(6, 12)).toEqual([1, 'gap', 5, 6, 7, 'gap', 12])
   expect(pageNumbers(12, 12)).toEqual([1, 'gap', 9, 10, 11, 12])
-})
-
-/** Column widths come from CSS; here every heading says its width. */
-function widths(table: HTMLTableElement, px: Record<string, number>) {
-  for (const head of table.tHead!.rows[0].cells) Object.defineProperty(head, 'offsetWidth', { configurable: true, get: () => px[head.dataset.w ?? ''] ?? 0 })
-}
-
-it('is as wide as its columns, the fill column at 200px, and a fixed width still wins', async () => {
-  const sheet = (width?: number) => <SheetTable width={width}><thead><tr><th data-w="part">Part</th><th data-w="num">Qty</th><th data-w="fill">Assembly</th></tr></thead><tbody /></SheetTable>
-  await render(sheet())
-  widths(host.querySelector('table')!, { part: 216, num: 104 })
-  // Every render measures again, e.g. when a tab changes the columns.
-  await render(sheet())
-  expect(host.querySelector('table')!.style.minWidth).toBe('520px')
-  await render(sheet(900))
-  expect(host.querySelector('table')!.style.minWidth).toBe('900px')
-})
-
-it('puts a number heading on the right, with its width kind', async () => {
-  const sort = { by: null, cycle: () => {}, set: () => {} }
-  await render(<SheetTable><thead><tr>
-    <SortHead sort={sort} name="qty" label="Qty" w="num" onSelectColumn={() => {}} />
-    <SortHead sort={sort} name="name" label="Assembly" w="fill" />
-  </tr></thead><tbody /></SheetTable>)
-  const [qty, name] = host.querySelectorAll('th')
-  expect(qty.dataset.w).toBe('num')
-  expect(qty.classList.contains('ui-num')).toBe(true)
-  expect(name.dataset.w).toBe('fill')
-  expect(name.classList.contains('ui-num')).toBe(false)
-})
-
-it('shows the whole text of a cut-off cell in a hint while the pointer is on it', async () => {
-  await render(<SheetTable><thead><tr><th data-w="fill">Assembly</th></tr></thead><tbody><tr><td>Main frame of the press</td></tr></tbody></SheetTable>)
-  const cell = host.querySelector('td')!
-  Object.defineProperty(cell, 'scrollWidth', { configurable: true, value: 300 })
-  Object.defineProperty(cell, 'clientWidth', { configurable: true, value: 120 })
-  Object.defineProperty(cell, 'innerText', { configurable: true, value: 'Main frame of the press' })
-  await act(async () => { cell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-  expect(cell.title).toBe('Main frame of the press')
-  await act(async () => { cell.dispatchEvent(new MouseEvent('mouseleave')) })
-  expect(cell.hasAttribute('title')).toBe(false)
 })

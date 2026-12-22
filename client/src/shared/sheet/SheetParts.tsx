@@ -8,7 +8,6 @@ import type { Part } from '../../domain/types'
 import { Checklist, DropdownMenu } from '../components/Dropdown'
 import { SortHead, type HeadSort } from './sort'
 import { Nil } from '../ui/Status'
-import { alignsRight } from '../ui/SheetTable'
 import { canEdit, cellKey, joinChoices, maxChoices, splitChoices, type SheetColumn, type SheetController } from './useSheet'
 
 const DROP_NAME = { PDF: 'PDF', STEP: 'STEP', DXF: 'DXF', IMAGE: 'picture' } as const
@@ -57,7 +56,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   if (!applies) content = <Nil />
   else if (editing?.mode === 'input') content = <input
     autoFocus
-    className={`${tw('cell-editor')} ui-cell-editor`}
+    className={tw('cell-editor')}
     type={column.kind === 'text' ? 'text' : column.kind}
     inputMode={column.editorInputMode ?? (column.kind === 'number' ? 'decimal' : undefined)}
     placeholder={column.editorPlaceholder}
@@ -82,7 +81,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
     onBlur={() => sheet.commitEdit()}
   />
   // A locked file cell says so itself: its file still opens, and it may offer a revision.
-  else if (lock && column.kind !== 'file') content = <span className={`${tw('cell-locked')} ui-locked`}>{display}<I.lock size={12} aria-hidden="true" /></span>
+  else if (lock && column.kind !== 'file') content = <span className={tw('cell-locked')}>{display}<I.lock size={12} aria-hidden="true" /></span>
   else if (column.kind === 'file') content = children
   else if (column.kind === 'select') content = <span className="ui-pick">{display}<I.down size={13} aria-hidden="true" /></span>
   else content = display
@@ -90,7 +89,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
   const acceptsDrop = column.kind === 'file' && applies && !lock
   return <td
     ref={cell}
-    className={`${tw(`sheet-cell ${className} ${column.className ?? ''} ${tint} ${active ? 'cell-active' : ''}`)}${alignsRight(column.width) ? ' ui-num' : ''}`}
+    className={tw(`sheet-cell ${className} ${column.className ?? ''} ${tint} ${active ? 'cell-active' : ''}`)}
     data-cell={key}
     tabIndex={active ? 0 : -1}
     title={title}
@@ -157,8 +156,9 @@ export function SheetHeader({ sheet, column, label = column.label, exportAs, cla
   rowSpan?: number
   colSpan?: number
 }) {
-  if (sort) return <SortHead {...cell} sort={sort} name={column.key} label={label} w={column.width} className={className && tw(className)} onSelectColumn={() => sheet.selectColumn(column.key)} />
-  return <th {...cell} className={`${tw(`sheet-head ${className}`)}${alignsRight(column.width) ? ' ui-num' : ''}`} data-w={column.width} title={`Select every ${column.label} cell`} onClick={() => sheet.selectColumn(column.key)}>{exportAs ? <span data-export-value={exportAs}>{label}</span> : label}</th>
+  const numeric = column.className?.split(' ').includes('number-col')
+  if (sort) return <SortHead {...cell} sort={sort} name={column.key} label={label} className={`${numeric ? tw('number-col') : ''} ${className && tw(className)}`} onSelectColumn={() => sheet.selectColumn(column.key)} />
+  return <th {...cell} className={tw(`sheet-head ${numeric ? 'number-col' : ''} ${className}`)} title={`Select every ${column.label} cell`} onClick={() => sheet.selectColumn(column.key)}>{exportAs ? <span data-export-value={exportAs}>{label}</span> : label}</th>
 }
 
 /** List-meta text while several cells are selected. */

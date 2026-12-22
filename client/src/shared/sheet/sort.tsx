@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { I } from '../ui/icons'
 import { ActionMenu, type ActionItem } from '../components/ActionMenu'
-import { alignsRight, type ColumnWidth } from '../ui/SheetTable'
 
 type SortValue = string | number | null | undefined
 /** How one column sorts: by its value, or by the place of the value in a fixed order. */
@@ -42,17 +41,12 @@ export function useSheetSort<T>(columns: Record<string, SortColumn<T>>): SheetSo
   }
 }
 
-/**
- * A column heading: a press sorts. `onSelectColumn` adds the small menu of a column that can be edited. On a column of
- * numbers the label stands on the right, where the numbers end: the arrow and the menu go before it.
- */
-export function SortHead({ sort, name, label, className = '', w, onSelectColumn, columns, rowSpan, colSpan }: {
+/** A column heading: a press sorts. `onSelectColumn` adds the small menu of a column that can be edited. */
+export function SortHead({ sort, name, label, className = '', onSelectColumn, columns, rowSpan, colSpan }: {
   sort: HeadSort
   name: string
   label: ReactNode
   className?: string
-  /** How wide the column is, by what it holds. */
-  w?: ColumnWidth
   onSelectColumn?: () => void
   /** Excel columns of a merged cell, see sheet-export. */
   columns?: readonly string[]
@@ -68,7 +62,7 @@ export function SortHead({ sort, name, label, className = '', w, onSelectColumn,
     ...(on ? [{ label: 'Back to the normal order', icon: I.back, onSelect: () => sort.set(name, null) }] : []),
     ...(onSelectColumn ? [{ label: 'Select the whole column', icon: I.columns, onSelect: onSelectColumn }] : []),
   ]
-  return <th rowSpan={rowSpan} colSpan={colSpan} className={`${className}${alignsRight(w) ? ' ui-num' : ''}`.trim() || undefined} data-w={w} aria-sort={on ? on.down ? 'descending' : 'ascending' : undefined} data-export-columns={columns?.join('|')}>
+  return <th rowSpan={rowSpan} colSpan={colSpan} className={className} aria-sort={on ? on.down ? 'descending' : 'ascending' : undefined} data-export-columns={columns?.join('|')}>
     <span className="ui-head">
       <button type="button" className="ui-sort" data-on={on ? '' : undefined} onClick={() => sort.cycle(name)}>{label}{on && <Arrow size={14} aria-hidden="true" />}</button>
       {onSelectColumn && <ActionMenu label={`${text}: sort or select the column`} items={items} icon={I.down} look="head-menu" />}
