@@ -17,7 +17,7 @@
 .sf :focus-visible, .sf-modal :focus-visible { outline: 3px solid var(--focus-line); outline-offset: 3px; }
 
 /* Top band */
-.sf-bar { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; padding: 14px 28px; color: #fff; background: var(--sidebar); }
+.sf-bar { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; padding: 14px 28px; color: #fff; background: var(--brand-night); }
 .sf-brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .sf-brand svg { width: 40px; height: 40px; flex: none; }
 .sf-brand b { display: block; font-size: 20px; letter-spacing: .16em; font-weight: 700; white-space: nowrap; }
