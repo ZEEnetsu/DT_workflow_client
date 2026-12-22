@@ -53,7 +53,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
     }, `${kind === 'RFQ' ? 'RFQ' : 'Purchase order'} vendor mail sent.`)
   }
   const mail: MailAction = async (kind, lines) => { if (lines.length) setReview({ kind, ids: lines.map((line) => line.id) }) }
-  const sheet = data && { data, busy, act, mail, addVendor: () => setExternalVendorOpen(true) }
+  const sheet = (view: StdView): PurchaseProps => ({ data: view, busy, act, mail, addVendor: () => setExternalVendorOpen(true) })
 
   return <>
     {/* The menu holds the pages; each sheet names itself. The sender shows only when mail needs attention. */}
@@ -64,7 +64,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
     {page === 'main' && code && <StdMajorMain code={code} />}
     {page !== 'main' && data && <>
       <StdDispatchReview data={data} busy={busy} act={act} mail={mail} addVendor={() => setExternalVendorOpen(true)} />
-      {page === 'quotations' ? <StdQuotation {...sheet} /> : page === 'orders' ? <StdOrders {...sheet} /> : <StdReceiving {...sheet} />}
+      {page === 'quotations' ? <StdQuotation {...sheet(data)} /> : page === 'orders' ? <StdOrders {...sheet(data)} /> : <StdReceiving {...sheet(data)} />}
       {review && <StdMailReview kind={review.kind} lines={review.ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line)} data={data} mailStatus={sender} onClose={() => setReview(null)} onConfirm={(terms) => send(review.kind, review.ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line), terms)} />}
       {externalVendorOpen && <StdExternalVendorDialog data={data} act={act} onClose={() => setExternalVendorOpen(false)} />}
     </>}
