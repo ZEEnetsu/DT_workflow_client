@@ -427,22 +427,49 @@ it('sorts receiving by category and keeps separate off-system POs with the same 
     { ...ordered, id: 'line-2', manualPoId: 'second', part: { ...line.part, category: 'MECH', partNo: '5069-001-002' } },
   ] }
   await render('receiving')
-  const sheet = document.querySelector('section[aria-label="STD Receiving sheet"]')!
-  const sort = sheet.querySelector<HTMLSelectElement>('select[aria-label="Sort by Category"]')!
-  await act(async () => { sort.value = 'asc'; sort.dispatchEvent(new Event('change', { bubbles: true })) })
-  expect([...sheet.querySelectorAll('tbody tr:not([data-late]) > td[colspan]')].map((cell) => cell.textContent)).toEqual(['MECH', 'ELEC'])
-  expect([...sheet.querySelectorAll('tr[data-late]')].map((row) => row.textContent)).toEqual([expect.stringContaining('COUNTER-1'), expect.stringContaining('COUNTER-1')])
+  const sheet = document.querySelector('table[aria-label="STD Receiving sheet"]')!
+  await click(sheet.querySelector('thead button.ui-sort'))
+  const groups = () => [...sheet.querySelectorAll('tr.ui-group-row')].map((row) => row.querySelector('strong')?.textContent)
+  expect(groups()).toEqual(['MECH', 'COUNTER-1', 'ELEC', 'COUNTER-1'])
+  await click(sheet.querySelector('tr.ui-group-row button'))
+  expect(groups()).toEqual(['MECH', 'ELEC', 'COUNTER-1'])
 })
 
-it('shows receiving and revised date controls without a drawer', async () => {
+it('records an arrival and a new due date through small windows', async () => {
   currentView = { ...view, lines: [{ ...line, revision: 5, sourcing: 'Direct', chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: '2026-11-21' }], poNumber: 'PO-26-00001', poSentAt: '2026-11-18T09:00:00Z', expectedAt: '2026-11-21' }] }
+  const requests = record()
   await render('receiving')
-  const sheet = document.querySelector('section[aria-label="STD Receiving sheet"]')!
+  const sheet = document.querySelector('table[aria-label="STD Receiving sheet"]')!
   expect(sheet.textContent).toContain('PO-26-00001')
-  expect(sheet.querySelector('input[aria-label="Receipt quantity for 5069-001-001"]')).toBeTruthy()
-  expect(sheet.querySelector('input[aria-label="Revised due date for 5069-001-001"]')).toBeTruthy()
   expect([...sheet.querySelectorAll('thead th')].map((head) => head.textContent)).toContain('Delay days')
-  expect(document.querySelector('[data-row-editor]')).toBeNull()
+  expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Open1', 'Delayed1', 'Due in 3 days0', 'Received0', 'All1'])
+  expect(sheet.querySelector('input')).toBeNull()
+
+  await click(button('Record arrival for 5069-001-001'))
+  const arrival = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-arrival-title"]')!
+  const quantity = input(arrival, 'Receipt quantity for 5069-001-001')
+  expect(quantity.value).toBe('2')
+  await type(quantity, '3')
+  await click(button('Record arrival', arrival))
+  expect(arrival.textContent).toContain('Only 2 are still to come.')
+  await type(quantity, '1')
+  expect(arrival.textContent).toContain('1 of 2 received after this · 1 still to come')
+  await click(button('Record arrival', arrival))
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  expect(requests.find((request) => request.url.endsWith('/lines/line-1/receipts'))?.body).toEqual({ revision: 5, quantity: 1, receivedAt: today, reason: '' })
+
+  await click(button('Change due date for 5069-001-001'))
+  const due = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-due-title"]')!
+  await click(button('Save due date', due))
+  expect(due.textContent).toContain('Choose the new due date.')
+  expect(due.textContent).toContain('Reason is required.')
+  await type(input(due, 'Revised due date for 5069-001-001'), '2026-11-26')
+  expect(due.textContent).toContain('21 Nov → 26 Nov')
+  expect(due.textContent).toContain('5 days later')
+  const reason = due.querySelector<HTMLTextAreaElement>('textarea')!
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, 'Vendor short of stock'); reason.dispatchEvent(new Event('input', { bubbles: true })) })
+  await click(button('Save due date', due))
+  expect(requests.find((request) => request.url.endsWith('/lines/line-1/expected'))?.body).toEqual({ revision: 5, revisedExpectedAt: '2026-11-26', reason: 'Vendor short of stock' })
 })
 
 it('keeps a delayed multi-part PO in one receiving group', async () => {
@@ -453,6 +480,8 @@ it('keeps a delayed multi-part PO in one receiving group', async () => {
     { ...ordered, id: 'line-3', poNumber: 'PO-26-00002', expectedAt: '2099-12-31', part: { ...line.part, partNo: '5069-001-003' } },
   ] }
   await render('receiving')
-  const groups = [...document.querySelectorAll('section[aria-label="STD Receiving sheet"] tr[data-late]')]
+  const groups = [...document.querySelectorAll('table[aria-label="STD Receiving sheet"] tr.ui-group-row')]
   expect(groups.map((group) => group.textContent)).toEqual([expect.stringContaining('PO-26-00002'), expect.stringContaining('PO-26-00001')])
+  expect(groups[0].textContent).toContain('Delayed')
+  expect([...document.querySelectorAll('table[aria-label="STD Receiving sheet"] tr[data-po]')].map((row) => row.getAttribute('data-po'))).toEqual(['PO-26-00002', 'PO-26-00002', 'PO-26-00001'])
 })

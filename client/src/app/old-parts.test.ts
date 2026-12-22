@@ -24,7 +24,6 @@ const WAITING = new Set([
   // Step 9 Purchase
   'std/StdCancellation.tsx',
   'std/StdPurchaseMinor.tsx',
-  'std/StdReceiving.tsx',
   'vendors/PurchaseVendorProfile.tsx',
   // Step 10 Quality, Assembly
   'assembly/AssemblyPage.tsx',
