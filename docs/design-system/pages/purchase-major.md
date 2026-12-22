@@ -46,4 +46,10 @@ Code: `features/std/StdPurchase.tsx` (the shell), `StdMajorMain.tsx`, `StdOrders
 - [ ] Search by part, PO and vendor. Filters: Vendor, Status, Assembly, Category. Category order.
 
 ## Built in the new look
-(Filled in when built.)
+2026-12-22, commits Purchase 1–6 on `redesign/workbench`.
+
+- **Shell.** The page buttons, Vendor directory button and the "Purchase sender" line are gone; the side menu lists the pages. Add external vendor… is in ⋯ on Get quotation and Purchase orders. Vendor emails that need attention are a message and a list above the sheet (Retry email, Not sent, Sent). Mail not ready stays a message.
+- **Main sheet.** Tabs with counts: All, To quote, To order, On order, Delayed, Received. Search, Filter, ⋯ with This sheet as Excel. One Part column (Excel still gets Part no., Model no., Description). The rows stay flat, not grouped by assembly, so Excel keeps its rows. Category order comes from the Category column title (default → MECH-first → PNEU-first). A press on Part no. opens the details on the right: Where it stands, Quantities, Part, and "Open {next step}" when the role can act. Minor rows are view only.
+- **Purchase orders.** Tabs: To send, Not ready, Ordered, Received, All. Main button Send all pending orders (n) with the same rule. Ticked rows show Direct order (n) and Record off-system PO (n). Off-system edits keep the double-click cells; a save bar shows Discard and Save all (n). The hint is one line above the tabs. ⋯ has This sheet as Excel and Add external vendor….
+- **Receiving.** Queues: Open, Delayed, Due in 3 days, Received, All. Each PO is a folding group row (vendor, x of y pcs received, Delayed); delayed POs first. The two inline columns became two row actions with small windows: **Record arrival** (quantity, default the rest; date, today, not in the future; "a of b received after this") and **Change due date** (new date, reason required, "18 Dec → 8 Jan · 21 days later"). Both are also in the details on the right. Same API calls; the unsaved-changes guard on this page is gone because nothing is edited in the sheet any more.
+

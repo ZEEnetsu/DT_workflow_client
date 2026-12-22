@@ -29,11 +29,11 @@ The menu, header and page area around every page. The current app was read on 20
 - [ ] Name and login. Switch role for a Director only, with a question when changes are not saved, and not while an email is being sent.
 - [ ] Reminder email with "Daily summary at 09:00", only for the roles that get notifications. Saving it empty stops the emails.
 - [ ] Notification sound for this person on this device. Switching it on plays it once.
-- [ ] Switch account and Log out, with the message when that fails.
+- [ ] Log out, with the message when that fails. (Switch account was removed on 2026-12-22.)
 
 ### Other
 - [ ] Light or dark is remembered on the device.
-- [ ] Purchase Minor has no menu, only a header, so light and dark must stay reachable there.
+- [ ] Purchase Minor has no menu, only a header, so light and dark must stay reachable there (they are in the account menu since 2026-12-22).
 - [ ] The job floor screen, login, the device request and the legal pages have no frame.
 - [ ] Changing page or order starts at the top of the page.
 
@@ -81,7 +81,7 @@ When the menu lies over the page: 280px wide at most, rows 44px, the page behind
 - **Second page:** "Open on the right" on every menu entry, then swap left and right, choose another page, or go back to part details.
 - **Divider:** drag, arrow keys, or double-click for the normal width.
 - **Open pages:** one tab for each page, with the order number when several orders are open. An amber dot means changes not saved. Closing such a tab asks first.
-- **Avatar menu:** name and role, Compact view, Notification sound, Reminder email, Switch role, Switch account, Log out.
+- **Avatar menu:** name and role, Compact view, Notification sound, Reminder email, Switch role, Switch account, Log out. (Regrouped on 2026-12-22, see below.)
 
 ### Compact and spacious view
 
@@ -112,3 +112,9 @@ A thin line in the page's own grey, without a track or arrows. Its colour is `in
 ## Checked
 
 In Chrome with dummy data, light and dark, from 390px to 1920px: no page overflow and no weak contrast. The menu, light and dark, the view switch, the right side, the divider, open pages, unsaved changes and the keyboard work.
+
+## Decided by the user, 2026-12-22
+
+- **Account menu as a grouped panel.** Head: avatar in the role colour, name, login ID and the role chips (for the Director: "Director" and "Working as …"). **Working as** (Director only): the current role, then a radio list of the roles. **Preferences:** Reminder email, Notification sound, **Theme Light / Dark**, **Rows Compact / Spacious**. Then **Log out** in red.
+- **Switch account is removed.** Log out leads to the same sign-in.
+- **Light and Dark move into the account menu.** The bottom of the side menu shows a **clock** instead: India time, large hour and minute with a blinking colon (opacity only, still with reduced motion) and the date with IST. With the menu as icons only the time shows. It updates on the minute (`app/frame/FrameClock.tsx`).
