@@ -123,7 +123,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
       anchor={cell.current}
       label={`${column.label} for ${part.partNo}`}
       note={sheet.selectionCount > 1 ? `Sets ${sheet.selectionCount} selected parts` : undefined}
-      noun={column.multiple.noun}
+      noun={column.multiple?.noun}
       max={maxChoices(column, candidate)}
       value={splitChoices(value)}
       options={[...new Set([...splitChoices(value), ...(column.options?.(candidate) ?? [])])].filter(Boolean).map((option) => ({ value: option, label: column.optionLabel?.(option) ?? option, locked: splitChoices(value).includes(option) ? column.multiple?.locked?.(candidate, option) ?? undefined : undefined }))}

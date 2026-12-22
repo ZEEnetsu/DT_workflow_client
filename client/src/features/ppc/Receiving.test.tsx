@@ -58,14 +58,6 @@ const dialogButton = (dialog: Element, label: string) => [...dialog.querySelecto
 const tab = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent?.startsWith(label))!
 const row = (id: string) => host.querySelector<HTMLTableRowElement>(`[data-part-row="${id}"]`)
 const cells = (id: string) => [...row(id)!.querySelectorAll('td')].map((cell) => cell.textContent?.trim())
-/** Types into a text or number cell and commits with Enter. */
-async function typeCell(cell: string, value: string) {
-  const target = host.querySelector(`[data-cell="${cell}"]`)!
-  for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) await act(async () => fire(target, type))
-  const input = target.querySelector<HTMLInputElement>('input')!
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
-  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-}
 async function typeDate(cell: string, value: string) {
   const target = host.querySelector(`[data-cell="${cell}"]`)!
   for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) await act(async () => fire(target, type))
