@@ -89,7 +89,7 @@ it('edits an off-system PO in the sheet and reviews without sending email', asyn
   await render('orders')
   await act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Select PO 5069-001-001"]')!.click())
   await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Record off-system PO (1)'))!.click())
-  const sheet = document.querySelector('section[aria-label="STD Purchase orders sheet"]')!
+  const sheet = document.querySelector('table[aria-label="STD Purchase orders sheet"]')!
   expect(document.querySelector('dialog')).toBeNull()
   const setField = async (label: string, value: string) => {
     await act(async () => sheet.querySelector<HTMLElement>(`[aria-label="Edit ${label}"]`)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
@@ -101,7 +101,7 @@ it('edits an off-system PO in the sheet and reviews without sending email', asyn
   const delivery = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
   await setField('Placed date for 5069-001-001', today)
   await setField('Expected date for 5069-001-001', delivery)
-  await act(async () => [...sheet.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Save all (1)'))!.click())
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Save all (1)'))!.click())
   const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="offline-review-title"]')!
   expect(dialog.textContent).toContain('No email will be sent')
   await act(async () => [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Save all')!.click())
@@ -116,7 +116,7 @@ it('accepts a free-text vendor and validates the price in the PO sheet', async (
     return new Response(JSON.stringify(url === '/api/std/orders' ? { orders: [view.order] } : currentView), { headers: { 'Content-Type': 'application/json' } })
   }))
   await render('orders')
-  const sheet = document.querySelector('section[aria-label="STD Purchase orders sheet"]')!
+  const sheet = document.querySelector('table[aria-label="STD Purchase orders sheet"]')!
   const setField = async (label: string, value: string) => {
     await act(async () => sheet.querySelector<HTMLElement>(`[aria-label="Edit ${label}"]`)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
     const input = sheet.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
@@ -130,7 +130,7 @@ it('accepts a free-text vendor and validates the price in the PO sheet', async (
   const delivery = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
   await setField('Placed date for 5069-001-001', today)
   await setField('Expected date for 5069-001-001', delivery)
-  await act(async () => [...sheet.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Save all (1)'))!.click())
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Save all (1)'))!.click())
   await act(async () => [...document.querySelectorAll<HTMLDialogElement>('[aria-labelledby="offline-review-title"] button')].find((button) => button.textContent === 'Save all')!.click())
   expect(requests.find((request) => request.url.endsWith('/off-system/pos/save'))?.body).toMatchObject({ rows: [{ vendorName: 'Local counter supplier', price: '125.50', placedDate: today, deliveryDate: delivery }] })
   expect(requests.some((request) => request.url.endsWith('/external-vendors') || request.url.endsWith('/mail/batch'))).toBe(false)
@@ -227,8 +227,8 @@ it('reviews STD PO recipients and parts before sending', async () => {
     return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
   }))
   await render('orders')
-  expect(document.querySelector('section[aria-label="STD Purchase orders sheet"]')?.textContent).toContain('2026-12-10')
-  const rowSend = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD Purchase orders sheet"] tbody button')].find((button) => button.textContent?.includes('Send PO'))!
+  expect(document.querySelector('table[aria-label="STD Purchase orders sheet"]')?.textContent).toContain('2026-12-10')
+  const rowSend = [...document.querySelectorAll<HTMLButtonElement>('table[aria-label="STD Purchase orders sheet"] tbody button')].find((button) => button.textContent?.includes('Send PO'))!
   await act(async () => rowSend.click())
   const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
   expect(dialog.textContent).toContain('apex@example.com')
@@ -253,7 +253,7 @@ it('keeps PO terms and totals separate for each vendor in a combined review', as
     { ...line, id: 'line-2', catalogId: 'catalog-2', part: { ...line.part, id: 'catalog-2', partNo: '5069-001-002' }, sourcing: 'Direct', chosenVendorCode: 'VEN-002', quotes: [{ vendorCode: 'VEN-002', price: '', expectedAt: '2026-12-10' }] },
   ], vendors: [...view.vendors, { code: 'VEN-002', name: 'Meridian', email: 'meridian@example.com' }] }
   await render('orders')
-  const send = [...document.querySelectorAll<HTMLButtonElement>('section[aria-label="STD Purchase orders sheet"] button')].find((button) => button.textContent?.includes('Send all pending orders'))!
+  const send = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Send all pending orders'))!
   await act(async () => send.click())
   const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-labelledby="std-mail-review-title"]')!
   const apex = dialog.querySelector('section[aria-label="Email to Apex"]')!
@@ -407,11 +407,16 @@ it('keeps unsaved quotation cells when returning to the sheet, and saves them af
 
 it('shows direct ordering and delay on the PO sheet', async () => {
   await render('orders')
-  const sheet = document.querySelector('section[aria-label="STD Purchase orders sheet"]')!
+  const sheet = document.querySelector('table[aria-label="STD Purchase orders sheet"]')!
   expect(sheet.textContent).toContain('Direct order')
   expect([...sheet.querySelectorAll('thead th')].map((head) => head.textContent)).toContain('Delay days')
   expect([...sheet.querySelectorAll('thead th')].map((head) => head.textContent)).toEqual(expect.arrayContaining(['Label No.', 'Make', 'Category']))
-  expect(sheet.querySelectorAll('thead th[class*="sticky"]')).toHaveLength(1)
+  expect(sheet.querySelector('thead th.ui-part-col')?.getAttribute('data-export-columns')).toBe('Part no.|Model no.|Description')
+  // The lists carry the counts; a part without a winner waits under Not ready.
+  expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['To send0', 'Not ready1', 'Ordered0', 'Received0', 'All1'])
+  expect(button('Send all pending orders (0)').disabled).toBe(true)
+  await click(button('More for Purchase orders', document.body))
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(['This sheet as Excel', 'Add external vendor…'])
   expect(document.querySelector('[data-row-editor]')).toBeNull()
 })
 
