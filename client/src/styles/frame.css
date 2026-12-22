@@ -88,20 +88,30 @@
 @keyframes fr-fade { from { opacity: 0; } }
 @keyframes fr-in { from { translate: -100% 0; } }
 
-/* The time now, at the bottom of the menu */
-.fr-clock { display: grid; gap: 2px; padding: 10px 12px 11px; border-radius: 10px; background: var(--fr-hover); color: var(--fr-strong); font-variant-numeric: tabular-nums; line-height: 1; }
-.fr-clock-time { display: flex; align-items: baseline; gap: 1px; }
-.fr-clock-time b { font: 600 26px/1 var(--font-sans); letter-spacing: -.02em; }
-.fr-clock-time i { font: 600 24px/1 var(--font-sans); font-style: normal; translate: 0 -2px; animation: fr-blink 2s steps(1, end) infinite; }
-.fr-clock-time small { margin-left: 5px; color: var(--fr-quiet); font-size: var(--text-small); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.fr-clock-date { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--fr-ink); font-size: var(--text-small); }
-.fr-clock-date em { padding: 1px 5px; border-radius: 4px; background: var(--fr-hover); color: var(--fr-quiet); font-size: 10px; font-style: normal; font-weight: 600; letter-spacing: .06em; }
-.fr[data-nav='icons'] .fr-clock { justify-items: center; width: 56px; padding: 8px 2px; }
-.fr[data-nav='icons'] .fr-clock-time { flex-wrap: wrap; justify-content: center; }
-.fr[data-nav='icons'] .fr-clock-time b { font-size: 15px; }
-.fr[data-nav='icons'] .fr-clock-time i { font-size: 14px; translate: 0 -1px; }
-.fr[data-nav='icons'] .fr-clock-time small { flex-basis: 100%; margin: 3px 0 0; font-size: 10px; text-align: center; }
-@keyframes fr-blink { 50% { opacity: .25; } }
+/* The time now, at the bottom of the menu: one slim row and a hairline that fills across the minute */
+.fr-clock { display: block; padding: 6px 10px 4px; color: var(--fr-strong); font-variant-numeric: tabular-nums; }
+.fr-clock-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.fr-clock-time { display: inline-flex; align-items: baseline; font: 600 15px/18px var(--font-sans); letter-spacing: -.01em; }
+/* Each digit sits in a slot that clips it (clip-path keeps the baseline, overflow would not); a new digit rolls up into it. */
+.fr-clock-d { display: inline-block; clip-path: inset(0); }
+.fr-clock-d > span { display: inline-block; animation: fr-roll 320ms var(--ease) both; }
+.fr-clock-d[data-colon] > span { padding: 0 1px; animation: fr-blink 2s steps(1, end) infinite; }
+.fr-clock-time small { margin-left: 3px; color: var(--fr-quiet); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.fr-clock-date { overflow: hidden; min-width: 0; color: var(--fr-ink); font-size: var(--text-small); text-overflow: ellipsis; }
+.fr-clock-date::before { content: '·'; margin-right: 6px; color: var(--fr-quiet); }
+.fr-clock em { margin-left: auto; color: var(--fr-quiet); font-size: 10px; font-style: normal; font-weight: 600; letter-spacing: .08em; }
+.fr-clock-bar { display: block; height: 2px; margin-top: 7px; overflow: hidden; border-radius: 1px; background: var(--fr-hover); }
+.fr-clock-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left; animation: fr-fill 60s linear both; }
+.fr[data-nav='icons'] .fr-clock { width: 56px; padding: 6px 0 4px; }
+.fr[data-nav='icons'] .fr-clock-row { justify-content: center; gap: 0; }
+.fr[data-nav='icons'] .fr-clock-time { font-size: 13px; line-height: 16px; }
+.fr[data-nav='icons'] .fr-clock-time small { margin-left: 2px; font-size: 9px; }
+.fr[data-nav='icons'] .fr-clock-bar { width: 28px; margin: 6px auto 0; }
+@keyframes fr-roll { from { transform: translateY(70%); opacity: 0; } }
+@keyframes fr-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes fr-blink { 50% { opacity: .35; } }
+/* With reduced motion nothing moves (see the end of this file); a bar that stands still would show the wrong part of the minute. */
+@media (prefers-reduced-motion: reduce) { .fr-clock-bar { display: none; } }
 
 /* The avatar's menu: who, working role, preferences, Log out */
 .am { position: absolute; top: calc(100% + 8px); right: 0; z-index: 50; width: min(18.5rem, calc(100vw - 24px)); max-height: calc(100dvh - 70px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--float); animation: menu-in 140ms var(--ease); }
