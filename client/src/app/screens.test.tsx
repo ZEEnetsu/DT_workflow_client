@@ -39,7 +39,7 @@ describe('role routes and visible controls', () => {
     const page = renderRoute('/purchase-minor', minor)
     expect(page).toContain('Minor parts')
     expect(page).toContain('aria-label="Account options"')
-    expect(page).toContain('aria-label="Dark mode"')
+    expect(page).not.toContain('aria-label="Dark mode"')
     expect(page).not.toContain('<aside')
     expect(page).not.toContain('Machine order:')
     expect(page).not.toContain('Purchase orders')
@@ -313,7 +313,7 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('aria-label="Quotes for 5069-003-001: No RFQ sent. Open the part&#x27;s details"')
     expect(page).toContain('data-cell="mfg-05::winner"')
     expect(page).toContain('data-cell="mfg-05::winner.date"')
-    expect(page).toContain('aria-label="Light or dark"')
+    expect(page).toContain('class="fr-clock"')
   })
 
   it('explains disabled send buttons', () => {

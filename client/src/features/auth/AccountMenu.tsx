@@ -1,6 +1,9 @@
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
-import { useContext, useEffect, useRef, useState } from 'react'
-import { I } from '../../shared/ui/icons'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
+import { I, type IconType } from '../../shared/ui/icons'
+import { Button } from '../../shared/ui/Button'
+import { Tag } from '../../shared/ui/Status'
+import { initialsOf, roleTone } from '../../shared/components/HistoryChange'
 import { useLocation, useNavigate } from 'react-router'
 import { pageChime } from '../notifications/chime'
 import { useSoundPreference } from '../notifications/sound-preference'
@@ -25,18 +28,26 @@ const businessRoles: { role: Role; label: string; path: string }[] = [
   { role: 'shopfloor', label: 'Job floor', path: '/floor' },
 ]
 
-const menuItem = 'flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-body text-ink hover:bg-fill disabled:cursor-wait disabled:opacity-50 [&>svg]:shrink-0 [&>svg]:text-soft'
+const menuItem = 'am-row'
+type Theme = 'light' | 'dark'
+
+/** Two to three choices side by side, as a radio group. */
+function Segmented<T extends string>({ label, value, options, onChoose }: { label: string; value: T; options: readonly { value: T; text: string; icon?: IconType }[]; onChoose: (value: T, origin: HTMLElement) => void }) {
+  const id = useId()
+  return <div className="am-pref">
+    <span id={id}>{label}</span>
+    <div role="radiogroup" aria-labelledby={id} className="am-seg">
+      {options.map(({ value: option, text, icon: Icon }) => <button key={option} type="button" role="radio" aria-checked={value === option} onClick={(event) => { if (value !== option) onChoose(option, event.currentTarget) }}>
+        {Icon && <Icon size={14} aria-hidden="true" />}{text}
+      </button>)}
+    </div>
+  </div>
+}
 
 /** Compact or spacious rows, on this device. */
 function DensityChoice() {
   const density = useDensity()
-  return <div className="px-2.5 py-2">
-    <span className="text-small text-muted" id="density-label">Rows and spacing</span>
-    <div role="radiogroup" aria-labelledby="density-label" className="mt-1.5 flex gap-0.5 rounded-lg bg-fill p-0.5">
-      {([['compact', 'Compact'], ['roomy', 'Spacious']] as const).map(([value, text]) => <button key={value} type="button" role="radio" aria-checked={density === value} onClick={() => setDensity(value)}
-        className="min-h-8 flex-1 cursor-pointer rounded-md text-body text-soft hover:text-ink aria-checked:bg-[var(--seg-on)] aria-checked:font-semibold aria-checked:text-ink">{text}</button>)}
-    </div>
-  </div>
+  return <Segmented label="Rows" value={density} options={[{ value: 'compact', text: 'Compact' }, { value: 'roomy', text: 'Spacious' }] as const} onChoose={(value) => setDensity(value)} />
 }
 
 /** Notification sound on/off for this person on this device. Switching it on plays the chime once as a preview. */
@@ -49,14 +60,13 @@ function SoundSwitch({ userId }: { userId: string }) {
   }
   return <button type="button" role="switch" aria-checked={enabled} onClick={toggle} className={menuItem}>
     {enabled ? <I.sound size={16} aria-hidden="true" /> : <I.mute size={16} aria-hidden="true" />}
-    <span className="min-w-0 flex-1">Notification sound<small className="block text-small text-muted">{enabled ? 'On for new notifications' : 'Off on this device'}</small></span>
-    <span aria-hidden="true" data-on={enabled} className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-line transition-colors duration-200 data-[on=true]:bg-accent motion-reduce:transition-none">
-      <span className={`absolute left-0.5 size-3 rounded-full bg-surface shadow-sm transition-transform duration-200 motion-reduce:transition-none ${enabled ? 'translate-x-3' : ''}`} />
-    </span>
+    <span className="am-text">Notification sound<small>{enabled ? 'On for new notifications' : 'Off on this device'}</small></span>
+    <span aria-hidden="true" data-on={enabled} className="am-switch"><span /></span>
   </button>
 }
 
-export function AccountMenu() {
+/** The avatar's menu: who is signed in, the Director's working role, this device's preferences and Log out. */
+export function AccountMenu({ theme, onTheme }: { theme?: Theme; onTheme?: (origin: HTMLElement) => void } = {}) {
   const { profile, logout, saveEmail, switchRole } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
@@ -75,11 +85,13 @@ export function AccountMenu() {
   // The daily reminder digest goes to the same roles as the notification bell.
   const digest = isNotified(profile?.user.roles)
   const name = profile?.user.displayName ?? 'Account'
-  const roles = profile?.user.roles.join(', ') ?? ''
+  const roleNames = [...new Set((profile?.user.roles ?? []).map((role) => businessRoles.find((item) => item.role === role)?.label ?? role.charAt(0).toUpperCase() + role.slice(1)))]
   const director = !!profile?.user.roles.includes('director')
   const activeRole = profile?.activeRole ?? 'director'
   const activeLabel = businessRoles.find((item) => item.role === activeRole)?.label ?? 'Director'
-  const initials = name.split(' ').map((word) => word[0]).join('').slice(0, 2).toUpperCase()
+  const initials = initialsOf(name)
+  // Job floor has two roles behind one page: the Director picks it once.
+  const choices = businessRoles.filter((item, index) => businessRoles.findIndex((other) => other.label === item.label) === index)
 
   useEffect(() => { setOpen(false); setError('') }, [location.pathname])
   useEffect(() => { if (!open) { setEditingEmail(false); setEmailNotice('') } }, [open])
@@ -134,30 +146,44 @@ export function AccountMenu() {
 
   return <div ref={root} className="relative">
     <button ref={trigger} type="button" aria-label="Account options" title={name} aria-controls="account-actions" aria-expanded={open} onClick={() => { setOpen((value) => !value); setError('') }} className="fr-me"><span>{initials}</span></button>
-    {open && <div id="account-actions" className="absolute top-full right-0 z-50 mt-2 max-h-[calc(100dvh-70px)] w-[min(17rem,calc(100vw-24px))] overflow-y-auto rounded-xl bg-surface p-1.5 text-ink shadow-[var(--float)]">
-      <div className="flex items-center gap-2.5 px-2.5 pt-2 pb-2.5"><div className="min-w-0"><strong className="block truncate text-body font-semibold">{name}</strong><span className="block truncate text-small text-muted">{profile?.user.loginId} · {director ? `Director · ${activeLabel}` : roles}</span></div></div>
-      <div className="my-1 h-px bg-hair" />
-      {director && <><button type="button" disabled={busy} aria-expanded={choosingRole} onClick={() => setChoosingRole((value) => !value)} className={menuItem}><I.users size={16} /><span className="flex-1">Switch role<small className="block text-small text-muted">Currently {activeLabel} · changes by {name}</small></span><I.down size={14} /></button>{choosingRole && <div role="group" aria-label="Director role choices" className="max-h-56 overflow-y-auto rounded-lg bg-fill p-1">{businessRoles.map(({ role, label, path }) => <button key={role} type="button" disabled={busy} aria-current={role === activeRole ? 'true' : undefined} onClick={() => void changeRole(role, path)} className="flex min-h-9 w-full cursor-pointer items-center justify-between rounded-md px-2.5 text-left text-body text-ink hover:bg-fill-2 aria-[current=true]:font-semibold disabled:opacity-60">{label}{role === activeRole && <I.check size={14} aria-hidden="true" />}</button>)}</div>}</>}
-      {digest && <>
-        {/* A staff login's email comes from its employee record: shown, not edited here. */}
-        {profile?.user.employeeId
-          ? <div className={`${menuItem} cursor-default hover:bg-transparent`}><I.mail size={16} /><span className="min-w-0 flex-1">Reminder email<small className="block truncate text-small text-muted">{profile.user.email || 'Not set'}</small><small className="block text-small text-muted">From your employee record. Ask the Director to change it.</small></span></div>
-          : <button type="button" disabled={busy} aria-expanded={editingEmail} onClick={() => { setEditingEmail((value) => !value); setEmail(profile?.user.email ?? ''); setError(''); setEmailNotice('') }} className={menuItem}><I.mail size={16} /><span className="min-w-0 flex-1">Reminder email<small className="block truncate text-small text-muted">{profile?.user.email || 'Not set'}</small></span></button>}
-        {editingEmail && <form onSubmit={(event) => void submitEmail(event)} className="px-2.5 pt-1 pb-2.5">
-          <label htmlFor="reminder-email" className={tw('field-label')}>Daily summary at 09:00</label>
-          <input id="reminder-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" className={`${tw('field-control')} mt-1.5`} />
-          <div className="mt-2 flex justify-end gap-2">
-            <button type="button" disabled={busy} onClick={() => setEditingEmail(false)} className={tw('button button-secondary')}>Cancel</button>
-            <button type="submit" disabled={busy} className={tw('button button-primary')}>Save</button>
-          </div>
-        </form>}
-        <PersistentMessage scope="account-menu-email" text={emailNotice} kind="success" onDismiss={() => setEmailNotice('')} className="mx-2.5 mb-2 rounded-lg bg-positive-soft px-3 py-2 text-small leading-relaxed text-positive-ink" />
-        {profile && <SoundSwitch userId={profile.user.id} />}
-      </>}
-      <DensityChoice />
-      <div className="my-1 h-px bg-hair" />
-      <button type="button" disabled={busy} onClick={() => void endSession(true)} className={menuItem}><I.users size={16} />Switch account</button>
-      <button type="button" disabled={busy} onClick={() => void endSession(false)} className={menuItem}><I.out size={16} />Log out</button>
+    {open && <div id="account-actions" className="am">
+      <div className="am-head">
+        <span className={`am-avatar ${tw(roleTone(director ? 'Director' : roleNames[0]))}`} aria-hidden="true">{initials}</span>
+        <span className="am-who"><strong>{name}</strong><small>{profile?.user.loginId}</small></span>
+      </div>
+      <div className="am-tags">{director ? <><Tag>Director</Tag><Tag>Working as {activeLabel}</Tag></> : roleNames.map((role) => <Tag key={role}>{role}</Tag>)}</div>
+      {director && <section className="am-group" aria-label="Working as">
+        <p className="am-label" aria-hidden="true">Working as</p>
+        <button type="button" disabled={busy} aria-expanded={choosingRole} onClick={() => setChoosingRole((value) => !value)} className={menuItem}><I.users size={16} /><span className="am-text">{activeLabel}<small>Switch role · the pages and menu follow it</small></span><I.down size={14} className="am-chev" /></button>
+        {choosingRole && <div role="radiogroup" aria-label="Director role choices" className="am-roles">{choices.map(({ role, label, path }) => {
+          const current = label === activeLabel
+          return <button key={role} type="button" role="radio" aria-checked={current} disabled={busy} onClick={() => { if (!current) void changeRole(role, path) }}>{label}{current && <I.check size={14} aria-hidden="true" />}</button>
+        })}</div>}
+      </section>}
+      <section className="am-group" aria-label="Preferences">
+        <p className="am-label" aria-hidden="true">Preferences</p>
+        {digest && <>
+          {/* A staff login's email comes from its employee record: shown, not edited here. */}
+          {profile?.user.employeeId
+            ? <div className={`${menuItem} am-still`}><I.mail size={16} /><span className="am-text">Reminder email<small className="truncate">{profile.user.email || 'Not set'}</small><small>From your employee record. Ask the Director to change it.</small></span></div>
+            : <button type="button" disabled={busy} aria-expanded={editingEmail} onClick={() => { setEditingEmail((value) => !value); setEmail(profile?.user.email ?? ''); setError(''); setEmailNotice('') }} className={menuItem}><I.mail size={16} /><span className="am-text">Reminder email<small className="truncate">{profile?.user.email || 'Not set'}</small></span><I.edit size={14} className="am-chev" /></button>}
+          {editingEmail && <form onSubmit={(event) => void submitEmail(event)} className="am-form">
+            <label htmlFor="reminder-email" className={tw('field-label')}>Daily summary at 09:00</label>
+            <input id="reminder-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" className={`${tw('field-control')} mt-1.5`} />
+            <div className="mt-2 flex justify-end gap-2">
+              <Button disabled={busy} onClick={() => setEditingEmail(false)}>Cancel</Button>
+              <Button type="submit" kind="main" busy={busy} busyLabel="Saving…">Save</Button>
+            </div>
+          </form>}
+          <PersistentMessage scope="account-menu-email" text={emailNotice} kind="success" onDismiss={() => setEmailNotice('')} className="mx-2.5 mb-2 rounded-lg bg-positive-soft px-3 py-2 text-small leading-relaxed text-positive-ink" />
+          {profile && <SoundSwitch userId={profile.user.id} />}
+        </>}
+        {theme && onTheme && <Segmented label="Theme" value={theme} options={[{ value: 'light', text: 'Light', icon: I.sun }, { value: 'dark', text: 'Dark', icon: I.moon }] as const} onChoose={(_value, origin) => onTheme(origin)} />}
+        <DensityChoice />
+      </section>
+      <div className="am-foot">
+        <button type="button" disabled={busy} onClick={() => void endSession(false)} className={`${menuItem} am-out`}><I.out size={16} />Log out</button>
+      </div>
       <PersistentMessage scope="account-menu-error" text={error} onDismiss={() => setError('')} className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-small leading-relaxed text-danger-ink" />
     </div>}
   </div>

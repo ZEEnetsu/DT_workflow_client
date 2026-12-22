@@ -11,6 +11,7 @@ import { useRemembered, useWidth, type useTabs } from './useFrame'
 import { AnyUnsavedContext } from '../../shared/frame/page-frame'
 import { Window } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
+import { FrameClock } from './FrameClock'
 
 export type Theme = 'light' | 'dark'
 /** The order or model picker of the page in front, and what it has chosen. */
@@ -21,16 +22,6 @@ const countOf = (page: MenuPage, counts: MenuCounts) => page.count ? counts[page
 function Count({ value, alert }: { value: number; alert?: boolean }) {
   if (!value) return null
   return <b className="fr-nb" data-alert={alert || undefined} aria-label={`${value} waiting`}>{value}</b>
-}
-
-/** Light or dark, as one switch where the menu is folded or absent. */
-function ThemeSwitch({ theme, onToggle, label }: { theme: Theme; onToggle: (origin: HTMLElement) => void; label?: boolean }) {
-  const dark = theme === 'dark'
-  const Icon = dark ? I.sun : I.moon
-  return <button type="button" role="switch" aria-checked={dark} aria-label="Dark mode" title={`Switch to ${dark ? 'light' : 'dark'} mode`}
-    className={label ? 'fr-ic' : 'fr-btn'} onClick={(event) => onToggle(event.currentTarget)}>
-    <Icon size={18} aria-hidden="true" />{label && <span>{dark ? 'Light' : 'Dark'}</span>}
-  </button>
 }
 
 export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker, order, find, children, outside }: {
@@ -110,7 +101,7 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
       <div className="fr-tools">
         <span ref={setHeadSlot} className="contents" />
         <button type="button" className="fr-btn" aria-label="Find, Ctrl K" title="Find (Ctrl K)" aria-haspopup="dialog" onClick={() => setFinding(true)}><I.search size={18} aria-hidden="true" /></button>
-        <NotificationBell /><AnyUnsavedContext value={anyUnsaved}><AccountMenu /></AnyUnsavedContext>
+        <NotificationBell /><AnyUnsavedContext value={anyUnsaved}><AccountMenu theme={theme} onTheme={onTheme} /></AnyUnsavedContext>
       </div>
     </header>
     <nav ref={rail} id="app-menu" className="fr-rail" aria-label="Main menu">
@@ -124,10 +115,7 @@ export function Frame({ menu, tabs: state, counts, home, theme, onTheme, picker,
             : <GroupIcon key={group.key} group={group} counts={counts} page={page} open={open} />)}
       </div>
       <div className="fr-foot">
-        {full ? <div role="radiogroup" aria-label="Light or dark" className="fr-seg">
-          {([['light', 'Light', I.sun], ['dark', 'Dark', I.moon]] as const).map(([value, text, Icon]) => <button key={value} type="button" role="radio" aria-checked={theme === value}
-            onClick={(event) => { if (theme !== value) onTheme(event.currentTarget) }}><Icon size={15} aria-hidden="true" />{text}</button>)}
-        </div> : <ThemeSwitch theme={theme} onToggle={onTheme} label />}
+        <FrameClock full={full} />
       </div>
     </nav>
     {over && <button type="button" className="fr-scrim" tabIndex={-1} aria-label="Close the menu" onClick={() => setOver(false)} />}
@@ -237,7 +225,7 @@ export function SinglePageFrame({ title, home, theme, onTheme, children }: { tit
     <header className="fr-top">
       <div className="fr-brand"><Link to={home} className="fr-logo" aria-label="Denso Tech home"><ChevronMark /><b>DENSO TECH</b></Link></div>
       <strong className="fr-title">{title}</strong>
-      <div className="fr-tools"><ThemeSwitch theme={theme} onToggle={onTheme} /><NotificationBell /><AccountMenu /></div>
+      <div className="fr-tools"><NotificationBell /><AccountMenu theme={theme} onTheme={onTheme} /></div>
     </header>
     <div className="fr-main"><div className="fr-tabpage"><div className="fr-panes"><main className="fr-page">{children}</main></div></div></div>
   </div>

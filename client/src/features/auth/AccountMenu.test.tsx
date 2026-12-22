@@ -61,12 +61,15 @@ it('lets a Director choose a business role without changing the signed-in name',
   await openMenu(director)
   const button = (label: string) => [...host.querySelectorAll('button')].find((item) => item.textContent?.includes(label))!
   await act(async () => button('Switch role').click())
-  expect(host.textContent).toContain('Currently Director · changes by Asha Director')
+  const choices = () => [...host.querySelectorAll('[aria-label="Director role choices"] [role="radio"]')]
+  expect(choices().map((item) => item.textContent)).toEqual(['Director', 'Designer', 'PPC', 'Electrical Head', 'Purchase Major', 'Purchase Minor', 'Quality', 'Assembly', 'Job floor'])
+  expect(choices().find((item) => item.getAttribute('aria-checked') === 'true')?.textContent).toBe('Director')
+  expect(host.textContent).toContain('Working as Director')
   expect(button('Developer')).toBeUndefined()
-  await act(async () => button('PPC').click())
+  await act(async () => (choices().find((item) => item.textContent === 'PPC') as HTMLButtonElement).click())
   expect(fetchMock).toHaveBeenCalledWith('/api/auth/active-role', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ role: 'ppc' }) }))
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Account options"]')!.click())
-  expect(host.textContent).toContain('Currently PPC · changes by Asha Director')
+  expect(host.textContent).toContain('Working as PPC')
 })
 
 it('shows a staff login its reminder email from the employee record, without editing it here', async () => {
@@ -78,4 +81,23 @@ it('shows a staff login its reminder email from the employee record, without edi
   await act(async () => root.unmount()); root = createRoot(host)
   await openMenu(profile(['ppc']))
   expect([...host.querySelectorAll('button')].some((item) => item.textContent?.startsWith('Reminder email'))).toBe(true)
+})
+
+it('groups the menu: who, preferences with theme and rows, and Log out without Switch account', async () => {
+  const onTheme = vi.fn()
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile(['ppc'])}><AccountMenu theme="light" onTheme={onTheme} /></AuthProvider></MemoryRouter>))
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Account options"]')!.click())
+  expect(host.querySelector('.am-who')!.textContent).toBe('ppc userppc')
+  expect(host.querySelector('.am-tags')!.textContent).toBe('PPC')
+  expect([...host.querySelectorAll('section')].map((item) => item.getAttribute('aria-label'))).toEqual(['Preferences'])
+  const radios = (name: string) => [...host.querySelectorAll(`[role="radiogroup"]`)].find((group) => group.previousElementSibling?.textContent === name)!.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+  expect([...radios('Theme')].map((item) => `${item.textContent}:${item.getAttribute('aria-checked')}`)).toEqual(['Light:true', 'Dark:false'])
+  await act(async () => radios('Theme')[1].click())
+  expect(onTheme).toHaveBeenCalledWith(radios('Theme')[1])
+  await act(async () => radios('Theme')[0].click())
+  expect(onTheme).toHaveBeenCalledTimes(1)
+  expect([...radios('Rows')].map((item) => item.textContent)).toEqual(['Compact', 'Spacious'])
+  const buttons = [...host.querySelectorAll('button')].map((item) => item.textContent)
+  expect(buttons).toContain('Log out')
+  expect(buttons).not.toContain('Switch account')
 })
