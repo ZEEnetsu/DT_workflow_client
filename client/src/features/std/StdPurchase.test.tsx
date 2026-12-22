@@ -66,7 +66,14 @@ it('shows one Vendors and one Quotes column, with the details beside the sheet',
   expect(document.body.textContent).toContain('Main relay')
   expect(document.querySelector('[role="tablist"]')?.textContent).toContain('RFQ to send1')
   expect(document.querySelector('[data-row-editor]')).toBeNull()
-  expect([...document.querySelectorAll('nav[aria-label="STD Purchase sheets"] a')].map((link) => link.textContent)).toEqual(['Main sheet', 'Get quotation', 'Purchase orders', 'Receiving', 'Vendor directory'])
+  // The menu holds the pages: no row of page buttons and no sender line.
+  expect(document.querySelector('nav[aria-label="STD Purchase sheets"]')).toBeNull()
+  expect(document.body.textContent).not.toContain('Purchase sender')
+  await click(button('More for Get quotation', document.body))
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toContain('Add external vendor…')
+  await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === 'Add external vendor…'))
+  expect(document.querySelector('dialog[open]')?.textContent).toContain('vendor')
+  await click(button('Cancel', document.querySelector('dialog[open]')!))
   await click(button('Open 5069-001-001 details'))
   const drawer = document.querySelector('[data-row-editor]')!
   expect(drawer.textContent).toContain('Order qty2')

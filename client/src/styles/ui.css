@@ -644,3 +644,12 @@ button.hs-row:focus-visible { outline: 2px solid var(--focus-line); outline-offs
 
 /* A heading over a group of menu items */
 .ui-pop-head { margin: 0; padding: 6px 9px 3px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+
+/* STD Purchase: vendor emails that need a decision, above the sheet */
+.std-mails { display: grid; gap: 6px; margin-bottom: 12px; }
+.std-mails ul { display: grid; margin: 0; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-panel); list-style: none; }
+.std-mails li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 12px; border-top: 1px solid var(--hair); }
+.std-mails li:first-child { border-top: 0; }
+.std-mails li > span:first-child { display: grid; min-width: 0; font-size: var(--text-body); }
+.std-mails li small { color: var(--muted); font-size: var(--text-small); }
+.std-mails-act { display: flex; flex-wrap: wrap; gap: 6px; }

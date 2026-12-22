@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
 import { I } from '../../shared/ui/icons'
-import { PageHeading } from '../../shared/components/ui'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { tw } from '../../shared/styles/classes'
+import { Button } from '../../shared/ui/Button'
+import { Empty, Message } from '../../shared/ui/Message'
 import { mailNotice, useMailStatus } from '../../lib/api'
 import { getStdOrder, sendStdMail, stdAction, stdReviewMailbox, type StdLine, type StdPoTermsByVendor, type StdRfqTermsByVendor, type StdView } from './std-api'
 import { useStdOrder } from './StdOrderScope'
@@ -19,10 +19,9 @@ import { useOnChange } from '../../shared/hooks/useOnChange'
 export type PurchasePage = 'main' | 'quotations' | 'orders' | 'receiving'
 export type PurchaseAction = <T>(action: () => Promise<T>, success: string) => Promise<T>
 export type MailAction = (kind: 'RFQ' | 'ORDER', lines: StdLine[]) => Promise<void>
-export interface PurchaseProps { data: StdView; busy: boolean; act: PurchaseAction; mail: MailAction }
+/** `addVendor` opens the window that adds a vendor for this order only. */
+export interface PurchaseProps { data: StdView; busy: boolean; act: PurchaseAction; mail: MailAction; addVendor: () => void }
 
-const titles: Record<PurchasePage, string> = { main: 'Main sheet', quotations: 'Get quotation', orders: 'Purchase orders', receiving: 'Receiving' }
-const pages = [{ key: 'main', icon: I.sheet }, { key: 'quotations', icon: I.award }, { key: 'orders', icon: I.truck }, { key: 'receiving', icon: I.box }] as const
 
 export function StdPurchase({ page }: { page: PurchasePage }) {
   const { code, orders } = useStdOrder()
@@ -54,20 +53,18 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
     }, `${kind === 'RFQ' ? 'RFQ' : 'Purchase order'} vendor mail sent.`)
   }
   const mail: MailAction = async (kind, lines) => { if (lines.length) setReview({ kind, ids: lines.map((line) => line.id) }) }
+  const sheet = data && { data, busy, act, mail, addVendor: () => setExternalVendorOpen(true) }
 
   return <>
-    {/* The rebuilt Get quotation names itself with its open tab; the others keep their heading until the Purchase step. */}
-    {page !== 'quotations' && <PageHeading eyebrow="PURCHASE / STD" title={titles[page]} />}
-    <nav className="mb-4 flex flex-wrap gap-2" aria-label="STD Purchase sheets">{pages.map(({ key, icon: Icon }) => <Link key={key} to={`/purchase/${key}`} aria-current={page === key ? 'page' : undefined} className={tw(`button ${page === key ? 'button-primary' : 'button-secondary'}`)}><Icon size={16} />{titles[key]}</Link>)}<Link to="/purchase/vendors" className={tw('button button-secondary')}><I.shop size={16} />Vendor directory</Link>{data && <button type="button" className={tw('button button-secondary')} onClick={() => setExternalVendorOpen(true)}><I.shop size={16} />External vendor</button>}</nav>
-    {sender.state === 'ready' && <p className="mb-3 break-words text-body text-muted">Purchase sender: <strong className="text-ink">{sender.account ?? sender.fromAddress ?? 'Purchase preview mailbox'}</strong> · {sender.mode}</p>}
-    {mailNotice(sender) && <p role="status" className={`${tw('mail-banner')} mb-4 text-body`}>{mailNotice(sender)?.text}</p>}
+    {/* The menu holds the pages; each sheet names itself. The sender shows only when mail needs attention. */}
+    {mailNotice(sender) && <Message signal={mailNotice(sender)!.tone === 'red' ? 'problem' : 'todo'} live={false} className="mb-3">{mailNotice(sender)!.text}</Message>}
     <PersistentMessage scope={`std-purchase-${code}-error`} text={error} onDismiss={() => setError('')} className={`${tw('mail-banner')} mb-4 text-danger-ink`} />
     <PersistentMessage scope={`std-purchase-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className={`${tw('mail-banner')} mb-4`} />
-    {!orders.length && <section className={`${tw('surface')} mb-5 p-6 text-body text-muted`}>No published machine orders with STD parts yet.</section>}
+    {!orders.length && <Empty title="No machine orders with STD parts yet">They appear here once the Electrical Head publishes an order.</Empty>}
     {page === 'main' && code && <StdMajorMain code={code} />}
     {page !== 'main' && data && <>
-      <StdDispatchReview data={data} busy={busy} act={act} mail={mail} />
-      {page === 'quotations' ? <StdQuotation data={data} busy={busy} act={act} mail={mail} /> : page === 'orders' ? <StdOrders data={data} busy={busy} act={act} mail={mail} /> : <StdReceiving data={data} busy={busy} act={act} mail={mail} />}
+      <StdDispatchReview data={data} busy={busy} act={act} mail={mail} addVendor={() => setExternalVendorOpen(true)} />
+      {page === 'quotations' ? <StdQuotation {...sheet} /> : page === 'orders' ? <StdOrders {...sheet} /> : <StdReceiving {...sheet} />}
       {review && <StdMailReview kind={review.kind} lines={review.ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line)} data={data} mailStatus={sender} onClose={() => setReview(null)} onConfirm={(terms) => send(review.kind, review.ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line), terms)} />}
       {externalVendorOpen && <StdExternalVendorDialog data={data} act={act} onClose={() => setExternalVendorOpen(false)} />}
     </>}
@@ -77,11 +74,20 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
 function StdDispatchReview({ data, busy, act, mail }: PurchaseProps) {
   const current = data.dispatches.filter((dispatch) => dispatch.kind !== 'CANCEL' && ['failed', 'sending', 'uncertain'].includes(dispatch.status))
   if (!current.length) return null
-  return <section className={`${tw('surface')} mb-4 p-4`} aria-label="STD vendor email review"><h2 className="text-body font-bold">Vendor emails needing attention</h2><div className="mt-2 space-y-2">{current.map((dispatch) => {
-    const ids = dispatch.lineIds?.length ? dispatch.lineIds : [dispatch.lineId]
-    const lines = ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line)
-    return <div key={dispatch.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3 text-body"><span>{dispatch.kind === 'ORDER' ? 'PO' : 'RFQ'} · {dispatch.vendorCode} · {lines.length} part{lines.length === 1 ? '' : 's'} · {dispatch.status === 'failed' ? 'Not sent' : `Check ${stdReviewMailbox(dispatch)}`}</span><div className="flex gap-2">{dispatch.status === 'failed' ? <button className={tw('button button-secondary')} disabled={busy || !lines.length} onClick={() => void mail(dispatch.kind === 'ORDER' ? 'ORDER' : 'RFQ', lines).catch(() => undefined)}>Retry email</button> : <><button className={tw('button button-secondary')} disabled={busy} onClick={() => void act(() => stdAction(`dispatches/${dispatch.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'not-sent' }), 'Email marked not sent.').catch(() => undefined)}>Not sent</button><button className={tw('button button-primary')} disabled={busy} onClick={() => void act(() => stdAction(`dispatches/${dispatch.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'sent' }), 'Email confirmed sent.').catch(() => undefined)}>Sent</button></>}</div></div>
-  })}</div><p className="mt-2 text-small text-muted">Check the mailbox named on each uncertain email before choosing Sent or Not sent.</p></section>
+  return <section className="std-mails" aria-label="STD vendor email review">
+    <Message signal="todo" live={false} title={`${current.length} vendor ${current.length === 1 ? 'email needs' : 'emails need'} attention`}>Check the mailbox named on each uncertain email before choosing Sent or Not sent.</Message>
+    <ul>{current.map((dispatch) => {
+      const ids = dispatch.lineIds?.length ? dispatch.lineIds : [dispatch.lineId]
+      const lines = ids.map((id) => data.lines.find((line) => line.id === id)).filter((line): line is StdLine => !!line)
+      const failed = dispatch.status === 'failed'
+      return <li key={dispatch.id}>
+        <span><b>{dispatch.kind === 'ORDER' ? 'PO' : 'RFQ'} · {dispatch.vendorCode}</b><small>{lines.length} part{lines.length === 1 ? '' : 's'} · {failed ? 'Not sent' : `Check ${stdReviewMailbox(dispatch)}`}</small></span>
+        <span className="std-mails-act">{failed
+          ? <Button icon={I.send} disabled={busy || !lines.length} onClick={() => void mail(dispatch.kind === 'ORDER' ? 'ORDER' : 'RFQ', lines).catch(() => undefined)}>Retry email</Button>
+          : <><Button disabled={busy} onClick={() => void act(() => stdAction(`dispatches/${dispatch.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'not-sent' }), 'Email marked not sent.').catch(() => undefined)}>Not sent</Button><Button kind="main" disabled={busy} onClick={() => void act(() => stdAction(`dispatches/${dispatch.id}/reconcile`, 'POST', { mailboxChecked: true, delivery: 'sent' }), 'Email confirmed sent.').catch(() => undefined)}>Sent</Button></>}</span>
+      </li>
+    })}</ul>
+  </section>
 }
 
 export function StdIdentityHead({ first, scrollDescription = false }: { first?: ReactNode; scrollDescription?: boolean }) {

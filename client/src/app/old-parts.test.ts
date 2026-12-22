@@ -25,7 +25,6 @@ const WAITING = new Set([
   'std/StdCancellation.tsx',
   'std/StdMajorMain.tsx',
   'std/StdOrders.tsx',
-  'std/StdPurchase.tsx',
   'std/StdPurchaseMinor.tsx',
   'std/StdReceiving.tsx',
   'vendors/PurchaseVendorProfile.tsx',

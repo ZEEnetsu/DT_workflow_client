@@ -43,7 +43,7 @@ const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b)
  * delivery date. Prices and RFQs made off-system are recorded in the part's details beside the sheet; the sheet's own
  * edits stay in this tab until they are reviewed and saved together.
  */
-export function StdQuotation({ data, busy, act, mail }: PurchaseProps) {
+export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps) {
   const { code } = useStdOrder()
   const { profile } = useAuth()
   const draftKey = `denso-std-quotation-drafts:${profile?.user.id ?? ''}`
@@ -221,6 +221,7 @@ export function StdQuotation({ data, busy, act, mail }: PurchaseProps) {
       more={[
         { label: 'Quotation history', icon: I.history, onSelect: () => { setOpenLine(null); setHistory(true) } },
         { label: 'Record off-system RFQ for several parts…', icon: I.clipboard, disabled: !!recordBlocker, reason: recordBlocker, onSelect: () => setRecording(true) },
+        { label: 'Add external vendor…', icon: I.shop, onSelect: addVendor },
       ]}
       actions={active && <Button kind="main" icon={I.send} disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for every part waiting for an RFQ'} onClick={() => void mail('RFQ', waiting).catch(() => undefined)}>Send all pending RFQs ({waiting.length})</Button>}
     >
