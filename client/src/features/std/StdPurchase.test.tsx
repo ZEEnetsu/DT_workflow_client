@@ -334,7 +334,7 @@ it('prefills saved RFQ terms on a failed email retry', async () => {
 it('directs a saved winner without a date back to quotations', async () => {
   currentOverview = { order: view.order, lines: [{ ...line, receipts: [], canAct: true, chosenVendorCode: 'VEN-001', vendorName: 'Apex', readyForPo: false }] }
   await render('main')
-  const sheet = document.querySelector('section[aria-label="Purchase Major main sheet"]')!
+  const sheet = document.querySelector('table[aria-label="Purchase Major main sheet"]')!
   expect(sheet.textContent).toContain('Delivery date needed')
   expect(sheet.querySelector('a[href="/purchase/quotations"]')?.textContent).toBe('Add delivery date')
 })
@@ -346,7 +346,7 @@ it('shows all routes in the Major main sheet while Minor and unassigned rows sta
     { ...line, id: 'line-3', part: { ...line.part, partNo: '5069-001-003', description: 'Unrouted fuse' }, approvedAt: undefined, assigneeId: undefined, assigneeName: undefined, receipts: [], canAct: false },
   ] }
   await render('main')
-  const sheet = document.querySelector('section[aria-label="Purchase Major main sheet"]')!
+  const sheet = document.querySelector('table[aria-label="Purchase Major main sheet"]')!
   expect(sheet).toBeTruthy()
   expect(sheet.querySelectorAll('tbody tr')).toHaveLength(3)
   expect([...sheet.querySelectorAll('thead th')].map((head) => head.textContent)).toEqual(expect.arrayContaining(['Route', 'Vendor', 'Next step', 'Current status', 'Delivery due', 'Received on', 'Delay']))
@@ -357,7 +357,14 @@ it('shows all routes in the Major main sheet while Minor and unassigned rows sta
   expect(sheet.querySelectorAll('tbody a[href="/purchase/receiving"]')).toHaveLength(1)
   expect(sheet.querySelectorAll('tbody tr')[1].querySelector('a')).toBeNull()
   expect(sheet.textContent).toContain('Purchase Minor')
-  const search = sheet.querySelector<HTMLInputElement>('input[placeholder="Search part, vendor or Purchase Person"]')!
+  // Minor and unrouted rows stand only under All; the tabs follow Purchase Major's next step.
+  expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['All3', 'To quote0', 'To order0', 'On order0', 'Delayed1', 'Received0'])
+  await click([...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === 'On order0'))
+  expect(sheet.querySelector('tbody')!.textContent).toBe('')
+  await click([...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === 'All3'))
+  await click(button('Open 5069-001-002 details'))
+  expect(document.querySelector('[aria-label="5069-001-002 details"]')?.textContent).toContain('Next stepReceived by Minor')
+  const search = document.querySelector<HTMLInputElement>('input[placeholder="Search part, vendor or Purchase Person"]')!
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Minor switch'); search.dispatchEvent(new Event('input', { bubbles: true })) })
   expect(sheet.querySelectorAll('tbody tr')).toHaveLength(1)
   expect(sheet.textContent).not.toContain('Unrouted fuse')

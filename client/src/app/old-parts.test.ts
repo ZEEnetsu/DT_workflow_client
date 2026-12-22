@@ -23,7 +23,6 @@ const WAITING = new Set([
   'std/StdWorkspace.tsx',
   // Step 9 Purchase
   'std/StdCancellation.tsx',
-  'std/StdMajorMain.tsx',
   'std/StdOrders.tsx',
   'std/StdPurchaseMinor.tsx',
   'std/StdReceiving.tsx',
