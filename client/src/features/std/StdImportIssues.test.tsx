@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import { StdImportIssues } from './StdImportIssues'
 import type { StdImportIssue } from './std-api'
 
@@ -21,9 +21,8 @@ const issues: StdImportIssue[] = [
 ]
 
 it('counts problems and rows, shows each part once per row, and marks empty cells', () => {
-  const close = vi.fn()
-  act(() => root.render(<StdImportIssues issues={issues} fileName="STD 5073.xlsx" onClose={close} />))
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Nothing imported · 3 problems in 2 rows')
+  act(() => root.render(<StdImportIssues issues={issues} />))
+  expect(host.querySelector('[role="alert"] b')?.textContent).toBe('Nothing imported · 3 problems in 2 rows')
   const groups = [...host.querySelectorAll('ol[aria-label="Problems by row"] > li')]
   expect(groups).toHaveLength(2)
   expect(groups[0].textContent?.match(/5073-907-009/g)).toHaveLength(1)
@@ -31,12 +30,10 @@ it('counts problems and rows, shows each part once per row, and marks empty cell
   expect(groups[0].textContent).toContain('found empty')
   expect(groups[0].textContent).toContain('found “PHNE”')
   expect(groups[1].textContent).toContain('Row 94')
-  act(() => (host.querySelector('[aria-label="Close upload problems"]') as HTMLButtonElement).click())
-  expect(close).toHaveBeenCalled()
 })
 
 it('shows header mismatches as found and expected, and tab problems on their own', () => {
-  act(() => root.render(<StdImportIssues layout="Numbered list" onClose={() => undefined} issues={[
+  act(() => root.render(<StdImportIssues layout="Numbered list" issues={[
     { kind: 'header', row: 1, column: 'ORDER QTY', cell: 'H1', value: 'Assembly name', expected: 'ORDER QTY', message: 'Expected ORDER QTY' },
     { kind: 'sheet', row: 2, column: '', message: 'The STD tab has no part rows.' },
   ]} />))
@@ -44,5 +41,5 @@ it('shows header mismatches as found and expected, and tab problems on their own
   expect(header.textContent).toContain('H1“Assembly name”ORDER QTY')
   expect(host.textContent).toContain('compared with the Numbered list layout')
   expect(host.textContent).toContain('The STD tab has no part rows.')
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Nothing imported · 2 problems in 1 row')
+  expect(host.querySelector('[role="alert"] b')?.textContent).toBe('Nothing imported · 2 problems in 1 row')
 })

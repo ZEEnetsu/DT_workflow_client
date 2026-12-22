@@ -8,7 +8,10 @@ import { workflowPool } from '../support/workflow-pool.js'
 
 const apps: Awaited<ReturnType<typeof testApp>>['app'][] = []
 afterEach(async () => { await Promise.all(apps.splice(0).map((app) => app.close())) })
-const initial = (): WorkflowState => ({ ...emptyState(), machines: [{ code: '5069', modelCode: '5069', orderNo: 1, name: 'Bolt press', status: 'Active', serials: [1, 2] }], stdImportedOrders: [], stdCatalog: [
+// STD parts are bought from Hardware vendors: the directory vendors here are all Hardware, except one Job work shop.
+const JOB_SHOP = { code: 'VEN-JOB', name: 'Job Shop', email: 'job@example.test', phone: '', categories: ['Job work'] }
+const hardwareVendors = () => [...emptyState().vendors.map((vendor) => ({ ...vendor, categories: [...new Set([...(vendor.categories as string[] | undefined ?? []), 'Hardware'])] })), JOB_SHOP]
+const initial = (): WorkflowState => ({ ...emptyState(), vendors: hardwareVendors(), machines: [{ code: '5069', modelCode: '5069', orderNo: 1, name: 'Bolt press', status: 'Active', serials: [1, 2] }], stdImportedOrders: [], stdCatalog: [
   { id: 'catalog-1', modelCode: '5069', partNo: '5069-001-001', assemblyName: 'Electrical', category: 'ELEC', description: 'Relay', modelNo: 'R1', make: 'Maker' },
   { id: 'catalog-2', modelCode: '5069', partNo: '5069-001-002', assemblyName: 'Electrical', category: 'ELEC', description: 'Switch', modelNo: 'S1', make: 'Maker' },
 ], stdLines: [
@@ -678,3 +681,47 @@ describe('one STD part\'s quotations from its details', () => {
     expect((await save({ revision: 2, quotes: [{ vendorCode: 'VEN-001', price: '70', expectedAt: due }], offSystem: many })).statusCode).toBe(400)
   })
 })
+
+describe('STD vendors are Hardware vendors', () => {
+  const due = () => new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
+  async function ready() {
+    const context = await setup()
+    await context.action('POST', 'lines/line-1/approve', context.electrical, { revision: 1 })
+    await context.action('POST', 'lines/line-1/assign', context.electrical, { revision: 2, purchaseUserId: context.buyer1.id })
+    return context
+  }
+  const refused = (reply: { statusCode: number; body: string }) => {
+    expect(reply.statusCode, reply.body).toBe(400)
+    expect(reply.json().error).toBe('Only Hardware vendors can be chosen for STD parts. Job Shop is not marked Hardware.')
+  }
+
+  it('says which directory vendors are Hardware in the sheet', async () => {
+    const { app, purchase } = await ready()
+    const vendors = (await app.inject({ url: '/api/std/orders/5069', headers: purchase })).json().vendors
+    expect(vendors).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'VEN-001', hardware: true }), expect.objectContaining({ code: 'VEN-JOB', hardware: false })]))
+  })
+
+  it('refuses a vendor of another type for RFQ, direct order and off-system records', async () => {
+    const { action, purchase, database } = await ready()
+    refused(await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-JOB'], quotes: [] }))
+    refused(await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'Direct', rfqVendorCodes: [], chosenVendorCode: 'VEN-JOB', quotes: [{ vendorCode: 'VEN-JOB', price: '40', expectedAt: due() }] }))
+    refused(await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-JOB', deliveryDate: due(), rows: [{ id: 'line-1', revision: 3, price: '' }] }))
+    refused(await action('POST', 'orders/5069/rfqs/record', purchase, { vendorCode: 'VEN-JOB', requestedDate: todayIst(), rows: [{ id: 'line-1', revision: 3 }] }))
+    refused(await action('POST', 'orders/5069/orders/record', purchase, { vendorCode: 'VEN-JOB', placedDate: todayIst(), deliveryDate: due(), reference: '', rows: [{ id: 'line-1', revision: 3, price: '' }] }))
+    expect(database.getState().stdLines![0]).toMatchObject({ revision: 3 })
+    // A Hardware vendor and this order's own external vendor are fine.
+    expect((await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], quotes: [] })).statusCode).toBe(200)
+    const external = (await action('POST', 'orders/5069/external-vendors', purchase, { name: 'Counter shop', email: '', phone: '', note: '' })).json().vendor
+    expect((await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 4, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', external.code], quotes: [] })).statusCode).toBe(200)
+  })
+
+  it('keeps a vendor of another type that the part already has', async () => {
+    const { action, purchase, database } = await ready()
+    const state = database.getState()
+    database.setState({ ...state, stdLines: state.stdLines!.map((line) => line.id === 'line-1' ? { ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-JOB'] } : line) })
+    const kept = await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'RFQ', rfqVendorCodes: ['VEN-JOB', 'VEN-001'], quotes: [] })
+    expect(kept.statusCode, kept.body).toBe(200)
+    expect(database.getState().stdLines![0].rfqVendorCodes).toEqual(['VEN-JOB', 'VEN-001'])
+  })
+})
+

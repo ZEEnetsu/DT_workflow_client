@@ -62,7 +62,8 @@ function useVendorChecks(fields: NewVendor, options: Parameters<typeof vendorIss
 }
 
 /** Every editable detail, in the register's groups; shared by the add dialog and the edit form. */
-function VendorFields({ fields, onChange, phoneRequired, issues }: { fields: NewVendor; onChange: (fields: NewVendor) => void; phoneRequired: boolean; issues: VendorIssues }) {
+/** `locked`: a type that stays ticked (Purchase Major's vendors are always Hardware). */
+function VendorFields({ fields, onChange, phoneRequired, issues, locked }: { fields: NewVendor; onChange: (fields: NewVendor) => void; phoneRequired: boolean; issues: VendorIssues; locked?: VendorCategory }) {
   const text = (key: 'name' | 'email' | 'phone' | 'gstNumber' | 'city' | 'contactPerson' | 'alternatePhone', label: string, required = false, type = 'text') => <Field label={label} optional={!required} error={issues[key]}><input type={type} aria-required={required || undefined} value={fields[key]} maxLength={limits[key]} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} /></Field>
   const area = (key: 'address' | 'areaOfWork' | 'remarks', label: string, hint?: string) => <Field className="ui-wide" label={label} optional hint={hint} error={issues[key]}><textarea rows={key === 'address' ? 3 : 2} maxLength={LIMITS.longText} value={fields[key]} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} /></Field>
   const rating = (key: 'qualityRating' | 'deliveryRating', label: string) => <Field label={label}><Select value={fields[key] ?? ''} onChange={(event) => onChange({ ...fields, [key]: event.target.value ? Number(event.target.value) : null })}><option value="">Not rated</option>{Array.from({ length: 10 }, (_, index) => index + 1).map((score) => <option key={score} value={score}>{score} / 10</option>)}</Select></Field>
@@ -80,7 +81,7 @@ function VendorFields({ fields, onChange, phoneRequired, issues }: { fields: New
       {area('address', 'Address')}
     </Group>
     <Group title="Work">
-      <fieldset><legend className="mb-2 p-0 text-body font-semibold">Vendor type</legend><div className="flex flex-wrap gap-x-7 gap-y-2.5">{VENDOR_CATEGORIES.map((category) => <Check key={category} checked={fields.categories.includes(category)} onChange={() => toggle(category)}>{category}</Check>)}</div>{issues.categories ? <FieldError>{issues.categories}</FieldError> : <div className="pt-2"><p className="ui-field-hint">Choose every type that applies.</p></div>}</fieldset>
+      <fieldset><legend className="mb-2 p-0 text-body font-semibold">Vendor type</legend><div className="flex flex-wrap gap-x-7 gap-y-2.5">{VENDOR_CATEGORIES.map((category) => <Check key={category} checked={fields.categories.includes(category)} disabled={category === locked} onChange={() => toggle(category)}>{category}</Check>)}</div>{issues.categories ? <FieldError>{issues.categories}</FieldError> : <div className="pt-2"><p className="ui-field-hint">{locked ? `Purchase adds ${locked} vendors. Tick any other type that also applies.` : 'Choose every type that applies.'}</p></div>}</fieldset>
       {area('areaOfWork', 'Area of work', 'For example: plating, powder coating, SS sheets and rods.')}
     </Group>
     <Group title="Machines" line="How many of each machine the vendor runs. Leave blank for none.">
@@ -95,9 +96,12 @@ function VendorFields({ fields, onChange, phoneRequired, issues }: { fields: New
   </>
 }
 
+/** A vendor whose type includes Hardware: the only ones Purchase Major buys STD parts from. */
+export const isHardwareVendor = (vendor: Pick<Vendor, 'categories'>) => !!vendor.categories?.includes('Hardware')
+
 /** `vendors` (the directory, when loaded) lets the form refuse an email another vendor already uses. */
-export function VendorCreateDialog({ onClose, onCreated, vendors }: { onClose: () => void; onCreated: (vendor: Vendor) => void; vendors?: Vendor[] }) {
-  const [fields, setFields] = useState(emptyForm)
+export function VendorCreateDialog({ onClose, onCreated, vendors, hardwareOnly = false }: { onClose: () => void; onCreated: (vendor: Vendor) => void; vendors?: Vendor[]; hardwareOnly?: boolean }) {
+  const [fields, setFields] = useState<NewVendor>(() => hardwareOnly ? { ...emptyForm, categories: ['Hardware'] } : emptyForm)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const checks = useVendorChecks(fields, { phoneRequired: true, vendors })
@@ -111,7 +115,7 @@ export function VendorCreateDialog({ onClose, onCreated, vendors }: { onClose: (
   }
   return <Window id="new-vendor" size="l" title="Add vendor" line="A vendor code is assigned when you save." closeLabel="Close add vendor" busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy} busyLabel="Adding…">Add vendor</Button></>}>
-    <fieldset ref={checks.form} disabled={busy}><VendorFields fields={fields} onChange={setFields} phoneRequired issues={checks.shown} /></fieldset>
+    <fieldset ref={checks.form} disabled={busy}><VendorFields fields={fields} onChange={setFields} phoneRequired issues={checks.shown} locked={hardwareOnly ? 'Hardware' : undefined} /></fieldset>
     {(checks.summary || error) && <Message>{checks.summary || error}</Message>}
   </Window>
 }
@@ -120,7 +124,7 @@ export function VendorCreateDialog({ onClose, onCreated, vendors }: { onClose: (
  * Every detail is editable without a reason; the server logs each change with the acting person's name and time.
  * `vendors` (the directory, when loaded) lets the form refuse a changed email another vendor already uses.
  */
-export function VendorEditor({ vendor, onSaved, onDelete, vendors }: { vendor: Vendor; onSaved: (vendor: Vendor) => void; onDelete?: () => void; vendors?: Vendor[] }) {
+export function VendorEditor({ vendor, onSaved, onDelete, vendors, hardwareOnly = false }: { vendor: Vendor; onSaved: (vendor: Vendor) => void; onDelete?: () => void; vendors?: Vendor[]; hardwareOnly?: boolean }) {
   const original = detailsOf(vendor)
   const [fields, setFields] = useState(original)
   const [busy, setBusy] = useState(false)
@@ -139,7 +143,7 @@ export function VendorEditor({ vendor, onSaved, onDelete, vendors }: { vendor: V
   return <form noValidate className={`${tw('surface')} max-w-[760px] p-5 md:p-6`} aria-label="Vendor details editor" onSubmit={(event) => void submit(event)}>
     <h2 className="mb-1 text-head font-semibold">Vendor details</h2>
     <p className="mb-5 text-body text-muted">Changes are saved to the vendor history with your name and the time.</p>
-    <fieldset ref={checks.form} disabled={busy} className="grid min-w-0 gap-6"><VendorFields fields={fields} onChange={setFields} phoneRequired={false} issues={checks.shown} /></fieldset>
+    <fieldset ref={checks.form} disabled={busy} className="grid min-w-0 gap-6"><VendorFields fields={fields} onChange={setFields} phoneRequired={false} issues={checks.shown} locked={hardwareOnly ? 'Hardware' : undefined} /></fieldset>
     {(checks.summary || error) && <Message className="mt-5">{checks.summary || error}</Message>}
     <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
       {onDelete ? <Button kind="reject" icon={I.trash} disabled={busy} onClick={onDelete}>Delete vendor</Button> : <span />}
@@ -172,21 +176,23 @@ export function DirectorVendorsPage({ mode = 'director' }: { mode?: 'director' |
   const reload = async () => { setData(await listVendors()) }
   useEffect(() => { let live = true; listVendors().then((value) => { if (live) setData(value) }).catch((failure) => { if (live) setError(failure.message) }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
   const saved = (vendor: Vendor, message = purchase ? `${vendor.name} added. Available for STD purchasing when you return to your sheet.` : `${vendor.name} saved. Available to PPC when its workspace refreshes.`) => { setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) })); setCreating(false); setNotice(message); void reload().catch((failure) => setError(failure.message)) }
-  const counts = { active: data.vendors.filter((vendor) => !vendor.deletedAt).length, deleted: data.vendors.filter((vendor) => vendor.deletedAt).length }
-  const searched = data.vendors.filter((vendor) => (view === 'deleted') === !!vendor.deletedAt
+  // Purchase Major buys STD parts from Hardware vendors only, so its directory lists only those.
+  const listed = purchase ? data.vendors.filter(isHardwareVendor) : data.vendors
+  const counts = { active: listed.filter((vendor) => !vendor.deletedAt).length, deleted: listed.filter((vendor) => vendor.deletedAt).length }
+  const searched = listed.filter((vendor) => (view === 'deleted') === !!vendor.deletedAt
     && [vendor.code, vendor.name, vendor.city, vendor.email, vendor.contactPerson, vendor.areaOfWork, ...(vendor.categories ?? [])].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const filterFields = useMemo(() => vendorFilterFields(true), [])
   const filters = useListFilters(filterFields, searched)
   const visible = filters.apply(searched).sort(byPreference)
   // One vendor opens the shared profile page; saving or deleting there keeps this list current.
-  if (code) return purchase ? <PurchaseVendorProfile code={code} backTo={base} vendors={data.vendors} /> : <VendorProfile code={code} mode="director" backTo={base} vendors={data.vendors} onChanged={(vendor) => setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) }))} />
+  if (code) return purchase ? <PurchaseVendorProfile code={code} backTo={base} vendors={data.vendors} hardwareOnly /> : <VendorProfile code={code} mode="director" backTo={base} vendors={data.vendors} onChanged={(vendor) => setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) }))} />
   return <>
     <PageHeading eyebrow={purchase ? 'PURCHASE / VENDORS' : 'DIRECTOR / VENDORS'} title="Vendor directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => setCreating(true)}><I.plus size={16} />Add vendor</button>} />
     <PersistentMessage scope={`${mode}-vendors-error`} text={error} onDismiss={() => setError('')} actionLabel="Refresh directory" onAction={() => { setError(''); void reload().catch((failure) => setError(failure.message)) }} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
     <PersistentMessage scope={`${mode}-vendors-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     {loading ? <p role="status" className="p-6 text-muted">Loading vendors…</p> : <section className={tw('surface table-surface')}>
       <ListHeader
-        title="Suppliers"
+        title={purchase ? 'Hardware vendors' : 'Suppliers'}
         count={counts.active}
         download={{ name: view === 'deleted' ? 'Deleted vendors' : 'Vendors' }}
         tabs={<CountTabs label="Vendor status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'deleted', label: 'Deleted', count: counts.deleted }]} />}
@@ -195,8 +201,8 @@ export function DirectorVendorsPage({ mode = 'director' }: { mode?: 'director' |
         meta={<span><b>{visible.length}</b> of {view === 'deleted' ? counts.deleted : counts.active} vendors</span>}
       />
       <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Vendor code</th><th>Vendor name</th><th>Type</th><th>Contact person</th><th className={tw('number-col')}>Rank</th><th>City</th><th>Email</th><th>{view === 'deleted' ? 'Deleted' : 'Phone'}</th><th className={tw('action-col')} data-export="skip">Action</th></tr></thead><tbody>{visible.map((vendor) => <tr key={vendor.code}><td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{vendor.code}</span></td><td><strong>{vendor.name}</strong></td><td><VendorTypes vendor={vendor} /></td><td>{vendor.contactPerson || '—'}</td><td className={tw('number-col')}>{vendor.preferenceRank ?? '—'}</td><td>{vendor.city || '—'}</td><td>{vendor.email}</td><td>{vendor.deletedAt ? <StatusBadge tone="red">{shortDate(vendor.deletedAt)}</StatusBadge> : vendor.phone || '—'}</td><td className={tw('action-col')}><Link className={tw('table-action')} aria-label={`Open vendor ${vendor.name}`} to={`${base}/${encodeURIComponent(vendor.code)}`}><I.open size={15} /></Link></td></tr>)}</tbody></table></ScrollableTable>
-      {!visible.length && <p className="p-8 text-center text-body text-muted">{search || filters.active ? <>No matching vendors. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : view === 'deleted' ? 'No deleted vendors.' : 'No vendors yet.'}</p>}
+      {!visible.length && <p className="p-8 text-center text-body text-muted">{search || filters.active ? <>No matching vendors. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : view === 'deleted' ? 'No deleted vendors.' : purchase ? 'No Hardware vendors yet. Add one, or ask the Director to mark a vendor\'s type as Hardware.' : 'No vendors yet.'}</p>}
     </section>}
-    {creating && <VendorCreateDialog vendors={data.vendors} onClose={() => setCreating(false)} onCreated={(vendor) => saved(vendor)} />}
+    {creating && <VendorCreateDialog vendors={data.vendors} hardwareOnly={purchase} onClose={() => setCreating(false)} onCreated={(vendor) => saved(vendor)} />}
   </>
 }

@@ -7,6 +7,7 @@ import { sendStdMail, stdAction, type StdLine, type StdView } from './std-api'
 import { useStdOrder } from './StdOrderScope'
 import type { PurchaseAction } from './StdPurchase'
 import { cleanPoTerms, poTermsInvalid, poTotals, StdPoTermsFields, StdPoTermsReview, StdPoTotals } from './StdPoTerms'
+import { NO_HARDWARE, hasHardware, stdPickable } from './std-quotes'
 import type { StdPoTerms } from './std-api'
 import { DateInput } from '../../shared/ui/DateInput'
 import { Window, Group } from '../../shared/ui/Window'
@@ -39,7 +40,8 @@ export function StdDirectDialog({ lines, data, act, onClose }: { lines: StdLine[
   const [busy, setBusy] = useState(false)
   const today = todayIst()
   const vendor = data.vendors.find((item) => item.code === vendorCode)
-  const choices = [...data.vendors].sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code))
+  // Hardware vendors only, plus a vendor every chosen part already has.
+  const choices = stdPickable(data.vendors, lines).sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code))
   const vendorProblem = vendorIssue(vendor)
   const dateProblem = deliveryDate ? dueDayIssue(deliveryDate) : 'Choose a delivery date.'
   const priceProblem = (line: StdLine) => prices[line.id]?.trim() ? moneyIssue(prices[line.id], { label: 'Unit price' }) : undefined
@@ -97,7 +99,7 @@ export function StdDirectDialog({ lines, data, act, onClose }: { lines: StdLine[
     </>}>
     <fieldset disabled={busy || !!savedRows}>
       <Group columns={2}>
-        <Field label="Vendor" hint={vendor ? <>PO email: {vendor.email}</> : undefined} error={(checked || touched.vendor) && vendorProblem}><Select id="std-direct-vendor" required value={vendorCode} onChange={(event) => { setVendorCode(event.target.value); setTouched((before) => ({ ...before, vendor: true })); change() }}><option value="">Choose a vendor</option>{choices.map((item) => <option key={item.code} value={item.code} data-note={item.email || 'Email missing'}>{item.name} ({item.code})</option>)}</Select></Field>
+        <Field label="Vendor" hint={vendor ? <>PO email: {vendor.email}</> : hasHardware(data.vendors) ? 'Hardware vendors' : NO_HARDWARE} error={(checked || touched.vendor) && vendorProblem}><Select id="std-direct-vendor" required value={vendorCode} onChange={(event) => { setVendorCode(event.target.value); setTouched((before) => ({ ...before, vendor: true })); change() }}><option value="">Choose a vendor</option>{choices.map((item) => <option key={item.code} value={item.code} data-note={item.email || 'Email missing'}>{item.name} ({item.code})</option>)}</Select></Field>
         <Field label="Delivery date" hint="The agreed arrival date." error={(checked || touched.date) && dateProblem}><DateInput id="std-direct-date" required min={today} max={plusDays(today, LIMITS.daysAhead)} value={deliveryDate} onChange={(event) => { setDeliveryDate(event.target.value); setTouched((before) => ({ ...before, date: true })); change() }} /></Field>
       </Group>
       <Group title="Parts and pricing" aside={`${orderedQty.toLocaleString('en-IN')} units`} line="Unit prices are optional. Leave blank for a quantities-only PO.">

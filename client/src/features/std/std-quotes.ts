@@ -9,6 +9,18 @@ import { stdDay } from './std-flow'
 export type Draft = { codes: string[]; quotes: StdQuote[]; winner: string }
 export const fromLine = (line: StdLine): Draft => ({ codes: [...line.rfqVendorCodes ?? []], quotes: [...line.quotes ?? []], winner: line.chosenVendorCode ?? '' })
 
+/**
+ * STD parts are bought from Hardware vendors. The vendors to offer: Hardware ones and this order's own external
+ * vendors, plus any vendor the given parts already have (on every one of them), so an earlier choice can stay.
+ */
+export function stdPickable(vendors: StdView['vendors'], lines: readonly Pick<StdLine, 'rfqVendorCodes' | 'chosenVendorCode'>[] = []) {
+  const kept = (code: string) => lines.length > 0 && lines.every((line) => !!line.rfqVendorCodes?.includes(code) || line.chosenVendorCode === code)
+  return vendors.filter((vendor) => vendor.external === true || ('hardware' in vendor && vendor.hardware === true) || kept(vendor.code))
+}
+/** What a vendor picker says when no vendor in the directory is marked Hardware yet. */
+export const NO_HARDWARE = 'No Hardware vendors yet. The Director marks a vendor\'s type as Hardware in the Vendors directory.'
+export const hasHardware = (vendors: StdView['vendors']) => vendors.some((vendor) => 'hardware' in vendor && vendor.hardware === true)
+
 export type Stage = 'Awaiting approval' | 'Needs vendors' | 'Ready for RFQ' | 'Awaiting quotation' | 'Delivery date needed' | 'Ready for PO' | 'Direct order' | 'Ordered'
 export const STAGES: readonly Stage[] = ['Awaiting approval', 'Needs vendors', 'Ready for RFQ', 'Awaiting quotation', 'Delivery date needed', 'Ready for PO', 'Direct order', 'Ordered']
 /** Purchase acts (todo), the part waits on a vendor or the PO page (active), or it is done. */

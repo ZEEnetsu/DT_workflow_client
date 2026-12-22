@@ -125,16 +125,34 @@ const activeVendor = (state: WorkflowState, code: string) => {
   if (!vendor || 'deletedAt' in vendor && vendor.deletedAt) throw new DomainError('invalid', `Choose an active vendor for ${code}.`)
   return vendor
 }
-const manualVendor = (state: WorkflowState, orderCode: string, input: { vendorCode?: string; vendor?: z.infer<typeof externalVendorAction> }) => {
+/** A directory vendor whose type includes Hardware. */
+const isHardware = (vendor: Record<string, unknown>) => Array.isArray(vendor.categories) && vendor.categories.includes('Hardware')
+/** The vendors a part already has: its RFQ vendors and its chosen vendor. */
+const vendorsOn = (line: StdOrderLine) => [...line.rfqVendorCodes ?? [], ...line.chosenVendorCode ? [line.chosenVendorCode] : []]
+/**
+ * STD parts are bought from Hardware vendors: a directory vendor of another type can't be newly chosen. One the part
+ * already has (`kept`) stays, and this order's external vendors are always allowed.
+ */
+const hardwareOnly = (vendor: ReturnType<typeof activeVendor>, kept: (code: string) => boolean) => {
+  if ('orderCode' in vendor || isHardware(vendor) || kept(String(vendor.code))) return
+  throw new DomainError('invalid', `Only Hardware vendors can be chosen for STD parts. ${String(vendor.name)} is not marked Hardware.`)
+}
+const manualVendor = (state: WorkflowState, orderCode: string, input: { vendorCode?: string; vendor?: z.infer<typeof externalVendorAction> }, kept: (code: string) => boolean) => {
   if (!!input.vendorCode === !!input.vendor) throw new DomainError('invalid', 'Choose a listed vendor or enter a new vendor name.')
   if (input.vendorCode) {
     const vendor = activeVendor(state, input.vendorCode)
     if ('orderCode' in vendor && vendor.orderCode !== orderCode) throw new DomainError('invalid', 'External vendor belongs to another order.')
+    hardwareOnly(vendor, kept)
     return { vendor, vendorCode: input.vendorCode, newVendor: undefined }
   }
   const newVendor = { ...input.vendor!, code: `external:${randomUUID()}`, orderCode, revision: 1 }
   return { vendor: newVendor, vendorCode: newVendor.code, newVendor }
 }
+/** A vendor counts as kept for several parts only when every one of them already has it. */
+const onEvery = (state: WorkflowState, rows: readonly { id: string }[]) => (code: string) => rows.every((row) => {
+  const line = state.stdLines?.find((item) => item.id === row.id)
+  return !!line && vendorsOn(line).includes(code)
+})
 const offlineVendor = (state: WorkflowState, orderCode: string, name: string, currentCode: string | undefined, created: NonNullable<WorkflowState['stdExternalVendors']>) => {
   const current = currentCode ? state.vendors.find((item) => item.code === currentCode) ?? state.stdExternalVendors?.find((item) => item.code === currentCode) : undefined
   if (current && current.name === name && (!('orderCode' in current) || current.orderCode === orderCode)) return currentCode!
@@ -150,9 +168,11 @@ const sourcedLine = (state: WorkflowState, line: StdOrderLine, input: z.infer<ty
   if (input.sourcing === 'RFQ' && (!input.rfqVendorCodes.length || new Set(input.rfqVendorCodes).size !== input.rfqVendorCodes.length)) throw new DomainError('invalid', 'Choose one to five distinct RFQ vendors.')
   if (input.sourcing === 'Direct' && (!input.chosenVendorCode || input.rfqVendorCodes.length)) throw new DomainError('invalid', 'Direct order uses one chosen vendor.')
   const codes = input.sourcing === 'RFQ' ? input.rfqVendorCodes : [input.chosenVendorCode!]
+  const kept = vendorsOn(line)
   codes.forEach((code) => {
     const vendor = activeVendor(state, code)
     if ('orderCode' in vendor && vendor.orderCode !== line.orderCode) throw new DomainError('invalid', 'External vendor belongs to another order.')
+    hardwareOnly(vendor, (item) => kept.includes(item))
   })
   if (new Set(input.quotes.map((item) => item.vendorCode)).size !== input.quotes.length) throw new DomainError('invalid', 'Each vendor may have one quotation per STD part.')
   if (input.quotes.some((item) => !codes.includes(item.vendorCode) || !validPrice(item.price))) throw new DomainError('invalid', 'Check vendor prices and expected delivery dates.')
@@ -215,7 +235,7 @@ const view = (state: WorkflowState, auth: AuthContext, code: string) => {
     .sort((a, b) => a.part!.partNo.localeCompare(b.part!.partNo))
   const ids = new Set(lines.map((line) => line.id))
   if (!auth.permissions.includes('std:import') && !auth.permissions.includes('std:purchase') && !ids.size) throw new DomainError('not_found', 'No assigned STD parts on this order.')
-  return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, imported: !!state.stdImportedOrders?.includes(code) }, lines, vendors: auth.permissions.includes('std:purchase') ? [...state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email })), ...(state.stdExternalVendors ?? []).filter((item) => item.orderCode === code).map((item) => ({ ...item, external: true }))] : [], dispatches: (state.stdDispatches ?? []).filter((item) => [...ids].some((id) => dispatchHasLine(item, id))), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
+  return { order: { code: order.code, name: order.name, status: order.status, machineCount: order.serials?.length ?? 1, imported: !!state.stdImportedOrders?.includes(code) }, lines, vendors: auth.permissions.includes('std:purchase') ? [...state.vendors.filter((item) => !item.deletedAt).map((item) => ({ code: item.code, name: item.name, email: item.email, hardware: isHardware(item) })), ...(state.stdExternalVendors ?? []).filter((item) => item.orderCode === code).map((item) => ({ ...item, external: true }))] : [], dispatches: (state.stdDispatches ?? []).filter((item) => [...ids].some((id) => dispatchHasLine(item, id))), events: state.audit.filter((item) => item.std && ids.has(String(item.partId))).slice(0, 500) }
 }
 
 export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentityService; deps: PurchaseMailDeps }> = async (app, { pool, identity, deps }) => {
@@ -253,7 +273,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     distinctRows(input.rows); const day = actualDay(input.requestedDate)
     return withLockedState(pool, async (state, _, client) => {
       assertOrderActive(state, code)
-      const { vendor, vendorCode, newVendor } = manualVendor(state, code, input)
+      const { vendor, vendorCode, newVendor } = manualVendor(state, code, input, onEvery(state, input.rows))
       const updates = new Map<string, StdOrderLine>()
       for (const row of input.rows) {
         const line = rowOf(state, row.id); purchaseLine(line, auth); current(line, row.revision); mailPending(state, line.id)
@@ -277,7 +297,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     if (input.rows.some((row) => !validPrice(row.price))) throw new DomainError('invalid', 'Check the unit prices.')
     return withLockedState(pool, async (state, _, client) => {
       assertOrderActive(state, code)
-      const { vendor, vendorCode, newVendor } = manualVendor(state, code, input)
+      const { vendor, vendorCode, newVendor } = manualVendor(state, code, input, onEvery(state, input.rows))
       const groupId = randomUUID(), updates = new Map<string, StdOrderLine>()
       for (const row of input.rows) {
         const line = rowOf(state, row.id); purchaseLine(line, auth); current(line, row.revision); mailPending(state, line.id)
@@ -297,7 +317,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, id); purchaseLine(line, auth); current(line, input.revision); assertOrderActive(state, line.orderCode); mailPending(state, id)
       if (line.poSentAt || line.rfqSource?.[vendorCode] !== 'manual') throw new DomainError('conflict', 'Only an open off-system RFQ can be corrected.')
-      const { vendorCode: nextVendorCode, newVendor } = manualVendor(state, line.orderCode, input)
+      const { vendorCode: nextVendorCode, newVendor } = manualVendor(state, line.orderCode, input, (item) => vendorsOn(line).includes(item))
       if (nextVendorCode !== vendorCode && line.rfqVendorCodes?.includes(nextVendorCode)) throw new DomainError('invalid', 'This vendor already has an RFQ for the part.')
       const rfqSentTo = { ...line.rfqSentTo }, rfqSource = { ...line.rfqSource }
       delete rfqSentTo[vendorCode]; delete rfqSource[vendorCode]
@@ -314,7 +334,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
     return withLockedState(pool, async (state, _, client) => {
       const line = rowOf(state, id); purchaseLine(line, auth); current(line, input.revision); assertOrderActive(state, line.orderCode); mailPending(state, id)
       if (line.poSource !== 'manual' || !line.poSentAt || (line.receipts ?? []).length) throw new DomainError('conflict', 'Only an unreceived off-system PO can be corrected.')
-      const { vendorCode, newVendor } = manualVendor(state, line.orderCode, input)
+      const { vendorCode, newVendor } = manualVendor(state, line.orderCode, input, (item) => vendorsOn(line).includes(item))
       const quoted = !!line.rfqSentTo?.[vendorCode]
       const quotes = (line.quotes ?? []).filter((quote) => quote.vendorCode !== vendorCode).concat({ vendorCode, price: input.price, expectedAt: due })
       const next: StdOrderLine = { ...line, revision: line.revision + 1, sourcing: quoted ? 'RFQ' : 'Direct', chosenVendorCode: vendorCode, quotes, poSentAt: placed, poNumber: input.reference || undefined, expectedAt: due, revisedExpectedAt: undefined }

@@ -1,21 +1,24 @@
 import { useEffect, useState } from 'react'
-import { PageHeading } from '../../shared/components/ui'
+import { I } from '../../shared/ui/icons'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
-import { tw } from '../../shared/styles/classes'
+import { Button } from '../../shared/ui/Button'
+import { Empty, Loading, Message } from '../../shared/ui/Message'
+import { Group, Window } from '../../shared/ui/Window'
 import { commitStdImport, getStdOrder, previewStdImport, purchaseAccounts, type StdImportPreview, type StdView } from './std-api'
 import { StdImportIssues } from './StdImportIssues'
 import { StdSheet } from './StdSheet'
 import { useStdOrder } from './StdOrderScope'
 import { useOnChange } from '../../shared/hooks/useOnChange'
 
-/** Electrical Head's STD sheet. Every row action is on the sheet or in a focused dialog. */
+type Upload = { file: string; preview: StdImportPreview | null; committing: boolean }
+
+/** Electrical Head's STD sheet. Every row action is on the sheet, in the part's details or in a focused window. */
 export function StdWorkspace() {
   const { orders, code } = useStdOrder()
   const [data, setData] = useState<StdView | null>(null)
   const [accounts, setAccounts] = useState<{ id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }[]>([])
   const [accountsLoaded, setAccountsLoaded] = useState(false)
-  const [preview, setPreview] = useState<StdImportPreview | null>(null)
-  const [fileName, setFileName] = useState('')
+  const [upload, setUpload] = useState<Upload | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -28,7 +31,7 @@ export function StdWorkspace() {
     const timer = window.setInterval(refresh, 30_000)
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer) }
   }, [])
-  useOnChange([code], () => { setData(null); setPreview(null); setError(''); setNotice('') })
+  useOnChange([code], () => { setData(null); setUpload(null); setError(''); setNotice('') })
   useEffect(() => {
     void load(code).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load STD parts.'))
   }, [code])
@@ -41,22 +44,59 @@ export function StdWorkspace() {
   }
   const importFile = async (file?: File) => {
     if (!file) return
-    setBusy(true); setError(''); setNotice(''); setPreview(null); setFileName(file.name)
-    try { setPreview(await previewStdImport(code, file)) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not read the STD list.') }
+    setBusy(true); setError(''); setNotice(''); setUpload({ file: file.name, preview: null, committing: false })
+    try { const preview = await previewStdImport(code, file); setUpload((current) => current && { ...current, preview }) }
+    catch (cause) { setUpload(null); setError(cause instanceof Error ? cause.message : 'Could not read the STD list.') }
     finally { setBusy(false) }
   }
+  const commit = async () => {
+    const id = upload?.preview?.id
+    if (!id) return
+    setUpload((current) => current && { ...current, committing: true })
+    const okay = await run(() => commitStdImport(id), 'STD parts imported. Approve rows without an approver name.')
+    if (okay) setUpload(null); else setUpload((current) => current && { ...current, committing: false })
+  }
 
-  return <>
-    <PageHeading eyebrow="ELECTRICAL HEAD / STD" title="Standard parts" />
-    <PersistentMessage scope={`std-${code}-error`} text={error} onDismiss={() => setError('')} className={`${tw('mail-banner')} mb-4 text-danger-ink`} />
-    <PersistentMessage scope={`std-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className={`${tw('mail-banner')} mb-4`} />
-    {!orders.length && <section className={`${tw('surface')} mb-5 p-6 text-body text-muted`}>No published machine orders yet.</section>}
-    {preview && !!preview.issues.length && <StdImportIssues issues={preview.issues} fileName={fileName} layout={preview.layout} onClose={() => setPreview(null)} />}
-    {preview && !preview.issues.length && <section className={`${tw('surface')} mb-5 p-5`} aria-label="STD import review">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-head font-bold">Import review · {preview.rows.length} rows</h2><button className={tw('button button-secondary')} onClick={() => setPreview(null)}>Close</button></div>
-      <p className="mt-2 text-body text-muted">Check part numbers, labels and shortages before committing. An optional APPROVED BY column is also read.</p><div className="mt-3 max-h-72 overflow-auto"><table className={tw('data-table')}><thead><tr><th>Row</th><th>Part no.</th><th>Label No.</th><th>Assembly</th><th>Remarks</th><th>Description</th><th>REQ QTY/MC</th><th>IN STOCK</th><th>ORDER QTY</th><th>Approved by</th><th>Action</th></tr></thead><tbody>{preview.rows.map((row) => <tr key={row.row}><td>{row.row}</td><td>{row.partNo}</td><td>{row.shortForm}</td><td>{row.assemblyName}</td><td>{row.remarks}</td><td>{row.description}</td><td>{row.reqQtyPerMachine}</td><td>{row.inStock}</td><td>{row.orderQty}</td><td>{row.approvalPreview ?? 'Awaiting approval'}</td><td>{row.action}</td></tr>)}</tbody></table></div><button className={`${tw('button button-primary')} mt-4`} disabled={busy || !preview.id} onClick={() => void run(async () => { await commitStdImport(preview.id!); setPreview(null) }, 'STD parts imported. Approve rows without an approver name.')}>Commit import</button>
-    </section>}
-    {data && <StdSheet data={data} accounts={accounts} accountsLoaded={accountsLoaded} onUpload={(file) => void importFile(file)} busy={busy} onAction={run} />}
+  const notices = <>
+    <PersistentMessage scope={`std-${code}-error`} text={error} onDismiss={() => setError('')} />
+    <PersistentMessage scope={`std-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} />
   </>
+  return <>
+    {!orders.length ? <Empty title="No published machine orders yet">The STD sheet opens once the Director publishes a machine order.</Empty>
+      : data ? <StdSheet data={data} accounts={accounts} accountsLoaded={accountsLoaded} onUpload={(file) => void importFile(file)} busy={busy} onAction={run} notices={notices} />
+      : error ? <Message action={{ label: 'Try again', onSelect: () => { setError(''); void load().catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load STD parts.')) } }}>{error}</Message>
+      : <Loading label="Loading STD parts…" />}
+    {upload && <StdImportWindow upload={upload} onCommit={() => void commit()} onClose={() => { if (!upload.committing) setUpload(null) }} />}
+  </>
+}
+
+const ACTION = { add: 'New', update: 'Changed' } as const
+
+/** The STD list as the server read it: its problems pinned to their cells, or every row to check before the commit. */
+function StdImportWindow({ upload, onCommit, onClose }: { upload: Upload; onCommit: () => void; onClose: () => void }) {
+  const { preview, committing } = upload
+  const checking = !preview
+  const issues = preview?.issues ?? []
+  const rows = preview?.rows ?? []
+  const ready = !!preview && !issues.length
+  const added = rows.filter((row) => row.action === 'add').length
+  return <Window id="std-import" size="l" title={upload.file} line={checking ? 'Checking the STD list…' : issues.length ? 'STD list check' : 'STD list review'} busy={checking || committing} closeLabel="Close STD list review" onClose={onClose}
+    summary={ready && `${added} new · ${rows.length - added} changed`}
+    actions={!checking && <>
+      <Button disabled={committing} onClick={onClose}>{ready ? 'Cancel' : 'Close'}</Button>
+      {ready && <Button kind="main" icon={I.file} busy={committing} busyLabel="Committing…" disabled={!preview.id} onClick={onCommit}>Commit import</Button>}
+    </>}>
+    {checking ? <Loading label="Checking the STD list…" rows={4} />
+      : issues.length ? <StdImportIssues issues={issues} layout={preview.layout} />
+      : <Group title="Rows" aside={rows.length} line="Check part numbers, labels and shortages before committing. An APPROVED BY column in the file is read too.">
+        <div className="std-review" role="region" aria-label="Rows to import" tabIndex={0}><table>
+          <thead><tr><th className="ui-num">Row</th><th>Part no.</th><th>Label No.</th><th>Description</th><th>Assembly</th><th>Remarks</th><th className="ui-num">REQ QTY/MC</th><th className="ui-num">IN STOCK</th><th className="ui-num">ORDER QTY</th><th>Approved by</th><th>Action</th></tr></thead>
+          <tbody>{rows.map((row) => <tr key={row.row}>
+            <td className="ui-num">{row.row}</td><td><b>{row.partNo}</b></td><td>{row.shortForm || '—'}</td><td>{row.description || '—'}</td><td>{row.assemblyName}</td><td>{row.remarks || '—'}</td>
+            <td className="ui-num">{row.reqQtyPerMachine}</td><td className="ui-num">{row.inStock}</td><td className="ui-num"><b>{row.orderQty}</b></td>
+            <td>{row.approvalPreview ?? <span className="text-muted">Awaiting approval</span>}</td><td>{ACTION[row.action]}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </Group>}
+  </Window>
 }

@@ -592,3 +592,18 @@ button.hs-row:focus-visible { outline: 2px solid var(--focus-line); outline-offs
 .std-mails li > span:first-child { display: grid; min-width: 0; font-size: var(--text-body); }
 .std-mails li small { color: var(--muted); font-size: var(--text-small); }
 .std-mails-act { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Electrical STD sheet: as wide as its content, so a column wraps only text longer than its cap and nothing is cut */
+.ui-sheet.std-sheet { width: max-content; min-width: 100%; }
+.std-sheet .std-text { display: block; max-width: 320px; white-space: normal; overflow-wrap: break-word; }
+.std-sheet .std-wrap-short .std-text { max-width: 240px; }
+.std-code { display: inline-flex; align-items: center; }
+/* The rows of an STD list before the commit, in its window */
+.std-review { max-height: min(52vh, 460px); overflow: auto; border: 1px solid var(--hair); border-radius: var(--r-panel); }
+.std-review:focus-visible { outline: 2px solid var(--focus-line); outline-offset: 2px; }
+.std-review table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-body); white-space: nowrap; }
+.std-review th { position: sticky; top: 0; z-index: 1; padding: 8px 10px; border-bottom: 1px solid var(--hair); background: var(--surface-soft); color: var(--muted); font-size: var(--text-small); font-weight: 600; text-align: left; }
+.std-review td { padding: 7px 10px; border-bottom: 1px solid var(--hair); color: var(--soft); }
+.std-review tr:last-child td { border-bottom: 0; }
+.std-review .ui-num { text-align: right; font-variant-numeric: tabular-nums; }
+.std-review b { color: var(--ink); font-weight: 600; }

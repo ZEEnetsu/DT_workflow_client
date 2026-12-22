@@ -11,6 +11,7 @@ import { Group, Window } from '../../shared/ui/Window'
 import { stdAction, type StdLine, type StdView } from './std-api'
 import { actualDateIssue, todayIndia } from './StdOfflineEdit'
 import type { PurchaseAction } from './StdPurchase'
+import { NO_HARDWARE, hasHardware, stdPickable } from './std-quotes'
 
 const NEW = 'new'
 
@@ -68,10 +69,10 @@ export function StdRfqRecord({ data, lines, act, onClose }: { data: StdView; lin
     summary={<span>{vendorName || 'No vendor yet'} · {date && !issues.date ? dayLabel(date) : 'no date'} · {chosen.length} {chosen.length === 1 ? 'part' : 'parts'}</span>}
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" busy={busy} busyLabel="Recording…" disabled={tried && invalid}>Record RFQ</Button></>}>
     <Group title="Vendor and day" columns={2}>
-      <Field label="Vendor" error={tried ? issues.vendor : undefined}>
+      <Field label="Vendor" hint={hasHardware(data.vendors) ? 'Hardware vendors, or a new one for this order' : NO_HARDWARE} error={tried ? issues.vendor : undefined}>
         <Select value={vendorCode} onChange={(event) => setVendorCode(event.target.value)}>
           <option value="">Choose vendor</option>
-          {data.vendors.map((item) => <option key={item.code} value={item.code}>{item.name}{item.external ? ' · this order only' : ''}</option>)}
+          {stdPickable(data.vendors, chosen).map((item) => <option key={item.code} value={item.code}>{item.name}{item.external ? ' · this order only' : ''}</option>)}
           <option value={NEW}>New vendor…</option>
         </Select>
       </Field>

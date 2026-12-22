@@ -1,5 +1,5 @@
-import { I } from '../../shared/ui/icons'
 import { tw } from '../../shared/styles/classes'
+import { Message } from '../../shared/ui/Message'
 import type { StdImportIssue } from './std-api'
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -15,30 +15,21 @@ function CellBadge({ cell }: { cell?: string }) {
 
 /**
  * The problems an STD upload was refused for, each pinned to its cell: problems with the tab come first,
- * then the header row, then the part rows grouped by sheet row with the part they describe.
+ * then the header row, then the part rows grouped by sheet row with the part they describe. It stands in the
+ * upload's window, which names the file and closes it.
  */
-export function StdImportIssues({ issues, fileName, layout, onClose }: { issues: StdImportIssue[]; fileName?: string; layout?: string; onClose: () => void }) {
+export function StdImportIssues({ issues, layout }: { issues: StdImportIssue[]; layout?: string }) {
   const general = issues.filter((issue) => issue.kind === 'sheet' || (issue.kind === 'header' && !issue.expected))
   const headers = issues.filter((issue) => issue.kind === 'header' && issue.expected)
   const rowIssues = issues.filter((issue) => !issue.kind || issue.kind === 'row')
   const groups = [...rowIssues.reduce((map, issue) => map.set(issue.row, [...map.get(issue.row) ?? [], issue]), new Map<number, StdImportIssue[]>())]
   const rowCount = groups.length + (headers.length ? 1 : 0)
-  return <section className={`${tw('surface')} mb-5 p-5 max-[640px]:p-4`} aria-label="STD upload problems">
-    <div className="flex items-start justify-between gap-3">
-      <div className="flex min-w-0 items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-danger-soft text-danger-ink"><I.warn size={19} aria-hidden="true" /></span>
-        <div className="min-w-0">
-          <p className="text-small font-bold text-muted">STD list check{fileName ? <> · <span className="normal-case tracking-normal">{fileName}</span></> : null}</p>
-          <h2 className="mt-0.5 text-head font-bold text-ink" role="alert">Nothing imported · {plural(issues.length, 'problem')}{rowCount ? ` in ${plural(rowCount, 'row')}` : ''}</h2>
-          <p className="mt-0.5 text-body text-ink-soft">Fix these cells in the STD tab, then upload the file again.</p>
-        </div>
-      </div>
-      <button type="button" className={tw('icon-button')} aria-label="Close upload problems" onClick={onClose}><I.x size={16} /></button>
-    </div>
+  return <div className="grid gap-4" aria-label="STD upload problems">
+    <Message title={`Nothing imported · ${plural(issues.length, 'problem')}${rowCount ? ` in ${plural(rowCount, 'row')}` : ''}`}>Fix these cells in the STD tab, then upload the file again.</Message>
 
-    {!!general.length && <ul className="mt-4 grid gap-2">{general.map((issue, index) => <li key={`g${index}`} className="flex items-start gap-3 rounded-lg bg-danger-soft px-3 py-2.5 text-body font-semibold text-danger-ink">{issue.cell && <span className="font-mono">{issue.cell}</span>}<span>{issue.message}</span></li>)}</ul>}
+    {!!general.length && <ul className="grid gap-2">{general.map((issue, index) => <li key={`g${index}`} className="flex items-start gap-3 rounded-lg bg-danger-soft px-3 py-2.5 text-body font-semibold text-danger-ink">{issue.cell && <span className="font-mono">{issue.cell}</span>}<span>{issue.message}</span></li>)}</ul>}
 
-    {!!headers.length && <div className="mt-4">
+    {!!headers.length && <div>
       <h3 className="text-body font-bold text-ink">Header row <span className="font-normal text-muted">· row 1{layout ? `, compared with the ${layout} layout` : ''}</span></h3>
       <div className="mt-2 overflow-x-auto rounded-lg border border-line-soft">
         <table className="w-full text-left text-body">
@@ -48,7 +39,7 @@ export function StdImportIssues({ issues, fileName, layout, onClose }: { issues:
       </div>
     </div>}
 
-    {!!groups.length && <ol className="mt-4 max-h-[26rem] overflow-y-auto overscroll-contain rounded-lg border border-line-soft" aria-label="Problems by row">
+    {!!groups.length && <ol className="max-h-[26rem] overflow-y-auto overscroll-contain rounded-lg border border-line-soft" aria-label="Problems by row">
       {groups.map(([row, list]) => <li key={row} className="border-b border-line-soft last:border-b-0">
         <div className="sticky top-0 z-[1] flex min-w-0 items-baseline gap-2 bg-surface-soft px-3 py-1.5 text-small">
           <strong className="shrink-0 text-ink">Row {row}</strong>
@@ -63,5 +54,5 @@ export function StdImportIssues({ issues, fileName, layout, onClose }: { issues:
         </li>)}</ul>
       </li>)}
     </ol>}
-  </section>
+  </div>
 }

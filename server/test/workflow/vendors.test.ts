@@ -30,7 +30,7 @@ describe('Director vendor management', () => {
       expect(created.json()).toMatchObject({ createdByRole: 'purchase', canEdit: true })
       const code = created.json().code as string
       const stdVendors = (await app.inject({ method: 'GET', url: '/api/std/orders/5069', headers: first })).json().vendors
-      expect(stdVendors).toContainEqual({ code, name: fields.name, email: fields.email })
+      expect(stdVendors).toContainEqual({ code, name: fields.name, email: fields.email, hardware: false })
       expect(database.getState().audit[0]).toMatchObject({ actor: 'Buyer One', role: 'Purchase Major', reason: 'Vendor created' })
       const directory = (await app.inject({ method: 'GET', url: '/api/vendors', headers: second })).json()
       expect(directory.vendors.find((vendor: { code: string }) => vendor.code === code).canEdit).toBe(true)

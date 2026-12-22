@@ -14,7 +14,7 @@ const line: StdView['lines'][number] = {
   approvedAt: '2026-11-17T09:00:00Z', assigneeId: 'buyer', assigneeName: 'Buyer One',
   part: { id: 'catalog-1', modelCode: '5069', partNo: '5069-001-001', assemblyName: 'Electrical', category: 'ELEC', description: 'Main relay', modelNo: 'R-100', make: 'Maker' },
 }
-const view: StdView = { order: { code: '5069', name: 'Press', status: 'Active', machineCount: 1 }, lines: [line], vendors: [{ code: 'VEN-001', name: 'Apex', email: 'apex@example.com' }], dispatches: [], events: [] }
+const view: StdView = { order: { code: '5069', name: 'Press', status: 'Active', machineCount: 1 }, lines: [line], vendors: [{ code: 'VEN-001', name: 'Apex', email: 'apex@example.com', hardware: true }], dispatches: [], events: [] }
 let root: Root
 let currentView: StdView
 let currentOverview: StdMajorOverview
@@ -161,7 +161,7 @@ it('records an off-system RFQ in the part details and saves the part in one step
 })
 
 it('records an emailed vendor\'s price in the details, and not before its RFQ', async () => {
-  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' }, quotes: [] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' }, quotes: [] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com', hardware: true }] }
   const requests = record()
   await render('quotations')
   await click(button('Quotes for 5069-001-001: 0 of 2 priced. Open the part\'s details'))
@@ -173,8 +173,26 @@ it('records an emailed vendor\'s price in the details, and not before its RFQ', 
   expect(requests.find((request) => request.url.endsWith('/lines/line-1/quotations'))?.body).toEqual({ revision: 3, quotes: [{ vendorCode: 'VEN-001', price: '120.50', expectedAt: '' }, { vendorCode: 'VEN-002', price: '', expectedAt: '' }], reason: '' })
 })
 
+it('offers only Hardware vendors in the Vendors cell, keeping one of another type the part already has', async () => {
+  const jobShop = { code: 'VEN-003', name: 'Job Shop', email: 'job@example.com', hardware: false }
+  currentView = { ...view, vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com', hardware: true }, jobShop] }
+  await render('quotations')
+  await click(button('Vendors for 5069-001-001'))
+  const offered = () => [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent ?? '')
+  expect(offered().some((text) => text.includes('Apex'))).toBe(true)
+  expect(offered().some((text) => text.includes('Beacon'))).toBe(true)
+  expect(offered().some((text) => text.includes('Job Shop'))).toBe(false)
+  expect(document.body.textContent).toContain('Hardware vendors')
+  await act(async () => root.unmount())
+  root = createRoot(document.getElementById('test-root')!)
+  currentView = { ...currentView, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-003'] }] }
+  await render('quotations')
+  await click(button('Vendors for 5069-001-001'))
+  expect(offered().some((text) => text.includes('Job Shop'))).toBe(true)
+})
+
 it('keeps the details read-only while the row has unsaved sheet edits', async () => {
-  currentView = { ...view, vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  currentView = { ...view, vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com', hardware: true }] }
   await render('quotations')
   await tick('Vendors for 5069-001-001', ['Beacon'])
   await click(button('Open 5069-001-001 details'))
@@ -205,7 +223,7 @@ it('records one off-system RFQ for several parts from the page menu', async () =
 })
 
 it('offers only priced RFQ vendors as winner, then asks for the delivery date', async () => {
-  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z', 'VEN-002': '2026-11-18T09:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '80', expectedAt: '' }] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z', 'VEN-002': '2026-11-18T09:00:00Z' }, quotes: [{ vendorCode: 'VEN-001', price: '80', expectedAt: '' }] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com', hardware: true }] }
   await render('quotations')
   await click(button('Winner for 5069-001-001'))
   const options = [...document.querySelectorAll('[role="option"]')]
@@ -251,7 +269,7 @@ it('keeps PO terms and totals separate for each vendor in a combined review', as
   currentView = { ...view, lines: [
     { ...line, sourcing: 'Direct', chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '10', expectedAt: '2026-12-10' }] },
     { ...line, id: 'line-2', catalogId: 'catalog-2', part: { ...line.part, id: 'catalog-2', partNo: '5069-001-002' }, sourcing: 'Direct', chosenVendorCode: 'VEN-002', quotes: [{ vendorCode: 'VEN-002', price: '', expectedAt: '2026-12-10' }] },
-  ], vendors: [...view.vendors, { code: 'VEN-002', name: 'Meridian', email: 'meridian@example.com' }] }
+  ], vendors: [...view.vendors, { code: 'VEN-002', name: 'Meridian', email: 'meridian@example.com', hardware: true }] }
   await render('orders')
   const send = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Send all pending orders'))!
   await act(async () => send.click())
@@ -278,7 +296,7 @@ it('prefills a failed PO retry with its saved vendor terms', async () => {
 })
 
 it('reviews only unsent RFQ recipients before sending', async () => {
-  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' } }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' } }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com', hardware: true }] }
   await render('quotations')
   const send = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Send all pending RFQs'))!
   await act(async () => send.click())
@@ -289,7 +307,7 @@ it('reviews only unsent RFQ recipients before sending', async () => {
 })
 
 it('reviews and validates separate RFQ wording for each vendor', async () => {
-  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'] }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com', hardware: true }] }
   const bodies: Record<string, unknown>[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     if (url.endsWith('/mail/batch')) bodies.push(JSON.parse(String(options?.body)))
@@ -383,7 +401,7 @@ it('keeps the part, model and description in one Part column', async () => {
 })
 
 it('keeps unsaved quotation cells when returning to the sheet, and saves them after a review', async () => {
-  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' } }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com' }] }
+  currentView = { ...view, lines: [{ ...line, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], rfqSentTo: { 'VEN-001': '2026-11-18T09:00:00Z' } }], vendors: [...view.vendors, { code: 'VEN-002', name: 'Beacon', email: 'beacon@example.com', hardware: true }] }
   const requests = record()
   await render('quotations')
   await click(button('Vendors for 5069-001-001'))

@@ -21,7 +21,7 @@ import { Changes, Window } from '../../shared/ui/Window'
 import { useAuth } from '../../state/auth'
 import { showDateTime, stdAction, type StdLine } from './std-api'
 import { stdDay } from './std-flow'
-import { STAGES, STAGE_SIGNAL, fromLine, pendingRfq, pricedQuote, quoteSummary, stage, unsentCodes, vendorNamer, type Draft, type Stage } from './std-quotes'
+import { NO_HARDWARE, STAGES, STAGE_SIGNAL, fromLine, hasHardware, pendingRfq, pricedQuote, quoteSummary, stage, stdPickable, unsentCodes, vendorNamer, type Draft, type Stage } from './std-quotes'
 import { StdLineDrawer } from './StdLineDrawer'
 import { useStdDirty, useStdOrder } from './StdOrderScope'
 import type { PurchaseProps } from './StdPurchase'
@@ -148,12 +148,13 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
       <span><strong>{draft.codes.slice(0, 2).map(name).join(', ')}</strong>{draft.codes.length > 2 && <small className="shrink-0 text-muted">&nbsp;+{draft.codes.length - 2} more</small>}</span>
       <small className="text-muted">{sent === draft.codes.length ? `RFQ to all ${draft.codes.length}` : `${sent} of ${draft.codes.length} RFQs sent`}</small>
     </span> : null
-    const options: ChecklistOption[] = data.vendors.map((vendor) => {
+    // Hardware vendors only; a vendor of another type the part already has stays, so it can be unticked.
+    const options: ChecklistOption[] = stdPickable(data.vendors, [line]).map((vendor) => {
       const at = line.rfqSentTo?.[vendor.code]
       return { value: vendor.code, label: vendor.name, note: vendor.external ? 'This order only' : undefined, locked: at ? `${line.rfqSource?.[vendor.code] === 'manual' ? 'Off-system RFQ' : 'RFQ sent'} ${day(at)}` : undefined }
     })
     return <EditCell lock={lock} pending={pending(line)} issue={issue} label={`Vendors for ${line.part.partNo}`} display={display} empty={<span className="ui-ask">Choose vendors</span>}
-      popup={(anchor, close) => <Checklist anchor={anchor} anchorCloses={false} label={`Vendors for ${line.part.partNo}`} noun="vendors" max={MAX_VENDORS} options={options} value={draft.codes} onClose={close} onDone={(values) => { setVendors(line, values); close() }} />} />
+      popup={(anchor, close) => <Checklist anchor={anchor} anchorCloses={false} label={`Vendors for ${line.part.partNo}`} noun="vendors" note={hasHardware(data.vendors) ? 'Hardware vendors' : NO_HARDWARE} max={MAX_VENDORS} options={options} value={draft.codes} onClose={close} onDone={(values) => { setVendors(line, values); close() }} />} />
   }
 
   const winnerCell = (line: StdLine) => {

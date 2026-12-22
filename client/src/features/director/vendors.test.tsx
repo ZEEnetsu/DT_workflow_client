@@ -35,7 +35,7 @@ const routed = (state: { current: typeof vendor & Record<string, unknown> }) => 
 
 describe('Director vendors', () => {
   it('gives Purchase Major a directory and limits profile editing to Purchase-added vendors', async () => {
-    const state = { current: { ...vendor, canEdit: false, createdByRole: 'director' } as typeof vendor & Record<string, unknown> }
+    const state = { current: { ...vendor, categories: ['Hardware'], canEdit: false, createdByRole: 'director' } as typeof vendor & Record<string, unknown> }
     const fetcher = routed(state)
     vi.stubGlobal('fetch', fetcher)
     await act(async () => root.render(<MemoryRouter initialEntries={['/purchase/vendors']}><Routes><Route path="/purchase/vendors" element={<DirectorVendorsPage mode="purchase" />} /><Route path="/purchase/vendors/:code" element={<DirectorVendorsPage mode="purchase" />} /></Routes></MemoryRouter>))
@@ -57,6 +57,22 @@ describe('Director vendors', () => {
     await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('Edit vendor details'))!.click())
     expect(host.querySelector('form[aria-label="Vendor details editor"]')).not.toBeNull()
     expect(host.textContent).not.toContain('Delete vendor')
+    // Purchase Major's vendors stay Hardware.
+    expect(field('Hardware')).toMatchObject({ checked: true, disabled: true })
+  })
+
+  it('lists only Hardware vendors for Purchase Major, and adds new ones as Hardware', async () => {
+    const listed = [{ ...vendor, categories: ['Hardware'] }, { ...vendor, code: 'VEN-009', name: 'Job Shop', email: 'job@vendor.example', categories: ['Job work'] }]
+    vi.stubGlobal('fetch', vi.fn(async () => response({ vendors: listed, history: [] })))
+    await act(async () => root.render(<MemoryRouter initialEntries={['/purchase/vendors']}><Routes><Route path="/purchase/vendors" element={<DirectorVendorsPage mode="purchase" />} /></Routes></MemoryRouter>))
+    await flush()
+    expect(host.textContent).toContain('Hardware vendors')
+    expect(host.querySelector('a[aria-label="Open vendor Precision Works"]')).not.toBeNull()
+    expect(host.querySelector('a[aria-label="Open vendor Job Shop"]')).toBeNull()
+    await act(async () => [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('Add vendor'))!.click())
+    expect(field('Hardware')).toMatchObject({ checked: true, disabled: true })
+    expect(field('Job work')).toMatchObject({ checked: false, disabled: false })
+    expect(host.textContent).toContain('Purchase adds Hardware vendors.')
   })
 
   it('collects the register attributes, requires a vendor type, and reports failures without losing input', async () => {

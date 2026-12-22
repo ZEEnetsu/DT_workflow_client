@@ -6,7 +6,7 @@ import { VENDOR_MACHINES } from '../../domain/vendor-fields'
 import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { PageHeading, shortDate, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
-import { VendorEditor } from '../director/Vendors'
+import { isHardwareVendor, VendorEditor } from '../director/Vendors'
 import { getVendorProfile } from '../director/vendors-api'
 import { useOnChange } from '../../shared/hooks/useOnChange'
 import { Tag } from '../../shared/ui/Status'
@@ -15,7 +15,8 @@ function Detail({ label, value }: { label: string; value?: string | number | nul
   return <div className="min-w-0"><dt className={tw('field-label')}>{label}</dt><dd className="mt-1 break-words text-body font-semibold text-ink">{value || <span className="font-normal text-muted">Not provided</span>}</dd></div>
 }
 
-export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string; backTo: string; vendors: Vendor[] }) {
+/** `hardwareOnly`: Purchase Major's view, which shows only Hardware vendors and keeps Hardware ticked when editing. */
+export function PurchaseVendorProfile({ code, backTo, vendors, hardwareOnly = false }: { code: string; backTo: string; vendors: Vendor[]; hardwareOnly?: boolean }) {
   const [vendor, setVendor] = useState<Vendor | null>(null)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
@@ -23,7 +24,7 @@ export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string;
   useOnChange([code], () => { setVendor(null); setEditing(false); setError(''); setNotice('') })
   useEffect(() => {
     let live = true
-    void getVendorProfile(code).then((profile) => { if (live) setVendor(profile.vendor) }).catch((cause: Error) => { if (live) setError(cause.message) })
+    void getVendorProfile(code).then((profile) => { if (!live) return; if (hardwareOnly && !isHardwareVendor(profile.vendor)) setError(`${profile.vendor.name} is not a Hardware vendor, so it isn't used for STD purchasing.`); else setVendor(profile.vendor) }).catch((cause: Error) => { if (live) setError(cause.message) })
     return () => { live = false }
   }, [code])
   const back = <Link to={backTo} className={tw('button button-secondary')}><I.moveLeft size={16} />All vendors</Link>
@@ -51,7 +52,7 @@ export function PurchaseVendorProfile({ code, backTo, vendors }: { code: string;
       </dl></section>
     </div>
     {vendor.canEdit && !vendor.deletedAt ? <section className="mt-5" aria-label="Edit vendor details">
-      {editing ? <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} onSaved={(saved) => { setVendor(saved); setEditing(false); setNotice(`${saved.name} updated.`) }} />
+      {editing ? <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} hardwareOnly={hardwareOnly} onSaved={(saved) => { setVendor(saved); setEditing(false); setNotice(`${saved.name} updated.`) }} />
         : <button type="button" className={tw('button button-primary')} onClick={() => setEditing(true)}><I.edit size={16} />Edit vendor details</button>}
     </section> : <p className="mt-5 text-body text-muted">Purchase Major can edit only active vendors added by Purchase Major.</p>}
   </>

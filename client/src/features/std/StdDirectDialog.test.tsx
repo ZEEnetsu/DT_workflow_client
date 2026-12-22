@@ -11,7 +11,7 @@ import type { StdLine, StdView } from './std-api'
 const profile: Profile = { user: { id: 'buyer', loginId: 'buyer', displayName: 'Buyer', roles: ['purchase'] }, permissions: ['std:read', 'std:purchase', 'std:receive'], workspaces: [{ key: 'purchase', label: 'Purchase', path: '/purchase' }], comingSoon: [] }
 const line: StdLine = { id: 'line-1', catalogId: 'catalog-1', orderCode: '5069', reqQtyPerMachine: 2, inStock: 0, orderQty: 2, receivedQty: 0, revision: 3, approvedAt: '2026-11-17T09:00:00Z', assigneeId: 'buyer', part: { id: 'catalog-1', modelCode: '5069', partNo: '5069-001-001', assemblyName: 'Electrical', category: 'ELEC', description: 'Main relay', modelNo: 'R-100', make: 'Maker' } }
 const second: StdLine = { ...line, id: 'line-2', catalogId: 'catalog-2', orderQty: 3, part: { ...line.part, id: 'catalog-2', partNo: '5069-001-002', description: 'Bearing' } }
-const data: StdView = { order: { code: '5069', name: 'Press', status: 'Active', machineCount: 1 }, lines: [line, second], vendors: [{ code: 'VEN-001', name: 'Apex Components', email: 'apex@example.com' }, { code: 'VEN-002', name: 'Boreal Parts', email: '' }], dispatches: [], events: [] }
+const data: StdView = { order: { code: '5069', name: 'Press', status: 'Active', machineCount: 1 }, lines: [line, second], vendors: [{ code: 'VEN-001', name: 'Apex Components', email: 'apex@example.com', hardware: true }, { code: 'VEN-002', name: 'Boreal Parts', email: '', hardware: true }], dispatches: [], events: [] }
 let root: Root
 let fetchMock: ReturnType<typeof vi.fn>
 let mailAttempts: number
