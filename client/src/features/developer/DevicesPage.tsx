@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { I } from '../../shared/ui/icons'
@@ -9,6 +8,8 @@ import { StatusLine } from '../../shared/frame/page-frame'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
+import { useNotify } from '../../state/store'
+import { Message } from '../../shared/ui/Message'
 import {
   approveDevice, approveSeen, deviceName, istDateTime, loadLog, loadOverview, renameDevice, revokeDevice, setDeviceAccounts, signOutDevice,
   type DeviceRow, type LogRow, type Overview,
@@ -54,7 +55,7 @@ export function DevicesPage() {
   const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const [bulk, setBulk] = useState(false)
-  const [notice, setNotice] = useState('')
+  const notify = useNotify()
 
   const nameOf = useMemo(() => new Map(data?.accounts.map((account) => [account.id, account.loginId]) ?? []), [data])
   const rows = (data?.devices ?? []).filter(TABS.find((item) => item.key === tab)!.match).filter((device) => {
@@ -62,7 +63,7 @@ export function DevicesPage() {
     return text.includes(search.toLowerCase())
   })
   const open = data?.devices.find((device) => device.id === openId)
-  const done = (message: string, next?: Overview) => { setNotice(message); if (next) query.replace(() => next); else void query.refresh() }
+  const done = (message: string, next?: Overview) => { notify('success', message); if (next) query.replace(() => next); else void query.refresh() }
 
   const all = data?.devices.filter(TABS.find((item) => item.key === tab)!.match).length ?? 0
 
@@ -72,14 +73,13 @@ export function DevicesPage() {
       line={data && <ModeBadge mode={data.mode} />}
       notices={<>
         {data && <ModeNotice mode={data.mode} />}
-        <PersistentMessage scope="developer-devices-query" text={data && query.error} />
-        <PersistentMessage scope="developer-devices-notice" text={notice} kind="success" onDismiss={() => setNotice('')} />
+        {data && query.error && <Message>{query.error}</Message>}
       </>}
       tabs={<CountTabs<Tab> label="Device status" value={tab} onChange={(key) => setParams({ tab: key }, { replace: true })}
         tabs={TABS.map((item) => ({ key: item.key, label: item.label, count: counts[item.key], signal: item.signal }))} />}
       search={{ value: search, onChange: setSearch, placeholder: 'Search name, code, IP or account' }}
       download={{ name: `Devices ${tab}` }}
-      actions={tab === 'seen' && counts.seen > 0 && <Button kind="main" icon={I.check} onClick={() => { setNotice(''); setBulk(true) }}>Approve as seen</Button>}
+      actions={tab === 'seen' && counts.seen > 0 && <Button kind="main" icon={I.check} onClick={() => setBulk(true)}>Approve as seen</Button>}
       loadedAt={query.loadedAt}
     >
       <SheetTable list width={980} state={!rows.length && <SheetState noun="devices" loading={query.loading && !data} error={data ? null : query.error} onRetry={() => void query.refresh()}
@@ -150,7 +150,7 @@ function DeviceDrawer({ device, overview, onBusy, onClose, onDone }: { device: D
       {approved && <Button icon={I.out} disabled={!!busy} busy={busy === 'signout'} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutDevice(device.id); onDone(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended on ${deviceName(device)}.`) })}>Sign out device</Button>}
       <Button kind="reject" icon={I.ban} disabled={!!busy} onClick={() => setConfirmRevoke(true)}>{device.status === 'pending' ? 'Reject request' : 'Revoke device'}</Button>
     </>}>
-        <PersistentMessage scope={`developer-device-${device.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
+        {error && <Message onClose={() => setError('')}>{error}</Message>}
 
         {device.status === 'changed' && <Section title="What changed since approval">
           <Changes label="What changed" items={device.changes.map((change) => ({ name: <>{change.locking && <I.lock size={12} className="mr-1.5 inline text-todo-ink" aria-label="Locks the device" />}{change.label}</>, before: change.from || '—', after: change.to }))} />
@@ -222,6 +222,6 @@ function ApproveSeenDialog({ overview, onClose, onDone }: { overview: Overview; 
         <input className={`${fieldClass} ml-7 !w-auto`} maxLength={60} aria-label="Device name" value={item.name} disabled={!item.include} onChange={(event) => setItems((list) => list.map((entry, at) => at === index ? { ...entry, name: event.target.value } : entry))} />
       </div></li>
     })}</ul>
-    <PersistentMessage scope="developer-device-approval-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }

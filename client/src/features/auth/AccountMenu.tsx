@@ -1,4 +1,4 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { Message } from '../../shared/ui/Message'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { I, type IconType } from '../../shared/ui/icons'
 import { Button } from '../../shared/ui/Button'
@@ -175,7 +175,7 @@ export function AccountMenu({ theme, onTheme }: { theme?: Theme; onTheme?: (orig
               <Button type="submit" kind="main" busy={busy} busyLabel="Saving…">Save</Button>
             </div>
           </form>}
-          <PersistentMessage scope="account-menu-email" text={emailNotice} kind="success" onDismiss={() => setEmailNotice('')} className="mx-2.5 mb-2 rounded-lg bg-positive-soft px-3 py-2 text-small leading-relaxed text-positive-ink" />
+          {emailNotice && <Message signal="done" className="mx-2.5 mb-2" onClose={() => setEmailNotice('')}>{emailNotice}</Message>}
           {profile && <SoundSwitch userId={profile.user.id} />}
         </>}
         {theme && onTheme && <Segmented label="Theme" value={theme} options={[{ value: 'light', text: 'Light', icon: I.sun }, { value: 'dark', text: 'Dark', icon: I.moon }] as const} onChoose={(_value, origin) => onTheme(origin)} />}
@@ -184,7 +184,7 @@ export function AccountMenu({ theme, onTheme }: { theme?: Theme; onTheme?: (orig
       <div className="am-foot">
         <button type="button" disabled={busy} onClick={() => void endSession(false)} className={`${menuItem} am-out`}><I.out size={16} />Log out</button>
       </div>
-      <PersistentMessage scope="account-menu-error" text={error} onDismiss={() => setError('')} className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-small leading-relaxed text-danger-ink" />
+      {error && <Message className="mt-2" onClose={() => setError('')}>{error}</Message>}
     </div>}
   </div>
 }

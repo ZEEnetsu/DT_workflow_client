@@ -8,6 +8,10 @@ import { AccountsPage } from './AccountsPage'
 import { SecurityLogPage } from './SecurityLogPage'
 import type { Account, EmployeeChoice, LogRow } from './developer-api'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 const account = (patch: Partial<Account> = {}): Account => ({ id: 'u1', loginId: 'ravi.ppc', displayName: 'Ravi Kumar', email: null, roles: ['ppc'], status: 'active', lockedUntil: null, mustChangePassword: false, allowedIps: [], allowedHours: null, createdAt: '2026-11-13T08:00:00Z', deviceIds: [], employeeId: null, ...patch })
 const staff: EmployeeChoice[] = [
   { id: 'e1', empId: 'EMP-014', name: 'Ravi Kumar', email: 'ravi@denso.in', role: 'quality', active: true, loginRole: 'quality', hasLogin: false, problem: null },
@@ -19,6 +23,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 let host: HTMLDivElement, root: Root
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 beforeEach(() => {
+  notify.mockClear()
   sessionStorage.clear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
@@ -92,7 +97,7 @@ describe('Developer accounts', () => {
     expect(call[1]?.method).toBe('PUT')
     expect(JSON.parse(String(call[1]?.body))).toEqual({ loginId: 'ravi.shah', displayName: 'Ravi Shah' })
     expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Account ravi.shah')
-    expect(document.body.textContent).toContain('tell them the new login ID')
+    expect(said()).toContain('tell them the new login ID')
   })
 
   it('shows profile errors without losing the drafts', async () => {
@@ -120,7 +125,7 @@ describe('Developer accounts', () => {
     await click(button('Delete account', dialog))
     expect(fetcher.mock.calls.some(([url, init]) => url.endsWith('/users/u1') && init?.method === 'DELETE')).toBe(true)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-    expect(document.body.textContent).toContain('ravi.ppc deleted.')
+    expect(said()).toContain('ravi.ppc deleted.')
   })
 
   it('keeps a failed deletion open and does not report success', async () => {
@@ -132,7 +137,7 @@ describe('Developer accounts', () => {
     await click(button('Delete account', dialog))
     expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('Disable the account before deleting it.')
     expect(button('Delete account', dialog).disabled).toBe(false)
-    expect(document.body.textContent).not.toContain('ravi.ppc deleted.')
+    expect(said()).not.toContain('ravi.ppc deleted.')
   })
 
   it.each(['dev', 'other-dev'])('keeps Developer %s profile, password and deletion CLI-only', async (id) => {
@@ -166,7 +171,7 @@ describe('Developer accounts', () => {
     await click(button('Create account', dialog))
     const call = fetcher.mock.calls.find(([url, init]) => url === '/api/developer/users' && init?.method === 'POST')!
     expect(JSON.parse(String(call[1]?.body))).toEqual({ kind: 'employee', employeeId: 'e1', password: 'ravi-pass-2026', mustChangePassword })
-    expect(document.body.textContent).toContain(`Login EMP-014 for Ravi Kumar created. ${mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'}`)
+    expect(said()).toContain(`Login EMP-014 for Ravi Kumar created. ${mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'}`)
   })
 
   it('creates the Job floor screen login with its own login ID', async () => {
@@ -203,7 +208,7 @@ describe('Developer accounts', () => {
     await click(button('Link and sign out', dialog))
     const call = fetcher.mock.calls.find(([url]) => url.endsWith('/u1/link-employee'))!
     expect([call[1]?.method, JSON.parse(String(call[1]?.body))]).toEqual(['POST', { employeeId: 'e1' }])
-    expect(document.body.textContent).toContain('ravi.ppc now belongs to Ravi Kumar and signs in as EMP-014.')
+    expect(said()).toContain('ravi.ppc now belongs to Ravi Kumar and signs in as EMP-014.')
     // Linked: the record's name, email and role show; nothing of them can be edited here.
     const drawer = document.querySelector('[role="dialog"][aria-label="Account emp-014"]')!
     expect(section('Employee record').textContent).toContain('Ravi Kumar (EMP-014)')
@@ -230,7 +235,7 @@ describe('Developer accounts', () => {
     await click(button('Reset password'))
     const call = fetcher.mock.calls.find(([url]) => url.endsWith('/reset-password'))!
     expect(JSON.parse(String(call[1]?.body))).toEqual({ password: 'ravi-next-2026', mustChangePassword })
-    expect(document.body.textContent).toContain(mustChangePassword ? 'chooses a new password at the next sign-in' : 'They can keep this password at the next sign-in')
+    expect(said()).toContain(mustChangePassword ? 'chooses a new password at the next sign-in' : 'They can keep this password at the next sign-in')
     expect(field('Password').value).toBe('')
   })
 

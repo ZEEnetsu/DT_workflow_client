@@ -1,5 +1,5 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
+import { Message } from '../../shared/ui/Message'
 import { wholeIssue } from '../../domain/input-rules'
 import { orderLabel } from '../../domain/orders'
 import { fieldClass } from '../../shared/components/Dialog'
@@ -68,6 +68,6 @@ export function PhasePlanDialog({ journey, onClose, onSaved }: { journey: PartJo
       </div>)}
     </div>
     <Check checked={makeDefault} disabled={busy} onChange={(event) => setMakeDefault(event.target.checked)}>Also use as the default for new batches</Check>
-    <PersistentMessage scope="director-phase-plan-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }

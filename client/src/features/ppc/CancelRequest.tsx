@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useRef, useState, type FormEvent } from 'react'
 import { I } from '../../shared/ui/icons'
 import { cancellable } from '../../domain/model'
@@ -53,7 +52,7 @@ function CancelRequestDialog({ part, vendorName, onClose }: { part: Part; vendor
     <Field label="Reason" hint="Only the Director can cancel. They get a notification with this reason." error={checked && problem}>
       <textarea ref={field} rows={3} maxLength={LIMITS.reason} required value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} />
     </Field>
-    <PersistentMessage scope="ppc-cancel-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }
 

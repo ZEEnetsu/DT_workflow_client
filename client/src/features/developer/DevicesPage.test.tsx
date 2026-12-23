@@ -7,6 +7,11 @@ import { AuthProvider, type Profile } from '../../state/auth'
 import { DevicesPage } from './DevicesPage'
 import type { DeviceRow, Overview } from './developer-api'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+/** Every message the page announced in the bottom pop-up, oldest first. */
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 const fingerprint = { platform: 'Windows', cores: '8', memory: '8', gpuVendor: 'Intel', gpuRenderer: 'UHD 620', touchPoints: '0', colorDepth: '24', timezone: 'Asia/Calcutta', screen: '1920x1080', pixelRatio: '1', languages: 'en-IN', browser: 'Chrome 141', canvas: 'ab12' }
 const device = (patch: Partial<DeviceRow>): DeviceRow => ({
   id: 'd1', name: null, status: 'pending', summary: 'Chrome 141 · Windows', requesterName: 'Ravi', requesterNote: 'PPC desk 2', requestCode: 'K7P-4QX', requestExpiresAt: '2026-11-01T09:00:00Z',
@@ -27,6 +32,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  notify.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
@@ -64,7 +70,7 @@ describe('Developer devices page', () => {
     await act(async () => [...drawer.querySelectorAll('button')].find((button) => button.textContent === 'Approve')!.click())
     const call = fetcher.mock.calls.find(([url]) => url === '/api/developer/devices/d1/approve')!
     expect(JSON.parse(String(call[1]!.body))).toEqual({ name: 'PPC desk 2', accountIds: ['u1'] })
-    expect(host.textContent).toContain('PPC desk 2 approved.')
+    expect(said()).toContain('PPC desk 2 approved.')
   })
 
   it('shows what changed on a device waiting for re-approval', async () => {

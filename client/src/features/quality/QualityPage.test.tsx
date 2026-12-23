@@ -7,6 +7,9 @@ import { QualityPage } from './QualityPage'
 import { AuthProvider, type Profile } from '../../state/auth'
 import type { PieceLedger, QualityBoard, QualityBoardPart } from '../../domain/types'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+
 const profile: Profile = { user: { id: 'q', loginId: 'quality', displayName: 'Quality Lead', roles: ['quality'] }, permissions: ['quality:read', 'quality:inspect', 'drawings:read'], workspaces: [{ key: 'quality', label: 'Quality', path: '/quality' }], comingSoon: [] }
 const ledger = (extra: Partial<PieceLedger> & { required: number }): PieceLedger => ({ ok: 0, awaiting: 0, reworkToConfirm: 0, rejectToConfirm: 0, atVendor: 0, reordered: 0, originalPending: 0, shortfall: 0, ...extra })
 const part = (id: string, partNo: string, extra: Partial<QualityBoardPart>): QualityBoardPart => ({
@@ -38,6 +41,7 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  notify.mockClear()
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true } })
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
@@ -327,7 +331,7 @@ describe('Quality inspection sheet', () => {
     await click(button('All OK', panel))
     await click(button('Save verdict', panel))
     // One Next, in the header: after the save focus lands on it.
-    expect(panel.textContent).toContain('Round 1 saved.')
+    expect(notify).toHaveBeenCalledWith('success', '5069-001-001: round 1 saved.')
     expect([...panel.querySelectorAll('button')].filter((item) => item.textContent?.startsWith('Next'))).toHaveLength(1)
     const next = button('Next', panel)!
     expect(next.title).toContain('5070-001-002')
@@ -337,7 +341,7 @@ describe('Quality inspection sheet', () => {
     expect(drawer()).toBe(panel)
     expect(panel.getAttribute('aria-label')).toBe('Inspect 5070-001-002')
     expect(document.activeElement?.textContent).toBe('5070-001-002')
-    expect(panel.textContent).not.toContain('Round 1 saved.')
+    expect(notify).toHaveBeenCalledTimes(1)
     // The last inspectable part has nowhere to go next.
     expect([...panel.querySelectorAll('button')].some((item) => item.textContent?.startsWith('Next'))).toBe(false)
   })

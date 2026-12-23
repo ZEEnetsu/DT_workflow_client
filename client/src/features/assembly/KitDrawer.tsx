@@ -1,4 +1,4 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { useNotify } from '../../state/store'
 import { useEffect, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import { canRaiseIssue, issuePiecesText, issueSources, kitSegments, okOf, pendingText, PENDING_TONE, SHORT_STATUS, STATUS_TONE } from '../../domain/assembly'
@@ -59,7 +59,7 @@ export function KitDrawer({ assembly, canWrite, onClose, onBusy, onRaise }: {
 }) {
   const [drawing, setDrawing] = useState<AssemblyBoardPart | null>(null)
   const [raisingId, setRaisingId] = useState<string | null>(null)
-  const [saved, setSaved] = useState('')
+  const notify = useNotify()
   const raising = assembly.parts.find((part) => part.id === raisingId)
   const machineName = (serial?: number) => serial === undefined ? 'Kit pool' : assembly.serials.find((cell) => cell.serial === serial)?.name ?? `Machine ${serial}`
   const issues = assembly.parts.flatMap((part) => part.openIssues.map((issue) => ({ ...issue, partNo: part.partNo })))
@@ -69,7 +69,6 @@ export function KitDrawer({ assembly, canWrite, onClose, onBusy, onRaise }: {
   useEffect(() => () => onBusy(false), [])
 
   return <><DetailsDrawer label={`Kit ${assemblyLabel(assembly.machineCode, assembly.code)}`} title={assembly.name} line={`${assemblyLabel(assembly.machineCode, assembly.code)} · ${kitsText(assembly)}`} closeLabel="Close kit" onClose={onClose}>
-    <PersistentMessage scope={`kit-${assembly.key}-saved`} text={saved} kind="success" onDismiss={() => setSaved('')} className={tw('q-saved')} />
     {assembly.issue && <section aria-label="Open issues"><Message live={false} title={issues.length ? `${issues.length === 1 ? '1 open issue' : `${issues.length} open issues`} · ${issuePiecesText(assembly.parts)}` : issueText(assembly)}>
       {issues.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">{issues.map((issue) => <li key={issue.id}>{machineName(issue.serial)} · {issue.partNo} · {pcs(issue.pieces)} · {issue.remark} · {issue.raisedBy} · {stampDay(issue.raisedAt)}</li>)}</ul>}
     </Message></section>}
@@ -85,12 +84,12 @@ export function KitDrawer({ assembly, canWrite, onClose, onBusy, onRaise }: {
       {assembly.parts.length
         ? <ul className={tw('asm-parts')}>{assembly.parts.map((part) => <KitPart key={part.id} part={part} machineName={machineName}
           canRaise={canWrite && canRaiseIssue(assembly, part) && issueSources(assembly, part).length > 0}
-          onDrawing={() => setDrawing(part)} onRaise={() => { setSaved(''); setRaisingId(part.id) }} />)}</ul>
+          onDrawing={() => setDrawing(part)} onRaise={() => setRaisingId(part.id)} />)}</ul>
         : <p>No MFG parts in this assembly.</p>}
     </Section>
   </DetailsDrawer>
     {drawing?.drawing && <PdfViewer attachment={drawing.drawing} onClose={() => setDrawing(null)} />}
     {raising && <RaiseIssueDialog key={raising.id} assembly={assembly} part={raising} onClose={() => setRaisingId(null)}
-      onSubmit={async (input) => { await onRaise(raising, input); setSaved(`${pcs(input.pieces)} of ${raising.partNo} sent back to Quality from ${machineName(input.serial)}.`) }} />}
+      onSubmit={async (input) => { await onRaise(raising, input); notify('success', `${pcs(input.pieces)} of ${raising.partNo} sent back to Quality from ${machineName(input.serial)}.`) }} />}
   </>
 }

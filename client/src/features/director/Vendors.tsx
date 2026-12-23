@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { useNotify } from '../../state/store'
 import { Link, useParams } from 'react-router'
 import { I } from '../../shared/ui/icons'
 import type { Vendor } from '../../domain/types'
@@ -158,7 +158,7 @@ export function DeleteVendorDialog({ vendor, onClose, onDeleted }: { vendor: Ven
   return <Window id="delete-vendor" question="problem" title={`Delete ${vendor.name}?`} busy={busy} onClose={onClose}
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="delete" icon={I.trash} busy={busy} busyLabel="Deleting…" onClick={async () => { setBusy(true); setError(''); try { onDeleted(await deleteVendor(vendor)) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete vendor.') } finally { setBusy(false) } }}>Delete vendor</Button></>}>
     <p>{vendor.code} can no longer be chosen for RFQs or orders. Its details, emails and history are kept, and it stays visible under <b className="text-ink">Deleted</b>.</p>
-    <PersistentMessage scope={`director-delete-vendor-${vendor.code}-error`} text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }
 
@@ -169,13 +169,13 @@ export function DirectorVendorsPage({ mode = 'director' }: { mode?: 'director' |
   const [data, setData] = useState<VendorDirectory>({ vendors: [], history: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useNotify()
   const [creating, setCreating] = useState(false)
   const [search, setSearch] = useState('')
   const [view, setView] = useState<'active' | 'deleted'>('active')
   const reload = async () => { setData(await listVendors()) }
   useEffect(() => { let live = true; listVendors().then((value) => { if (live) setData(value) }).catch((failure) => { if (live) setError(failure.message) }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
-  const saved = (vendor: Vendor, message = purchase ? `${vendor.name} added. Available for STD purchasing when you return to your sheet.` : `${vendor.name} saved. Available to PPC when its workspace refreshes.`) => { setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) })); setCreating(false); setNotice(message); void reload().catch((failure) => setError(failure.message)) }
+  const saved = (vendor: Vendor, message = purchase ? `${vendor.name} added. Available for STD purchasing when you return to your sheet.` : `${vendor.name} saved. Available to PPC when its workspace refreshes.`) => { setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) })); setCreating(false); notify('success', message); void reload().catch((failure) => setError(failure.message)) }
   // Purchase Major buys STD parts from Hardware vendors only, so its directory lists only those.
   const listed = purchase ? data.vendors.filter(isHardwareVendor) : data.vendors
   const counts = { active: listed.filter((vendor) => !vendor.deletedAt).length, deleted: listed.filter((vendor) => vendor.deletedAt).length }
@@ -188,8 +188,7 @@ export function DirectorVendorsPage({ mode = 'director' }: { mode?: 'director' |
   if (code) return purchase ? <PurchaseVendorProfile code={code} backTo={base} vendors={data.vendors} hardwareOnly /> : <VendorProfile code={code} mode="director" backTo={base} vendors={data.vendors} onChanged={(vendor) => setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) }))} />
   return <>
     <PageHeading eyebrow={purchase ? 'PURCHASE / VENDORS' : 'DIRECTOR / VENDORS'} title="Vendor directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => setCreating(true)}><I.plus size={16} />Add vendor</button>} />
-    <PersistentMessage scope={`${mode}-vendors-error`} text={error} onDismiss={() => setError('')} actionLabel="Refresh directory" onAction={() => { setError(''); void reload().catch((failure) => setError(failure.message)) }} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope={`${mode}-vendors-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
+    {error && <Message className="mb-4" onClose={() => setError('')} action={{ label: 'Refresh directory', onSelect: () => { setError(''); void reload().catch((failure) => setError(failure.message)) } }}>{error}</Message>}
     {loading ? <p role="status" className="p-6 text-muted">Loading vendors…</p> : <section className={tw('surface table-surface')}>
       <ListHeader
         title={purchase ? 'Hardware vendors' : 'Suppliers'}

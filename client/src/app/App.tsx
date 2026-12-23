@@ -81,7 +81,7 @@ function WorkspaceApp() {
     const workspace = profile?.workspaces[0]
     if (workspace && !location.pathname.startsWith(`/${role}`)) navigate(workspace.path, { replace: true })
   }, [profile?.activeRole, profile?.workspaces, location.pathname, navigate])
-  const { ready, loadError, refresh, notice, dismissNotice } = useDemo()
+  const { ready, loadError, refresh, notices, dismissNotice } = useDemo()
   const [theme, setTheme] = useState<Theme>(savedTheme)
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -116,7 +116,7 @@ function WorkspaceApp() {
     {single
       ? <SinglePageFrame title="Purchase Minor" home={home} theme={theme} onTheme={toggleTheme}><Pages home={home} location={location} /></SinglePageFrame>
       : <Workbench {...{ menu, home, theme }} owner={`${profile?.user.id}.${profile?.activeRole ?? ''}`} onTheme={toggleTheme} />}
-    {notice && <div className="ui-toasts"><Toast signal={notice.kind === 'error' ? 'problem' : 'done'} onClose={dismissNotice}>{notice.text}</Toast></div>}
+    {notices.length > 0 && <div className="ui-toasts">{notices.map((item) => <Toast key={item.id} signal={item.kind === 'error' ? 'problem' : 'done'} onClose={() => dismissNotice(item.id)}>{item.text}</Toast>)}</div>}
   </>
 }
 

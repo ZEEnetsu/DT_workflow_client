@@ -63,8 +63,10 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(database.getState().stdExternalVendors?.[0].name).toBe('Walk-in supplier')
     const po = { rows: [
       { id: 'line-1', revision: 2, vendorName: 'Walk-in supplier', vendorCode: first.chosenVendorCode, placedDate: yesterday, deliveryDate: due, price: '125.50', reference: '' },
-      { id: 'line-2', revision: 1, vendorName: 'Counter B', placedDate: today, deliveryDate: later, price: '', reference: 'COUNTER-B' },
+      { id: 'line-2', revision: 1, vendorName: 'Counter B', placedDate: today, deliveryDate: later, price: '80', reference: 'COUNTER-B' },
     ] }
+    // Every PO carries a unit price, an off-system record too.
+    expect((await action('POST', 'orders/5069/off-system/pos/save', purchase, { rows: [po.rows[0], { ...po.rows[1], price: '' }] })).json().error).toBe('Every part on a PO needs a unit price.')
     expect((await action('POST', 'orders/5069/off-system/pos/save', purchase, { rows: [{ ...po.rows[0], revision: 99 }, po.rows[1]] })).statusCode).toBe(409)
     expect(database.getState().stdLines![1].poSentAt).toBeUndefined()
     expect((await action('POST', 'orders/5069/off-system/pos/save', purchase, po)).statusCode).toBe(200)
@@ -94,11 +96,12 @@ describe('STD role and purchasing HTTP flow', () => {
     database.setState({ ...state, stdLines: state.stdLines!.map((line) => ({ ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, assigneeName: buyer1.displayName, purchaseRoute: 'major' })) })
     const vendor = { name: 'Walk-in supplier', email: '', phone: '12345', note: 'Counter purchase' }
     const deliveryDate = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
-    const poBody = { vendor, placedDate: todayIst(), deliveryDate, rows: [{ id: 'line-2', revision: 1, price: '' }] }
+    const poBody = { vendor, placedDate: todayIst(), deliveryDate, rows: [{ id: 'line-2', revision: 1, price: '40' }] }
+    expect((await action('POST', 'orders/5069/orders/record', purchase, { ...poBody, rows: [{ id: 'line-2', revision: 1, price: '' }] })).statusCode).toBe(400)
     expect((await action('POST', 'orders/5069/orders/record', purchase, { ...poBody, vendor: undefined })).statusCode).toBe(400)
     expect((await action('POST', 'orders/5069/orders/record', purchase, { ...poBody, vendorCode: 'VEN-001' })).statusCode).toBe(400)
     expect((await action('POST', 'orders/5069/orders/record', other, poBody)).statusCode).toBe(403)
-    expect((await action('POST', 'orders/5069/orders/record', purchase, { ...poBody, rows: [{ id: 'line-2', revision: 99, price: '' }] })).statusCode).toBe(409)
+    expect((await action('POST', 'orders/5069/orders/record', purchase, { ...poBody, rows: [{ id: 'line-2', revision: 99, price: '40' }] })).statusCode).toBe(409)
     expect(database.getState().stdExternalVendors ?? []).toHaveLength(0)
     const rfq = await action('POST', 'orders/5069/rfqs/record', purchase, { vendor, requestedDate: todayIst(), rows: [{ id: 'line-1', revision: 1 }] })
     expect(rfq.statusCode, rfq.body).toBe(200)
@@ -110,7 +113,8 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(database.getState().stdLines![1]).toMatchObject({ chosenVendorCode: vendors[1].code, poSource: 'manual', expectedAt: deliveryDate })
     expect((await app.inject({ url: '/api/std/orders/5069', headers: purchase })).json().vendors).toEqual(expect.arrayContaining([expect.objectContaining({ code: vendors[1].code, name: vendor.name })]))
     expect(database.getState().stdDispatches ?? []).toHaveLength(0)
-    expect((await action('PATCH', 'lines/line-2/manual-order', purchase, { revision: 2, vendor: { ...vendor, name: 'Corrected supplier' }, placedDate: todayIst(), deliveryDate, reference: '', price: '' })).statusCode).toBe(200)
+    expect((await action('PATCH', 'lines/line-2/manual-order', purchase, { revision: 2, vendor: { ...vendor, name: 'Corrected supplier' }, placedDate: todayIst(), deliveryDate, reference: '', price: '' })).statusCode).toBe(400)
+    expect((await action('PATCH', 'lines/line-2/manual-order', purchase, { revision: 2, vendor: { ...vendor, name: 'Corrected supplier' }, placedDate: todayIst(), deliveryDate, reference: '', price: '40' })).statusCode).toBe(200)
     expect(database.getState().stdExternalVendors!.at(-1)?.name).toBe('Corrected supplier')
   })
   it('records batch work with an external vendor without mail, then tracks receiving and Director cancellation', async () => {
@@ -132,7 +136,7 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(database.getState().stdDispatches ?? []).toHaveLength(0)
     expect((await action('POST', `lines/line-1/rfq/${encodeURIComponent(vendor.code)}/send`, purchase, { revision: 2 })).statusCode).toBe(409)
     const deliveryDate = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
-    const po = await action('POST', 'orders/5069/orders/record', purchase, { vendorCode: vendor.code, placedDate: todayIst(), deliveryDate, reference: '', rows: [{ id: 'line-1', revision: 2, price: '' }, { id: 'line-2', revision: 2, price: '25' }] })
+    const po = await action('POST', 'orders/5069/orders/record', purchase, { vendorCode: vendor.code, placedDate: todayIst(), deliveryDate, reference: '', rows: [{ id: 'line-1', revision: 2, price: '20' }, { id: 'line-2', revision: 2, price: '25' }] })
     expect(po.statusCode, po.body).toBe(200)
     expect(database.getState().stdLines![0]).toMatchObject({ poSource: 'manual', expectedAt: deliveryDate })
     expect(database.getState().stdLines![0].poNumber).toBeUndefined()
@@ -140,7 +144,7 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await app.inject({ url: '/api/std/orders/5069/major-overview', headers: purchase })).json().lines[0]).toMatchObject({ vendorName: 'Local supplier', poSource: 'manual' })
     expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 3 })).statusCode).toBe(409)
     expect((await action('POST', 'lines/line-1/receipts', purchase, { revision: 3, quantity: 2, receivedAt: todayIst() })).statusCode).toBe(200)
-    expect((await action('PATCH', 'lines/line-1/manual-order', purchase, { revision: 4, vendorCode: vendor.code, placedDate: todayIst(), deliveryDate, reference: 'EXT-1', price: '' })).statusCode).toBe(409)
+    expect((await action('PATCH', 'lines/line-1/manual-order', purchase, { revision: 4, vendorCode: vendor.code, placedDate: todayIst(), deliveryDate, reference: 'EXT-1', price: '20' })).statusCode).toBe(409)
     expect((await action('POST', 'lines/line-2/manual-cancel', purchase, { revision: 3, reason: 'Cancelled externally' })).statusCode).toBe(403)
     expect((await action('POST', 'lines/line-2/manual-cancel', director, { revision: 3, reason: 'Cancelled externally' })).statusCode).toBe(200)
     expect(database.getState().stdLines![1].poSentAt).toBeUndefined()
@@ -177,7 +181,7 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(database.getState().stdLines![0].rfqSentTo?.[first.code]).toBeUndefined()
     expect(database.getState().stdLines![0].rfqSource?.[second.code]).toBe('manual')
     const deliveryDate = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
-    expect((await action('POST', 'orders/5069/orders/record', purchase, { vendorCode: second.code, placedDate: todayIst(), deliveryDate, rows: [{ id: 'line-1', revision: 3, price: '' }] })).statusCode).toBe(200)
+    expect((await action('POST', 'orders/5069/orders/record', purchase, { vendorCode: second.code, placedDate: todayIst(), deliveryDate, rows: [{ id: 'line-1', revision: 3, price: '25' }] })).statusCode).toBe(200)
     expect((await action('PATCH', 'lines/line-1/manual-order', purchase, { revision: 4, vendorCode: first.code, placedDate: todayIst(), deliveryDate, reference: 'COUNTER-12', price: '25' })).statusCode).toBe(200)
     expect(database.getState().stdLines![0]).toMatchObject({ chosenVendorCode: first.code, poNumber: 'COUNTER-12', poSource: 'manual' })
     expect(database.getState().audit.filter((item) => item.partId === 'line-1').map((item) => item.reason)).toEqual(expect.arrayContaining(['Corrected off-system RFQ', 'Corrected off-system PO']))
@@ -427,12 +431,14 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await action('POST', 'lines/line-1/rfq/VEN-001/send', purchase, { revision: 4 })).json().status).toBe('sent')
     expect(mailer.sent).toHaveLength(1)
     expect((await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 5, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '80', expectedAt: '' }] })).statusCode).toBe(200)
-    expect((await app.inject({ url: '/api/std/orders/5069/major-overview', headers: purchase })).json().lines[0].readyForPo).toBe(false)
+    expect((await app.inject({ url: '/api/std/orders/5069/major-overview', headers: purchase })).json().lines[0]).toMatchObject({ readyForPo: false, needs: 'date' })
     expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 6 })).statusCode).toBe(400)
     expect((await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 6, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], quotes: [{ vendorCode: 'VEN-001', price: '80', expectedAt: '' }] })).statusCode).toBe(200)
     expect(database.getState().stdLines![0].chosenVendorCode).toBeUndefined()
     expect((await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 7, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '80', expectedAt: '2026-11-21T13:00' }] })).statusCode).toBe(200)
-    expect((await app.inject({ url: '/api/std/orders/5069/major-overview', headers: purchase })).json().lines[0].readyForPo).toBe(true)
+    const ready = (await app.inject({ url: '/api/std/orders/5069/major-overview', headers: purchase })).json().lines[0]
+    expect(ready.readyForPo).toBe(true)
+    expect(ready.needs).toBeUndefined()
     expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 8 })).json().status).toBe('sent')
     expect(mailer.sent).toHaveLength(2)
     expect(database.getState().stdLines![0].poNumber).toMatch(/^PO-/)
@@ -476,7 +482,24 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await action('POST', 'lines/line-1/receipts', other, { revision: 6, quantity: 5, receivedAt: '2026-11-21T11:00' })).statusCode).toBe(200)
   })
 
-  it('sends one quantities-only direct PO for two STD lines and keeps its sent price snapshot', async () => {
+  it('says a direct order saved with only its delivery date still needs the unit price', async () => {
+    const { app, action, electrical, purchase, buyer1, mailer } = await setup()
+    expect((await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })).statusCode).toBe(200)
+    expect((await action('POST', 'lines/line-1/assign', electrical, { revision: 2, purchaseUserId: buyer1.id })).statusCode).toBe(200)
+    const due = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
+    const saved = await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'Direct', rfqVendorCodes: [], chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: due }] })
+    expect(saved.statusCode, saved.body).toBe(200)
+    const overview = () => app.inject({ url: '/api/std/orders/5069/major-overview', headers: purchase }).then((response) => response.json().lines[0])
+    expect(await overview()).toMatchObject({ readyForPo: false, needs: 'price' })
+    expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 4 })).statusCode).toBe(400)
+    expect(mailer.sent).toHaveLength(0)
+    expect((await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 4, sourcing: 'Direct', rfqVendorCodes: [], chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '125', expectedAt: due }] })).statusCode).toBe(200)
+    const priced = await overview()
+    expect(priced.readyForPo).toBe(true)
+    expect(priced.needs).toBeUndefined()
+  })
+
+  it('sends one direct PO for two STD lines with a price and delivery date per part', async () => {
     const start = initial()
     start.stdLines![1] = { ...start.stdLines![1], inStock: 0, orderQty: 2 }
     const { app, action, database, electrical, purchase, buyer1, mailer } = await setup(start)
@@ -485,7 +508,13 @@ describe('STD role and purchasing HTTP flow', () => {
     const assigned = await action('POST', 'orders/5069/lines/batch', electrical, { rows: ['line-1', 'line-2'].map((id) => ({ id, revision: 2, changes: { purchaseUserId: buyer1.id } })) })
     expect(assigned.statusCode, assigned.body).toBe(200)
     const deliveryDate = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
-    const direct = await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', deliveryDate, rows: [{ id: 'line-1', revision: 3, price: '' }, { id: 'line-2', revision: 3, price: '' }] })
+    const later = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 9 * 86_400_000).toISOString().slice(0, 10)
+    const rows = [{ id: 'line-1', revision: 3, price: '125.50', deliveryDate }, { id: 'line-2', revision: 3, price: '40', deliveryDate: later }]
+    // A price and a date for every part.
+    expect((await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', rows: [rows[0], { ...rows[1], price: '' }] })).json().error).toBe('Every part on a PO needs a unit price.')
+    expect((await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', rows: [rows[0], { ...rows[1], deliveryDate: '' }] })).statusCode).toBe(400)
+    expect((await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', deliveryDate, rows })).statusCode).toBe(400)
+    const direct = await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', rows })
     expect(direct.statusCode, direct.body).toBe(200)
     const sent = await action('POST', 'orders/5069/mail/batch', purchase, { kind: 'ORDER', rows: direct.json().rows, requestId: randomUUID() })
     expect(sent.statusCode, sent.body).toBe(200)
@@ -493,19 +522,45 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(mailer.sent).toHaveLength(1)
     expect(mailer.sent[0].text).toContain('5069-001-001')
     expect(mailer.sent[0].text).toContain('5069-001-002')
+    expect(mailer.sent[0].text).toContain('Grand total')
+    // STD purchase orders name each part by its Model No.; the assembly and the machine model are never mentioned.
+    expect(mailer.sent[0].subject).toMatch(/^Purchase order \S+ · 2 parts$/)
+    expect(mailer.sent[0].text).toContain('1. R1 · Relay\n   Part no.: 5069-001-001 · Make: Maker')
+    for (const body of [mailer.sent[0].subject, mailer.sent[0].html, mailer.sent[0].text]) for (const word of ['Electrical', 'Assembly', 'Model 5069', 'Model: 5069']) expect(body).not.toContain(word)
     const [first, second] = database.getState().stdLines!
     expect(first.poNumber).toBe(second.poNumber)
-    expect(first).toMatchObject({ expectedAt: deliveryDate, sentUnitPrice: '' })
-    const price = await action('PATCH', 'lines/line-1/direct-price', purchase, { revision: first.revision, price: '125.50' })
-    expect(price.statusCode, price.body).toBe(200)
-    expect(database.getState().stdLines![0].sentUnitPrice).toBe('')
-    expect(database.getState().stdLines![0].quotes![0].price).toBe('125.50')
-    expect(mailer.sent).toHaveLength(1)
+    expect(first).toMatchObject({ expectedAt: deliveryDate, sentUnitPrice: '125.50' })
+    expect(second).toMatchObject({ expectedAt: later, sentUnitPrice: '40' })
+    // Its price came with the PO, so there is nothing to record later.
+    expect((await action('PATCH', 'lines/line-1/direct-price', purchase, { revision: first.revision, price: '130' })).statusCode).toBe(409)
     const director = await signIn(app, 'director')
     const cancelled = await action('POST', 'lines/line-1/cancel', director, { revision: database.getState().stdLines![0].revision, reason: 'Part no longer needed' })
     expect(cancelled.statusCode, cancelled.body).toBe(200)
     expect(mailer.sent[1].text).toContain('remaining 1 item')
+    expect(mailer.sent[1].text).toContain('1. R1 · Relay\n   Part no.: 5069-001-001')
+    for (const body of [mailer.sent[1].html, mailer.sent[1].text]) for (const word of ['Electrical', 'Model 5069', 'Model: 5069']) expect(body).not.toContain(word)
     expect(database.getState().stdLines![1].poNumber).toBe(second.poNumber)
+  })
+
+  it('refuses a PO email for a part without a price until the price is saved, and still records a price on an older quantities-only PO', async () => {
+    const { action, database, buyer1, purchase, mailer } = await setup()
+    const due = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
+    const ready = { approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, purchaseRoute: 'major' as const, sourcing: 'Direct' as const, rfqVendorCodes: [], chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: due }] }
+    database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line) => line.id === 'line-1' ? { ...line, ...ready } : line) })
+    const refused = await action('POST', 'orders/5069/mail/batch', purchase, { kind: 'ORDER', rows: [{ id: 'line-1', revision: 1 }], requestId: randomUUID() })
+    expect(refused.json().error).toBe('Every part on a PO needs a unit price.')
+    expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 1 })).json().error).toBe('Every part on a PO needs a unit price.')
+    expect(mailer.sent).toHaveLength(0)
+    // The mail review saves the typed price first, then sends.
+    const priced = await action('PUT', 'orders/5069/sourcing/batch', purchase, { rows: [{ id: 'line-1', revision: 1, sourcing: 'Direct', rfqVendorCodes: [], chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '99', expectedAt: due }] }] })
+    expect(priced.statusCode, priced.body).toBe(200)
+    expect((await action('POST', 'orders/5069/mail/batch', purchase, { kind: 'ORDER', rows: [{ id: 'line-1', revision: 2 }], requestId: randomUUID() })).statusCode).toBe(200)
+    expect(database.getState().stdLines![0]).toMatchObject({ sentUnitPrice: '99' })
+    // A PO sent with quantities only before prices became required can still get its price.
+    database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line) => line.id === 'line-1' ? { ...line, sentUnitPrice: '', quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: due }] } : line) })
+    const late = await action('PATCH', 'lines/line-1/direct-price', purchase, { revision: database.getState().stdLines![0].revision, price: '101' })
+    expect(late.statusCode, late.body).toBe(200)
+    expect(database.getState().stdLines![0].quotes![0].price).toBe('101')
   })
 
   it('combines RFQs by vendor for several STD lines and preserves their RFQ history for a later direct order', async () => {
@@ -521,13 +576,16 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(rfqs.json().results.map((item: { status: string }) => item.status)).toEqual(['sent', 'sent'])
     expect(mailer.sent).toHaveLength(2)
     expect(mailer.sent[0].text).toContain('5069-001-002')
+    expect(mailer.sent[0].subject).toBe('Request for quotation · 2 parts')
+    expect(mailer.sent[0].text.indexOf('1. R1 · Relay')).toBeLessThan(mailer.sent[0].text.indexOf('2. S1 · Switch'))
+    for (const body of [mailer.sent[0].subject, mailer.sent[0].html, mailer.sent[0].text]) for (const word of ['Electrical', 'ELECTRICAL', 'Assembly', 'ASSEMBLY', 'Model 5069', 'Model: 5069']) expect(body).not.toContain(word)
     expect(Object.keys(database.getState().stdLines![0].rfqSentTo!)).toEqual(['VEN-001', 'VEN-002'])
     const deliveryDate = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
     const quotedLine = database.getState().stdLines![0]
     const quoted = await action('PUT', 'orders/5069/sourcing/batch', purchase, { rows: [{ id: quotedLine.id, revision: quotedLine.revision, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], quotes: [{ vendorCode: 'VEN-002', price: '12.50', expectedAt: deliveryDate }] }] })
     expect(quoted.statusCode, quoted.body).toBe(200)
     const current = database.getState().stdLines![0]
-    const direct = await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', deliveryDate, rows: [{ id: current.id, revision: current.revision, price: '' }] })
+    const direct = await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', rows: [{ id: current.id, revision: current.revision, price: '15', deliveryDate }] })
     expect(direct.statusCode, direct.body).toBe(200)
     expect(database.getState().stdLines![0].rfqSentTo).toMatchObject({ 'VEN-001': expect.any(String), 'VEN-002': expect.any(String) })
     expect(database.getState().audit.find((item) => item.reason === 'Saved STD direct order')?.changes[0].before).toMatchObject({ quotes: [{ vendorCode: 'VEN-002', price: '12.50' }] })
@@ -573,6 +631,22 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(mailer.sent[0].text).toContain('Validity: 30 days')
   })
 
+  it('sends optional remarks per vendor with an RFQ, quoted as written', async () => {
+    const { action, database, buyer1, purchase, mailer } = await setup()
+    database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line) => line.id === 'line-1' ? { ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, purchaseRoute: 'major', sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'] } : line) })
+    const rows = [{ id: 'line-1', revision: 1 }]
+    const payload = (rfqTermsByVendor: Record<string, Record<string, string>>) => ({ kind: 'RFQ', rows, requestId: randomUUID(), rfqTermsByVendor })
+    expect((await action('POST', 'orders/5069/mail/batch', purchase, payload({ 'VEN-001': { remarks: 'x'.repeat(501) } }))).statusCode).toBe(400)
+    const sent = await action('POST', 'orders/5069/mail/batch', purchase, payload({ 'VEN-001': { remarks: '  Quote with GST shown separately.\nDelivery to Pune <plant 2>  ' }, 'VEN-002': { remarks: '   ' } }))
+    expect(sent.statusCode, sent.body).toBe(200)
+    expect(mailer.sent).toHaveLength(2)
+    expect(mailer.sent[0].text).toContain('Remarks\nQuote with GST shown separately.\nDelivery to Pune <plant 2>')
+    expect(mailer.sent[0].html).toContain('Delivery to Pune &lt;plant 2&gt;')
+    expect(mailer.sent[0].text).not.toContain('RFQ terms')
+    expect(mailer.sent[1].text).not.toContain('Remarks')
+    expect(database.getState().stdDispatches!.map((dispatch) => dispatch.rfqTerms)).toEqual([{ remarks: 'Quote with GST shown separately.\nDelivery to Pune <plant 2>' }, {}])
+  })
+
   it('reconciles and retries one uncertain combined PO without changing its number', async () => {
     const start = initial()
     start.stdLines![1] = { ...start.stdLines![1], inStock: 0, orderQty: 2 }
@@ -580,7 +654,7 @@ describe('STD role and purchasing HTTP flow', () => {
     await action('POST', 'orders/5069/lines/approve-batch', electrical, { rows: [{ id: 'line-1', revision: 1 }, { id: 'line-2', revision: 1 }] })
     await action('POST', 'orders/5069/lines/batch', electrical, { rows: ['line-1', 'line-2'].map((id) => ({ id, revision: 2, changes: { purchaseUserId: buyer1.id } })) })
     const deliveryDate = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
-    const direct = await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', deliveryDate, rows: [{ id: 'line-1', revision: 3 }, { id: 'line-2', revision: 3 }] })
+    const direct = await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-001', rows: [{ id: 'line-1', revision: 3, price: '10', deliveryDate }, { id: 'line-2', revision: 3, price: '12', deliveryDate }] })
     const rows = direct.json().rows
     mailer.failFor.add('quotes@apexprecision.example')
     const poTermsByVendor = { 'VEN-001': { paymentTerms: 'Net 30', freight: 'Included' } }
@@ -599,14 +673,18 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(database.getState().stdLines!.map((line) => line.poNumber)).toEqual([dispatch.poNumber, dispatch.poNumber])
   })
 
-  it('calculates GST per vendor and omits every monetary total for a partly priced vendor', async () => {
+  it('calculates GST per vendor and refuses the whole send while one vendor\'s part has no price', async () => {
     const start = initial()
     start.stdLines![1] = { ...start.stdLines![1], inStock: 0, orderQty: 2 }
     const { action, database, buyer1, purchase, mailer } = await setup(start)
     const due = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
-    database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line, index) => ({ ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, purchaseRoute: 'major' as const, sourcing: 'Direct' as const, chosenVendorCode: index ? 'VEN-002' : 'VEN-001', quotes: [{ vendorCode: index ? 'VEN-002' : 'VEN-001', price: index ? '' : '1.01', expectedAt: due }] })) })
+    const priced = (second: string) => database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line, index) => ({ ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, purchaseRoute: 'major' as const, sourcing: 'Direct' as const, chosenVendorCode: index ? 'VEN-002' : 'VEN-001', quotes: [{ vendorCode: index ? 'VEN-002' : 'VEN-001', price: index ? second : '1.01', expectedAt: due }] })) })
+    priced('')
     const rows = [{ id: 'line-1', revision: 1 }, { id: 'line-2', revision: 1 }]
     const poTermsByVendor = { 'VEN-001': { paymentTerms: 'Net 30' }, 'VEN-002': { freight: 'At actuals' } }
+    expect((await action('POST', 'orders/5069/mail/batch', purchase, { kind: 'ORDER', rows, requestId: randomUUID(), poTermsByVendor })).json().error).toBe('Every part on a PO needs a unit price.')
+    expect(mailer.sent).toHaveLength(0)
+    priced('3')
     const sent = await action('POST', 'orders/5069/mail/batch', purchase, { kind: 'ORDER', rows, requestId: randomUUID(), poTermsByVendor })
     expect(sent.statusCode, sent.body).toBe(200)
     expect(sent.json().results).toHaveLength(2)
@@ -614,9 +692,8 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(mailer.sent[0].text).toContain('Subtotal: ₹5.05\nGST (18%): ₹0.91\nGrand total: ₹5.96')
     expect(mailer.sent[0].text).toContain('Payment terms: Net 30')
     expect(mailer.sent[0].text).not.toContain('Freight:')
-    expect(mailer.sent[1].text).toContain('GST rate: 18%')
+    expect(mailer.sent[1].text).toContain('Subtotal: ₹6\nGST (18%): ₹1.08\nGrand total: ₹7.08')
     expect(mailer.sent[1].text).toContain('Freight: At actuals')
-    for (const word of ['₹', 'Subtotal', 'Grand total', 'GST (18%)']) expect(mailer.sent[1].text).not.toContain(word)
     expect(database.getState().stdDispatches!.map((dispatch) => dispatch.poTerms)).toEqual([poTermsByVendor['VEN-001'], poTermsByVendor['VEN-002']])
   })
 
@@ -682,6 +759,73 @@ describe('one STD part\'s quotations from its details', () => {
   })
 })
 
+describe('the quotation sheet\'s one save, with the prices noted in the part details', () => {
+  async function sheet() {
+    const context = await setup()
+    const { database, buyer1 } = context
+    const state = database.getState(), today = todayIst(), due = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
+    database.setState({ ...state, stdLines: state.stdLines!.map((line) => ({ ...line, orderQty: 3, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, assigneeName: buyer1.displayName, purchaseRoute: 'major', sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], rfqSentTo: { 'VEN-001': today }, quotes: [] })) })
+    const save = (payload: unknown) => context.action('PUT', 'orders/5069/sourcing/batch', context.purchase, payload)
+    const row = (id: string, change: Record<string, unknown> = {}) => ({ id, revision: 1, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-002'], quotes: [], ...change })
+    return { ...context, today, due, save, row, line: (id: string) => context.database.getState().stdLines!.find((line) => line.id === id)! }
+  }
+
+  it('saves several parts\' prices, winners and off-system RFQs together', async () => {
+    const { save, row, line, today, due, database } = await sheet()
+    const result = await save({ rows: [
+      row('line-1', { quotes: [{ vendorCode: 'VEN-001', price: '85', expectedAt: due }], chosenVendorCode: 'VEN-001' }),
+      row('line-2', { offSystem: [{ name: 'Counter supplier', requestedDate: today, price: '80', expectedAt: due }] }),
+    ] })
+    expect(result.statusCode, result.body).toBe(200)
+    expect(line('line-1')).toMatchObject({ revision: 2, chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '85', expectedAt: due }] })
+    const second = line('line-2')
+    expect(second.revision).toBe(2)
+    expect(second.rfqVendorCodes).toEqual(['VEN-001', 'VEN-002', expect.stringMatching(/^external:/)])
+    expect(second.rfqSource).toEqual({ [second.rfqVendorCodes![2]]: 'manual' })
+    expect(database.getState().audit.map((entry) => entry.reason)).toEqual(expect.arrayContaining(['Saved STD quotation sheet', 'Saved off-system RFQ sheet', 'Added off-system RFQ vendor']))
+  })
+
+  it('keeps every rule of a part\'s own save, and saves nothing when one part is refused', async () => {
+    const { save, row, line, today, due } = await sheet()
+    const good = row('line-2', { quotes: [{ vendorCode: 'VEN-001', price: '60', expectedAt: '' }] })
+    // A price only after the RFQ went out.
+    expect((await save({ rows: [good, row('line-1', { quotes: [{ vendorCode: 'VEN-002', price: '70', expectedAt: '' }] })] })).json().error).toBe('Send the RFQ before recording its quotation.')
+    // A winner needs a price.
+    expect((await save({ rows: [good, row('line-1', { quotes: [{ vendorCode: 'VEN-001', price: '', expectedAt: due }], chosenVendorCode: 'VEN-001' })] })).statusCode).toBe(400)
+    // An off-system RFQ can't be dated in the future.
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+    expect((await save({ rows: [good, row('line-1', { offSystem: [{ name: 'Later shop', requestedDate: tomorrow, price: '', expectedAt: '' }] })] })).statusCode).toBe(400)
+    expect(line('line-2')).toMatchObject({ revision: 1, quotes: [] })
+    // A recorded RFQ stays.
+    expect((await save({ rows: [row('line-1', { offSystem: [{ name: 'Counter supplier', requestedDate: today, price: '', expectedAt: '' }] })] })).statusCode).toBe(200)
+    const recorded = line('line-1')
+    expect((await save({ rows: [{ ...row('line-1', { rfqVendorCodes: recorded.rfqVendorCodes, quotes: recorded.quotes }), revision: 2, offSystem: [] }] })).statusCode).toBe(409)
+  })
+})
+
+describe('Receiving\'s one save of new due dates', () => {
+  it('moves several parts\' due dates with one reason, only on sent POs', async () => {
+    const start = initial()
+    start.stdLines![1] = { ...start.stdLines![1], orderQty: 2, inStock: 0 }
+    const { database, buyer1, purchase, other, action } = await setup(start)
+    const today = todayIst(), due = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
+    const later = new Date(Date.parse(`${today}T00:00:00Z`) + 12 * 86_400_000).toISOString().slice(0, 10)
+    database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line) => ({ ...line, approvedAt: '2026-11-20T00:00:00Z', assigneeId: buyer1.id, purchaseRoute: 'major' as const, sourcing: 'Direct' as const, chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '10', expectedAt: due }], poNumber: 'PO-1', poSentAt: '2026-12-01T05:00:00Z', expectedAt: due })) })
+    const rows = [{ id: 'line-1', revision: 1, revisedExpectedAt: later }, { id: 'line-2', revision: 1, revisedExpectedAt: later }]
+    expect((await action('POST', 'orders/5069/expected/batch', purchase, { rows })).statusCode).toBe(400)
+    expect((await action('POST', 'orders/5069/expected/batch', other, { rows, reason: 'Vendor update' })).statusCode).toBe(403)
+    expect((await action('POST', 'orders/5069/expected/batch', purchase, { rows: [rows[0], { ...rows[1], revision: 9 }], reason: 'Vendor update' })).statusCode).toBe(409)
+    expect(database.getState().stdLines![0].revisedExpectedAt).toBeUndefined()
+    const saved = await action('POST', 'orders/5069/expected/batch', purchase, { rows, reason: 'Vendor update' })
+    expect(saved.statusCode, saved.body).toBe(200)
+    expect(database.getState().stdLines!.map((line) => [line.revisedExpectedAt, line.revision])).toEqual([[later, 2], [later, 2]])
+    expect(database.getState().audit.filter((entry) => entry.reason === 'Vendor update')).toHaveLength(2)
+    // Not before the PO is sent.
+    database.setState({ ...database.getState(), stdLines: database.getState().stdLines!.map((line) => line.id === 'line-2' ? { ...line, poSentAt: undefined } : line) })
+    expect((await action('POST', 'orders/5069/expected/batch', purchase, { rows: [{ id: 'line-2', revision: 2, revisedExpectedAt: due }], reason: 'Vendor update' })).statusCode).toBe(400)
+  })
+})
+
 describe('STD vendors are Hardware vendors', () => {
   const due = () => new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
   async function ready() {
@@ -705,9 +849,9 @@ describe('STD vendors are Hardware vendors', () => {
     const { action, purchase, database } = await ready()
     refused(await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001', 'VEN-JOB'], quotes: [] }))
     refused(await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'Direct', rfqVendorCodes: [], chosenVendorCode: 'VEN-JOB', quotes: [{ vendorCode: 'VEN-JOB', price: '40', expectedAt: due() }] }))
-    refused(await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-JOB', deliveryDate: due(), rows: [{ id: 'line-1', revision: 3, price: '' }] }))
+    refused(await action('POST', 'orders/5069/direct-orders', purchase, { vendorCode: 'VEN-JOB', rows: [{ id: 'line-1', revision: 3, price: '40', deliveryDate: due() }] }))
     refused(await action('POST', 'orders/5069/rfqs/record', purchase, { vendorCode: 'VEN-JOB', requestedDate: todayIst(), rows: [{ id: 'line-1', revision: 3 }] }))
-    refused(await action('POST', 'orders/5069/orders/record', purchase, { vendorCode: 'VEN-JOB', placedDate: todayIst(), deliveryDate: due(), reference: '', rows: [{ id: 'line-1', revision: 3, price: '' }] }))
+    refused(await action('POST', 'orders/5069/orders/record', purchase, { vendorCode: 'VEN-JOB', placedDate: todayIst(), deliveryDate: due(), reference: '', rows: [{ id: 'line-1', revision: 3, price: '40' }] }))
     expect(database.getState().stdLines![0]).toMatchObject({ revision: 3 })
     // A Hardware vendor and this order's own external vendor are fine.
     expect((await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'RFQ', rfqVendorCodes: ['VEN-001'], quotes: [] })).statusCode).toBe(200)

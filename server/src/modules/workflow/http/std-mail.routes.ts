@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { moneyIssue } from '../../../shared/domain/input-rules.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { canPurchaseStdLine } from '../application/std-access.js'
 import { requireAny, requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
@@ -16,11 +17,16 @@ import { dispatchHasLine, dispatchLineIds } from '../application/std-dispatch.js
 const poTerm = z.string().trim().refine((value) => !value || value.split(/\s+/u).length <= 50, 'Use 50 words or fewer.').optional()
 const poTermsSchema = z.object({ paymentTerms: poTerm, freight: poTerm, delivery: poTerm, warranty: poTerm, packingAndForwarding: poTerm }).strict()
 const cleanPoTerms = (terms?: PoTextTerms): PoTextTerms => Object.fromEntries(Object.entries(terms ?? {}).filter(([, value]) => !!value?.trim()))
-const rfqTermsSchema = z.object({ price: poTerm, freight: poTerm, packingAndForwarding: poTerm, delivery: poTerm, payment: poTerm, validity: poTerm, insurance: poTerm }).strict()
+// Remarks are what an RFQ asks now; the other keys are accepted so older requests still parse.
+const rfqTermsSchema = z.object({ remarks: z.string().trim().max(500, 'Keep the remarks to 500 characters.').optional(), price: poTerm, freight: poTerm, packingAndForwarding: poTerm, delivery: poTerm, payment: poTerm, validity: poTerm, insurance: poTerm }).strict()
 const cleanRfqTerms = (terms?: RfqTextTerms): RfqTextTerms => Object.fromEntries(Object.entries(terms ?? {}).filter(([, value]) => !!value?.trim()))
 const requestSchema = z.object({ requestId: z.uuid().optional(), revision: z.number().int().nonnegative(), reason: z.string().trim().max(1000).optional(), poTerms: poTermsSchema.optional(), rfqTerms: rfqTermsSchema.optional() }).strict()
 const reconcileSchema = z.object({ mailboxChecked: z.literal(true), delivery: z.enum(['sent', 'not-sent']), messageId: z.string().max(250).optional() }).strict()
 const batchSchema = z.object({ kind: z.enum(['RFQ', 'ORDER']), rows: z.array(z.object({ id: z.string().min(1), revision: z.number().int().nonnegative() }).strict()).min(1).max(500), requestId: z.uuid(), poTermsByVendor: z.record(z.string(), poTermsSchema).optional(), rfqTermsByVendor: z.record(z.string(), rfqTermsSchema).optional() }).strict()
+/** Every STD purchase order carries a unit price for each part. */
+const assertPriced = (price?: string) => {
+  if (!price?.trim() || moneyIssue(price.trim(), { label: 'Unit price' })) throw new DomainError('invalid', 'Every part on a PO needs a unit price.')
+}
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const lineOf = (state: WorkflowState, id: string) => {
   const line = (state.stdLines ?? []).find((item) => item.id === id)
@@ -45,10 +51,12 @@ const record = async (client: pg.PoolClient, state: WorkflowState, actor: AuthCo
   await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, line.id, actor.userId, actor.displayName, role, field, JSON.stringify(changes), at])
   return { ...state, audit: [event, ...state.audit] }
 }
+/** An STD part as its vendor email shows it: by Model No., description and make; the assembly is not mentioned. */
+const stdMailPart = (line: StdOrderLine, part: StdCatalogPart) => ({ machineCode: line.orderCode, partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make, description: part.description })
 const contentFor = (kind: StdDispatch['kind'], part: StdCatalogPart, line: StdOrderLine, vendorName: string, sender: string, poNumber?: string, reason?: string, remaining = 0, poTerms?: PoTextTerms, rfqTerms?: RfqTextTerms) => {
-  if (kind === 'CANCEL') return vendorNoticeEmail({ kind: 'CANCEL', machineCode: line.orderCode, vendorName, lines: [{ partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty }], sender: { name: sender, role: 'Director' }, poNumber, note: reason, remaining })
+  if (kind === 'CANCEL') return vendorNoticeEmail({ kind: 'CANCEL', machineCode: line.orderCode, vendorName, lines: [{ partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, modelNo: part.modelNo, description: part.description, quantity: line.orderQty }], sender: { name: sender, role: 'Director' }, poNumber, note: reason, remaining, std: true })
   const quote = (line.quotes ?? []).find((item) => item.vendorCode === line.chosenVendorCode)
-  return combinedEmail(kind, line.orderCode, vendorName, [{ part: { machineCode: line.orderCode, partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(kind === 'ORDER' ? { price: quote?.price || undefined, expectedDate: quote?.expectedAt } : {}) }], { name: sender, role: 'Purchase' }, poNumber, undefined, undefined, kind === 'ORDER' ? poTerms ?? {} : undefined, kind === 'RFQ' ? rfqTerms ?? {} : undefined)
+  return combinedEmail(kind, line.orderCode, vendorName, [{ part: stdMailPart(line, part), links: [], ...(kind === 'ORDER' ? { price: quote?.price || undefined, expectedDate: quote?.expectedAt } : {}) }], { name: sender, role: 'Purchase' }, poNumber, undefined, undefined, kind === 'ORDER' ? poTerms ?? {} : undefined, kind === 'RFQ' ? rfqTerms ?? {} : undefined, { std: true })
 }
 
 export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMailDeps }> = async (app, { pool, deps }) => {
@@ -79,6 +87,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
         const quote = (line.quotes ?? []).find((item) => item.vendorCode === code)
         if (!quote?.expectedAt || line.sourcing !== 'Direct' && (!quote.price || !line.rfqSentTo?.[code])) throw new DomainError('invalid', 'Choose a vendor with an agreed delivery date and, for RFQ, a price.')
         if (line.poSentAt) return { state, result: { kind: 'prior', prior: (state.stdDispatches ?? []).find((item) => item.lineId === id && item.kind === kind && item.status === 'sent') } }
+        assertPriced(quote.price)
       }
       if (kind === 'RFQ' && line.rfqSentTo?.[code]) return { state, result: { kind: 'prior', prior: (state.stdDispatches ?? []).find((item) => item.lineId === id && item.kind === kind && item.vendorCode === code && item.status === 'sent') } }
       if (kind === 'CANCEL' && line.cancelledAt) return { state, result: { kind: 'prior', prior: (state.stdDispatches ?? []).find((item) => item.lineId === id && item.kind === kind && item.status === 'sent') } }
@@ -152,6 +161,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
           if (input.kind === 'ORDER') {
             const quote = line.quotes?.find((item) => item.vendorCode === code)
             if (!quote?.expectedAt || line.sourcing !== 'Direct' && (!quote.price || !line.rfqSentTo?.[code])) throw new DomainError('invalid', 'Choose a delivery date and, for RFQ, a priced winning quote before sending a PO.')
+            assertPriced(quote.price)
           }
           const current = groups.get(code) ?? []
           current.push({ line, part }); groups.set(code, current)
@@ -184,8 +194,8 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
     for (const { dispatch, entries, vendor } of prepared) {
       let sentAt: string
       try {
-        const lines = entries.map(({ line, part }) => ({ part: { machineCode: orderCode, partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, assemblyName: part.assemblyName, quantity: line.orderQty, material: '', modelNo: part.modelNo, make: part.make }, links: [], ...(input.kind === 'ORDER' ? { price: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.price || undefined, expectedDate: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.expectedAt } : {}) }))
-        const content = combinedEmail(input.kind, orderCode, vendor.name, lines, { name: auth.displayName, role: 'Purchase' }, dispatch.poNumber, undefined, undefined, input.kind === 'ORDER' ? dispatch.poTerms ?? {} : undefined, input.kind === 'RFQ' ? dispatch.rfqTerms ?? {} : undefined)
+        const lines = entries.map(({ line, part }) => ({ part: stdMailPart(line, part), links: [], ...(input.kind === 'ORDER' ? { price: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.price || undefined, expectedDate: line.quotes?.find((quote) => quote.vendorCode === vendor.code)?.expectedAt } : {}) }))
+        const content = combinedEmail(input.kind, orderCode, vendor.name, lines, { name: auth.displayName, role: 'Purchase' }, dispatch.poNumber, undefined, undefined, input.kind === 'ORDER' ? dispatch.poTerms ?? {} : undefined, input.kind === 'RFQ' ? dispatch.rfqTerms ?? {} : undefined, { std: true })
         if (deps.redirectTo) content.subject = `[TEST for ${vendor.email}] ${content.subject}`
         await deps.mailer.send({ to: dispatch.to, ...content, images: referencedImages(content.html, [logoImage()]) })
         sentAt = new Date().toISOString()

@@ -211,6 +211,9 @@ th.ui-name-col { z-index: 4 !important; }
 .ui-cell-btn:focus-visible { border-radius: 4px; outline: 2px solid var(--focus-line); outline-offset: 2px; }
 .ui-cell-btn:focus-visible > svg, .ui-cell-btn[aria-expanded='true'] > svg { opacity: 1; }
 .ui-date > input.ui-cell-date { width: 156px; height: 32px; min-height: 32px; }
+/* A price or a reference typed in a sheet cell, the height of a date in a cell */
+input.ui-cell-input { width: 140px; height: 32px; min-height: 32px; }
+td.ui-num .ui-affix { display: inline-block; text-align: left; }
 /* The best of several values, such as the lowest price */
 .ui-best { display: inline-flex; align-items: center; gap: 5px; color: var(--s-ink); font-weight: 600; }
 .ui-best > .ui-mark { width: 13px; height: 13px; }
@@ -539,12 +542,16 @@ button.hs-row:focus-visible { outline: 2px solid var(--focus-line); outline-offs
 /* Tailwind's pinned widths are important in its utilities layer: these join that layer to replace them. */
 @layer utilities {
   .dz-sheet :is(thead th:nth-child(1), td[data-cell$='::partNo']) { width: 176px !important; min-width: 176px !important; max-width: 176px !important; }
-  .dz-sheet :is(thead th:nth-child(2), td[data-cell$='::preview']) { left: 176px !important; width: 72px !important; min-width: 72px !important; max-width: 72px !important; }
-  .dz-sheet :is(thead th:nth-child(3), td[data-cell$='::partName']) { left: 248px !important; }
+  .dz-sheet :is(thead th:nth-child(2), td[data-cell$='::preview']) { left: 176px !important; width: 104px !important; min-width: 104px !important; max-width: 104px !important; }
+  .dz-sheet :is(thead th:nth-child(3), td[data-cell$='::partName']) { left: 280px !important; }
   .dz-sheet td[data-cell$='::partNo'] { white-space: nowrap; }
   .dz-sheet td[data-cell$='::partName'] > span { display: flex; max-width: 100%; }
   .dz-sheet td[data-cell$='::partName'] strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (max-width: 640px) { .dz-sheet :is(thead th:nth-child(1), td[data-cell$='::partNo']) { width: 150px !important; min-width: 150px !important; max-width: 150px !important; } }
+  /* Phones pin nothing; the picture (48px there) and its 36px Replace need 112px. */
+  @media (max-width: 640px) {
+    .dz-sheet :is(thead th:nth-child(1), td[data-cell$='::partNo']) { width: 150px !important; min-width: 150px !important; max-width: 150px !important; }
+    .dz-sheet :is(thead th:nth-child(2), td[data-cell$='::preview']) { width: 112px !important; min-width: 112px !important; max-width: 112px !important; }
+  }
 }
 
 /* Request revision: the files in use, then one row per file from now to new */

@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { dayLabel } from '../../domain/days'
-import { dueDayIssue } from '../../domain/input-rules'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { Checklist, DropdownMenu, type ChecklistOption } from '../../shared/components/Dropdown'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
@@ -18,14 +17,18 @@ import { SheetState, SheetTable } from '../../shared/ui/SheetTable'
 import { PanelHead, SidePanel, useDetailsBeside, useSideButton } from '../../shared/ui/SidePanel'
 import { Mark, Nil, Note, Status, type Signal } from '../../shared/ui/Status'
 import { Changes, Window } from '../../shared/ui/Window'
+import { Field } from '../../shared/ui/Field'
+import { LIMITS } from '../../domain/input-rules'
 import { useAuth } from '../../state/auth'
 import { showDateTime, stdAction, type StdLine } from './std-api'
 import { stdDay } from './std-flow'
-import { NO_HARDWARE, STAGES, STAGE_SIGNAL, fromLine, hasHardware, pendingRfq, pricedQuote, quoteSummary, stage, stdPickable, unsentCodes, vendorNamer, type Draft, type Stage } from './std-quotes'
+import { NO_HARDWARE, STAGES, STAGE_SIGNAL, draftChanges, draftIssues, draftRow, fromLine, hasHardware, pendingRfq, pricedQuote, quoteSummary, sameDraft, settle, stage, stdPickable, unsentCodes, vendorNamer, type Draft, type Stage } from './std-quotes'
 import { StdLineDrawer } from './StdLineDrawer'
 import { useStdDirty, useStdOrder } from './StdOrderScope'
 import type { PurchaseProps } from './StdPurchase'
 import { StdRfqRecord, recordable } from './StdRfqRecord'
+import { EditCell } from './StdCells'
+import { byModelNo, STD_MODEL_SORT, StdPartCell, StdPartHead, stdPartLines, stdPartTitle } from './StdPartCell'
 
 type Tab = 'all' | 'send' | 'awaiting' | 'date' | 'ready' | 'ordered'
 const TABS: readonly Tab[] = ['all', 'send', 'awaiting', 'date', 'ready', 'ordered']
@@ -36,12 +39,11 @@ const TAB_STAGES: Record<Tab, readonly Stage[]> = {
 const TAB_SIGNAL: Partial<Record<Tab, Signal>> = { send: 'todo', date: 'todo' }
 const MAX_VENDORS = 5
 const day = (value?: string) => { const plain = stdDay(value); return plain ? dayLabel(plain) : '' }
-const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * Purchase's STD quotation sheet: up to five RFQ vendors per part in one cell, the quotes in brief, the winner and its
- * delivery date. Prices and RFQs made off-system are recorded in the part's details beside the sheet; the sheet's own
- * edits stay in this tab until they are reviewed and saved together.
+ * delivery date. Prices and RFQs made off-system are noted in the part's details beside the sheet. Every edit, in the
+ * sheet or the details, stays in this tab until all of them are reviewed and saved together.
  */
 export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps) {
   const { code } = useStdOrder()
@@ -60,6 +62,8 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
   const [history, setHistory] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [reason, setReason] = useState('')
+  const [triedSave, setTriedSave] = useState(false)
   const beside = useDetailsBeside()
   const name = vendorNamer(data)
   const active = data.order.status === 'Active'
@@ -72,36 +76,35 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
     { key: 'stage', label: 'Stage', values: stage, order: STAGES },
     { key: 'vendor', label: 'Vendor', values: (line) => line.rfqVendorCodes ?? [], format: name },
   ], [data.vendors])
-  const sort = useSheetSort<StdLine>({ category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
+  const sort = useSheetSort<StdLine>({ part: STD_MODEL_SORT, category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
   const query = search.trim().toLowerCase()
   const searched = lines.filter((line) => `${line.part.partNo} ${line.part.modelNo} ${line.part.description} ${line.part.shortForm ?? ''} ${line.part.make} ${line.part.assemblyName}`.toLowerCase().includes(query))
   const filters = useListFilters(fields, searched)
   const base = filters.apply(searched)
   const inTab = (line: StdLine, key: Tab) => TAB_STAGES[key].includes(stage(line))
   const counts = Object.fromEntries(TABS.map((key) => [key, base.filter((line) => inTab(line, key)).length])) as Record<Tab, number>
-  const visible = sort.apply(base.filter((line) => inTab(line, tab)))
+  const visible = sort.apply(byModelNo(base.filter((line) => inTab(line, tab))))
   const paging = usePagination(visible, `${code}|${tab}|${search}|${JSON.stringify(sort.by)}|${JSON.stringify(filters.selected)}`)
 
   // The sheet's edits: kept for this order in this browser tab until saved or discarded.
   const candidate = (line: StdLine) => drafts[line.id] ?? fromLine(line)
-  const changed = lines.flatMap((line) => drafts[line.id] && !same(drafts[line.id], fromLine(line)) ? [{ line, draft: drafts[line.id] }] : [])
+  const changed = lines.flatMap((line) => drafts[line.id] && !sameDraft(settle(line, drafts[line.id], name), fromLine(line)) ? [{ line, draft: drafts[line.id] }] : [])
   const pending = (line: StdLine) => changed.some((item) => item.line.id === line.id)
   const winnerDay = (draft: Draft) => stdDay(draft.quotes.find((quote) => quote.vendorCode === draft.winner)?.expectedAt) ?? ''
-  const issuesOf = (line: StdLine, draft: Draft) => ({
-    vendors: !draft.codes.length && !!(line.rfqVendorCodes ?? []).length ? 'Keep at least one vendor.' : undefined,
-    date: draft.winner && winnerDay(draft) && winnerDay(draft) !== winnerDay(fromLine(line)) ? dueDayIssue(winnerDay(draft), 'Delivery date') : undefined,
-  })
-  const issueCount = changed.filter(({ line, draft }) => Object.values(issuesOf(line, draft)).some(Boolean)).length
+  const issuesOf = (line: StdLine, draft: Draft) => draftIssues(line, draft, name)
+  const issueCount = changed.filter(({ line, draft }) => issuesOf(line, draft).count > 0).length
+  const needsReason = changed.some(({ line, draft }) => issuesOf(line, draft).needsReason)
+  const reasonProblem = needsReason && !reason.trim() ? 'Write why the delivery date changes.' : undefined
   useStdDirty(changed.length > 0, () => setDrafts({}))
   useEffect(() => { try { window.sessionStorage.setItem(draftKey, JSON.stringify(draftBook)) } catch { /* Session storage is optional. */ } }, [draftBook, draftKey])
   useOnChange([code], () => { setHistory(false); setOpenLine(null); setReviewing(false); setRecording(false); setSearch(''); setTab('all') })
-  useEffect(() => { if (!changed.length) setReviewing(false) }, [changed.length])
+  useEffect(() => { if (!changed.length) { setReviewing(false); setReason(''); setTriedSave(false) } }, [changed.length])
 
   const patch = (line: StdLine, change: (draft: Draft) => Draft) => setDrafts((before) => {
-    const next = change(before[line.id] ?? fromLine(line))
+    const next = settle(line, change(before[line.id] ?? fromLine(line)), name)
     const rest = { ...before }
     delete rest[line.id]
-    return same(next, fromLine(line)) ? rest : { ...rest, [line.id]: next }
+    return sameDraft(next, fromLine(line)) ? rest : { ...rest, [line.id]: next }
   })
   const setVendors = (line: StdLine, values: string[]) => patch(line, (before) => {
     const codes = [...before.codes.filter((item) => values.includes(item)), ...values.filter((item) => !before.codes.includes(item))]
@@ -115,9 +118,11 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
       : [...before.quotes, { vendorCode: before.winner, price: '', expectedAt }],
   }))
   const save = async () => {
-    const rows = changed.map(({ line, draft }) => ({ id: line.id, revision: line.revision, sourcing: 'RFQ', rfqVendorCodes: draft.codes, quotes: draft.quotes, chosenVendorCode: draft.winner || undefined }))
-    await act(() => stdAction(`orders/${encodeURIComponent(code)}/sourcing/batch`, 'PUT', { rows }), `${rows.length} quotation row${rows.length === 1 ? '' : 's'} saved.`)
-    setDrafts({}); setReviewing(false)
+    setTriedSave(true)
+    if (reasonProblem) return
+    const rows = changed.map(({ line, draft }) => draftRow(line, draft))
+    await act(() => stdAction(`orders/${encodeURIComponent(code)}/sourcing/batch`, 'PUT', { rows, reason: needsReason ? reason.trim() : '' }), `${rows.length} ${rows.length === 1 ? 'part' : 'parts'} saved.`)
+    setDrafts({}); setReviewing(false); setReason(''); setTriedSave(false)
   }
 
   /** Why a row's vendors and winner can't change on the sheet, or null. */
@@ -209,14 +214,14 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
   }
 
   const events = data.events.filter((event) => /quotation|RFQ|sourcing|direct/i.test(event.reason ?? ''))
-  const partNo = (id: string) => data.lines.find((line) => line.id === id)?.part.partNo
+  const partNo = (id: string) => { const part = data.lines.find((line) => line.id === id)?.part; return part && stdPartTitle(part) }
   return <>
     <SheetPage
       title="Get quotation"
       line={waiting.length > 0 && `${waiting.length} ${waiting.length === 1 ? 'part' : 'parts'} waiting for an RFQ`}
       notices={!active && <Note signal="hold">This order is {data.order.status.toLowerCase()}: the sheet is read-only and no RFQ can be sent.</Note>}
       tabs={<CountTabs label="Quotation stages" value={tab} onChange={setTab} tabs={TABS.map((key) => ({ key, label: TAB_LABEL[key], count: counts[key], signal: active ? TAB_SIGNAL[key] : undefined }))} />}
-      search={{ value: search, onChange: setSearch, placeholder: 'Search part, model, label or assembly' }}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search model no., part, label or assembly' }}
       filters={filters}
       download={{ name: `STD quotations ${code}`, blocked: changed.length ? 'Save or discard your changes first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
       more={[
@@ -230,7 +235,7 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
         Approved STD parts routed to you appear here.
       </SheetState>}>
         <thead><tr>
-          <th className="ui-part-col" data-export-columns="Part no.|Model no.|Description">Part</th>
+          <StdPartHead sort={sort} />
           <th>Stage</th>
           <th className="min-w-[180px]"><span data-export-value="Winning vendor">Winner</span></th>
           <th>Delivery date</th>
@@ -248,12 +253,7 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
           const current = stage(line)
           const marked = line.id === openLine
           return <tr key={line.id} className={tw(`part-row ${marked ? 'selected-row' : ''}`)} data-selected={marked ? 'true' : 'false'} onClick={() => follow(line.id)}>
-            <td className="ui-part-col"><div className="ui-part"><span className="ui-part-text">
-              <button type="button" title={line.part.description || line.part.modelNo} aria-label={`Open ${line.part.partNo} details`} aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); openDetails(line.id) }}>
-                <span data-export-part="Description" data-export-value={line.part.description}>{line.part.description || line.part.modelNo || line.part.partNo}</span>
-              </button>
-              <small title={`${line.part.partNo} · ${line.part.modelNo}`}><span data-export-part="Part no.">{line.part.partNo}</span>{line.part.modelNo && <> · <span data-export-part="Model no.">{line.part.modelNo}</span></>}</small>
-            </span></div></td>
+            <StdPartCell part={line.part} onOpen={() => openDetails(line.id)} />
             <td><Status signal={STAGE_SIGNAL[current]}>{current}</Status></td>
             {winnerCell(line)}
             {dueCell(line)}
@@ -279,16 +279,14 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
     </div></StatusLine>}
     {reviewing && <Window id="std-quote-save" title="Save quotation changes" line={`${changed.length} ${changed.length === 1 ? 'part' : 'parts'}, saved together`} busy={busy} onClose={() => setReviewing(false)}
       summary="No email is sent."
-      actions={<><Button disabled={busy} onClick={() => setReviewing(false)}>Keep editing</Button><Button kind="main" busy={busy} busyLabel="Saving…" onClick={() => void save().catch(() => undefined)}>Save changes</Button></>}>
-      <ol className="ui-review" aria-label="Changes to save">{changed.map(({ line, draft }) => {
-        const saved = fromLine(line)
-        const items = [
-          draft.codes.join() !== saved.codes.join() && { name: 'Vendors', before: saved.codes.map(name).join(', '), after: draft.codes.map(name).join(', ') },
-          draft.winner !== saved.winner && { name: 'Winner', before: saved.winner ? name(saved.winner) : '', after: draft.winner ? name(draft.winner) : '' },
-          draft.winner && winnerDay(draft) !== (draft.winner === saved.winner ? winnerDay(saved) : '') && { name: 'Delivery date', before: draft.winner === saved.winner ? day(winnerDay(saved)) : '', after: day(winnerDay(draft)) },
-        ].filter((item): item is { name: string; before: string; after: string } => !!item)
-        return <li key={line.id}><strong>{line.part.partNo}<small>{line.part.description || line.part.modelNo}</small></strong><Changes label={`Changes to ${line.part.partNo}`} items={items} /></li>
-      })}</ol>
+      actions={<><Button disabled={busy} onClick={() => setReviewing(false)}>Keep editing</Button><Button kind="main" busy={busy} busyLabel="Saving…" disabled={triedSave && !!reasonProblem} onClick={() => void save().catch(() => undefined)}>Save changes</Button></>}>
+      <ol className="ui-review" aria-label="Changes to save">{changed.map(({ line, draft }) => <li key={line.id}>
+        <strong>{stdPartLines(line.part).main}<small>{stdPartLines(line.part).rest}</small></strong>
+        <Changes label={`Changes to ${line.part.partNo}`} items={draftChanges(line, draft, name)} />
+      </li>)}</ol>
+      {needsReason && <Field label="Reason for the delivery-date correction" hint="An off-system PO's delivery date changes. One reason covers this save and is kept in the part's history." aside={`${reason.length} / ${LIMITS.reason}`} error={triedSave ? reasonProblem : undefined}>
+        <textarea rows={3} maxLength={LIMITS.reason} value={reason} onChange={(event) => setReason(event.target.value)} />
+      </Field>}
     </Window>}
     {history && <SidePanel label="Quotation history" onClose={() => setHistory(false)}><div className="pn">
       <PanelHead title="Quotation history" line={`${events.length} ${events.length === 1 ? 'event' : 'events'} on this order`} closeLabel="Close quotation history" onClose={() => setHistory(false)} />
@@ -297,25 +295,7 @@ export function StdQuotation({ data, busy, act, mail, addVendor }: PurchaseProps
         <small className="block text-muted">{[partNo(event.partId), event.actor, showDateTime(event.at)].filter(Boolean).join(' · ')}</small>
       </div></li>)}</ul> : <p className="text-muted">No quotation changes yet.</p>}</div>
     </div></SidePanel>}
-    {selected && <StdLineDrawer key={selected.id} line={selected} data={data} busy={busy} act={act} unsaved={pending(selected)} start={toQuotes ? 'quotes' : undefined} onClose={() => setOpenLine(null)} />}
+    {selected && <StdLineDrawer key={selected.id} line={selected} data={data} draft={candidate(selected)} start={toQuotes ? 'quotes' : undefined} onChange={(next) => patch(selected, () => next)} onClose={() => setOpenLine(null)} />}
     {recording && <StdRfqRecord data={data} lines={recordLines} act={act} onClose={() => setRecording(false)} />}
   </>
-}
-
-/** A sheet cell that opens a list: what it holds, a lock with its reason, or a prompt while empty. */
-function EditCell({ label, lock, pending, issue, display, empty, popup }: {
-  label: string; lock: string | null; pending: boolean; issue?: string
-  display: ReactNode; empty: ReactNode
-  popup: (anchor: HTMLElement, close: () => void) => ReactNode
-}) {
-  const cell = useRef<HTMLTableCellElement>(null)
-  const [open, setOpen] = useState(false)
-  if (lock) return <td title={lock}>{display ? <span className={tw('cell-locked')}>{display}<I.lock size={12} aria-hidden="true" /></span> : <Nil />}</td>
-  return <td ref={cell} className={tw(`${pending ? 'cell-pending' : ''} ${issue ? 'cell-invalid' : ''}`)}>
-    <button type="button" className="ui-pick ui-cell-btn" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={(event) => { event.stopPropagation(); setOpen(!open) }}>
-      {display ?? <span data-export-value="">{empty}</span>}<I.down size={13} aria-hidden="true" />
-    </button>
-    {issue && <span className={tw('cell-error')} data-export="skip">{issue}</span>}
-    {open && cell.current && popup(cell.current, () => setOpen(false))}
-  </td>
 }

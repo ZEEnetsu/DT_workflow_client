@@ -31,7 +31,6 @@ import { lockedColumns } from './columns'
 import { PartDrawer } from './PartDrawer'
 import { isQuoteField, isQuotePrice, quoteColumns, quoteSummary } from './quoteColumns'
 import { reorderFlag } from './ReorderBadge'
-import { useUnpricedConfirm } from './UnpricedConfirm'
 import { VendorSendReview, sendGroups } from './VendorSendReview'
 
 type Stage = 'Needs vendors' | 'Ready for RFQ' | 'Awaiting prices' | 'Choose winner' | 'Winner locked' | 'Direct order' | 'Ready to order' | 'Ordered'
@@ -105,7 +104,6 @@ export function QuotationPage() {
   const closed = lock?.reason ?? null
   const columns = useMemo(() => lockedColumns(quoteColumns(state.vendors), closed), [state.vendors, closed])
   const column = (key: string) => columns.find((item) => item.key === key)!
-  const unpricedConfirm = useUnpricedConfirm(state.vendors)
   const vendorParts = state.parts.filter((part) => part.machineCode === machineCode && part.kind === 'MFG' && !!part.drawing && part.ppc.route === 'Vendor' && !!part.ppc.vendor)
   const query = search.trim().toLowerCase()
   const searched = vendorParts.filter((part) => `${part.partNo} ${part.partName} ${part.assemblyName}`.toLowerCase().includes(query))
@@ -178,7 +176,7 @@ export function QuotationPage() {
       if (closed) return <span className="text-muted">{lock?.label}</span>
       const ordering = sending[part.id] === 'order'
       const blocker = sendBlocker(mail, [sheet.rowPending(part.id), 'Save this row before sending'], [!!orderBlocker(part), orderBlocker(part) ?? ''], [ordering || mailBusy, 'Sending emails…'])
-      return <button className="ui-link" type="button" disabled={!!blocker} aria-label={`Send purchase order for ${part.partNo}`} title={blocker ?? 'Email the purchase order to this vendor'} onClick={(event) => { event.stopPropagation(); unpricedConfirm.confirm([part], () => setReview({ kind: 'order', parts: [part], single: part.id })) }}><BusyIcon busy={ordering} icon={I.send} size={14} /> {ordering ? 'Sending…' : 'Send PO'}</button>
+      return <button className="ui-link" type="button" disabled={!!blocker} aria-label={`Send purchase order for ${part.partNo}`} title={blocker ?? 'Email the purchase order to this vendor'} onClick={(event) => { event.stopPropagation(); setReview({ kind: 'order', parts: [part], single: part.id }) }}><BusyIcon busy={ordering} icon={I.send} size={14} /> {ordering ? 'Sending…' : 'Send PO'}</button>
     }
     if (unsent && !closed) {
       const busy = sending[part.id] === 'rfq'
@@ -269,6 +267,5 @@ export function QuotationPage() {
     {history && <SheetHistoryPanel sheet="PPC" fields={isQuoteField} onJump={jumpToCell} onClose={() => setHistory(false)} />}
     {selected && <PartDrawer key={selected.id} part={selected} quotes="edit" start={toQuotes ? 'quotes' : undefined} onClose={() => setOpenPart(null)} />}
     {review && <VendorSendReview kind={review.kind} groups={sendGroups(review.kind, review.parts)} vendors={state.vendors} onClose={() => setReview(null)} onConfirm={async (terms) => { if (review.single) { const sent = await (review.kind === 'rfq' ? sendRfqForPart(review.single, demoUsers.ppc, terms) : sendOrderForPart(review.single, demoUsers.ppc, terms)); if (!sent) throw new Error('Vendor mail was not sent. Review the result on this sheet.') } else await sendAllPending(review.kind, undefined, terms) }} />}
-    {unpricedConfirm.dialog}
   </>
 }

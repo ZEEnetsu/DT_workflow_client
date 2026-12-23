@@ -199,22 +199,25 @@ describe('Order page', () => {
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
     await fillTerms(dialog)
 
-    // A price is optional, but a blank one makes the whole PO quantities only. The confirm step says so, and that
-    // sending locks the vendor; Back saves nothing.
-    expect(dialog.querySelector('.ui-win-sum')!.textContent).toContain('Quantities only')
+    // Every part needs its agreed price: a blank one is named next to its field and nothing goes on.
+    expect(dialog.querySelector('.ui-win-sum')!.textContent).toContain('Order total · 1 of 2 priced')
+    await submit(dialog)
+    expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')).toBeNull()
+    const blank = dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-002-002"]')!
+    expect(blank.getAttribute('aria-invalid')).toBe('true')
+    expect(dialog.querySelector(`#${blank.getAttribute('aria-describedby')}`)?.textContent).toBe('Enter the unit price.')
+    expect(button('Send without prices', dialog)).toBeUndefined()
+
+    // Once priced, the confirm step says that sending locks the vendor; Back saves nothing.
+    await setValue(blank, '980')
     await submit(dialog)
     const confirm = dialog.querySelector('[role="group"][aria-label="Confirm the purchase order"]')!
     expect(confirm.textContent).toContain('Sending locks Sierra Industrial Fabrication for these 2 parts; only the Director can cancel.')
-    expect(confirm.textContent).toContain('1 of 2 parts has no price — this PO will be sent without any prices (quantities only).')
-    expect(button('Send without prices', dialog)).toBeDefined()
     await act(async () => button('Back', dialog)!.click())
     expect(dialog.querySelector('[aria-label="Confirm the purchase order"]')).toBeNull()
     expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).not.toBeNull()
     expect(fetcher.mock.calls.some(([url]) => url === '/api/parts/batch')).toBe(false)
-
-    await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-002-002"]')!, '980')
     await submit(dialog)
-    expect(dialog.textContent).not.toContain('no price')
     await act(async () => button('Send PO', dialog)!.click())
     await flush(); await flush()
     const save = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/parts/batch')![1]!.body))
@@ -255,7 +258,7 @@ describe('Order page', () => {
     expect(host.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('All3')
   })
 
-  it('places a direct order without prices once PPC confirms it goes as quantities only', async () => {
+  it('places a direct order only with its agreed price', async () => {
     const fetcher = await render()
     await act(async () => button('Direct order for 5069-003-001', row('5069-003-001'))!.click())
     const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
@@ -263,39 +266,31 @@ describe('Order page', () => {
     await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
     await fillTerms(dialog)
     await submit(dialog)
+    expect(dialog.textContent).toContain('Enter the unit price.')
+    expect(dialog.textContent).not.toContain('Sending locks')
+    await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
+    await submit(dialog)
     expect(dialog.textContent).toContain('Sending locks Sierra Industrial Fabrication for this part; only the Director can cancel.')
-    expect(dialog.textContent).toContain('1 of 1 part has no price')
-    await act(async () => button('Send without prices', dialog)!.click())
+    await act(async () => button('Send PO', dialog)!.click())
     await flush(); await flush()
     const save = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/parts/batch')![1]!.body))
-    expect(save.parts[0].ppc.vendor).toMatchObject({ sourcing: 'Direct', winningVendorCode: 'VEN-006', quotes: [{ vendorCode: 'VEN-006', price: '', expectedDate: DELIVERY }] })
+    expect(save.parts[0].ppc.vendor).toMatchObject({ sourcing: 'Direct', winningVendorCode: 'VEN-006', quotes: [{ vendorCode: 'VEN-006', price: '450', expectedDate: DELIVERY }] })
     expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(true)
     expect(host.querySelector('dialog[aria-labelledby="direct-order-title"]')).toBeNull()
     // The message after sending says the email was only a preview.
     expect(host.querySelector('output[aria-label="Notice"]')!.textContent).toContain('(preview: saved in server/outbox, not delivered)')
   })
 
-  it('asks before sending pending orders when a PO has an unpriced line, and sends nothing on Cancel', async () => {
+  it('holds back a PO whose direct order has no agreed price, and sends the others', async () => {
     // 5069-003-001 is a direct order to the same vendor as 5069-003-002's winning quotation, with no price.
-    const fetcher = await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: { route: 'Vendor', vendor: { ...part.ppc.vendor!, sourcing: 'Direct', selectedVendorCodes: ['VEN-002'], winningVendorCode: 'VEN-002', quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] } } } : part) }))
-    expect(row('5069-003-001').textContent).toContain('Ready to order')
-    const sendAll = button('Send all pending orders')!
-    await act(async () => sendAll.click())
-    const confirm = host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!
-    expect(confirm.textContent).toContain('1 of 2 parts has no price — this PO will be sent without any prices (quantities only).')
-    await act(async () => button('Cancel', confirm)!.click())
-    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(false)
-    // The row's own Send order asks the same way.
-    await act(async () => button('Send order for 5069-003-001', row('5069-003-001'))!.click())
-    expect(host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!.textContent).toContain('1 of 1 part has no price')
-    await act(async () => button('Cancel', host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!)!.click())
-    expect(fetcher.mock.calls.some(([url]) => String(url).startsWith('/api/mail/order'))).toBe(false)
-    // Confirming sends the combined POs.
-    await act(async () => button('Send all pending orders')!.click())
-    await act(async () => button('Send without prices', host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')!)!.click())
-    await sendReviewed()
-    await flush()
-    expect(fetcher.mock.calls.some(([url]) => url === '/api/mail/order/batch')).toBe(true)
+    await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: { route: 'Vendor', vendor: { ...part.ppc.vendor!, sourcing: 'Direct', selectedVendorCodes: ['VEN-002'], winningVendorCode: 'VEN-002', quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] } } } : part) }))
+    const send = button('Send order for 5069-003-001', row('5069-003-001'))!
+    expect(send.disabled).toBe(true)
+    expect(send.title).toBe('Record the agreed unit price in the part’s details on Get quotation.')
+    const add = [...row('5069-003-001').querySelectorAll('a')].find((link) => link.textContent === 'Add unit price')
+    expect(add?.getAttribute('href')).toBe('/ppc/quotations?part=mfg-03')
+    expect(button('Send all pending orders')!.textContent).not.toContain('(2)')
+    expect(host.querySelector('dialog[aria-labelledby="unpriced-po-title"]')).toBeNull()
   })
 
   it('shows the quantity per machine and for the whole batch of machines', async () => {

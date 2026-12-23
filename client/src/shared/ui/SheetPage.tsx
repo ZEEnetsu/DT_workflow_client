@@ -52,7 +52,6 @@ export function SheetPage<T>({ title, line, actions, more, notices, tabs, search
   const at = Math.max(0, (more ?? []).findIndex((item) => item.group === 'Download'))
   const items: ActionItem[] = [...(more ?? []).slice(0, at), ...own, ...(more ?? []).slice(at)]
   return <section ref={page} className="sp" data-sheet-scope data-plain={tabs ? undefined : ''}>
-    {inMenu && saving.message}
     <h1 className="sr-only">{title}</h1>
     {notices && <div className="sp-notices">{notices}</div>}
     <div className="sp-top">

@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
 import { I, type IconType } from '../../shared/ui/icons'
 import { BusyIcon, PageHeading } from '../../shared/components/ui'
@@ -10,6 +9,7 @@ import { Window } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
 import { Field, Quantity } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
+import { useNotify } from '../../state/store'
 import { Check } from '../../shared/ui/Choice'
 
 const MODES: { mode: LockMode; title: string; icon: IconType; text: string; tone: string }[] = [
@@ -28,7 +28,7 @@ export function SettingsPage() {
   const [draft, setDraft] = useState<SecuritySettings | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useNotify()
   const [confirmEnforce, setConfirmEnforce] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const dirty = !!draft && !!view && JSON.stringify(draft) !== JSON.stringify(view.settings)
@@ -37,19 +37,19 @@ export function SettingsPage() {
   keep.current = dirty
   // Back from a background tab with changes not saved yet, the page keeps them.
   useEffect(() => { if (!keep.current) loadSettings().then((value) => { setView(value); setDraft(value.settings) }).catch((failure) => setError(failure.message)) }, [])
-  if (!view || !draft) return <>{error ? <PersistentMessage scope="developer-settings-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-4 text-body text-danger-ink" /> : <p role="status" className="p-6 text-muted">Loading settings…</p>}</>
+  if (!view || !draft) return <>{error ? <Message>{error}</Message> : <p role="status" className="p-6 text-muted">Loading settings…</p>}</>
 
   const enforcing = draft.mode === 'enforce' && view.settings.mode !== 'enforce'
   const set = <K extends 'password' | 'lockout'>(group: K, field: keyof SecuritySettings[K], value: SecuritySettings[K][keyof SecuritySettings[K]]) =>
     setDraft((current) => current && { ...current, [group]: { ...current[group], [field]: value } })
   const save = async () => {
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true)
     try {
       const next = await saveSettings(draft)
       setView(next); setDraft(next.settings); setConfirmEnforce(false)
-      setNotice('Settings saved.')
+      notify('success', 'Settings saved.')
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not save the settings.')
+      notify('error', failure instanceof Error ? failure.message : 'Could not save the settings.')
       setConfirmEnforce(false)
     } finally { setBusy(false) }
   }
@@ -59,8 +59,6 @@ export function SettingsPage() {
       {dirty && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setDraft(view.settings)}><I.back size={15} />Discard</button>}
       <button type="button" className={tw('button button-primary')} disabled={busy || !dirty} onClick={() => enforcing ? setConfirmEnforce(true) : void save()}><BusyIcon busy={busy} icon={I.save} />{busy ? 'Saving…' : 'Save changes'}</button>
     </>} />
-    <PersistentMessage scope="developer-settings-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope="developer-settings-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
 
     <section className={`${tw('surface')} p-5 md:p-6`} aria-labelledby="mode-title">
       <h2 id="mode-title" className="m-0 flex items-center gap-2 text-head font-bold"><I.lock size={18} className="text-accent-ink" />Device lock</h2>
@@ -105,7 +103,7 @@ export function SettingsPage() {
     </section>
 
     {confirmEnforce && <ConfirmEnforce view={view} busy={busy} onClose={() => setConfirmEnforce(false)} onConfirm={() => void save()} />}
-    {confirmSignOut && <ConfirmSignOut onClose={() => setConfirmSignOut(false)} onDone={(count) => { setConfirmSignOut(false); setNotice(`${count} session${count === 1 ? '' : 's'} ended.`) }} />}
+    {confirmSignOut && <ConfirmSignOut onClose={() => setConfirmSignOut(false)} onDone={(count) => { setConfirmSignOut(false); notify('success', `${count} session${count === 1 ? '' : 's'} ended.`) }} />}
   </>
 }
 
@@ -128,6 +126,6 @@ function ConfirmSignOut({ onClose, onDone }: { onClose: () => void; onDone: (cou
       try { onDone((await signOutEveryone()).sessionsEnded) } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not sign everyone out.') } finally { setBusy(false) }
     }}>Sign out everyone</Button></>}>
     <p>Every session ends at once, except yours. Unsaved work in other browsers is lost.</p>
-    <PersistentMessage scope="developer-signout-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }

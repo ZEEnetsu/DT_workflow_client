@@ -1,4 +1,4 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { Message } from '../../shared/ui/Message'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import {
@@ -150,7 +150,7 @@ export function QualityPage() {
 
   return <>
     {heading}
-    <PersistentMessage scope="quality-board-error" text={board.error} className={tw('inline-error')} />
+    {board.error && <Message className="mb-4">{board.error}</Message>}
 
     <MachineSwitcher all={allSummary} machines={summaries} selected={machine} matches={machineMatches} next={queue[0]} waiting={queue.length}
       onSelect={(code) => setView({ machine: code })} onStart={() => queue[0] && openPart(queue[0].id)} />

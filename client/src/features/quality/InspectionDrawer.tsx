@@ -1,4 +1,5 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { useNotify } from '../../state/store'
+import { Message } from '../../shared/ui/Message'
 import { useEffect, useRef, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import { DEFECTS, isEditable, isLocked, lockLabel, openLots, pieces, stampDay, STATUS_TONE, sumSegments, VERDICT_KEYS, VERDICT_LABEL } from '../../domain/quality'
@@ -90,7 +91,9 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
   const [saving, setSaving] = useState(false)
   // A failed save, with the lot it was for.
   const [error, setError] = useState<{ lotId: string; message: string } | null>(null)
+  // Set after a save, so focus moves on; the message itself shows at the bottom of the window.
   const [saved, setSaved] = useState('')
+  const notify = useNotify()
   const lots = [...part.lots].sort((a, b) => b.round - a.round)
   const picked = choice && choice !== 'none' ? choice : null
   const chosen = picked && part.lots.find((lot) => lot.id === picked.lotId && (picked.edit ? isEditable(lot) : !lot.verdict))
@@ -127,6 +130,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
       setChoice(null); setDirty(false)
       onSaved(next)
       setSaved(`Round ${lot.round} saved.`)
+      notify('success', `${part.partNo}: round ${lot.round} saved.`)
     } catch (failure) {
       setError({ lotId: lot.id, message: failure instanceof Error ? failure.message : 'Could not save the verdict.' })
       // The part changed under us (another inspector, or PPC confirmed): load the current state.
@@ -147,7 +151,6 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
     </header>
 
     <div className={tw('q-dbody')}>
-      <PersistentMessage scope={`quality-${part.id}-saved`} text={saved} kind="success" onDismiss={() => setSaved('')} className={tw('q-saved')} />
       {hold !== undefined && <p className={tw('attention-line')}>Order on hold{hold ? `: ${hold}` : ''}. Inspection waits until the Director resumes it.</p>}
 
       <div className={tw('q-dhero')}>
@@ -178,7 +181,7 @@ function InspectionPanel({ part, defects = DEFECTS, canInspect, next, onNext, on
       <section className={tw('q-dsection')} aria-label="Inspection lots">
         <h3 className={tw('q-dsection-title')}><I.history size={16} aria-hidden="true" />Inspection lots<span className={tw('count-chip')}>{part.lots.length}</span></h3>
         {/* Shown here when the form it came from has closed, e.g. PPC withdrew the lot or another inspector saved it. */}
-        <PersistentMessage scope={`quality-${part.id}-error`} text={error && active?.lot.id !== error.lotId ? error.message : ''} onDismiss={() => setError(null)} className={tw('q-error')} />
+        {error && active?.lot.id !== error.lotId && <Message onClose={() => setError(null)}>{error.message}</Message>}
         {lots.length ? <ol className={tw('q-lots')}>{lots.map((lot) => {
           const open = active?.lot.id === lot.id
           return <li key={lot.id} className={tw('q-lot')} data-state={!lot.verdict ? 'open' : lot.finalizedAt ? 'final' : 'pending'}>

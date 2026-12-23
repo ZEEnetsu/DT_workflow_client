@@ -212,7 +212,8 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
       const saved = before && !ordered ? chosenVendor(before) : undefined
       if (saved && (isDirect(vendor) !== isDirect(before!.ppc.vendor) || winner !== saved || !codes.includes(saved))) issues.push({ field: 'Winning vendor', message: CHOSEN_VENDOR_LOCK })
       else if (winner && !codes.includes(winner)) issues.push({ field: 'Winning vendor', message: 'Choose a winning vendor from the RFQ recipients.' })
-      // A direct order may go without a price (quantities only); an RFQ winner needs its quoted price.
+      // An RFQ winner needs its quoted price. A direct order's agreed price may follow its vendor here, since it is
+      // recorded in the part's details; the purchase order is not sent without it (orderBlocker).
       else if (winner && !isDirect(vendor) && !vendor.quotes.find((quote) => quote.vendorCode === winner)?.price) issues.push({ field: 'Winning vendor', message: 'The winning vendor needs a recorded price.' })
       // Prices and days follow the input standard when they are new or changed, as the server checks them;
       // a value stored earlier stays as it is, so an old record never blocks a save.
@@ -396,27 +397,10 @@ export function orderBlocker(part: Part): string | null {
   if (flow.orderSentAt) return 'The order has already been sent.'
   if (!flow.winningVendorCode) return isDirect(flow) ? 'Choose the vendor first.' : 'Choose a winning quotation first.'
   const quote = winningQuote(flow)
-  // A direct order needs only its vendor and delivery date; without a price the PO lists quantities only.
-  if (!isDirect(flow) && !quote?.price) return 'The winning vendor needs a price.'
+  // Every purchase order carries its unit price: the RFQ winner's quote, or a direct order's agreed price.
+  if (!quote?.price?.trim()) return isDirect(flow) ? 'Record the agreed unit price in the part’s details on Get quotation.' : 'The winning vendor needs a price.'
   if (!quote?.expectedDate) return 'Add the delivery date on Get quotation.'
   return null
-}
-
-/** One vendor's purchase order with lines that have no unit price. */
-export interface UnpricedGroup { vendorCode: string; parts: Part[]; unpriced: Part[] }
-
-/**
- * The purchase orders `parts` would make (one combined PO per winning vendor) that have a line without
- * a unit price: each of them goes out with quantities only, its priced lines included.
- */
-export function unpricedGroups(parts: Part[]): UnpricedGroup[] {
-  const groups = new Map<string, Part[]>()
-  for (const part of parts) {
-    const code = part.ppc.route === 'Vendor' ? part.ppc.vendor?.winningVendorCode : undefined
-    if (code) groups.set(code, [...groups.get(code) ?? [], part])
-  }
-  return [...groups].map(([vendorCode, group]) => ({ vendorCode, parts: group, unpriced: group.filter((part) => !winningQuote(part.ppc.vendor!)?.price?.trim()) }))
-    .filter((group) => group.unpriced.length > 0)
 }
 
 // Remembers the Drive copies so later emails reuse them instead of uploading again.

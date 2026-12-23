@@ -9,6 +9,11 @@ import { AuthProvider, type Profile } from '../../state/auth'
 import type { Project } from './api'
 import type { ProjectAssembly } from '../../domain/types'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+/** Every message the page announced in the bottom pop-up, oldest first. */
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 const row = (code: string, name: string, extra: Partial<ProjectAssembly>): ProjectAssembly => ({ code, name, parts: 3, pieces: 8, ok: 0, awaiting: 0, rework: 0, rejected: 0, reordered: 0, notDelivered: 0, status: 'Collecting parts', issue: false, units: 1, kits: 0, started: 0, completed: 0, ...extra })
 const assemblies: ProjectAssembly[] = [
   row('001', 'Base frame', { ok: 3, awaiting: 2, rework: 1, rejected: 1, reordered: 1, notDelivered: 1 }),
@@ -23,6 +28,7 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  notify.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
@@ -115,7 +121,7 @@ describe('Director assembly readiness', () => {
       })
       await act(async () => host.querySelector('dialog form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
       await flush()
-      expect(host.textContent).toContain('5069-002-003 added.')
+      expect(said()).toContain('5069-002-003 added.')
       expect(fetcher.mock.calls.filter(([url]) => url === '/api/projects/5069/assemblies')).toHaveLength(2)
       expect(head()).toContain('3 parts · 5 pcs')
       expect(head()).toContain('Collecting')

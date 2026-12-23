@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { I } from '../../shared/ui/icons'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { Button } from '../../shared/ui/Button'
 import { Empty, Loading, Message } from '../../shared/ui/Message'
 import { Group, Window } from '../../shared/ui/Window'
@@ -9,6 +8,7 @@ import { StdImportIssues } from './StdImportIssues'
 import { StdSheet } from './StdSheet'
 import { useStdOrder } from './StdOrderScope'
 import { useOnChange } from '../../shared/hooks/useOnChange'
+import { useNotify } from '../../state/store'
 
 type Upload = { file: string; preview: StdImportPreview | null; committing: boolean }
 
@@ -19,34 +19,36 @@ export function StdWorkspace() {
   const [accounts, setAccounts] = useState<{ id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }[]>([])
   const [accountsLoaded, setAccountsLoaded] = useState(false)
   const [upload, setUpload] = useState<Upload | null>(null)
+  const notify = useNotify()
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  // Only a sheet that could not load says so on the page; the outcome of an action shows at the bottom.
   const [error, setError] = useState('')
+  const fail = (cause: unknown, fallback: string) => notify('error', cause instanceof Error ? cause.message : fallback)
   const load = async (orderCode = code) => { if (orderCode) setData(await getStdOrder(orderCode)) }
 
   useEffect(() => {
-    const refresh = () => void purchaseAccounts().then((result) => { setAccounts(result.accounts); setAccountsLoaded(true) }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load Purchase accounts.'))
+    const refresh = () => void purchaseAccounts().then((result) => { setAccounts(result.accounts); setAccountsLoaded(true) }).catch((cause) => fail(cause, 'Could not load Purchase accounts.'))
     refresh()
     window.addEventListener('focus', refresh)
     const timer = window.setInterval(refresh, 30_000)
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer) }
   }, [])
-  useOnChange([code], () => { setData(null); setUpload(null); setError(''); setNotice('') })
+  useOnChange([code], () => { setData(null); setUpload(null); setError('') })
   useEffect(() => {
     void load(code).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load STD parts.'))
   }, [code])
 
   const run = async (action: () => Promise<unknown>, success: string) => {
-    setBusy(true); setError(''); setNotice('')
-    try { await action(); await load(); setNotice(success); return true }
-    catch (cause) { await load().catch(() => undefined); setError(cause instanceof Error ? cause.message : 'Action failed.'); return false }
+    setBusy(true)
+    try { await action(); await load(); notify('success', success); return true }
+    catch (cause) { await load().catch(() => undefined); fail(cause, 'Action failed.'); return false }
     finally { setBusy(false) }
   }
   const importFile = async (file?: File) => {
     if (!file) return
-    setBusy(true); setError(''); setNotice(''); setUpload({ file: file.name, preview: null, committing: false })
+    setBusy(true); setUpload({ file: file.name, preview: null, committing: false })
     try { const preview = await previewStdImport(code, file); setUpload((current) => current && { ...current, preview }) }
-    catch (cause) { setUpload(null); setError(cause instanceof Error ? cause.message : 'Could not read the STD list.') }
+    catch (cause) { setUpload(null); fail(cause, 'Could not read the STD list.') }
     finally { setBusy(false) }
   }
   const commit = async () => {
@@ -57,13 +59,9 @@ export function StdWorkspace() {
     if (okay) setUpload(null); else setUpload((current) => current && { ...current, committing: false })
   }
 
-  const notices = <>
-    <PersistentMessage scope={`std-${code}-error`} text={error} onDismiss={() => setError('')} />
-    <PersistentMessage scope={`std-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} />
-  </>
   return <>
     {!orders.length ? <Empty title="No published machine orders yet">The STD sheet opens once the Director publishes a machine order.</Empty>
-      : data ? <StdSheet data={data} accounts={accounts} accountsLoaded={accountsLoaded} onUpload={(file) => void importFile(file)} busy={busy} onAction={run} notices={notices} />
+      : data ? <StdSheet data={data} accounts={accounts} accountsLoaded={accountsLoaded} onUpload={(file) => void importFile(file)} busy={busy} onAction={run} />
       : error ? <Message action={{ label: 'Try again', onSelect: () => { setError(''); void load().catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load STD parts.')) } }}>{error}</Message>
       : <Loading label="Loading STD parts…" />}
     {upload && <StdImportWindow upload={upload} onCommit={() => void commit()} onClose={() => { if (!upload.committing) setUpload(null) }} />}

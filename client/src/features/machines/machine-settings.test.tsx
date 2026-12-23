@@ -10,6 +10,11 @@ import { cncPlan, plannedJob } from '../ppc/machine-plan-fixtures'
 import type { MachinePlanView } from '../ppc/machine-plan-api'
 import type { ShopMachineEntry } from './machines-api'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+/** Every message the page announced in the bottom pop-up, oldest first. */
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 const people: Machinist[] = [
   { id: 'worker', code: 'MCH-001', name: 'Sanjay', skills: ['CNC'], addedAt: '', addedBy: '' },
   { id: 'rohan', code: 'MCH-002', name: 'Rohan', skills: ['CNC', 'VMC'], addedAt: '', addedBy: '' },
@@ -19,6 +24,7 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  notify.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
@@ -114,7 +120,7 @@ describe('Director machine directory', () => {
     await act(async () => dialog().querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
     await flush()
     expect(sent()).toEqual([{ url: '/api/machine-plan/machines', body: { code: 'LATHE-1', type: 'Lathe', setupMinutes: 15 } }])
-    expect(host.textContent).toContain('LATHE-1 added. PPC picks its machinist in Machine settings.')
+    expect(said()).toContain('LATHE-1 added. PPC picks its machinist in Machine settings.')
     expect([...host.querySelectorAll('tbody tr')].map((row) => row.querySelector('td')?.textContent)).toContain('LATHE-1')
   })
 })

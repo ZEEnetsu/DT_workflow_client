@@ -3,10 +3,11 @@ import { I } from '../../shared/ui/icons'
 import { OPERATION_TYPES } from '../../domain/operations'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { ListHeader } from '../../shared/components/ListHeader'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { PageHeading, SearchBox, shortDate, StatCard, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
+import { useNotify } from '../../state/store'
+import { Message } from '../../shared/ui/Message'
 import { MachineDialog } from '../machines/MachineDialog'
 import { listShopMachines, type ShopMachineEntry } from '../machines/machines-api'
 import { CountTabs } from '../../shared/ui/CountTabs'
@@ -28,7 +29,8 @@ function Runner({ machine }: { machine: ShopMachineEntry }) {
 export function DirectorMachinesPage() {
   const [machines, setMachines] = useState<ShopMachineEntry[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(''), [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const notify = useNotify()
   const [editing, setEditing] = useState<ShopMachineEntry | 'new' | null>(null)
   const [view, setView] = useState<'Active' | 'Out of service'>('Active')
   const [search, setSearch] = useState('')
@@ -46,14 +48,13 @@ export function DirectorMachinesPage() {
   const open = machines.reduce((sum, machine) => sum + machine.openOperations, 0)
   const saved = (list: ShopMachineEntry[], id: string) => {
     const machine = list.find((item) => item.id === id)
-    setMachines(list); setNotice(machine ? `${machine.code} ${editing === 'new' ? 'added' : 'saved'}.${editing === 'new' && !machine.quick ? ' PPC picks its machinist in Machine settings.' : ''}` : 'Machine saved.')
+    setMachines(list); notify('success', machine ? `${machine.code} ${editing === 'new' ? 'added' : 'saved'}.${editing === 'new' && !machine.quick ? ' PPC picks its machinist in Machine settings.' : ''}` : 'Machine saved.')
     if (machine) setView(machine.status)
     setEditing(null)
   }
   return <>
-    <PageHeading eyebrow="DIRECTOR / MACHINES" title="Machine directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setEditing('new') }}><I.plus size={16} />Add machine</button>} />
-    <PersistentMessage scope="director-machines-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope="director-machines-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
+    <PageHeading eyebrow="DIRECTOR / MACHINES" title="Machine directory" aside={<button type="button" className={tw('button button-primary')} onClick={() => { setEditing('new') }}><I.plus size={16} />Add machine</button>} />
+    {error && <Message className="mb-4" onClose={() => setError('')}>{error}</Message>}
     {loading ? <p role="status" className="p-6 text-muted">Loading machines…</p> : <>
       <div className={tw('stat-grid')}>
         <StatCard icon={<I.cog size={18} />} label="Machines" value={machines.length} detail={`${counts.Active} active · ${machines.filter((machine) => machine.quick).length} quick`} />
@@ -78,7 +79,7 @@ export function DirectorMachinesPage() {
           <td className="tabular-nums">{machine.openOperations || <span className={tw('muted-cell')}>0</span>}</td>
           <td><StatusBadge tone={machine.status === 'Active' ? 'green' : 'red'}>{machine.status}</StatusBadge></td>
           <td>{shortDate(machine.updatedAt ?? machine.createdAt)} · {machine.updatedBy ?? machine.createdBy}</td>
-          <td className={tw('action-col')} data-export="skip"><button type="button" className={tw('table-action')} aria-label={`Edit ${machine.code}`} title={`Edit ${machine.code}`} onClick={() => { setNotice(''); setEditing(machine) }}><I.edit size={15} /></button></td>
+          <td className={tw('action-col')} data-export="skip"><button type="button" className={tw('table-action')} aria-label={`Edit ${machine.code}`} title={`Edit ${machine.code}`} onClick={() => { setEditing(machine) }}><I.edit size={15} /></button></td>
         </tr>)}</tbody></table></ScrollableTable>
         {!visible.length && <p className="p-8 text-center text-body text-muted">{query || filters.active ? 'No matching machines.' : view === 'Active' ? 'No machines yet. Add the first one.' : 'No machine is out of service.'}</p>}
       </section>

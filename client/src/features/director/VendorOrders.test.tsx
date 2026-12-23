@@ -11,6 +11,11 @@ import type { VendorOrders as VendorOrdersData } from '../../lib/vendor-orders-a
 import { EmailHistory } from '../../shared/components/EmailRecordCard'
 import type { EmailLog } from '../../domain/types'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+/** Every message the page announced in the bottom pop-up, oldest first. */
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 const line = (partId: string, extra = {}) => ({ partId, partNo: `5069-001-00${partId.slice(-1)}`, partName: `Plate ${partId}`, assemblyName: 'Base', quantity: 2, revision: 3, stage: 'Ordered' as const, due: '2026-10-25', action: 'PO' as const, ...extra })
 const view: VendorOrdersData = {
   machineCode: '5069', status: 'Active',
@@ -28,6 +33,7 @@ const flush = async () => { await act(async () => { await new Promise((resolve) 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  notify.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
@@ -80,7 +86,7 @@ describe('Director vendor orders', () => {
 
     await click(button('Dismiss', target))
     expect(fetcher.mock.calls.some(([url, init]) => url === '/api/projects/5069/vendor-orders/requests/p1/dismiss' && init?.method === 'POST')).toBe(true)
-    expect(host.textContent).toContain('Request declined. PPC has been told the order stays.')
+    expect(said()).toContain('Request declined. PPC has been told the order stays.')
     expect(host.querySelector('[data-request="true"]')).toBeNull()
   })
 
@@ -118,7 +124,7 @@ describe('Director vendor orders', () => {
     const [, cancelInit] = fetcher.mock.calls.find(([url]) => String(url).endsWith('/cancel'))!
     expect(JSON.parse(String(cancelInit!.body))).toEqual({ kind: 'PO', vendorCode: 'V1', lines: [{ partId: 'p1', revision: 3 }], reason: 'Client changed the design', note: 'Please hold the material' })
     expect(document.querySelector('dialog[open]')).toBeNull()
-    expect(host.textContent).toContain('Order cancelled. Apex was emailed at apex@supplier.test')
+    expect(said()).toContain('Order cancelled. Apex was emailed at apex@supplier.test')
   })
 
   it('checks the reason and the note beside each field before cancelling, with the server messages', async () => {
@@ -189,7 +195,7 @@ describe('Director vendor orders', () => {
     await type(dialog.querySelector('textarea')!, 'Wrong vendor')
     await click(button('Cancel selection', dialog))
     expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/preview'))).toBe(false)
-    expect(host.textContent).toContain('Bharat is no longer chosen.')
+    expect(said()).toContain('Bharat is no longer chosen.')
   })
 
   it('retries a cancellation email that did not go out', async () => {
@@ -200,7 +206,7 @@ describe('Director vendor orders', () => {
     })
     await render(fetcher)
     await click(button('Retry', host.querySelector('details')!))
-    expect(host.textContent).toContain('Apex was emailed.')
+    expect(said()).toContain('Apex was emailed.')
   })
 })
 

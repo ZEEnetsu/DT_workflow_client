@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ListHeader } from './ListHeader'
 import { fileNameOf } from '../../lib/export-api'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+
 const saveBlob = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/storage', () => ({ saveBlob }))
 let root: Root
@@ -19,6 +22,7 @@ function Sheet({ blocked }: { blocked?: string }) {
 }
 
 beforeEach(() => {
+  notify.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   document.body.innerHTML = '<div id="test-root"></div>'
   root = createRoot(document.getElementById('test-root')!)
@@ -43,11 +47,11 @@ describe('sheet Download button', () => {
     expect(saveBlob.mock.calls[0][0].size).toBe(4)
   })
 
-  it('shows the server refusal next to the button', async () => {
+  it('tells the server refusal in the bottom pop-up', async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'A download can hold at most 20,000 rows.' }), { status: 400 }))
     await act(async () => root.render(<Sheet />))
     await act(async () => { download().click() })
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('A download can hold at most 20,000 rows.')
+    expect(notify).toHaveBeenCalledWith('error', 'A download can hold at most 20,000 rows.')
     expect(saveBlob).not.toHaveBeenCalled()
   })
 

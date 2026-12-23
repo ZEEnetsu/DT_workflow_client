@@ -1,4 +1,4 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { Message } from '../../shared/ui/Message'
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { I } from '../../shared/ui/icons'
@@ -79,7 +79,7 @@ export function LoginPage() {
                 (Edge/Chrome send it to a cloud service) or auto-capitalised; Edge's own reveal eye is hidden. */}
             <label className="block text-small font-bold text-ink-soft"><span id="login-password-label">Password</span><div className="mt-2 flex items-center gap-3 rounded-xl border border-line bg-input pr-1.5 pl-4 transition-colors focus-within:border-[var(--focus-line)] focus-within:ring-2 focus-within:ring-accent-soft"><I.lock size={17} className="shrink-0 text-muted" /><input id="login-password" aria-labelledby="login-password-label" className="w-full min-w-0 bg-transparent py-3.5 text-body text-ink outline-none placeholder:text-muted [&::-ms-reveal]:hidden" type={showPassword ? 'text' : 'password'} autoComplete="current-password" spellCheck={false} autoCapitalize="none" autoCorrect="off" placeholder="Enter your password" value={password} onChange={(event) => setPassword(event.target.value)} required />
               <button type="button" aria-controls="login-password" aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'} onMouseDown={(event) => event.preventDefault()} onClick={() => setShowPassword((shown) => !shown)} className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-accent-soft hover:text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]">{showPassword ? <I.eyeOff size={17} aria-hidden="true" /> : <I.eye size={17} aria-hidden="true" />}</button></div></label>
-            <PersistentMessage scope="login-error" text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-small leading-relaxed text-danger-ink" />
+            {error && <Message onClose={() => setError('')}>{error}</Message>}
             <button disabled={busy} className="group flex w-full cursor-pointer items-center justify-between rounded-xl bg-accent px-5 py-4 text-body font-bold text-accent-on transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><span>{busy ? 'Signing in…' : 'Sign in to workspace'}</span><I.move size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
           </form>
           <div className="mt-9 border-t border-line-soft pt-5 text-small leading-5 text-muted">

@@ -1,4 +1,4 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { Message } from '../../shared/ui/Message'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { I } from '../../shared/ui/icons'
@@ -48,7 +48,7 @@ export function AllBatchesPage() {
         actions={<button type="button" className={tw('button button-secondary')} disabled={batches.loading} onClick={() => void batches.refresh()}><I.turn size={14} aria-hidden="true" className={batches.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh</button>}
         search={<SearchBox value={search} onChange={setSearch} placeholder="Search batches" />} filters={filters}
         meta={<span><b>{visible.length}</b> of {all.length} batches</span>} />
-      <PersistentMessage scope="batches-error" text={batches.error} className={tw('inline-error')} />
+      {batches.error && <Message className="m-4">{batches.error}</Message>}
       {!batches.data && !batches.error ? <div role="status" className={tw('empty-table')}>Loading batches…</div>
         : !visible.length ? <div className="grid place-items-center px-3 py-14 text-center">
           <span className="mb-4 grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent-ink"><I.layers size={26} aria-hidden="true" /></span>

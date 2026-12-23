@@ -5,17 +5,16 @@ import { saveBlob } from '../../lib/storage'
 import { readTable } from '../sheet/sheet-export'
 import { tw } from '../styles/classes'
 import { BusyIcon } from './ui'
-import { PersistentMessage } from './PersistentMessage'
+import { useNotify } from '../../state/store'
 
 /** What a sheet's Download button saves: the file's name, and why it is unavailable right now (unsaved edits). */
 export interface SheetDownload { name: string; blocked?: string; prepareDownload?: () => void; finishDownload?: () => void }
 
-/** Saving a sheet as Excel, for a button or a menu item: `run` reads the first table inside `container`. */
+/** Saving a sheet as Excel, for a button or a menu item: `run` reads the first table inside `container`. A failure shows at the bottom of the window. */
 export function useSheetDownload({ name, blocked, prepareDownload, finishDownload }: SheetDownload) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const notify = useNotify()
   const run = async (container: Element | null | undefined) => {
-    setError(null)
     setBusy(true)
     try {
       prepareDownload?.()
@@ -28,11 +27,10 @@ export function useSheetDownload({ name, blocked, prepareDownload, finishDownloa
       const { blob, filename } = await downloadSheet(name, payload)
       saveBlob(blob, filename)
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Download failed.')
+      notify('error', problem instanceof Error ? problem.message : 'Download failed.')
     } finally { setBusy(false) }
   }
-  const message = <PersistentMessage scope={`download-${name}-error`} text={error} onDismiss={() => setError(null)} />
-  return { busy, blocked, run, message }
+  return { busy, blocked, run }
 }
 
 /**
@@ -40,11 +38,8 @@ export function useSheetDownload({ name, blocked, prepareDownload, finishDownloa
  * `[data-sheet-scope]` or `<section>` around the button, which is where every sheet keeps its header and table.
  */
 export function DownloadSheetButton(download: SheetDownload) {
-  const { busy, blocked, run, message } = useSheetDownload(download)
-  return <>
-    {message}
-    <button className={`${tw('button button-secondary toolbar-button')} ui-btn`} type="button" disabled={busy || !!blocked} title={blocked ?? 'Download this sheet as Excel, as shown'} onClick={(event: MouseEvent<HTMLButtonElement>) => void run(event.currentTarget.closest('[data-sheet-scope], section'))}>
-      <BusyIcon busy={busy} icon={I.get} /> {busy ? 'Downloading…' : 'Download'}
-    </button>
-  </>
+  const { busy, blocked, run } = useSheetDownload(download)
+  return <button className={`${tw('button button-secondary toolbar-button')} ui-btn`} type="button" disabled={busy || !!blocked} title={blocked ?? 'Download this sheet as Excel, as shown'} onClick={(event: MouseEvent<HTMLButtonElement>) => void run(event.currentTarget.closest('[data-sheet-scope], section'))}>
+    <BusyIcon busy={busy} icon={I.get} /> {busy ? 'Downloading…' : 'Download'}
+  </button>
 }

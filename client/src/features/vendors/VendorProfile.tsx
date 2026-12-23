@@ -1,4 +1,4 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { useNotify } from '../../state/store'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { orderLabel } from '../../domain/orders'
 import { Link, useSearchParams } from 'react-router'
@@ -79,7 +79,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
   const director = mode === 'director'
   const [data, setData] = useState<VendorProfileData | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useNotify()
   const [deleting, setDeleting] = useState(false)
   const [params, setParams] = useSearchParams()
   const requested = params.get('tab') as Tab | null
@@ -130,7 +130,6 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
       <span className={tw('eyebrow')}>{director ? 'DIRECTOR' : 'PPC'} / VENDORS / {vendor.code}</span>
       <Link className={tw('button button-secondary')} to={backTo}><I.moveLeft size={16} /> All vendors</Link>
     </div>
-    <PersistentMessage scope={`vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="rounded-xl bg-positive-soft p-3.5 text-body text-positive-ink" />
 
     <section className={tw('vp-hero')} aria-label="Vendor profile">
       <div aria-hidden="true" className={tw('vp-hero-grid')} />
@@ -155,7 +154,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
           {vendor.email && <a className={tw('vp-hero-action')} href={`mailto:${vendor.email}`}><I.mail size={15} /> Email</a>}
           {vendor.phone && <a className={tw('vp-hero-action')} href={`tel:${vendor.phone.replace(/\s/g, '')}`}><I.phone size={15} /> Call</a>}
           {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} !bg-white !text-accent-ink`} onClick={() => setTab('edit')}><I.edit size={15} /> Edit details</button>}
-          {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} hover:!bg-[#ff8b9c]/30`} aria-label={`Delete ${vendor.name}`} onClick={() => { setNotice(''); setDeleting(true) }}><I.trash size={15} /> Delete</button>}
+          {director && !vendor.deletedAt && <button type="button" className={`${tw('vp-hero-action')} hover:!bg-[#ff8b9c]/30`} aria-label={`Delete ${vendor.name}`} onClick={() => setDeleting(true)}><I.trash size={15} /> Delete</button>}
         </div>
       </div>
     </section>
@@ -245,9 +244,9 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
         </>}
         {tab === 'mail' && (data.emails.length ? <EmailHistory emails={data.emails} vendorName={() => vendor.name} /> : <p className="m-0 rounded-xl bg-surface-soft p-6 text-center text-body text-muted">No emails to this vendor yet.</p>)}
         {tab === 'history' && director && <RecordHistory events={data.history} labels={fieldLabels} format={historyValue} empty="Changes to this vendor will appear here." />}
-        {tab === 'edit' && director && !vendor.deletedAt && <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} onSaved={(saved) => { setNotice(`${saved.name} saved. PPC sees the change when its workspace refreshes.`); onChanged?.(saved); setTab('parts'); void load() }} onDelete={() => { setNotice(''); setDeleting(true) }} />}
+        {tab === 'edit' && director && !vendor.deletedAt && <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} onSaved={(saved) => { notify('success', `${saved.name} saved. PPC sees the change when its workspace refreshes.`); onChanged?.(saved); setTab('parts'); void load() }} onDelete={() => setDeleting(true)} />}
       </div>
     </section>
-    {deleting && <DeleteVendorDialog vendor={vendor} onClose={() => setDeleting(false)} onDeleted={(deleted) => { setDeleting(false); setNotice(`${deleted.name} deleted. Its history is kept under Deleted.`); onChanged?.(deleted); setTab('parts'); void load() }} />}
+    {deleting && <DeleteVendorDialog vendor={vendor} onClose={() => setDeleting(false)} onDeleted={(deleted) => { setDeleting(false); notify('success', `${deleted.name} deleted. Its history is kept under Deleted.`); onChanged?.(deleted); setTab('parts'); void load() }} />}
   </div>
 }

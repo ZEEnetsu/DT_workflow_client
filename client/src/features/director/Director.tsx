@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useLocation } from 'react-router'
 import { I } from '../../shared/ui/icons'
@@ -16,8 +15,9 @@ import { AssemblyReadiness } from './AssemblyReadiness'
 import { MachinesPanel } from './MachinesPanel'
 import { VendorOrders } from './VendorOrders'
 import { useAuth } from '../../state/auth'
+import { useNotify } from '../../state/store'
+import { Message } from '../../shared/ui/Message'
 import { AddPartDialog } from '../designer/AddPartDialog'
-import { useOnChange } from '../../shared/hooks/useOnChange'
 import { CountTabs } from '../../shared/ui/CountTabs'
 import { Tag } from '../../shared/ui/Status'
 
@@ -82,7 +82,8 @@ export function DirectorPage() {
   const [data, setData] = useState<{ projects: Project[]; history: ProjectEvent[] }>({ projects: [], history: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useNotify()
+  const setNotice = (text: string) => notify('success', text)
   const [busy, setBusy] = useState(false)
   const [addingPart, setAddingPart] = useState(false)
   const [partsAdded, setPartsAdded] = useState(0)
@@ -95,11 +96,10 @@ export function DirectorPage() {
   const selected = data.projects.find((project) => project.code === code)
   const reload = async () => { const value = await listProjects(); setData(value); setLoading(false) }
   useEffect(() => { let live = true; listProjects().then((value) => { if (live) { setData(value); setLoading(false) } }).catch((failure) => { if (live) { setError(failure.message); setLoading(false) } }); return () => { live = false } }, [])
-  useOnChange([creating, editing], () => { if (creating || editing) { setNotice(''); setError('') } })
   const action = async (project: Project, kind: 'publish' | 'complete' | PauseAction) => {
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true)
     try { const done = await projectAction(project, kind); await reload(); setNotice(kind === 'publish' ? (project.orderNo ?? 1) > 1 || (project.modelOrders ?? 1) > 1 ? 'Published. The parts list is in place, so PPC can plan the order now.' : 'Published. Designer can import MFG; Electrical Head can import STD.' : actionNotice(kind, done)) }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Project action failed.') }
+    catch (failure) { notify('error', failure instanceof Error ? failure.message : 'Project action failed.') }
     finally { setBusy(false) }
   }
   const counts = { live: data.projects.filter((project) => project.status !== 'Deleted').length, deleted: data.projects.filter((project) => project.status === 'Deleted').length }
@@ -116,16 +116,15 @@ export function DirectorPage() {
   if (loading) return <div role="status" className="p-8 text-muted">Loading projects…</div>
   return <>
     <PageHeading eyebrow="DIRECTOR / PROJECTS" title={creating ? 'Create a project' : editing ? 'Edit project' : selected ? selected.name : 'Project workspace'} />
-    <PersistentMessage scope="director-project-error" text={error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope="director-project-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
+    {error && <Message className="mb-4" onClose={() => setError('')}>{error}</Message>}
     {(creating || editing && selected) ? <ProjectEditor key={creating ? 'new' : `${selected!.projectId ?? selected!.code}:${selected!.revision}`} existing={creating ? undefined : selected} onSaved={async (project) => { await reload(); navigate(`/director/projects/${project.code}`); setNotice(project.status !== 'Active' ? 'Project saved.' : (project.orderNo ?? 1) > 1 || (project.modelOrders ?? 1) > 1 ? 'Published. The parts list is in place, so PPC can plan the order now.' : 'Published. Designer can import the project lists.') }} /> : selected ? <>
-      <div role="group" aria-label="Project actions" className="mb-5 flex flex-wrap items-center justify-between gap-3"><Link className={tw('button button-secondary')} to="/director"><I.moveLeft size={15} /> All projects</Link><div className="flex flex-wrap items-center gap-2">{selected.status !== 'Draft' && <Link className={tw('button button-secondary')} to={`/director/projects/${encodeURIComponent(selected.code)}/journey`}><I.flow size={15} /> Part journey</Link>}{selected.status !== 'Draft' && selected.status !== 'Deleted' && <button type="button" className={tw('button button-secondary')} onClick={() => { setNotice(''); setAddingPart(true) }}><I.plus size={15} /> Add part</button>}{selected.status !== 'Deleted' && <Link className={tw('button button-secondary')} to={`/director/projects/${selected.code}/edit`}><I.edit size={14} /> Edit project</Link>}{selected.status === 'Draft' && <button className={tw('button button-primary')} disabled={busy} onClick={() => void action(selected, 'publish')}><I.send size={15} /> Publish project</button>}{selected.status === 'Active' && <button className={tw('button button-secondary')} disabled={busy} onClick={() => void action(selected, 'complete')}><I.okCircle size={15} /> Mark completed</button>}{selected.status === 'Active' && has('projects:publish') && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => { setNotice(''); setPausing('hold') }}><I.pause size={15} /> Put on hold</button>}{selected.status !== 'Deleted' && has('projects:delete') && <button type="button" className={`${tw('button status-red')} border-transparent`} disabled={busy} onClick={() => { setNotice(''); setPausing('delete') }}><I.trash size={15} /> Delete</button>}</div></div>
+      <div role="group" aria-label="Project actions" className="mb-5 flex flex-wrap items-center justify-between gap-3"><Link className={tw('button button-secondary')} to="/director"><I.moveLeft size={15} /> All projects</Link><div className="flex flex-wrap items-center gap-2">{selected.status !== 'Draft' && <Link className={tw('button button-secondary')} to={`/director/projects/${encodeURIComponent(selected.code)}/journey`}><I.flow size={15} /> Part journey</Link>}{selected.status !== 'Draft' && selected.status !== 'Deleted' && <button type="button" className={tw('button button-secondary')} onClick={() => setAddingPart(true)}><I.plus size={15} /> Add part</button>}{selected.status !== 'Deleted' && <Link className={tw('button button-secondary')} to={`/director/projects/${selected.code}/edit`}><I.edit size={14} /> Edit project</Link>}{selected.status === 'Draft' && <button className={tw('button button-primary')} disabled={busy} onClick={() => void action(selected, 'publish')}><I.send size={15} /> Publish project</button>}{selected.status === 'Active' && <button className={tw('button button-secondary')} disabled={busy} onClick={() => void action(selected, 'complete')}><I.okCircle size={15} /> Mark completed</button>}{selected.status === 'Active' && has('projects:publish') && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setPausing('hold')}><I.pause size={15} /> Put on hold</button>}{selected.status !== 'Deleted' && has('projects:delete') && <button type="button" className={`${tw('button status-red')} border-transparent`} disabled={busy} onClick={() => setPausing('delete')}><I.trash size={15} /> Delete</button>}</div></div>
       <PauseBanner project={selected} busy={busy} canResume={has('projects:publish')} canRestore={has('projects:delete')} onAct={(kind) => void action(selected, kind)} />
       <ProjectDetails project={selected} />
       <MachinesPanel key={selected.code} project={selected} canEdit={has('projects:write')} onChanged={(project) => { setNotice(`${project.code} now builds ${project.machineCount} ${project.machineCount === 1 ? 'machine' : 'machines'}${project.status === 'Active' ? '. PPC and Assembly have been notified.' : '.'}`); void reload().catch(() => undefined) }} />
       {selected.status !== 'Draft' && <AssemblyReadiness key={`${selected.code}:${selected.machineCount ?? 1}`} machineCode={selected.code} partsAdded={partsAdded} />}
       {selected.status !== 'Draft' && has('orders:cancel') && <VendorOrders key={`vendor-orders:${selected.code}`} code={selected.code} onChanged={() => void reload().catch(() => undefined)} />}
-      {pausing && <PauseDialog key={`${selected.code}:${pausing}`} project={selected} action={pausing} onClose={() => setPausing(null)} onDone={(project) => { setPausing(null); setNotice(actionNotice(pausing, project)); void reload().catch((failure) => setError(failure.message)) }} />}
+      {pausing && <PauseDialog key={`${selected.code}:${pausing}`} project={selected} action={pausing} onClose={() => setPausing(null)} onDone={(project) => { setPausing(null); setNotice(actionNotice(pausing, project)); void reload().catch((failure) => notify('error', failure.message)) }} />}
       {addingPart && <AddPartDialog machineCode={selected.code} kind="MFG" onClose={() => setAddingPart(false)} onCreated={(part) => { setAddingPart(false); setPartsAdded((count) => count + 1); setNotice(`${part.partNo} added. The Designer has been notified.`); void reload().catch(() => undefined) }} />}
       <section className={`${tw('surface')} mt-6 p-5`}><h2 className="mb-4 font-bold">Project history</h2><div className="space-y-4">{historyEntries(data.history.filter((event) => event.machineCode === selected.code || !!selected.projectId && event.projectId === selected.projectId)).map((event) => <div key={event.id} className="border-b border-line-soft pb-3 last:border-0"><p className="text-body font-semibold">{event.cancellation ? `${CANCEL_TITLE[event.cancellation.kind]}${event.reason ? ` · ${event.reason}` : ''}` : event.reason} <span className="font-normal text-muted">· {event.actor}</span></p><p className="mt-1 text-small text-muted">{new Date(event.at).toLocaleString()}</p><details className="mt-3 text-body"><summary className="cursor-pointer text-accent-ink">View changes</summary><dl className="mt-3 space-y-3">{event.changes.filter((change) => change.field in fieldNames).map((change) => <div key={change.field}><dt className="font-semibold text-ink-soft">{fieldNames[change.field]}</dt>{event.cancellation && !change.before ? <dd className="mt-1 break-words text-small text-ink">{historyValue(change.after)}</dd> : <><dd className="mt-1 break-words text-small text-muted">Before: {historyValue(change.before)}</dd><dd className="mt-1 break-words text-small text-ink">After: {historyValue(change.after)}</dd></>}</div>)}</dl></details></div>)}</div></section>
     </> : code ? <div className={`${tw('surface')} p-8`}>Project not found. <Link className="text-accent-ink" to="/director">Return to projects</Link></div> : <>

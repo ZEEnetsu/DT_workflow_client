@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import { I, type IconType } from '../../shared/ui/icons'
 import { orderLabel } from '../../domain/orders'
 import { listRevisions, type RevisionList, type RevisionOrder, type RevisionOutcome, type RevisionRequest } from '../../lib/revisions-api'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { useNotify } from '../../state/store'
 import { RevisionFileLinks, REVISION_STAGE_TONE } from '../../shared/components/Revision'
 import { PageHeading, PartPreview, SearchBox, shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
@@ -135,7 +135,8 @@ export function RevisionsPage() {
   const [params, setParams] = useSearchParams()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [search, setSearch] = useState('')
-  const [message, setMessage] = useState<Result | null>(null)
+  const notify = useNotify()
+  const setMessage = (result: Result) => notify(result.tone === 'error' ? 'error' : 'success', result.text)
   const list = useLiveQuery(listRevisions, { busy: dialogOpen })
   const data = list.data
   const wanted = params.get('request')
@@ -154,7 +155,6 @@ export function RevisionsPage() {
 
   return <>
     <PageHeading eyebrow="DIRECTOR / REVISIONS" title="Drawing revisions" />
-    <div className="mb-4 empty:hidden"><PersistentMessage scope="director-revisions-notice" text={message?.text} kind={message?.tone === 'error' ? 'error' : 'success'} onDismiss={() => setMessage(null)} /></div>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <CountTabs label="Revision requests" value={tab} onChange={(key) => setParams(key === 'pending' ? {} : { tab: key }, { replace: true })}
         tabs={[{ key: 'pending', label: 'Pending', count: data?.pending.length ?? 0, signal: 'todo' }, { key: 'decided', label: 'Decided', count: data?.decided.length ?? 0 }]} />

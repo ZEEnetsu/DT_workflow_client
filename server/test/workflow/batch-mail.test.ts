@@ -117,26 +117,22 @@ describe('combined vendor mail', () => {
     expect(orders[0].text).toContain('as agreed')
   })
 
-  it('sends a direct order without a price as quantities only, for the whole PO, and stores no order total', async () => {
+  it('refuses a purchase order without its unit price: a direct order needs its agreed price, as an RFQ winner its quote', async () => {
     const unpriced = (n: number) => { const value = directPart(n); (value.ppc.vendor as { quotes: { price: string }[] }).quotes[0].price = ''; return value }
-    // An RFQ winner without its quoted price is still skipped.
     const rfq = orderPart(4, 'VEN-002'); (rfq.ppc.vendor as { quotes: { price: string }[] }).quotes[0].price = ''
     const test = await setup([directPart(1), unpriced(2), unpriced(3), rfq])
     const single = await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: unpriced(3).id } })
-    expect(single.json().results[0].ok).toBe(true)
-    expect(test.mailer.sent[0].text).not.toContain('₹')
-    expect(test.database.getState().emails[0]).not.toHaveProperty('orderTotal')
+    expect(single.statusCode).toBe(400)
+    expect(single.json().error).toContain('record the agreed unit price in the part')
+    expect(test.mailer.sent).toHaveLength(0)
     const bulk = (await test.request('order')).json()
-    expect(bulk.skippedPartIds).toEqual([rfq.id])
-    expect(bulk.results.flatMap((result: { partIds: string[] }) => result.partIds).sort()).toEqual([directPart(1).id, unpriced(2).id])
-    // One unpriced line hides every price on that PO, the priced line's included.
-    const combined = test.mailer.sent[1]
-    for (const word of ['₹', 'Unit price', 'Order total']) expect(combined.text).not.toContain(word)
-    expect(combined.text).toContain('Total quantity: 3')
-    const email = test.database.getState().emails[0]
-    expect(email).toMatchObject({ kind: 'ORDER', lines: [{ partNo: directPart(1).partNo, quantity: 1 }, { partNo: unpriced(2).partNo, quantity: 2 }] })
-    expect(email).not.toHaveProperty('orderTotal')
-    expect((email.lines as { price?: string }[]).some((line) => line.price)).toBe(false)
+    expect(bulk.skippedPartIds.sort()).toEqual([unpriced(2).id, unpriced(3).id, rfq.id].sort())
+    expect(bulk.results.flatMap((result: { partIds: string[] }) => result.partIds)).toEqual([directPart(1).id])
+    // Only the priced part went out, with its price and total.
+    expect(test.mailer.sent).toHaveLength(1)
+    expect(test.mailer.sent[0].text).toContain('₹')
+    const state = test.database.getState()
+    expect(state.parts.filter((item) => (item.ppc.vendor as { orderSentAt?: string }).orderSentAt).map((item) => item.id)).toEqual([directPart(1).id])
   })
 
   const yy = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: '2-digit' }).format(new Date())

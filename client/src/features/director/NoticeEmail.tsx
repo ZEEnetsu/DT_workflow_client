@@ -1,7 +1,7 @@
 import { useState } from 'react'
+import { Message } from '../../shared/ui/Message'
 import { I } from '../../shared/ui/icons'
 import { reconcileCancellationEmail, retryCancellationEmail, type NoticeResult } from '../../lib/vendor-orders-api'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { BusyIcon } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 
@@ -28,6 +28,6 @@ export function NoticeEmailStatus({ dispatchId, status, vendorName, sentLabel = 
       <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => void review('sent')}>It was sent</button>
       <button type="button" className={tw('button button-ghost')} disabled={busy} onClick={() => void review('not-sent')}>Not sent</button>
     </>}
-    <PersistentMessage scope={`director-vendor-email-${dispatchId}-error`} text={error} onDismiss={() => setError('')} className="basis-full text-danger-ink" />
+    {error && <Message className="basis-full" onClose={() => setError('')}>{error}</Message>}
   </div>
 }

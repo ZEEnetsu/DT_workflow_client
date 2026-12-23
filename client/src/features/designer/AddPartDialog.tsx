@@ -1,5 +1,5 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState } from 'react'
+import { Message } from '../../shared/ui/Message'
 import { modelCodeOf } from '../../domain/orders'
 import { designIssues, PRIORITIES, type DesignKey } from '../../domain/design-rules'
 import type { Part, PartKind, Priority } from '../../domain/types'
@@ -89,6 +89,6 @@ export function AddPartDialog({ machineCode, kind: fixedKind, onClose, onCreated
         {text('drawnBy', 'Drawn by', false)}
       </>}
     </Group></fieldset>
-    <PersistentMessage scope="designer-add-part-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }

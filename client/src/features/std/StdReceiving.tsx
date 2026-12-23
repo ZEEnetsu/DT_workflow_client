@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { daysBetween, dayLabel } from '../../domain/days'
+import { daysBetween, dayLabel, dayYearLabel } from '../../domain/days'
 import { dayIssue, LIMITS, reasonIssue } from '../../domain/input-rules'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
@@ -11,16 +11,21 @@ import { CountTabs } from '../../shared/ui/CountTabs'
 import { DateInput } from '../../shared/ui/DateInput'
 import { Facts, Section } from '../../shared/ui/Details'
 import { Field, Quantity } from '../../shared/ui/Field'
+import { StatusLine } from '../../shared/frame/page-frame'
+import { StatusBadge } from '../../shared/components/ui'
 import { I } from '../../shared/ui/icons'
 import { SheetPage } from '../../shared/ui/SheetPage'
 import { GroupRow, SheetState, SheetTable, useFolds } from '../../shared/ui/SheetTable'
 import { PanelHead, SidePanel, useDetailsBeside, useSideButton } from '../../shared/ui/SidePanel'
-import { Nil, Note, Status, type Signal } from '../../shared/ui/Status'
-import { Window } from '../../shared/ui/Window'
+import { Note, Status, type Signal } from '../../shared/ui/Status'
+import { Message } from '../../shared/ui/Message'
+import { Changes, Window } from '../../shared/ui/Window'
 import { stdAction, type StdLine } from './std-api'
 import { StdDelayBadge } from './StdDelayBadge'
 import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
-import { useStdOrder } from './StdOrderScope'
+import { DateCell } from './StdCells'
+import { useStdDirty, useStdOrder } from './StdOrderScope'
+import { byModelNo, STD_MODEL_SORT, StdPartCell, StdPartHead, stdPartLines } from './StdPartCell'
 import type { PurchaseProps } from './StdPurchase'
 
 type Queue = 'open' | 'late' | 'soon' | 'received' | 'all'
@@ -36,15 +41,17 @@ const plusDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:0
 const shift = (days: number) => days === 0 ? 'the same day' : `${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'} ${days > 0 ? 'later' : 'earlier'}`
 
 /**
- * Receipt tracking for STD purchase orders: every part with a PO sent, grouped by PO, delayed POs first. Each arrival
- * and each new due date is recorded through a small window, so nothing waits half-typed in the sheet.
+ * Receipt tracking for STD purchase orders: every part with a PO sent, grouped by PO, delayed POs first, with where
+ * each part stands before its record. A new due date is picked in the Revised date cell and saved with the others
+ * from the foot of the sheet, with one reason; each arrival is recorded through its own small window.
  */
 export function StdReceiving({ data, busy, act }: PurchaseProps) {
   const { code } = useStdOrder()
   const [queue, setQueue] = useState<Queue>('open')
   const [search, setSearch] = useState('')
   const [arrival, setArrival] = useState<string | null>(null)
-  const [moving, setMoving] = useState<string | null>(null)
+  const [dates, setDates] = useState<Record<string, string>>({})
+  const [reviewing, setReviewing] = useState(false)
   const [openLine, setOpenLine] = useState<string | null>(null)
   const beside = useDetailsBeside()
   const today = stdDay(new Date().toISOString())!
@@ -58,7 +65,7 @@ export function StdReceiving({ data, busy, act }: PurchaseProps) {
     { key: 'assembly', label: 'Assembly', values: (line) => line.part.assemblyName },
     { key: 'category', label: 'Category', values: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] },
   ], [data.vendors])
-  const sort = useSheetSort<StdLine>({ category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
+  const sort = useSheetSort<StdLine>({ part: STD_MODEL_SORT, category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
   const byCategory = !!sort.by
   const searched = lines.filter((line) => `${line.part.partNo} ${line.part.modelNo} ${line.part.description} ${line.part.assemblyName} ${line.poNumber ?? ''} ${vendorName(line.chosenVendorCode)}`.toLowerCase().includes(search.trim().toLowerCase()))
   const filters = useListFilters(fields, searched)
@@ -69,18 +76,33 @@ export function StdReceiving({ data, busy, act }: PurchaseProps) {
   const queueLines = base.filter((line) => inQueue(line, queue))
   const lateOrders = new Set(queueLines.filter((line) => stdStatus(line) === 'Delayed').map(poGroupKey))
   // Delayed POs first, then by PO and part; a category order sorts above that and keeps each PO together.
-  const visible = sort.apply(queueLines.sort((a, b) => Number(lateOrders.has(poGroupKey(b))) - Number(lateOrders.has(poGroupKey(a))) || poGroupKey(a).localeCompare(poGroupKey(b)) || a.part.partNo.localeCompare(b.part.partNo)))
+  // Late POs first, then by PO; inside a PO the parts keep Model no. order (the sort is stable).
+  const visible = sort.apply(byModelNo(queueLines).sort((a, b) => Number(lateOrders.has(poGroupKey(b))) - Number(lateOrders.has(poGroupKey(a))) || poGroupKey(a).localeCompare(poGroupKey(b))))
   const paging = usePagination(visible, `${code}|${queue}|${search}|${JSON.stringify(sort.by)}|${JSON.stringify(filters.selected)}`)
   const folds = useFolds(paging.exporting)
-  useOnChange([code], () => { setQueue('open'); setSearch(''); setArrival(null); setMoving(null); setOpenLine(null) })
+  const drafted = lines.filter((line) => dates[line.id] !== undefined)
+  useStdDirty(drafted.length > 0, () => setDates({}))
+  useOnChange([code], () => { setQueue('open'); setSearch(''); setArrival(null); setDates({}); setReviewing(false); setOpenLine(null) })
+  // A due date moves while something is still to come; the cell shows the revised day, or is empty before any.
+  const revisable = (line: StdLine) => active && !line.cancelledAt && line.orderQty > line.receivedQty
+  const savedRevised = (line: StdLine) => line.revisedExpectedAt ? stdDueDay(line) ?? '' : ''
+  const pick = (line: StdLine, value: string) => setDates((before) => {
+    const rest = { ...before }
+    if (!value || value === savedRevised(line) || !line.revisedExpectedAt && value === stdDueDay(line)) delete rest[line.id]
+    else rest[line.id] = value
+    return rest
+  })
+  const dateProblem = (line: StdLine) => dates[line.id] === undefined ? undefined : dayIssue(dates[line.id], 'Revised date')
+  const invalidCount = drafted.filter((line) => !!dateProblem(line)).length
 
   const saveReceipt = async (line: StdLine, quantity: number, receivedAt: string) => {
     await act(() => stdAction(`lines/${line.id}/receipts`, 'POST', { revision: line.revision, quantity, receivedAt, reason: '' }), 'STD receipt recorded.')
     setArrival(null)
   }
-  const saveDue = async (line: StdLine, revisedExpectedAt: string, reason: string) => {
-    await act(() => stdAction(`lines/${line.id}/expected`, 'PATCH', { revision: line.revision, revisedExpectedAt, reason }), 'Expected delivery date revised.')
-    setMoving(null)
+  const saveDates = async (reason: string) => {
+    const rows = drafted.map((line) => ({ id: line.id, revision: line.revision, revisedExpectedAt: dates[line.id] }))
+    await act(() => stdAction(`orders/${encodeURIComponent(code)}/expected/batch`, 'POST', { rows, reason }), `${rows.length} due ${rows.length === 1 ? 'date' : 'dates'} revised.`)
+    setDates({}); setReviewing(false)
   }
 
   // A press on the part opens its details; beside the sheet they follow the row in use.
@@ -110,70 +132,73 @@ export function StdReceiving({ data, busy, act }: PurchaseProps) {
     if (!folds.isOpen(group)) return
     const remaining = line.orderQty - line.receivedQty
     const marked = line.id === openLine
+    const due = stdDueDay(line), draft = dates[line.id]
     rows.push(<tr key={line.id} className={tw(`part-row ${marked ? 'selected-row' : ''}`)} data-selected={marked ? 'true' : 'false'} data-po={poGroupKey(line)} onClick={() => follow(line.id)}>
-      <td className="ui-part-col"><div className="ui-part"><span className="ui-part-text">
-        <button type="button" title={line.part.description || line.part.modelNo} aria-label={`Open ${line.part.partNo} details`} aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setOpenLine(line.id) }}>
-          <span data-export-part="Description" data-export-value={line.part.description}>{line.part.description || line.part.modelNo || line.part.partNo}</span>
-        </button>
-        <small title={`${line.part.partNo} · ${line.part.modelNo}`}><span data-export-part="Part no.">{line.part.partNo}</span>{line.part.modelNo && <> · <span data-export-part="Model no.">{line.part.modelNo}</span></>}</small>
-      </span></div></td>
+      <StdPartCell part={line.part} onOpen={() => setOpenLine(line.id)} />
+      <td><Status signal={statusSignal(line)}>{stdStatus(line)}</Status>{line.poSource === 'manual' && <small className="block text-muted">Off-system</small>}</td>
+      <td className="tabular-nums">{stdDay(line.expectedAt) ?? '—'}</td>
+      {revisable(line)
+        ? <DateCell label={`Revised date for ${line.part.partNo}`} value={draft ?? savedRevised(line)} pending={draft !== undefined} issue={dateProblem(line)} onChange={(value) => pick(line, value)}
+          note={draft !== undefined && due ? <small className="block text-small text-muted" data-export="skip">{shift(daysBetween(due, draft))}</small> : undefined} />
+        : <td className="tabular-nums">{line.revisedExpectedAt ? due : '—'}</td>}
+      <td><StdDelayBadge days={stdDelay(line)} /></td>
+      <td className="ui-num tabular-nums" data-export-value={String(line.receivedQty)}>{line.receivedQty} <span className="text-muted">of {line.orderQty}</span></td>
+      <td className="tabular-nums">{lastReceipt(line) ?? '—'}</td>
+      <td className="ui-go" data-export="skip">{remaining > 0
+        ? <button type="button" className="ui-link" disabled={!!blocker} title={blocker} aria-label={`Record arrival for ${line.part.partNo}`} onClick={(event) => { event.stopPropagation(); setArrival(line.id) }}><I.box size={14} aria-hidden="true" /> Record arrival</button>
+        : <span className="text-muted">Complete</span>}</td>
+      <td className="tabular-nums">{stdDay(line.poSentAt) ?? '—'}</td>
+      <td className="ui-num">{line.orderQty}</td>
       <td>{line.part.category}</td>
       <td>{line.part.assemblyName}</td>
-      <td className="ui-num">{line.orderQty}</td>
-      <td className="ui-num">{line.receivedQty}</td>
-      <td className="tabular-nums">{stdDay(line.poSentAt) ?? '—'}</td>
-      <td className="tabular-nums">{stdDay(line.expectedAt) ?? '—'}</td>
-      <td className="tabular-nums">{line.revisedExpectedAt ? stdDueDay(line) : '—'}</td>
-      <td><StdDelayBadge days={stdDelay(line)} /></td>
-      <td className="tabular-nums">{lastReceipt(line) ?? '—'}</td>
-      <td><Status signal={statusSignal(line)}>{stdStatus(line)}</Status>{line.poSource === 'manual' && <small className="block text-muted">Off-system</small>}</td>
-      <td className="ui-go" data-export="skip">{remaining > 0
-        ? <span className="inline-flex items-center gap-3">
-          <button type="button" className="ui-link" disabled={!!blocker} title={blocker} aria-label={`Record arrival for ${line.part.partNo}`} onClick={(event) => { event.stopPropagation(); setArrival(line.id) }}><I.box size={14} aria-hidden="true" /> Record arrival</button>
-          <button type="button" className="ui-link" disabled={!!blocker} title={blocker} aria-label={`Change due date for ${line.part.partNo}`} onClick={(event) => { event.stopPropagation(); setMoving(line.id) }}><I.cal size={14} aria-hidden="true" /> Due date</button>
-        </span>
-        : <span className="text-muted">Complete</span>}</td>
     </tr>)
   })
 
   const arriving = lines.find((line) => line.id === arrival)
-  const revising = lines.find((line) => line.id === moving)
   return <>
     <SheetPage
       title="Receiving"
       line={counts.late > 0 && `${counts.late} ${counts.late === 1 ? 'part is' : 'parts are'} past the due date`}
-      notices={!active && <Note signal="hold">This order is {data.order.status.toLowerCase()}: no arrival or due date can be recorded.</Note>}
+      notices={!active ? <Note signal="hold">This order is {data.order.status.toLowerCase()}: no arrival or due date can be recorded.</Note>
+        : <Note signal="idle">A vendor moved a delivery? Pick the new day in Revised date, then Save at the foot of the sheet. The vendor is not emailed.</Note>}
       tabs={<CountTabs label="STD receiving queues" value={queue} onChange={setQueue} tabs={QUEUES.map((key) => ({ key, label: QUEUE_LABEL[key], count: counts[key], signal: QUEUE_SIGNAL[key] }))} />}
-      search={{ value: search, onChange: setSearch, placeholder: 'Search part, PO or vendor' }}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search model no., part, PO or vendor' }}
       filters={filters}
-      download={{ name: `STD receiving ${code}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
+      download={{ name: `STD receiving ${code}`, blocked: drafted.length ? 'Save or discard the new due dates first' : undefined, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
       downloadIn="more"
     >
       <SheetTable aria-label="STD Receiving sheet" width={1700} state={!visible.length && <SheetState noun="parts" filtered={lines.length > 0} onShowAll={showAll} title="No purchase orders sent on this order yet">
         Parts appear here once their purchase order is sent from Purchase orders.
       </SheetState>}>
         <thead><tr>
-          <th className="ui-part-col" data-export-columns="Part no.|Model no.|Description">Part</th>
+          <StdPartHead sort={sort} />
+          <th className="min-w-[150px]">Status</th>
+          <th>Expected date</th>
+          <th className="min-w-[170px]">Revised date</th>
+          <th>Delay days</th>
+          <th className="ui-num">Received qty</th>
+          <th>Received date</th>
+          <th className="ui-go" data-export="skip">Arrival</th>
+          <th>Order date</th>
+          <th className="ui-num">Order qty</th>
           <SortHead sort={sort} name="category" label="Category" />
           <th>Assembly</th>
-          <th className="ui-num">Order qty</th>
-          <th className="ui-num">Received qty</th>
-          <th>Order date</th>
-          <th>Expected date</th>
-          <th>Revised date</th>
-          <th>Delay days</th>
-          <th>Received date</th>
-          <th className="min-w-[150px]">Status</th>
-          <th className="ui-go" data-export="skip"><span className="sr-only">Record</span></th>
         </tr></thead>
         <tbody>{rows}</tbody>
       </SheetTable>
     </SheetPage>
     <Pagination {...paging} noun="parts" />
+    {drafted.length > 0 && <StatusLine side="end"><div className={tw('sheet-save')} role="group" aria-label="Unsaved due dates">
+      <span className={tw('sheet-save-count')}><i aria-hidden="true" />{drafted.length} unsaved</span>
+      {invalidCount > 0 && <StatusBadge tone="red">{invalidCount} to fix</StatusBadge>}
+      <button className={tw('sheet-save-ghost')} type="button" disabled={busy} onClick={() => setDates({})}><I.back size={15} aria-hidden="true" /><span>Discard</span></button>
+      <Button kind="main" icon={I.save} disabled={busy || invalidCount > 0 || !active} title={invalidCount ? 'Fix the marked dates first' : 'Review the new due dates and save them'} onClick={() => setReviewing(true)}>Save ({drafted.length})</Button>
+    </div></StatusLine>}
     {selected && <SidePanel label={`${selected.part.partNo} details`} onClose={() => setOpenLine(null)}><div className="pn">
-      <PanelHead title={selected.part.description || selected.part.partNo} line={`${selected.part.partNo} · ${poName(selected)} · ${vendorName(selected.chosenVendorCode)}`} closeLabel="Close part details" onClose={() => setOpenLine(null)} />
+      <PanelHead title={stdPartLines(selected.part).main} line={[stdPartLines(selected.part).rest, poName(selected), vendorName(selected.chosenVendorCode)].filter(Boolean).join(' · ')} closeLabel="Close part details" onClose={() => setOpenLine(null)} />
       <div className="pn-body">
         <Section title="Receipt" aside={<Status signal={statusSignal(selected)}>{stdStatus(selected)}</Status>}>
+          {dates[selected.id] !== undefined && <Note signal="todo">New due date {dayLabel(dates[selected.id])} picked in the sheet: Save at its foot.</Note>}
           <Facts items={[
             ['Received', `${selected.receivedQty} of ${selected.orderQty}`],
             ['Order date', stdDay(selected.poSentAt)],
@@ -186,12 +211,11 @@ export function StdReceiving({ data, busy, act }: PurchaseProps) {
           : <p className="text-muted">Nothing has arrived yet.</p>}</Section>
       </div>
       {selected.orderQty > selected.receivedQty && <footer className="pn-foot">
-        <Button icon={I.cal} disabled={!!blocker} title={blocker} onClick={() => setMoving(selected.id)}>Change due date</Button>
         <Button kind="main" icon={I.box} disabled={!!blocker} title={blocker} onClick={() => setArrival(selected.id)}>Record arrival</Button>
       </footer>}
     </div></SidePanel>}
     {arriving && <ArrivalWindow line={arriving} today={today} busy={busy} onClose={() => setArrival(null)} onSave={(quantity, date) => saveReceipt(arriving, quantity, date)} />}
-    {revising && <DueWindow line={revising} today={today} busy={busy} onClose={() => setMoving(null)} onSave={(date, reason) => saveDue(revising, date, reason)} />}
+    {reviewing && <DueReview rows={drafted.map((line) => ({ line, from: stdDueDay(line), to: dates[line.id] }))} today={today} busy={busy} onClose={() => setReviewing(false)} onConfirm={saveDates} />}
   </>
 }
 
@@ -211,7 +235,7 @@ function ArrivalWindow({ line, today, busy, onClose, onSave }: { line: StdLine; 
     await onSave(count, date).catch(() => undefined)
   }
   const after = quantityIssue ? line.receivedQty : line.receivedQty + count
-  return <Window id="std-arrival" size="s" title="Record arrival" line={`${line.part.partNo} · ${line.part.description || line.part.modelNo}`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
+  return <Window id="std-arrival" size="s" title="Record arrival" line={[stdPartLines(line.part).main, stdPartLines(line.part).rest].filter(Boolean).join(' · ')} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
     summary={<span><b>{after} of {line.orderQty}</b> received after this{after === line.orderQty ? ' · complete' : ` · ${line.orderQty - after} still to come`}</span>}
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" icon={I.box} busy={busy} busyLabel="Recording…">Record arrival</Button></>}>
     <Field label="Quantity arrived" hint={`${remaining} of ${line.orderQty} still to come. Record each delivery on its own.`} error={tried ? quantityIssue : undefined}>
@@ -223,30 +247,29 @@ function ArrivalWindow({ line, today, busy, onClose, onSave }: { line: StdLine; 
   </Window>
 }
 
-/** A new due date for a part, with the reason; the shift against the current date is shown as it is chosen. */
-function DueWindow({ line, today, busy, onClose, onSave }: { line: StdLine; today: string; busy: boolean; onClose: () => void; onSave: (date: string, reason: string) => Promise<void> }) {
-  const current = stdDueDay(line)
-  const [date, setDate] = useState('')
+/** The new due dates picked in the sheet, before → after per part, saved together with one reason. */
+function DueReview({ rows, today, busy, onClose, onConfirm }: { rows: { line: StdLine; from?: string; to: string }[]; today: string; busy: boolean; onClose: () => void; onConfirm: (reason: string) => Promise<void> }) {
   const [reason, setReason] = useState('')
   const [tried, setTried] = useState(false)
-  const dateIssue = !date ? 'Choose the new due date.' : date === current ? 'Choose a day other than the current due date.' : dayIssue(date, 'Due date')
+  const [error, setError] = useState('')
   const whyIssue = reasonIssue(reason)
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setTried(true)
-    if (dateIssue || whyIssue) return
-    await onSave(date, reason.trim()).catch(() => undefined)
+    if (whyIssue) return
+    try { setError(''); await onConfirm(reason.trim()) } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save the due dates.') }
   }
-  const late = date && !dateIssue ? daysBetween(date, today) : 0
-  return <Window id="std-due" size="s" title="Change due date" line={`${line.part.partNo} · ${line.part.description || line.part.modelNo}`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
-    summary={date && !dateIssue && current ? <span><b>{dayLabel(current)} → {dayLabel(date)}</b> · {shift(daysBetween(current, date))}{late > 0 ? ` · already ${late} ${late === 1 ? 'day' : 'days'} late` : ''}</span> : 'The vendor is not emailed.'}
-    actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" icon={I.save} busy={busy} busyLabel="Saving…">Save due date</Button></>}>
-    <Facts items={[['Due now', current ? `${dayLabel(current)}${line.revisedExpectedAt ? ' · revised before' : ''}` : <Nil />], ['Ordered', stdDay(line.poSentAt)]]} />
-    <Field label="New due date" error={tried ? dateIssue : undefined}>
-      <DateInput className={tw('field-control')} aria-label={`Revised due date for ${line.part.partNo}`} value={date} aria-invalid={tried && !!dateIssue} onChange={(event) => setDate(event.target.value)} />
+  const late = rows.filter((row) => daysBetween(row.to, today) > 0).length
+  return <Window id="std-due-review" title="Save new due dates" line={`${rows.length} ${rows.length === 1 ? 'part' : 'parts'}${late ? ` · ${late} already past the new date` : ''}`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
+    summary="The vendor is not emailed. Each part's history keeps the reason."
+    actions={<><Button disabled={busy} onClick={onClose}>Keep editing</Button><Button type="submit" kind="main" icon={I.save} busy={busy} busyLabel="Saving…">Save due dates</Button></>}>
+    <ol className="ui-review" aria-label="Due dates to save">{rows.map(({ line, from, to }) => <li key={line.id}>
+      <strong>{stdPartLines(line.part).main}<small>{stdPartLines(line.part).rest}</small></strong>
+      <Changes label={`New due date for ${line.part.partNo}`} items={[{ name: 'Due date', before: from ? dayYearLabel(from) : undefined, after: <>{dayYearLabel(to)}{from && <span className="font-normal text-muted"> · {shift(daysBetween(from, to))}</span>}</> }]} />
+    </li>)}</ol>
+    <Field label="Reason" hint="What the vendor said, or why the dates move. One reason covers every part above." aside={`${reason.length} / ${LIMITS.reason}`} error={tried ? whyIssue : undefined}>
+      <textarea rows={3} maxLength={LIMITS.reason} aria-label="Reason for the new due dates" value={reason} onChange={(event) => setReason(event.target.value)} />
     </Field>
-    <Field label="Reason" hint="What the vendor said, or why the date moves." aside={`${reason.length} / ${LIMITS.reason}`} error={tried ? whyIssue : undefined}>
-      <textarea className={tw('field-control')} rows={3} maxLength={LIMITS.reason} aria-label={`Revision reason for ${line.part.partNo}`} value={reason} aria-invalid={tried && !!whyIssue} onChange={(event) => setReason(event.target.value)} />
-    </Field>
+    {error && <Message>{error}</Message>}
   </Window>
 }

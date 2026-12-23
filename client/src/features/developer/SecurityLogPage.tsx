@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -6,6 +5,8 @@ import { ScrollableTable } from '../../shared/components/ScrollableTable'
 import { BusyIcon, PageHeading, StatusBadge } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
+import { useNotify } from '../../state/store'
+import { Message } from '../../shared/ui/Message'
 import { istDateTime, loadAccounts, loadLog, setRules, type Account, type LogRow } from './developer-api'
 import { EVENT_LABEL, eventSummary } from './parts'
 import { Select } from '../../shared/ui/Select'
@@ -25,8 +26,7 @@ export function SecurityLogPage() {
   const [group, setGroup] = useState('all')
   const [userId, setUserId] = useState('')
   const [offset, setOffset] = useState(0)
-  const [notice, setNotice] = useState('')
-  const [error, setError] = useState('')
+  const notify = useNotify()
   const [allowing, setAllowing] = useState('')
   const types = GROUPS.find((item) => item.key === group)?.types
   const load = useCallback(() => Promise.all([loadLog({ types, userId: userId || undefined, offset, limit: PAGE }), loadAccounts()]).then(([page, accounts]) => ({ page, accounts })), [types, userId, offset])
@@ -41,20 +41,19 @@ export function SecurityLogPage() {
 
   /** A refused network becomes allowed for that account: the dynamic office IP changed. */
   const allowIp = async (row: LogRow, account: Account, ip: string) => {
-    setAllowing(row.id); setError(''); setNotice('')
+    setAllowing(row.id)
     try {
       await setRules(account.id, { allowedIps: [...account.allowedIps, ip], allowedHours: account.allowedHours })
-      setNotice(`${ip} allowed for ${account.loginId}.`)
+      notify('success', `${ip} allowed for ${account.loginId}.`)
       void query.refresh()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not allow the network.')
+      notify('error', failure instanceof Error ? failure.message : 'Could not allow the network.')
     } finally { setAllowing('') }
   }
 
   return <>
     <PageHeading eyebrow="DEVELOPER / SECURITY" title="Security log" />
-    <PersistentMessage scope="developer-log-error" text={error || query.error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope="developer-log-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
+    {query.error && <Message className="mb-4">{query.error}</Message>}
     <section className={tw('surface table-surface')}>
       <ListHeader
         title="Events"

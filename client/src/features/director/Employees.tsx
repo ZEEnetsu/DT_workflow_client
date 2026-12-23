@@ -10,12 +10,11 @@ import { LIMITS } from '../../domain/input-rules'
 import { ActionMenu, type ActionItem } from '../../shared/components/ActionMenu'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { RecordHistory } from '../../shared/components/HistoryChange'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { shortDate, shortDateTime } from '../../shared/components/ui'
 import { StatusLine } from '../../shared/frame/page-frame'
 import { createLoadedAt } from '../../shared/hooks/loaded-at'
 import { useOptionalAuth } from '../../state/auth'
-import { useOptionalDemo } from '../../state/store'
+import { useNotify, useOptionalDemo } from '../../state/store'
 import { Button } from '../../shared/ui/Button'
 import { CountTabs } from '../../shared/ui/CountTabs'
 import { Effect, Effects, Facts, Section } from '../../shared/ui/Details'
@@ -289,7 +288,8 @@ export function EmployeesPage() {
   const workspace = useOptionalDemo()
   const [data, setData] = useState<EmployeeRecords>({ employees: [], legacyMachinists: [], deviceLock: 'off', history: [] })
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const notify = useNotify()
   const [editing, setEditing] = useState<Employee | 'new' | null>(null)
   const [adding, setAdding] = useState<LegacyMachinist | null>(null)
   const [joining, setJoining] = useState<LegacyMachinist | null>(null)
@@ -304,9 +304,9 @@ export function EmployeesPage() {
   const retry = () => { setLoadError(''); setLoading(true); load().then(setData).catch((failure) => setLoadError(failure.message)).finally(() => setLoading(false)) }
   // Machine settings and the Job floor read machinists from the workspace, so it is read again too.
   const done = (message: string, next?: View) => {
-    setEditing(null); setAdding(null); setJoining(null); setActing(null); setNotice(message)
+    setEditing(null); setAdding(null); setJoining(null); setActing(null); notify('success', message)
     if (next) setView(next)
-    void Promise.all([load().then(setData), workspace?.refresh()]).catch((failure) => setError(failure.message))
+    void Promise.all([load().then(setData), workspace?.refresh()]).catch((failure) => notify('error', failure.message))
   }
   const counts: Record<View, number> = { Active: 0, 'On hold': 0, Deleted: 0, 'Not in directory': data.legacyMachinists.length }
   for (const employee of data.employees) counts[viewOf(employee)] += 1
@@ -322,14 +322,14 @@ export function EmployeesPage() {
   /** Why this person's status can't be changed here; the server says the same. */
   const blockedFor = (employee: Employee) => employee.id === me ? "You can't change your own status. Ask another Director."
     : onlyDirector(employee, data.employees) ? `${employee.name} is the only active Director. Add another Director first.` : undefined
-  const act = (employee: Employee, kind: Act) => { setNotice(''); setActing({ employee, act: kind }) }
-  const open = (employee: Employee) => { setNotice(''); setViewing(employee.id) }
+  const act = (employee: Employee, kind: Act) => { setActing({ employee, act: kind }) }
+  const open = (employee: Employee) => { setViewing(employee.id) }
   const actionsFor = (employee: Employee): ActionItem[] => {
     if (employee.removedAt) return [{ label: 'View details', icon: I.eye, onSelect: () => open(employee) }, { label: 'Restore', icon: I.back, onSelect: () => act(employee, 'restore') }]
     const blocked = blockedFor(employee)
     return [
       { label: 'View details', icon: I.eye, onSelect: () => open(employee) },
-      { label: 'Edit', icon: I.edit, onSelect: () => { setNotice(''); setEditing(employee) } },
+      { label: 'Edit', icon: I.edit, onSelect: () => { setEditing(employee) } },
       employee.status === 'Active' ? { label: 'Put on hold', icon: I.pause, disabled: !!blocked, reason: blocked, onSelect: () => act(employee, 'hold') } : { label: 'Make active', icon: I.play, disabled: !!blocked, reason: blocked, onSelect: () => act(employee, 'activate') },
       { label: 'Delete', icon: I.trash, danger: true, disabled: !!blocked, reason: blocked, onSelect: () => act(employee, 'delete') },
     ]
@@ -348,16 +348,12 @@ export function EmployeesPage() {
     <SheetPage
       title="Employees"
       line={legacyView ? "PPC's machinists from before the directory. Add each one, or join them to their record." : 'One record per person: role, login and devices follow from it'}
-      notices={<>
-        <PersistentMessage scope="employees-error" text={error} onDismiss={() => setError('')} />
-        <PersistentMessage scope="employees-notice" text={notice} kind="success" onDismiss={() => setNotice('')} />
-      </>}
       tabs={<CountTabs label="Employee status" value={view} onChange={(tab) => { setView(tab); setViewing(null) }} tabs={tabs.map((key) => ({ key, label: key === 'Not in directory' ? 'Not in directory yet' : key, count: counts[key] }))} />}
       search={{ value: search, onChange: setSearch, placeholder: legacyView ? 'Search name, ID, phone or email' : 'Search EMP Id, name, role, email or phone' }}
       filters={legacyView ? undefined : filters}
       download={{ name: legacyView ? 'Machinists not in the directory' : view === 'Active' ? 'Employees' : view === 'On hold' ? 'Employees on hold' : 'Deleted employees' }}
       more={[{ label: 'Records history', icon: I.history, onSelect: () => setShowHistory(true) }]}
-      actions={<Button kind="main" icon={I.plus} onClick={() => { setNotice(''); setEditing('new') }}>Add employee</Button>}
+      actions={<Button kind="main" icon={I.plus} onClick={() => { setEditing('new') }}>Add employee</Button>}
       loadedAt={loadedAt}
     >
       {legacyView
@@ -374,8 +370,8 @@ export function EmployeesPage() {
             <td className="whitespace-nowrap">{contact(machinist.phone, telOf(machinist.phone ?? ''))}</td>
             <td>{contact(machinist.email, `mailto:${machinist.email ?? ''}`)}</td>
             <td className="ui-go" data-export="skip"><ActionMenu label={`Actions for ${machinist.name}`} items={[
-              { label: 'Add to directory', icon: I.plus, onSelect: () => { setNotice(''); setAdding(machinist) } },
-              { label: 'Same person as…', icon: I.users, onSelect: () => { setNotice(''); setJoining(machinist) } },
+              { label: 'Add to directory', icon: I.plus, onSelect: () => { setAdding(machinist) } },
+              { label: 'Same person as…', icon: I.users, onSelect: () => { setJoining(machinist) } },
             ]} /></td>
           </tr>)}</tbody>
         </SheetTable>
@@ -418,7 +414,7 @@ export function EmployeesPage() {
       <RecordHistory events={history} labels={{}} empty="Added, edited, held, deleted and restored employees will appear here." />
     </DetailsDrawer>}
     {viewed && <EmployeeDrawer employee={viewed} history={data.history} deviceLock={data.deviceLock} blocked={blockedFor(viewed)} onClose={() => setViewing(null)}
-      onEdit={() => { setViewing(null); setNotice(''); setEditing(viewed) }} onAct={(kind) => { setViewing(null); act(viewed, kind) }} />}
+      onEdit={() => { setViewing(null); setEditing(viewed) }} onAct={(kind) => { setViewing(null); act(viewed, kind) }} />}
     {editing && <EmployeeDialog employee={editing === 'new' ? undefined : editing} records={data.employees} me={me} onClose={() => setEditing(null)}
       onSaved={(result) => editing === 'new'
         ? done(`${result.name} added as ${result.empId}.${signsIn(result.role) ? ' Ask the Developer to create their login.' : ''}`, 'Active')

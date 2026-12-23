@@ -9,6 +9,11 @@ import { AuthProvider, type Profile } from '../../state/auth'
 import { effectOf } from './revision-effects'
 import { RevisionsPage } from './Revisions'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+/** Every message the page announced in the bottom pop-up, oldest first. */
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 const profile: Profile = { user: { id: 'd', loginId: 'director', displayName: 'Meera Iyer', roles: ['director'] }, permissions: ['projects:read', 'drawings:read', 'revisions:decide'], workspaces: [{ key: 'director', label: 'Director', path: '/director' }], comingSoon: [] }
 const at = '2026-12-10T06:00:00Z'
 const file = (type: Attachment['type'], name: string): Attachment => ({ id: name, name, type, attachedAt: at })
@@ -51,6 +56,7 @@ async function render(list: Partial<RevisionList>, { path = '/director/revisions
 }
 const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 beforeEach(() => {
+  notify.mockClear()
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true } })
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
@@ -85,7 +91,7 @@ describe('Revisions page', () => {
     data.current = { ...data.current, pending: [] }
     await submit()
     expect(last('/approve')).toEqual({ decisions })
-    expect(host.textContent).toContain('Rev 1 of 5069-001-001 approved. 1 vendor email sent.')
+    expect(said()).toContain('Rev 1 of 5069-001-001 approved. 1 vendor email sent.')
     expect(host.textContent).toContain('No revisions waiting')
   })
 
@@ -101,7 +107,7 @@ describe('Revisions page', () => {
     await click(button('Review and approve…'))
     await submit()
     expect(last('/approve')).toEqual({ decisions: [{ orderCode: '5069', partRevision: 4, outcome: 'record', emailVendors: false }, { orderCode: '5069-2', partRevision: 7, outcome: 'reorder', emailVendors: true }] })
-    expect(host.textContent).toContain('1 email did not go out')
+    expect(said()).toContain('1 email did not go out')
   })
 
   it('disables Reorder with its reason once the assembly is being built', async () => {
@@ -128,7 +134,7 @@ describe('Revisions page', () => {
     await write('Use the older hole position')
     await submit()
     expect(last('/reject')).toEqual({ reason: 'Use the older hole position' })
-    expect(host.textContent).toContain('rejected. The Designer has been notified.')
+    expect(said()).toContain('rejected. The Designer has been notified.')
   })
 
   it('keeps the review open with the server message when the orders changed', async () => {
@@ -148,7 +154,7 @@ describe('Revisions page', () => {
     expect(host.textContent).toContain('Mailbox full')
     await click(button('Retry'))
     expect(posted.at(-1)!.url).toBe('/api/cancellations/dispatches/e1/retry')
-    expect(host.textContent).toContain('Apex was emailed.')
+    expect(said()).toContain('Apex was emailed.')
   })
 
   it('names what each choice does at every stage', () => {

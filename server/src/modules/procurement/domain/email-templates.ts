@@ -11,6 +11,8 @@ export interface PartDetails {
   material: string
   modelNo?: string
   make?: string
+  /** STD parts: the catalogue description, shown under the Model No. */
+  description?: string
   hardening?: string
   surfaceTreatment?: string
 }
@@ -36,8 +38,8 @@ export interface OrderTerms {
 
 /** Optional written terms used by STD Purchase orders. */
 export interface PoTextTerms { paymentTerms?: string; freight?: string; delivery?: string; warranty?: string; packingAndForwarding?: string }
-/** Optional requested terms used by STD quotation requests. */
-export interface RfqTextTerms { price?: string; freight?: string; packingAndForwarding?: string; delivery?: string; payment?: string; validity?: string; insurance?: string }
+/** Optional wording for STD quotation requests: one free remark. The other keys are kept only for older records. */
+export interface RfqTextTerms { remarks?: string; price?: string; freight?: string; packingAndForwarding?: string; delivery?: string; payment?: string; validity?: string; insurance?: string }
 
 export interface EmailContent {
   subject: string
@@ -97,6 +99,19 @@ const longDate = (value: string) => {
   return Number.isNaN(date.getTime()) ? value : dateFormat.format(date)
 }
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+const modelOrder = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+/** STD parts in Model No. order, parts without one last, then by part number: the order of Purchase's sheets. */
+const byModelNo = <T>(rows: readonly T[], partOf: (row: T) => { partNo: string; modelNo?: string }) => [...rows].sort((a, b) => {
+  const [first, second] = [partOf(a), partOf(b)]
+  const [x, y] = [first.modelNo?.trim() ?? '', second.modelNo?.trim() ?? '']
+  return Number(!x) - Number(!y) || modelOrder.compare(x, y) || first.partNo.localeCompare(second.partNo)
+})
+/** How a vendor knows an STD part: its Model No. in bold (its description, then part number, when it has none) and the description under it. */
+const stdIdentity = (part: { partNo: string; partName: string; modelNo?: string; description?: string }) => {
+  const description = part.description?.trim() || (part.partName !== part.modelNo && part.partName !== part.partNo ? part.partName : '')
+  const main = part.modelNo?.trim() || description || part.partNo
+  return { main, description: description && description !== main ? description : '' }
+}
 const specsOf = (part: PartDetails) => part.modelNo || part.make ? [`Model No. ${shown(part.modelNo)}`, `Make ${shown(part.make)}`] : [part.material, ...(filled(part.hardening) ? [shown(part.hardening)] : []), ...(filled(part.surfaceTreatment) ? [shown(part.surfaceTreatment)] : [])]
 
 interface EmailInput {
@@ -112,10 +127,12 @@ interface EmailInput {
   stdPoTerms?: PoTextTerms
   /** Present for STD RFQs, including when no optional written term was entered. */
   stdRfqTerms?: RfqTextTerms
+  /** STD parts: no assembly and no machine model; each part is named by its Model No. */
+  std?: boolean
 }
 
 /** The vendor document: an RFQ or a purchase order, for one part or a whole parts list. */
-function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date = new Date(), instruction, stdPoTerms, stdRfqTerms }: EmailInput): { html: string; text: string } {
+function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date = new Date(), instruction, stdPoTerms, stdRfqTerms, std = false }: EmailInput): { html: string; text: string } {
   const order = kind === 'ORDER'
   const stdPo = order && stdPoTerms !== undefined
   const single = lines.length === 1
@@ -124,7 +141,8 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const esc = escapeHtml
   // One unpriced line makes the whole purchase order quantities only: no price, amount or total anywhere.
   const priced = order && lines.every((line) => !!line.price?.trim())
-  const sorted = lines.map((line) => priced ? line : { ...line, price: undefined }).sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
+  const unsorted = lines.map((line) => priced ? line : { ...line, price: undefined })
+  const sorted = std ? byModelNo(unsorted, (line) => line.part) : unsorted.sort((a, b) => a.part.partNo.localeCompare(b.part.partNo))
   const hasDrawingLinks = sorted.some((line) => line.links.length > 0)
   const forwardingNotice = `Prepared for ${vendorName}. You may forward this ${order ? 'purchase order' : 'quotation request'}${hasDrawingLinks ? ' and its drawing links' : ''} to colleagues working on it.`
   const totalQuantity = sorted.reduce((sum, line) => sum + line.part.quantity, 0)
@@ -133,17 +151,21 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
   const subtotalPaise = priced && stdPo ? amounts.reduce<number>((sum, amount) => sum + Math.round(amount! * 100), 0) : undefined
   const gstPaise = subtotalPaise === undefined ? undefined : Math.round(subtotalPaise * 18 / 100)
   const grandTotal = gstPaise === undefined ? undefined : (subtotalPaise! + gstPaise) / 100
+  // An RFQ's remarks are quoted as written, below any terms.
+  const remarks = !order ? stdRfqTerms?.remarks?.trim() : undefined
   const termEntries = stdPoTerms ? ([['Payment terms', stdPoTerms.paymentTerms], ['Freight', stdPoTerms.freight], ['Delivery', stdPoTerms.delivery], ['Warranty', stdPoTerms.warranty], ['Packing and forwarding', stdPoTerms.packingAndForwarding]] as const).filter(([, value]) => !!value?.trim()) : stdRfqTerms ? ([['Price', stdRfqTerms.price], ['Freight', stdRfqTerms.freight], ['Packing and Forwarding', stdRfqTerms.packingAndForwarding], ['Delivery', stdRfqTerms.delivery], ['Payment', stdRfqTerms.payment], ['Validity', stdRfqTerms.validity], ['Insurance', stdRfqTerms.insurance]] as const).filter(([, value]) => !!value?.trim()) : []
   // One delivery day for the whole order heads it; lines due on different days each carry their own.
   const days = [...new Set(sorted.map((line) => line.expectedDate ?? '').filter(Boolean))].sort()
   const perLine = days.length > 1
   const deliverBy = days.length === 1 ? longDate(days[0]) : perLine ? 'See each line' : '—'
   const model = vendorOrderLabel(machineCode)
-  const documentNo = order ? poNumber ?? '' : `Model ${model}`
   const issued = dateFormat.format(date)
+  // STD documents never name the machine model: an RFQ is headed by its date instead.
+  const documentNo = order ? poNumber ?? '' : std ? issued : `Model ${model}`
+  const modelDetail: [string, string][] = std ? [] : [['Model', model]]
   const details: [string, string][] = order
-    ? [['PO date', issued], ['Model', model], ['Deliver by', deliverBy], priced && !stdPo ? ['Order total', money(orderTotal!)] : ['Total quantity', String(totalQuantity)]]
-    : [['Date', issued], ['Model', model], ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
+    ? [['PO date', issued], ...modelDetail, ['Deliver by', deliverBy], priced && !stdPo ? ['Order total', money(orderTotal!)] : ['Total quantity', String(totalQuantity)]]
+    : [...(std ? [] : [['Date', issued] as [string, string]]), ...modelDetail, ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
   const opening = order
     ? `Please supply the ${items} below in accordance with ${hasDrawingLinks ? 'the linked drawings and ' : ''}the terms of this order.`
     : `We invite your quotation for the ${items} listed below.`
@@ -151,7 +173,7 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
     ? [`Please acknowledge this order by reply, confirming the delivery date.`, `Quote ${poNumber} on your invoice and delivery challan.${priced ? ' Unit prices are per piece, as agreed.' : ''}`]
     : [`Please quote the unit price (per piece), delivery lead time and quote validity${single ? '' : ' for each item'}.`]
   const role = sender.role === 'PPC' ? 'Production Planning & Control' : sender.role
-  const preheader = order ? `Purchase order ${poNumber} · ${plural(sorted.length, 'item')}${orderTotal === undefined || stdPo ? '' : ` · ${money(orderTotal)}`}` : `Request for quotation · ${plural(sorted.length, 'item')} · Model ${model}`
+  const preheader = order ? `Purchase order ${poNumber} · ${plural(sorted.length, 'item')}${orderTotal === undefined || stdPo ? '' : ` · ${money(orderTotal)}`}` : `Request for quotation · ${plural(sorted.length, 'item')}${std ? '' : ` · Model ${model}`}`
 
   const caps = (text: string, color = MUTED) => `<span style="font-family:${FONT};font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${color};">${esc(text.toUpperCase())}</span>`
   const cell = 'font-family:' + FONT + ';font-size:13px;line-height:1.5;color:' + BODY + ';'
@@ -165,6 +187,12 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
     : `<table role="presentation" cellpadding="0" cellspacing="0" width="56"><tr><td height="42" bgcolor="${PAGE}" style="height:42px;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`
   const columns = priced ? 5 : 3
   const headCell = (text: string, align = 'left', extra = '') => `<th align="${align}" class="${extra}" style="padding:0 0 10px;border-bottom:1px solid ${INK};text-align:${align};font-weight:400;">${caps(text)}</th>`
+  const stdItem = (part: PartDetails) => {
+    const { main, description } = stdIdentity(part)
+    const under = [description, filled(part.make) ? `Make ${shown(part.make)}` : ''].filter(Boolean)
+    return `<div style="font-size:14px;font-weight:600;color:${INK};">${esc(main)}</div>${under.length ? `
+<div style="color:${MUTED};">${under.map(esc).join(' &middot; ')}</div>` : ''}`
+  }
   const itemRow = (line: CombinedLine, index: number) => {
     const amount = amounts[sorted.indexOf(line)]
     return `<tr>
@@ -172,8 +200,8 @@ function renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, d
 <td valign="top" style="${cell}padding:14px 12px 14px 0;border-bottom:1px solid ${LINE};"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
 <td class="dt-sm-hide" width="68" valign="top" style="padding-right:12px;">${thumbnail(line)}</td>
 <td valign="top" style="${cell}"><div style="font-size:11px;letter-spacing:.03em;color:${MUTED};">${esc(line.part.partNo)}</div>
-<div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.part.partName)}</div>
-<div style="color:${MUTED};">${specsOf(line.part).map(esc).join(' &middot; ')}</div>
+${std ? stdItem(line.part) : `<div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.part.partName)}</div>
+<div style="color:${MUTED};">${specsOf(line.part).map(esc).join(' &middot; ')}</div>`}
 ${line.materialTerms ? `<div style="padding-top:4px;color:${INK};">Material: ${esc(materialText(line.materialTerms))}</div>` : ''}
 ${order && perLine && line.expectedDate ? `<div style="color:${MUTED};">Deliver by ${esc(longDate(line.expectedDate))}</div>` : ''}
 ${order && line.price ? `<div class="dt-sm-show" style="display:none;color:${MUTED};${num}">${esc(rupees(line.price))} per piece</div>` : ''}
@@ -187,7 +215,7 @@ ${priced ? `<td class="dt-sm-hide" valign="top" align="right" style="${cell}${nu
   let assembly = ''
   const rows = sorted.map((line, index) => {
     const key = `${line.part.partNo.split('-')[1] ?? ''} · ${line.part.assemblyName}`
-    const group = sorted.length > 1 && key !== assembly ? `<tr><td colspan="${columns}" style="padding:18px 0 0;">${caps(`Assembly ${key}`, accent)}</td></tr>` : ''
+    const group = !std && sorted.length > 1 && key !== assembly ? `<tr><td colspan="${columns}" style="padding:18px 0 0;">${caps(`Assembly ${key}`, accent)}</td></tr>` : ''
     assembly = key
     return group + itemRow(line, index)
   }).join('')
@@ -199,6 +227,7 @@ ${stdPo ? `<tr><td style="${cell}padding:0 24px 6px 0;">Subtotal</td><td align="
 </table></td></tr>` : ''
   const termsLabel = order ? 'PO terms' : 'RFQ terms'
   const termsHtml = termEntries.length ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK};"><strong>${termsLabel}</strong><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-top:8px;">${termEntries.map(([label, value]) => `<tr><td valign="top" style="${cell}padding:5px 16px 5px 0;white-space:nowrap;color:${MUTED};">${esc(label)}</td><td style="${cell}padding:5px 0;white-space:pre-wrap;overflow-wrap:anywhere;">${esc(value!.trim())}</td></tr>`).join('')}</table></td></tr>` : ''
+  const remarksHtml = remarks ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK};"><strong>Remarks</strong><div style="${cell}padding-top:6px;white-space:pre-wrap;overflow-wrap:anywhere;">${esc(remarks)}</div></td></tr>` : ''
   const detailCells = details.map(([name, value], index) => `<td class="dt-stack" valign="top" width="25%" style="padding:14px ${index === details.length - 1 ? 0 : 12}px 14px ${index ? 14 : 0}px;${index ? `border-left:1px solid ${LINE};` : ''}">${caps(name)}<div style="font-family:${FONT};padding-top:4px;font-size:14px;font-weight:600;color:${INK};${num}">${esc(value)}</div></td>`).join('')
   const phoneLinks = COMPANY.phones.map((phone) => `<a href="tel:${phone.replace(/[^\d+]/g, '')}" style="color:${MUTED};text-decoration:none;">${esc(phone)}</a>`).join(' &nbsp;&middot;&nbsp; ')
   const website = COMPANY.website.replace(/^https?:\/\//, '')
@@ -226,6 +255,7 @@ ${rows}
 </table></td></tr>
 ${totals ? `<tr><td class="dt-pad" style="${pad}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${totals}</table></td></tr>` : ''}
 ${termsHtml}
+${remarksHtml}
 ${instruction ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-family:${FONT};font-size:13px;line-height:1.6;color:${INK};"><strong>Instruction from PPC</strong><div style="padding-top:5px;white-space:pre-wrap;">${esc(instruction)}</div></td></tr>` : ''}
 <tr><td class="dt-pad" style="${pad}padding-top:28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="border-left:2px solid ${accent};padding:2px 0 2px 14px;font-family:${FONT};font-size:13px;line-height:1.6;color:${BODY};">${instructions.map(esc).join('<br>')}</td></tr></table></td></tr>
 <tr><td class="dt-pad" style="${pad}padding-top:26px;padding-bottom:32px;font-family:${FONT};font-size:14px;line-height:1.6;color:${BODY};">Regards,<br><span style="font-weight:600;color:${INK};">${esc(sender.name)}</span><br><span style="color:${MUTED};">${esc(role)} &middot; ${esc(COMPANY.name)}</span></td></tr>
@@ -249,10 +279,15 @@ ${instruction ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-famil
     '',
     ...sorted.flatMap((line, index) => {
       const amount = amounts[index]
+      const named = std ? stdIdentity(line.part) : undefined
       return [
-        `${index + 1}. ${line.part.partNo} · ${line.part.partName}`,
-        `   Assembly: ${line.part.assemblyName} · Model: ${vendorOrderLabel(line.part.machineCode)}`,
-        line.part.modelNo || line.part.make ? `   Model No.: ${shown(line.part.modelNo)} · Make: ${shown(line.part.make)}` : `   Material: ${line.part.material} · Hardening: ${shown(line.part.hardening)} · Surface treatment: ${shown(line.part.surfaceTreatment)}`,
+        ...(named
+          ? [`${index + 1}. ${[named.main, named.description].filter(Boolean).join(' · ')}`, `   Part no.: ${line.part.partNo}${filled(line.part.make) ? ` · Make: ${shown(line.part.make)}` : ''}`]
+          : [
+            `${index + 1}. ${line.part.partNo} · ${line.part.partName}`,
+            `   Assembly: ${line.part.assemblyName} · Model: ${vendorOrderLabel(line.part.machineCode)}`,
+            line.part.modelNo || line.part.make ? `   Model No.: ${shown(line.part.modelNo)} · Make: ${shown(line.part.make)}` : `   Material: ${line.part.material} · Hardening: ${shown(line.part.hardening)} · Surface treatment: ${shown(line.part.surfaceTreatment)}`,
+          ]),
         `   Quantity: ${line.part.quantity}`,
         ...(line.materialTerms ? [`   Material terms: ${materialText(line.materialTerms)}`] : []),
         ...(order ? [...(priced ? [`   Unit price: ${line.price ? rupees(line.price) : '—'} · Amount: ${amount === undefined ? '—' : money(amount)}`] : []), ...(line.expectedDate ? [`   Required delivery: ${longDate(line.expectedDate)}`] : [])] : []),
@@ -262,6 +297,7 @@ ${instruction ? `<tr><td class="dt-pad" style="${pad}padding-top:24px;font-famil
     }),
     ...(order ? [`Total quantity: ${totalQuantity}`, ...(priced ? stdPo ? [`Subtotal: ${money(subtotalPaise! / 100)}`, `GST (18%): ${money(gstPaise! / 100)}`, `Grand total: ${money(grandTotal!)}`] : [`Order total: ${orderTotal === undefined ? '—' : money(orderTotal)}`] : stdPo ? ['GST rate: 18%'] : []), ''] : []),
     ...(termEntries.length ? [termsLabel, ...termEntries.map(([label, value]) => `${label}: ${value!.trim()}`), ''] : []),
+    ...(remarks ? ['Remarks', remarks, ''] : []),
     ...(instruction ? [`Instruction from PPC: ${instruction}`, ''] : []),
     ...instructions,
     '',
@@ -291,16 +327,26 @@ export function orderEmail({ part, vendorName, links, sender, order, previewCid,
   return { subject: `Purchase order ${order.poNumber} · ${part.partNo} · ${part.partName}`, ...body }
 }
 
-/** One vendor's complete parts list, grouped by assembly; a single part is named in the subject, as in a row's own send. */
-export function combinedEmail(kind: Kind, machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string, date?: Date, instruction?: string, stdPoTerms?: PoTextTerms, stdRfqTerms?: RfqTextTerms): EmailContent {
+/**
+ * One vendor's complete parts list, grouped by assembly; a single part is named in the subject, as in a row's own send.
+ * `std`: STD parts, listed by Model No. with no assembly and no machine model anywhere, subject included.
+ */
+export function combinedEmail(kind: Kind, machineCode: string, vendorName: string, lines: CombinedLine[], sender: Sender, poNumber?: string, date?: Date, instruction?: string, stdPoTerms?: PoTextTerms, stdRfqTerms?: RfqTextTerms, { std = false }: { std?: boolean } = {}): EmailContent {
   const title = kind === 'RFQ' ? 'Request for quotation' : `Purchase order ${poNumber}`
-  const body = renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date, instruction, stdPoTerms, stdRfqTerms })
+  const body = renderEmail({ kind, machineCode, vendorName, lines, sender, poNumber, date, instruction, stdPoTerms, stdRfqTerms, std })
   const only = lines.length === 1 ? lines[0].part : undefined
+  if (std) {
+    if (!only) return { subject: `${title} · ${plural(lines.length, 'part')}`, ...body }
+    // One part: its Model No. and description, or its part number and description when it has no Model No.
+    const { main, description } = stdIdentity(only)
+    const name = only.modelNo?.trim() ? [main, description] : [only.partNo, main === only.partNo ? '' : main]
+    return { subject: [title, ...name.filter(Boolean)].join(' · '), ...body }
+  }
   return { subject: only ? `${title} · ${only.partNo} · ${only.partName}` : `${title} · Model ${vendorOrderLabel(machineCode)} · ${plural(lines.length, 'part')}`, ...body }
 }
 
 /** One part named in a cancellation or withdrawal notice. */
-export interface NoticeLine { partNo: string; partName: string; assemblyName?: string; quantity: number; links?: FileLink[] }
+export interface NoticeLine { partNo: string; partName: string; assemblyName?: string; quantity: number; links?: FileLink[]; /** STD parts: named by these instead. */ modelNo?: string; description?: string }
 export type NoticeKind = 'CANCEL' | 'WITHDRAW' | 'REVISION'
 const NOTICE_THEME: Record<NoticeKind, { accent: string; label: string }> = {
   CANCEL: { accent: '#b42318', label: 'Order cancellation' },
@@ -315,24 +361,25 @@ const NOTICE_THEME: Record<NoticeKind, { accent: string; label: string }> = {
  * the internal reason. The Director's optional note is quoted as written. `remaining` counts the purchase order's
  * items that stay on order after a partial cancellation.
  */
-export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender, poNumber = '', note, remaining = 0, date = new Date(), rev, cadWithdrawn = false, replyTo }: { kind: NoticeKind; machineCode: string; vendorName: string; lines: NoticeLine[]; sender: Sender; poNumber?: string; note?: string; remaining?: number; date?: Date; rev?: number; /** STEP or DXF files sent earlier have no revised version. */ cadWithdrawn?: boolean; /** Subject of the email this one answers. */ replyTo?: string }): EmailContent {
+export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender, poNumber = '', note, remaining = 0, date = new Date(), rev, cadWithdrawn = false, replyTo, std = false }: { kind: NoticeKind; machineCode: string; vendorName: string; lines: NoticeLine[]; sender: Sender; poNumber?: string; note?: string; remaining?: number; date?: Date; rev?: number; /** STEP or DXF files sent earlier have no revised version. */ cadWithdrawn?: boolean; /** Subject of the email this one answers. */ replyTo?: string; /** STD parts: no assembly and no machine model; each part is named by its Model No. */ std?: boolean }): EmailContent {
   const esc = escapeHtml
   const cancel = kind === 'CANCEL'
   const revision = kind === 'REVISION'
   const purchase = cancel || (revision && !!poNumber)
   const { accent, label } = NOTICE_THEME[kind]
-  const sorted = [...lines].sort((a, b) => a.partNo.localeCompare(b.partNo))
+  const sorted = std ? byModelNo(lines, (line) => line) : [...lines].sort((a, b) => a.partNo.localeCompare(b.partNo))
   const single = sorted.length === 1
   const items = single ? 'item' : 'items'
   const totalQuantity = sorted.reduce((sum, line) => sum + line.quantity, 0)
   const model = vendorOrderLabel(machineCode)
   const issued = dateFormat.format(date)
-  const documentNo = purchase ? poNumber : `Model ${model}`
+  const documentNo = purchase ? poNumber : std ? issued : `Model ${model}`
+  const modelDetail: [string, string][] = std ? [] : [['Model', model]]
   const details: [string, string][] = revision
-    ? [['Date', issued], ...(purchase ? [['Purchase order', poNumber] as [string, string]] : []), ['Model', model], ['Drawing', `Rev ${rev}`]]
+    ? [['Date', issued], ...(purchase ? [['Purchase order', poNumber] as [string, string]] : []), ...modelDetail, ['Drawing', `Rev ${rev}`]]
     : cancel
-    ? [['Date', issued], ['Purchase order', poNumber], ['Model', model], ['Cancelled', plural(sorted.length, 'item')]]
-    : [['Date', issued], ['Model', model], ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
+    ? [['Date', issued], ['Purchase order', poNumber], ...modelDetail, ['Cancelled', plural(sorted.length, 'item')]]
+    : [['Date', issued], ...modelDetail, ['Items', String(sorted.length)], ['Total quantity', String(totalQuantity)]]
   const opening = revision
     ? purchase
       ? `The drawing of the ${items} below on purchase order ${poNumber} has been revised. Please work to Rev ${rev} from now on and discard the earlier drawing.`
@@ -350,7 +397,7 @@ export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender
     ? ['Please stop all work on these items immediately and do not dispatch them.', `Reply to confirm the cancellation on ${poNumber} and tell us about any work already done.`]
     : ['Please do not quote for these items. Any drawings we shared for them are withdrawn as well.']
   const role = sender.role === 'PPC' ? 'Production Planning & Control' : sender.role
-  const subject = revision ? replyTo ? `Re: ${replyTo}` : `Revised drawing · ${documentNo}${single ? ` · ${sorted[0].partNo}` : ''}` : cancel ? `Order cancelled · ${poNumber} · stop all work` : `Quotation request withdrawn · Model ${model}`
+  const subject = revision ? replyTo ? `Re: ${replyTo}` : `Revised drawing · ${documentNo}${single ? ` · ${sorted[0].partNo}` : ''}` : cancel ? `Order cancelled · ${poNumber} · stop all work` : `Quotation request withdrawn${std ? '' : ` · Model ${model}`}`
   const quoted = note?.trim()
 
   const caps = (text: string, color = MUTED) => `<span style="font-family:${FONT};font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${color};">${esc(text.toUpperCase())}</span>`
@@ -358,9 +405,13 @@ export function vendorNoticeEmail({ kind, machineCode, vendorName, lines, sender
   const num = 'font-variant-numeric:tabular-nums;white-space:nowrap;'
   const pad = 'padding-left:36px;padding-right:36px;'
   const headCell = (text: string, align = 'left') => `<th align="${align}" style="padding:0 0 10px;border-bottom:1px solid ${INK};text-align:${align};font-weight:400;">${caps(text)}</th>`
+  const noticeName = (line: NoticeLine) => {
+    const { main, description } = stdIdentity(line)
+    return `<div style="font-size:14px;font-weight:600;color:${INK};">${esc(main)}</div>${description ? `<div style="color:${MUTED};">${esc(description)}</div>` : ''}`
+  }
   const rows = sorted.map((line, index) => `<tr>
 <td valign="top" style="${cell}${num}padding:12px 10px 12px 0;border-bottom:1px solid ${LINE};color:${MUTED};">${index + 1}</td>
-<td valign="top" style="${cell}padding:12px 12px 12px 0;border-bottom:1px solid ${LINE};"><div style="font-size:11px;letter-spacing:.03em;color:${MUTED};">${esc(line.partNo)}</div><div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.partName)}</div>${line.assemblyName ? `<div style="color:${MUTED};">${esc(line.assemblyName)}</div>` : ''}${line.links?.length ? `<div style="padding-top:4px;font-size:12px;">${line.links.map((file) => `<a href="${esc(file.url)}" style="color:${accent};font-weight:600;text-decoration:none;">${esc(file.label)}</a>`).join(`<span style="color:${LINE};"> &nbsp;|&nbsp; </span>`)}</div>` : ''}</td>
+<td valign="top" style="${cell}padding:12px 12px 12px 0;border-bottom:1px solid ${LINE};"><div style="font-size:11px;letter-spacing:.03em;color:${MUTED};">${esc(line.partNo)}</div>${std ? noticeName(line) : `<div style="font-size:14px;font-weight:600;color:${INK};">${esc(line.partName)}</div>${line.assemblyName ? `<div style="color:${MUTED};">${esc(line.assemblyName)}</div>` : ''}`}${line.links?.length ? `<div style="padding-top:4px;font-size:12px;">${line.links.map((file) => `<a href="${esc(file.url)}" style="color:${accent};font-weight:600;text-decoration:none;">${esc(file.label)}</a>`).join(`<span style="color:${LINE};"> &nbsp;|&nbsp; </span>`)}</div>` : ''}</td>
 <td valign="top" align="right" style="${cell}${num}padding:12px 0 12px 8px;border-bottom:1px solid ${LINE};color:${INK};font-weight:600;">${line.quantity}</td>
 </tr>`).join('')
   const detailCells = details.map(([name, value], index) => `<td class="dt-stack" valign="top" width="25%" style="padding:14px ${index === details.length - 1 ? 0 : 12}px 14px ${index ? 14 : 0}px;${index ? `border-left:1px solid ${LINE};` : ''}">${caps(name)}<div style="font-family:${FONT};padding-top:4px;font-size:14px;font-weight:600;color:${INK};${num}">${esc(value)}</div></td>`).join('')
@@ -407,8 +458,9 @@ ${rows}
     '',
     ...(quoted ? [`Note from ${sender.name}: "${quoted}"`, ''] : []),
     ...sorted.flatMap((line, index) => [
-      `${index + 1}. ${line.partNo} · ${line.partName}`,
-      ...(line.assemblyName ? [`   Assembly: ${line.assemblyName} · Model: ${model}`] : []),
+      ...(std
+        ? [`${index + 1}. ${[stdIdentity(line).main, stdIdentity(line).description].filter(Boolean).join(' · ')}`, `   Part no.: ${line.partNo}`]
+        : [`${index + 1}. ${line.partNo} · ${line.partName}`, ...(line.assemblyName ? [`   Assembly: ${line.assemblyName} · Model: ${model}`] : [])]),
       `   Quantity: ${line.quantity}`,
       ...(line.links ?? []).map((file) => `   - ${file.label}: ${file.url}`),
       '',

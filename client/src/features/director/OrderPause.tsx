@@ -1,5 +1,5 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useState, type FormEvent } from 'react'
+import { Message } from '../../shared/ui/Message'
 import { I } from '../../shared/ui/icons'
 import { tw } from '../../shared/styles/classes'
 import { orderLabel } from '../../domain/orders'
@@ -86,6 +86,6 @@ export function PauseDialog({ project, action, onClose, onDone }: { project: Pro
     <Field label={label} error={reasonError}>
       <textarea rows={2} maxLength={LIMITS.reason} value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); if (reasonError) setReasonError(reasonIssue(event.target.value, 'Reason') ?? '') }} />
     </Field>
-    <PersistentMessage scope="director-order-pause-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }

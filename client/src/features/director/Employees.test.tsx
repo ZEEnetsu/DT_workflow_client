@@ -7,6 +7,11 @@ import { employeeChanges, employeeFieldsOf, employeeFormIssues, emptyEmployee, f
 import { AuthProvider, type Profile } from '../../state/auth'
 import { EmployeesPage } from './Employees'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+/** Every message the page announced in the bottom pop-up, oldest first. */
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 const added = { addedAt: '2026-12-01T05:00:00.000Z', addedBy: 'Director' }
 const records: Employee[] = [
   { id: 'e1', empId: 'EMP-001', name: 'Asha Patil', firstName: 'Asha', lastName: 'Patil', role: 'ppc', phone: '+91 98200 11111', email: 'asha@example.com', address: 'Plot 4, MIDC\nPune 411019', status: 'Active', revision: 2, ...added,
@@ -28,6 +33,7 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  notify.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
@@ -148,7 +154,7 @@ describe('employee directory page', () => {
     await submit()
     expect(sent()).toEqual({ empId: 'EMP-010', firstName: 'Nisha', middleName: 'K', lastName: 'Rao', role: 'quality', email: 'nisha@example.com', phone: '98200 99999', address: '' })
     expect(document.querySelector('dialog[open]')).toBeNull()
-    expect(host.textContent).toContain('Nisha K Rao added as EMP-010. Ask the Developer to create their login.')
+    expect(said()).toContain('Nisha K Rao added as EMP-010. Ask the Developer to create their login.')
   })
 
   it('edits with the EMP Id read-only, reviews the changes and the login effect, and never sends the EMP Id', async () => {
@@ -164,7 +170,7 @@ describe('employee directory page', () => {
     const [url] = calls()[0]
     expect(url).toBe('/api/employees/e1')
     expect(sent()).toEqual({ firstName: 'Asha', middleName: '', lastName: 'Patil', role: 'quality', email: 'asha@example.com', phone: '+91 98200 11111', address: 'Plot 4, MIDC\nPune 411019', revision: 2 })
-    expect(host.textContent).toContain('Asha Patil (EMP-001) saved. They were signed out and sign in again to open their new workspace.')
+    expect(said()).toContain('Asha Patil (EMP-001) saved. They were signed out and sign in again to open their new workspace.')
   })
 
   it('asks for the missing details of an older record and a role from the list', async () => {
@@ -195,7 +201,7 @@ describe('employee directory page', () => {
     expect(dialog().textContent).toContain('Their login EMP-001 is disabled, because the record is deleted. They are signed out at once.')
     await click(buttonIn(dialog(), 'Delete employee'))
     expect(calls()[1]).toEqual(['/api/employees/e1', expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ revision: 2 }) })])
-    expect(host.textContent).toContain('Asha Patil deleted. Restore them from the Deleted tab if needed. Their login is disabled and they were signed out.')
+    expect(said()).toContain('Asha Patil deleted. Restore them from the Deleted tab if needed. Their login is disabled and they were signed out.')
   })
 
   it('shows one person in a drawer: contact, login, devices view only, machinist skills from PPC, history', async () => {
@@ -260,6 +266,6 @@ describe('employee directory page', () => {
     expect(dialog().textContent).toContain('Parts PPC assigned to Imran Ali Shaikh show Ravi Kumar.')
     await click(buttonIn(dialog(), 'Join records'))
     expect(sent(1)).toEqual({ mode: 'link', employeeId: 'e2', revision: 1 })
-    expect(host.textContent).toContain('Imran Ali Shaikh (MCH-001) joined to Ravi Kumar (EMP-002).')
+    expect(said()).toContain('Imran Ali Shaikh (MCH-001) joined to Ravi Kumar (EMP-002).')
   })
 })

@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import { ASSEMBLY_STATUSES, assemblyKpis, WITH_ISSUE, type StackSegment } from '../../domain/assembly'
@@ -13,6 +12,8 @@ import { PageHeading, SearchBox, StatCard } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
+import { useNotify } from '../../state/store'
+import { Message } from '../../shared/ui/Message'
 import { BuildConfirmDialog, BuildMatrix, type BuildAction } from './BuildMatrix'
 import { KitDrawer } from './KitDrawer'
 import { Legend } from '../../shared/ui/Progress'
@@ -61,10 +62,9 @@ export function AssemblyPage() {
   const board = useLiveQuery(getAssemblyBoard, { busy: drawerBusy || !!building })
   const [search, setSearch] = useState('')
   const [openKey, setOpenKey] = useState<string | null>(null)
-  const [flash, setFlash] = useState('')
+  const notify = useNotify()
   const [orderCode, setOrderCode] = useState(remembered)
   // Why an assembly left the board while its confirm or kit was open; the server's refusal when there was one.
-  const [gone, setGone] = useState('')
   const refusal = useRef<{ key: string; message: string } | null>(null)
   const data = board.data
   const orders = useMemo(() => data ? orderSummaries(data) : [], [data])
@@ -96,7 +96,7 @@ export function AssemblyPage() {
     if (openKey === left) { setOpenKey(null); setDrawerBusy(false) }
     const [code, assemblyCode] = left.split(':')
     const label = `Assembly ${assemblyLabel(code, assemblyCode)}`
-    setGone(refusal.current?.key === left ? `${label} · ${refusal.current.message}` : `${label} is no longer on the board.`)
+    notify('error', refusal.current?.key === left ? `${label} · ${refusal.current.message}` : `${label} is no longer on the board.`)
     refusal.current = null
   }, [all, building, openKey])
 
@@ -116,7 +116,7 @@ export function AssemblyPage() {
     try {
       const { assembly: next } = await changeBuild(assembly.machineCode, assembly.code, cell.serial, { action, revision: cell.revision })
       replaceAssembly(next)
-      setFlash(`${DONE[action]} · ${cell.name} · ${assemblyLabel(next.machineCode, next.code)} ${next.name}`)
+      notify('success', `${DONE[action]} · ${cell.name} · ${assemblyLabel(next.machineCode, next.code)} ${next.name}`)
     } catch (failure) { reloadOnConflict(failure, assembly.key); throw failure }
   }
   const submitIssue = async (assembly: AssemblyBoardAssembly, part: AssemblyBoardPart, input: { pieces: number; remark: string; serial?: number }) => {
@@ -176,9 +176,7 @@ export function AssemblyPage() {
         : <div className={tw('empty-table')}>{narrowed ? <>No assemblies match. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : 'This order has no MFG parts yet.'}</div>}
       <Pagination {...paging} noun="assemblies" />
     </section>
-    <PersistentMessage scope="assembly-board-error" text={board.error} className={tw('inline-error')} />
-    <PersistentMessage scope="assembly-gone" text={gone} onDismiss={() => setGone('')} closeLabel="Dismiss" className={tw('asm-gone')} />
-    <PersistentMessage scope="assembly-flash" text={flash} kind="success" onDismiss={() => setFlash('')} className={`${tw('q-saved')} mb-4`} />
+    {board.error && <Message className="mt-4">{board.error}</Message>}
 
     {selected && <KitDrawer key={selected.key} assembly={selected} canWrite={canWrite && data?.machines.find((item) => item.code === selected.machineCode)?.status !== 'On hold'} onBusy={setDrawerBusy} onRaise={(part, input) => submitIssue(selected, part, input)} onClose={() => { refusal.current = null; setOpenKey(null); setDrawerBusy(false) }} />}
     {target && targetCell && building && <BuildConfirmDialog key={`${target.key}:${building.serial}:${building.action}`} assembly={target} cell={targetCell} action={building.action} onClose={() => { refusal.current = null; setBuilding(null) }} onConfirm={() => runBuild(target, targetCell, building.action)} />}

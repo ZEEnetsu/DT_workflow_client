@@ -1,5 +1,5 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState, type FormEvent } from 'react'
+import { Message } from '../../shared/ui/Message'
 import { I, type IconType } from '../../shared/ui/icons'
 import { cellBlock, COLUMN_KEY, kitSegments, SHORT_STATUS } from '../../domain/assembly'
 import { stampDay } from '../../domain/quality'
@@ -99,6 +99,6 @@ export function BuildConfirmDialog({ assembly, cell, action, onClose, onConfirm 
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind={start ? 'main' : 'approve'} icon={start ? I.play : I.flag} busy={busy} busyLabel="Saving…">{start ? 'Start build' : 'Complete'}</Button></>}>
     <p>{OUTCOME[action](assembly, cell)}</p>
     <p className="text-muted">{kitsText(assembly)} · {assembly.kit.ok}/{assembly.kit.pieces} pieces OK</p>
-    <PersistentMessage scope="assembly-build-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { useNotify } from '../../state/store'
 import { NoticeEmailStatus } from './NoticeEmail'
 import { useLocation } from 'react-router'
 import { I, type IconType } from '../../shared/ui/icons'
@@ -100,7 +100,7 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
     </Field>}
     {emails && partIds.length > 0 && (noteProblem ? <p role="status" className="text-muted">The email preview follows once the note can be sent.</p>
       : preview ? <MailPreview subject={preview.subject} html={preview.html} /> : previewError ? <Message>{previewError}</Message> : <Loading label="Preparing the email preview…" rows={3} />)}
-    <PersistentMessage scope={`director-vendor-cancel-${code}-${group.vendorCode}-error`} text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }
 
@@ -129,7 +129,8 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
   const location = useLocation()
   const [cancelling, setCancelling] = useState<{ group: VendorOrderGroup; only?: string } | null>(null)
   const orders = useLiveQuery(() => vendorOrders(code), { busy: !!cancelling })
-  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const notify = useNotify()
+  const setMessage = (message: { tone: 'ok' | 'error'; text: string }) => notify(message.tone === 'error' ? 'error' : 'success', message.text)
   const [busy, setBusy] = useState(false)
   const data = orders.data
   const wanted = new URLSearchParams(location.search).get('line')
@@ -144,7 +145,7 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
 
   const settled = (text: string) => { setMessage({ tone: 'ok', text }); void orders.refresh(); onChanged?.() }
   const dismiss = async (partId: string) => {
-    setBusy(true); setMessage(null)
+    setBusy(true)
     try { const next = await dismissCancelRequest(code, partId); orders.replace(() => next); setMessage({ tone: 'ok', text: 'Request declined. PPC has been told the order stays.' }); onChanged?.() }
     catch (reason) { setMessage({ tone: 'error', text: failure(reason, 'Could not decline the request.') }) }
     finally { setBusy(false) }
@@ -156,7 +157,6 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
       {requests > 0 && <span className={tw('vo-request-chip')}><I.hand size={13} aria-hidden="true" /><b>{requests}</b>{requests === 1 ? 'cancellation request' : 'cancellation requests'}</span>}
     </div>
     <div className={tw('vo-body')}>
-      <PersistentMessage scope={`director-vendor-orders-${code}-notice`} text={message?.text} kind={message?.tone === 'error' ? 'error' : 'success'} onDismiss={() => setMessage(null)} />
       {!data
         ? orders.error
           ? <div className="grid justify-items-start gap-3"><p role="alert" className={tw('q-error')}>{orders.error}</p><button type="button" className={tw('button button-secondary q-touch')} onClick={() => void orders.refresh()}><I.turn size={15} aria-hidden="true" />Try again</button></div>
@@ -172,11 +172,11 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
                 <header className={tw('vo-group-head')}>
                   <span className={`${tw('vo-kind')} ${tw(look.tone)}`} aria-hidden="true"><Icon size={16} /></span>
                   <span className={tw('vo-group-title')}><strong>{group.kind === 'PO' ? group.poNumber ?? 'Purchase order' : group.vendorName}</strong>{group.kind === 'PO' && <small>{group.vendorName}{group.orderDate ? ` · ordered ${shortDate(group.orderDate)}` : ''}</small>}</span>
-                  {group.lines.some((line) => line.action) && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => { setMessage(null); setCancelling({ group }) }}><I.ban size={14} />{look.button}</button>}
+                  {group.lines.some((line) => line.action) && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setCancelling({ group })}><I.ban size={14} />{look.button}</button>}
                 </header>
                 <ul className={tw('vo-lines')}>{group.lines.map((line) => <LineRow key={line.partId} line={line} busy={busy}
                   target={target === group && line.partId === wanted}
-                  onCancel={() => { setMessage(null); setCancelling({ group, only: line.partId }) }} onDismiss={() => void dismiss(line.partId)} />)}</ul>
+                  onCancel={() => setCancelling({ group, only: line.partId })} onDismiss={() => void dismiss(line.partId)} />)}</ul>
               </article>
             })}
           </div>)}

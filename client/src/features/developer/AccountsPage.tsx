@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useMemo, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import { fieldClass } from '../../shared/components/Dialog'
@@ -8,6 +7,8 @@ import { BusyIcon, PageHeading, SearchBox, StatusBadge } from '../../shared/comp
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
+import { useNotify } from '../../state/store'
+import { Message } from '../../shared/ui/Message'
 import { roleLabel, roleOpens } from '../../domain/employee-rules'
 import {
   createEmployeeLogin, createScreenLogin, DAY_NAMES, deleteAccount, deviceName, istDateTime, linkEmployee, loadAccounts, loadEmployees, loadLog, loadOverview, resetPassword, setEmail, setProfile, setRules, setStatus,
@@ -50,7 +51,7 @@ export function AccountsPage() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [linking, setLinking] = useState<Account | null>(null)
-  const [notice, setNotice] = useState('')
+  const notify = useNotify()
   const accounts = query.data?.accounts ?? []
   const devices = useMemo(() => new Map(query.data?.overview.devices.map((device) => [device.id, device]) ?? []), [query.data])
   const employees = useMemo(() => query.data?.employees ?? [], [query.data])
@@ -62,10 +63,9 @@ export function AccountsPage() {
   const approvedDevices = (account: Account) => account.deviceIds.map((id) => devices.get(id)).filter((device) => device?.status === 'approved')
 
   return <>
-    <PageHeading eyebrow="DEVELOPER / ACCESS" title="Accounts" aside={<>{query.data && <ModeBadge mode={query.data.overview.mode} />}<button type="button" className={tw('button button-primary')} onClick={() => { setNotice(''); setCreating(true) }}><I.plus size={16} />New account</button></>} />
+    <PageHeading eyebrow="DEVELOPER / ACCESS" title="Accounts" aside={<>{query.data && <ModeBadge mode={query.data.overview.mode} />}<button type="button" className={tw('button button-primary')} onClick={() => setCreating(true)}><I.plus size={16} />New account</button></>} />
     {query.data && <ModeNotice mode={query.data.overview.mode} />}
-    <PersistentMessage scope="developer-accounts-query" text={query.error} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope="developer-accounts-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
+    {query.error && <Message className="mb-4">{query.error}</Message>}
     <section className={tw('surface table-surface')}>
       <ListHeader
         title="Accounts"
@@ -83,7 +83,7 @@ export function AccountsPage() {
             <td data-export-value={employeeOf(account)?.empId ?? (unlinked(account) ? 'Not linked' : '')}>{account.employeeId
               ? <span className="font-semibold text-ink">{employeeOf(account)?.empId ?? account.loginId.toUpperCase()}</span>
               : unlinked(account)
-                ? <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><StatusBadge tone="amber">Not linked</StatusBadge><button type="button" className={tw('text-link')} aria-label={`Link ${account.loginId} to an employee`} onClick={(event) => { event.stopPropagation(); setNotice(''); setLinking(account) }}>Link…</button></span>
+                ? <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><StatusBadge tone="amber">Not linked</StatusBadge><button type="button" className={tw('text-link')} aria-label={`Link ${account.loginId} to an employee`} onClick={(event) => { event.stopPropagation(); setLinking(account) }}>Link…</button></span>
                 : <span className="text-small text-muted">{account.roles.includes('developer') ? 'Developer, outside the directory' : 'Job floor screen, outside the directory'}</span>}</td>
             <td>{roleList(account.roles)}</td>
             <td>{ready.length ? ready.map((device) => deviceName(device!)).join(', ') : <span className="font-bold text-danger-ink">None: can't sign in under Enforce</span>}</td>
@@ -99,9 +99,9 @@ export function AccountsPage() {
       </table></ScrollableTable>}
       {query.data && !rows.length && <p className="p-8 text-center text-body text-muted">{search ? 'No matching accounts.' : view === 'unlinked' ? 'Every staff login belongs to an employee.' : view === 'disabled' ? 'No disabled accounts.' : 'No accounts yet.'}</p>}
     </section>
-    {open && query.data && <AccountDrawer key={open.id} account={open} employee={employeeOf(open)} overview={query.data.overview} onBusy={setBusy} onClose={() => setOpenId(null)} onSaved={() => void query.refresh()} onLink={() => { setNotice(''); setLinking(open) }} onDeleted={() => { setOpenId(null); setNotice(`${open.loginId} deleted.`); void query.refresh() }} />}
-    {creating && <NewAccountDialog employees={employees} onClose={() => setCreating(false)} onCreated={(account, who) => { setCreating(false); setNotice(`${who} created. ${account.mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Assign a device so they can sign in under Enforce.`); void query.refresh(); setOpenId(account.id) }} />}
-    {linking && <LinkDialog account={linking} employees={employees} onClose={() => setLinking(null)} onLinked={(account, employee) => { setLinking(null); setNotice(`${linking.loginId} now belongs to ${employee.name} and signs in as ${employee.empId}. It was signed out everywhere: tell them the new login ID; the password stays.`); void query.refresh(); setOpenId(account.id) }} />}
+    {open && query.data && <AccountDrawer key={open.id} account={open} employee={employeeOf(open)} overview={query.data.overview} onBusy={setBusy} onClose={() => setOpenId(null)} onSaved={() => void query.refresh()} onLink={() => setLinking(open)} onDeleted={() => { setOpenId(null); notify('success', `${open.loginId} deleted.`); void query.refresh() }} />}
+    {creating && <NewAccountDialog employees={employees} onClose={() => setCreating(false)} onCreated={(account, who) => { setCreating(false); notify('success', `${who} created. ${account.mustChangePassword ? 'They choose their own password at first sign-in.' : 'They can keep the password provided.'} Assign a device so they can sign in under Enforce.`); void query.refresh(); setOpenId(account.id) }} />}
+    {linking && <LinkDialog account={linking} employees={employees} onClose={() => setLinking(null)} onLinked={(account, employee) => { setLinking(null); notify('success', `${linking.loginId} now belongs to ${employee.name} and signs in as ${employee.empId}. It was signed out everywhere: tell them the new login ID; the password stays.`); void query.refresh(); setOpenId(account.id) }} />}
   </>
 }
 
@@ -129,7 +129,7 @@ function AccountDrawer({ account, employee, overview, onBusy, onClose, onSaved, 
   const [busy, setBusy] = useState('')
   const [saved, setSaved] = useState('')
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const notify = useNotify()
   const [activity, setActivity] = useState<LogRow[] | null>(null)
   const ipList = ips.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean)
   const rulesDirty = !sameList(ipList, account.allowedIps) || JSON.stringify(hoursOn ? hours : null) !== JSON.stringify(account.allowedHours)
@@ -140,11 +140,11 @@ function AccountDrawer({ account, employee, overview, onBusy, onClose, onSaved, 
   useEffect(() => { let live = true; loadLog({ userId: account.id, limit: 8 }).then((page) => { if (live) setActivity(page.rows) }).catch(() => { if (live) setActivity([]) }); return () => { live = false } }, [account.id])
 
   const run = async (kind: string, action: () => Promise<unknown>, done?: string) => {
-    setBusy(kind); setError(''); setSaved(''); setMessage('')
+    setBusy(kind); setError(''); setSaved('')
     try {
       await action()
       setSaved(kind)
-      if (done) setMessage(done)
+      if (done) notify('success', done)
       onSaved()
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save.')
@@ -154,8 +154,7 @@ function AccountDrawer({ account, employee, overview, onBusy, onClose, onSaved, 
 
   return <><DetailsDrawer label={`Account ${account.loginId}`} title={account.displayName} closeLabel="Close account" className="!w-[min(480px,100vw)]" onClose={onClose}
     line={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{account.loginId} · {roleList(account.roles)} · created {istDateTime(account.createdAt)}<StatusBadge tone={account.status === 'active' ? 'green' : 'neutral'}>{account.status === 'active' ? 'Active' : 'Disabled'}</StatusBadge></span>}>
-        <PersistentMessage scope={`developer-account-${account.id}-error`} text={error} onDismiss={() => setError('')} className="rounded-xl bg-danger-soft p-3 text-body text-danger-ink" />
-        <PersistentMessage scope={`developer-account-${account.id}-notice`} text={message} kind="success" onDismiss={() => setMessage('')} className="rounded-xl bg-positive-soft p-3 text-body text-positive-ink" />
+        {error && <Message onClose={() => setError('')}>{error}</Message>}
         {developer && <p role="note" className="m-0 flex items-start gap-2 rounded-xl bg-surface-soft p-3 text-small text-muted"><I.lock size={14} className="mt-0.5 shrink-0" />{self ? 'Your profile, roles, password reset, status and deletion are managed on the server (SSH). Your devices, rules and email can be set here.' : 'Another Developer\'s account is managed on the server (SSH).'}</p>}
 
         {linked && <Section title="Employee record">
@@ -227,7 +226,7 @@ function AccountDrawer({ account, employee, overview, onBusy, onClose, onSaved, 
           </Field>
           <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} disabled={!!busy} />
           <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutAccount(account.id); setMessage(`${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended.`) })}><BusyIcon busy={busy === 'signout'} icon={I.out} />Sign out everywhere</button>
+            <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('signout', async () => { const { sessionsEnded } = await signOutAccount(account.id); notify('success', `${sessionsEnded} session${sessionsEnded === 1 ? '' : 's'} ended.`) })}><BusyIcon busy={busy === 'signout'} icon={I.out} />Sign out everywhere</button>
             <button type="button" className={tw('button button-secondary')} disabled={!!busy} onClick={() => void run('status', () => setStatus(account.id, account.status === 'active' ? 'disabled' : 'active'), account.status === 'active' ? 'Account disabled and signed out.' : 'Account enabled.')}><BusyIcon busy={busy === 'status'} icon={I.shieldOk} />{account.status === 'active' ? 'Disable' : 'Enable'}</button>
             <button type="button" className={tw('button button-primary')} disabled={!!busy} onClick={() => void run('reset', async () => { await resetPassword(account.id, password, mustChangePassword); setPassword('') }, mustChangePassword ? 'Password reset: the account is unlocked, signed out, and chooses a new password at the next sign-in.' : 'Password set: the account is unlocked and signed out. They can keep this password at the next sign-in.')}><BusyIcon busy={busy === 'reset'} icon={I.key} />Reset password</button>
           </div>
@@ -326,7 +325,7 @@ function NewAccountDialog({ employees, onClose, onCreated }: { employees: Employ
         <PasswordChangeChoice checked={mustChangePassword} onChange={setMustChangePassword} />
       </Group>
     </fieldset>
-    <PersistentMessage scope="developer-account-create-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }
 
@@ -358,7 +357,7 @@ function LinkDialog({ account, employees, onClose, onLinked }: { account: Accoun
         <Effect>The Director's record decides the name, email and role, and whether the login can sign in.</Effect>
       </Effects>}
     </fieldset>
-    <PersistentMessage scope={`developer-account-${account.id}-link-error`} text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }
 
@@ -381,6 +380,6 @@ function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="delete" icon={I.trash} disabled={!confirmed} busy={busy} busyLabel="Deleting…">Delete account</Button></>}>
     <p id="delete-account-description" className="text-soft">Permanently delete <strong className="break-all text-ink">{account.loginId}</strong> ({account.displayName})? Sessions, device links and password history will be removed. Business history and the security log stay. This cannot be undone.</p>
     <Field label={`Type ${account.loginId} to confirm`}><input autoComplete="off" spellCheck={false} value={confirmation} disabled={busy} onChange={(event) => setConfirmation(event.target.value)} /></Field>
-    <PersistentMessage scope={`developer-account-${account.id}-delete-error`} text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }

@@ -15,10 +15,11 @@ import { PanelHead, SidePanel, useDetailsBeside, useSideButton } from '../../sha
 import { Note, Status, TONE_SIGNAL, type Signal } from '../../shared/ui/Status'
 import { getStdMajorOverview, type StdMajorOverview, type StdOverviewLine } from './std-api'
 import { StdDelayBadge } from './StdDelayBadge'
+import { byModelNo, STD_MODEL_SORT, StdPartCell, StdPartHead, stdPartLines } from './StdPartCell'
 import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
 
 const routeOf = (line: StdOverviewLine) => !line.assigneeId ? 'Unrouted' : line.purchaseRoute === 'minor' ? 'Purchase Minor' : 'Purchase Major'
-const statusOf = (line: StdOverviewLine) => line.purchaseRoute === 'minor' && line.assigneeId && !stdComplete(line) ? 'Awaiting Minor receipt' : line.chosenVendorCode && !line.readyForPo && !line.poSentAt ? 'Delivery date needed' : stdStatus(line)
+const statusOf = (line: StdOverviewLine) => line.purchaseRoute === 'minor' && line.assigneeId && !stdComplete(line) ? 'Awaiting Minor receipt' : line.chosenVendorCode && !line.readyForPo && !line.poSentAt ? line.needs === 'price' ? 'Unit price needed' : 'Delivery date needed' : stdStatus(line)
 const nextOf = (line: StdOverviewLine): { label: string; path?: string } => {
   if (line.orderQty === 0) return { label: 'In stock' }
   if (!line.approvedAt) return { label: 'Awaiting approval' }
@@ -26,7 +27,7 @@ const nextOf = (line: StdOverviewLine): { label: string; path?: string } => {
   if (line.purchaseRoute === 'minor') return { label: stdComplete(line) ? 'Received by Minor' : 'Purchase Minor receipt' }
   if (stdComplete(line)) return { label: 'Received', path: '/purchase/receiving' }
   if (line.poSentAt) return { label: 'Track receipt', path: '/purchase/receiving' }
-  if (line.chosenVendorCode) return line.readyForPo ? { label: 'Purchase orders', path: '/purchase/orders' } : { label: 'Add delivery date', path: '/purchase/quotations' }
+  if (line.chosenVendorCode) return line.readyForPo ? { label: 'Purchase orders', path: '/purchase/orders' } : { label: line.needs === 'price' ? 'Add unit price' : 'Add delivery date', path: '/purchase/quotations' }
   return { label: 'Get quotation', path: '/purchase/quotations' }
 }
 const toneOf = (line: StdOverviewLine) => {
@@ -82,13 +83,13 @@ export function StdMajorMain({ code }: { code: string }) {
     { key: 'vendor', label: 'Vendor', values: (line) => line.vendorName },
     { key: 'person', label: 'Purchase Person', values: (line) => line.assigneeName },
   ], [])
-  const sort = useSheetSort<StdOverviewLine>({ category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
+  const sort = useSheetSort<StdOverviewLine>({ part: STD_MODEL_SORT, category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
   const query = search.trim().toLowerCase()
   const searched = lines.filter((line) => `${line.part.partNo} ${line.part.shortForm ?? ''} ${line.part.description} ${line.part.modelNo} ${line.part.make} ${line.part.assemblyName} ${line.assigneeName ?? ''} ${line.vendorName ?? ''}`.toLowerCase().includes(query))
   const filters = useListFilters(fields, searched)
   const base = filters.apply(searched)
   const counts = Object.fromEntries(TABS.map((key) => [key, base.filter((line) => inTab(line, key)).length])) as Record<Tab, number>
-  const visible = sort.apply(base.filter((line) => inTab(line, tab)))
+  const visible = sort.apply(byModelNo(base.filter((line) => inTab(line, tab))))
   const paging = usePagination(visible, `${code}|${tab}|${search}|${JSON.stringify(sort.by)}|${JSON.stringify(filters.selected)}`)
 
   // A press on the part opens its details; beside the sheet they follow the row in use.
@@ -104,7 +105,7 @@ export function StdMajorMain({ code }: { code: string }) {
       title="Main sheet"
       line={data && `${data.order.status} order · Minor rows are view only`}
       tabs={<CountTabs label="Where the parts stand" value={tab} onChange={setTab} tabs={TABS.map((key) => ({ key, label: TAB_LABEL[key], count: counts[key], signal: TAB_SIGNAL[key] }))} />}
-      search={{ value: search, onChange: setSearch, placeholder: 'Search part, vendor or Purchase Person' }}
+      search={{ value: search, onChange: setSearch, placeholder: 'Search model no., part, vendor or Purchase Person' }}
       filters={filters}
       download={{ name: `STD Purchase main ${code}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
       downloadIn="more"
@@ -113,7 +114,7 @@ export function StdMajorMain({ code }: { code: string }) {
         Approved STD parts appear here once the Electrical Head publishes them.
       </SheetState>}>
         <thead><tr>
-          <th className="ui-part-col" data-export-columns="Part no.|Model no.|Description">Part</th>
+          <StdPartHead sort={sort} />
           <th>Label No.</th>
           <th>Make</th>
           <SortHead sort={sort} name="category" label="Category" />
@@ -138,12 +139,7 @@ export function StdMajorMain({ code }: { code: string }) {
           const received = dateOfLastReceipt(line)
           const marked = line.id === openLine
           return <tr key={line.id} className={tw(`part-row ${marked ? 'selected-row' : ''}`)} data-selected={marked ? 'true' : 'false'} onClick={() => follow(line.id)}>
-            <td className="ui-part-col"><div className="ui-part"><span className="ui-part-text">
-              <button type="button" title={line.part.description || line.part.modelNo} aria-label={`Open ${line.part.partNo} details`} aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); setOpenLine(line.id) }}>
-                <span data-export-part="Description" data-export-value={line.part.description}>{line.part.description || line.part.modelNo || line.part.partNo}</span>
-              </button>
-              <small title={`${line.part.partNo} · ${line.part.modelNo}`}><span data-export-part="Part no.">{line.part.partNo}</span>{line.part.modelNo && <> · <span data-export-part="Model no.">{line.part.modelNo}</span></>}</small>
-            </span></div></td>
+            <StdPartCell part={line.part} onOpen={() => setOpenLine(line.id)} />
             <td>{line.part.shortForm || '—'}</td>
             <td>{line.part.make || '—'}</td>
             <td>{line.part.category || '—'}</td>
@@ -168,7 +164,7 @@ export function StdMajorMain({ code }: { code: string }) {
     </SheetPage>
     <Pagination {...paging} noun="parts" />
     {selected && <SidePanel label={`${selected.part.partNo} details`} onClose={() => setOpenLine(null)}><div className="pn">
-      <PanelHead title={selected.part.description || selected.part.partNo} line={[selected.part.partNo, selected.part.modelNo].filter(Boolean).join(' · ')} closeLabel="Close part details" onClose={() => setOpenLine(null)} />
+      <PanelHead title={stdPartLines(selected.part).main} line={stdPartLines(selected.part).rest} closeLabel="Close part details" onClose={() => setOpenLine(null)} />
       <div className="pn-body">
         <Section title="Where it stands" aside={<Status signal={TONE_SIGNAL[toneOf(selected)]}>{statusOf(selected)}</Status>}>
           {!selected.canAct && major(selected) && <Note signal="idle">Another Purchase Person handles this part.</Note>}

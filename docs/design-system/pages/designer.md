@@ -77,3 +77,8 @@ Code: `features/designer/Designer.tsx`, `DesignerPartPanel.tsx`, `columns.tsx`, 
 - The workbook import review opens as a window (`ImportReview`), with the rows to fix or the rows to import, and the reason beside the commit.
 - Part no. is 176 px wide so its lock and the details button fit; on phones only Part no. stays pinned.
 - Uploads stay in the cells, with motion: a drop target that lights up, a chosen file that rises in and pulses "Uploads on Save", and each file's own state while saving (waiting, uploading, saved, failed).
+
+## 2026-12-24 change (user screenshot ss1)
+- The picture's Replace button was cut off by the pinned Part name column (Preview was 72px for a 40px picture plus the button). Preview is now 104px and Part name starts at 280px; on phones nothing is pinned, as before, and Preview is 112px there: the picture is 48px wide on phones (only the picture: `mfg-pin-preview` now widens the first button, not every button) and Replace 36px.
+- Replace and Delete of every file, and the empty picture's upload, are icon buttons that are always visible: accent icon (Delete: grey, red on hover) on the one grey, 28px (36px on phones), with a focus ring. They stay icon-only with their labels and titles.
+

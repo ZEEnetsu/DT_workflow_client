@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSeedState, defaultMaterialFlow, defaultVendorFlow, demoUsers } from '../data/demo'
-import { cancellable, cancelledEarlier, CHOSEN_VENDOR_LOCK, commitPart, commitParts, directOrderFlow, orderBlocker, orderReadOnly, partStatus, recordOrderEmail, recordRfqEmails, requiresReason, routeLockReason, sheetHistory, tidyDirect, unpricedGroups, unsentVendors, validatePart } from './model'
+import { cancellable, cancelledEarlier, CHOSEN_VENDOR_LOCK, commitPart, commitParts, directOrderFlow, orderBlocker, orderReadOnly, partStatus, recordOrderEmail, recordRfqEmails, requiresReason, routeLockReason, sheetHistory, tidyDirect, unsentVendors, validatePart } from './model'
 import type { AppState, ArchivedOrder, MailResponse, Part } from './types'
 
 const part = (state: AppState, id: string) => state.parts.find((item) => item.id === id)!
@@ -298,29 +298,26 @@ describe('direct orders', () => {
     expect(unsentVendors(rfq)).toEqual(['VEN-001'])
   })
 
-  it('saves a vendor without an RFQ, then is ready to order once the date is in, with or without a price', () => {
+  it('saves a vendor without an RFQ, then is ready to order once its agreed price and date are in', () => {
     const state = createSeedState()
     const draft = part(state, 'mfg-03')
     const direct = { ...draft, ppc: { route: 'Vendor' as const, vendor: directFlow() } }
     const saved = part(commitPart(state, direct, demoUsers.ppc, ''), 'mfg-03')
     expect(saved.ppc.vendor).toMatchObject({ sourcing: 'Direct', winningVendorCode: 'VEN-002' })
     expect(partStatus(saved)).toBe('Ready to order')
-    expect(orderBlocker(saved)).toBe('Add the delivery date on Get quotation.')
+    expect(orderBlocker(saved)).toBe('Record the agreed unit price in the part’s details on Get quotation.')
     const dated = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] } } }
-    expect(orderBlocker(dated)).toBeNull()
+    // Every purchase order carries its unit price.
+    expect(orderBlocker(dated)).toBe('Record the agreed unit price in the part’s details on Get quotation.')
+    const priced = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '450', expectedDate: '' }] } } }
+    expect(orderBlocker(priced)).toBe('Add the delivery date on Get quotation.')
+    const ready = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '450', expectedDate: '2026-11-20' }] } } }
+    expect(orderBlocker(ready)).toBeNull()
     expect(partStatus({ ...draft, ppc: { route: 'Vendor', vendor: directFlow({ selectedVendorCodes: [] }) } })).toBe('Direct order')
     expect(orderBlocker({ ...draft, ppc: { route: 'Vendor', vendor: directFlow({ selectedVendorCodes: [] }) } })).toBe('Choose the vendor first.')
     // An RFQ winner still needs its quoted price.
     const rfq = part(state, 'mfg-05')
     expect(orderBlocker({ ...rfq, ppc: { route: 'Vendor', vendor: { ...rfq.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-10-02' }] } } })).toBe('The winning vendor needs a price.')
-  })
-
-  it('names each purchase order that would go without prices, its priced lines included', () => {
-    const state = createSeedState()
-    const order = (id: string, vendor: string, price: string) => ({ ...part(state, id), ppc: { route: 'Vendor' as const, vendor: directOrderFlow(part(state, id).ppc.vendor!, vendor, price, '2026-11-20') } })
-    const groups = unpricedGroups([order('mfg-03', 'VEN-002', '450'), order('mfg-04', 'VEN-002', ''), order('mfg-05', 'VEN-006', '90')])
-    expect(groups.map((group) => [group.vendorCode, group.parts.map((item) => item.id), group.unpriced.map((item) => item.id)])).toEqual([['VEN-002', ['mfg-03', 'mfg-04'], ['mfg-04']]])
-    expect(unpricedGroups([order('mfg-03', 'VEN-002', '450'), part(state, 'mfg-05')])).toEqual([])
   })
 
   it("lets PPC fill in a sent direct order's price later; changing it needs a reason, and nothing else may change", () => {

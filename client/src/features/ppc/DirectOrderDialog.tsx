@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import type { Part, Vendor } from '../../domain/types'
@@ -31,7 +30,8 @@ export function directOrderIssues(vendors: Vendor[], parts: Part[], order: Direc
   issues.date = order.deliveryDate ? dueDayIssue(order.deliveryDate, 'Delivery date', now) : 'Choose the delivery date.'
   for (const part of parts) {
     const price = order.prices[part.id]?.trim() ?? ''
-    const problem = price ? moneyIssue(price, { label: 'Unit price' }) : undefined
+    // Every purchase order carries its unit prices: one is agreed with the vendor before the PO goes out.
+    const problem = price ? moneyIssue(price, { label: 'Unit price' }) : 'Enter the unit price.'
     if (problem) issues.prices[part.id] = problem
   }
   return issues
@@ -39,10 +39,10 @@ export function directOrderIssues(vendors: Vendor[], parts: Part[], order: Direc
 const hasIssues = (issues: ReturnType<typeof directOrderIssues>) => !!issues.vendor || !!issues.date || Object.keys(issues.prices).length > 0
 
 /**
- * Orders one or many vendor parts directly from one vendor, without quotations: one delivery date, an optional
- * agreed unit price per part, then one combined purchase order is emailed. The confirm step says that sending
- * locks the vendor (only the Director can cancel) and, when a price is blank, that the PO lists quantities only.
- * If the email does not go out, the order stays saved and the dialog offers to send it again.
+ * Orders one or many vendor parts directly from one vendor, without quotations: one delivery date and the agreed
+ * unit price of every part, then one combined purchase order is emailed. The confirm step says that sending locks
+ * the vendor (only the Director can cancel). If the email does not go out, the order stays saved and the dialog
+ * offers to send it again.
  */
 export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }: {
   parts: Part[]; vendors: Vendor[]; blocker?: string; onClose: () => void; onOrder: (order: DirectOrder) => Promise<void>
@@ -72,7 +72,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
   const shown = checked ? issues : { prices: {} as Record<string, string> }
   const amount = (part: Part) => Number(prices[part.id]) * orderQuantity(part)
   const total = parts.reduce((sum, part) => sum + (Number.isFinite(amount(part)) ? amount(part) : 0), 0)
-  const unpriced = parts.filter((part) => !prices[part.id]?.trim())
+  const priced = parts.filter((part) => !issues.prices[part.id]).length
   const today = todayIst()
   // Any change clears what the last attempt said and goes back to the form.
   const changed = () => { setError(''); setConfirming(false) }
@@ -99,10 +99,10 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
   }
 
   return <Window id="direct-order" size="l" title={`Direct order · ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`} line="One vendor, without quotations." closeLabel="Close direct order" busy={busy} onClose={onClose} onSubmit={submit}
-    summary={<><b>{unpriced.length ? 'Quantities only' : money(total)}</b>{unpriced.length ? `${unpriced.length} of ${parts.length} without a price` : 'Order total'}</>}
+    summary={<><b>{money(total)}</b>{priced < parts.length ? `Order total · ${priced} of ${parts.length} priced` : 'Order total'}</>}
     actions={<>
       <Button disabled={busy} onClick={saved || !confirming ? onClose : () => setConfirming(false)}>{saved ? 'Close' : confirming ? 'Back' : 'Cancel'}</Button>
-      <Button type="submit" kind="main" icon={saved ? I.back : I.send} disabled={!!blocker} busy={busy} busyLabel="Sending…">{saved ? 'Retry sending' : confirming && unpriced.length ? 'Send without prices' : 'Send PO'}</Button>
+      <Button type="submit" kind="main" icon={saved ? I.back : I.send} disabled={!!blocker} busy={busy} busyLabel="Sending…">{saved ? 'Retry sending' : 'Send PO'}</Button>
     </>}>
     <fieldset disabled={busy || saved}>
       <Group columns={2}>
@@ -120,7 +120,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
             return <tr key={part.id}>
               <th scope="row">{part.partNo}<span className="block text-small font-normal text-muted">{part.partName} <ReorderBadge part={part} /></span></th>
               <td className="n" data-unit="pcs">{orderQuantity(part)}</td>
-              <td className="w-44"><Affix before="₹"><input className={fieldClass} type="text" inputMode="decimal" placeholder="Optional" aria-label={`Unit price for ${part.partNo}`} aria-invalid={!!problem} aria-describedby={problem ? `direct-order-price-${part.id}` : undefined} value={prices[part.id] ?? ''} onChange={(event) => { setPrices((current) => ({ ...current, [part.id]: event.target.value })); changed() }} /></Affix><FieldError id={`direct-order-price-${part.id}`}>{problem}</FieldError></td>
+              <td className="w-44"><Affix before="₹"><input className={fieldClass} type="text" inputMode="decimal" autoComplete="off" required placeholder="e.g. 1250.50" aria-label={`Unit price for ${part.partNo}`} aria-invalid={!!problem} aria-describedby={problem ? `direct-order-price-${part.id}` : undefined} value={prices[part.id] ?? ''} onChange={(event) => { setPrices((current) => ({ ...current, [part.id]: event.target.value })); changed() }} /></Affix><FieldError id={`direct-order-price-${part.id}`}>{problem}</FieldError></td>
               <td className="n">{prices[part.id] && Number.isFinite(amount(part)) ? money(amount(part)) : '—'}</td>
             </tr>
           })}</tbody>
@@ -132,8 +132,7 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
     {confirming && vendor && <div role="group" aria-label="Confirm the purchase order" className="grid gap-2">
       <Message signal="hold" live={false}>Sending locks <b>{vendor.name}</b> for {parts.length === 1 ? 'this part' : `these ${parts.length} parts`}; only the Director can cancel.</Message>
       <Message signal="idle" live={false}>In live vendor mail, anyone who receives a drawing link can open and download the file, including after forwarding.</Message>
-      {unpriced.length > 0 && <Message signal="todo" live={false}>{unpriced.length} of {parts.length} {parts.length === 1 ? 'part' : 'parts'} {unpriced.length === 1 ? 'has' : 'have'} no price — this PO will be sent without any prices (quantities only).</Message>}
     </div>}
-    <PersistentMessage scope="ppc-direct-order-error" text={error || blocker ? `${error || blocker}${saved && !busy ? ' It waits on the Purchase orders page; Retry sends it again.' : ''}` : ''} onDismiss={() => setError('')} />
+    {(error || blocker) && <Message onClose={error ? () => setError('') : undefined}>{error || blocker}{saved && !busy ? ' It waits on the Purchase orders page; Retry sends it again.' : ''}</Message>}
   </Window>
 }

@@ -99,13 +99,13 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
     for (const code of codes) {
       const vendor = state.vendors.find((vendor) => vendor.code === code)
       const quote = flow.quotes?.find((quote) => quote.vendorCode === code)
-      // A direct order may go without a unit price (the PO then shows quantities only); an RFQ winner needs its quoted price.
+      // Every purchase order carries its unit price: an RFQ winner's quoted price, or a direct order's agreed price.
       if (!vendor || vendor.deletedAt) { skipped.set(part.id, 'The chosen vendor is unavailable. Ask the Director to correct the vendor.'); continue }
       if (!validEmail(vendor.email)) { skipped.set(part.id, `${vendor.name} has no valid email address. Ask the Director to correct it in Vendors.`); continue }
       if (kind === 'ORDER') {
         if (!quote) { skipped.set(part.id, 'Record the winning quotation and delivery date on Get quotation.'); continue }
         if (flow.sourcing !== 'Direct' && !flow.rfqSentTo?.[code]) { skipped.set(part.id, 'Send the RFQ to the winning vendor before sending its purchase order.'); continue }
-        if (flow.sourcing !== 'Direct' && !quote.price) { skipped.set(part.id, 'Record a unit price for the winning quotation.'); continue }
+        if (!quote.price?.trim()) { skipped.set(part.id, flow.sourcing === 'Direct' ? 'Record the agreed unit price in the part’s details on Get quotation.' : 'Record a unit price for the winning quotation.'); continue }
         if (quote.price && moneyIssue(quote.price)) { skipped.set(part.id, 'Correct the winning quotation unit price on Get quotation.'); continue }
         if (!quote.expectedDate || dayIssue(quote.expectedDate)) { skipped.set(part.id, 'Add a valid delivery date on Get quotation.'); continue }
       }

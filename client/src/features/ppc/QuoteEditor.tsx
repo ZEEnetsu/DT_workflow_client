@@ -70,12 +70,15 @@ export function QuoteEditor({ part, flow, vendors }: { part: Part; flow: VendorF
   const issues = Object.fromEntries(codes.map((code) => {
     const saved = entriesOf(flow)[code] ?? { price: '', date: '' }, entry = entries[code] ?? { price: '', date: '' }
     return [code, {
-      price: entry.price.trim() && entry.price.trim() !== saved.price.trim() ? moneyIssue(entry.price.trim(), { label: 'Unit price' }) : undefined,
+      // A direct order's agreed price is required: every purchase order carries its unit price.
+      price: direct && !entry.price.trim() ? (tried ? 'Enter the agreed unit price.' : undefined)
+        : entry.price.trim() && entry.price.trim() !== saved.price.trim() ? moneyIssue(entry.price.trim(), { label: 'Unit price' }) : undefined,
       date: entry.date && entry.date !== saved.date ? dueDayIssue(entry.date, 'Delivery date') : undefined,
     }]
   }))
   const reasonProblem = needsReason ? reasonIssue(reason.trim()) : undefined
-  const invalid = Object.values(issues).some((item) => item.price || item.date) || !!reasonProblem
+  const unpriced = direct && codes.some((code) => !entries[code]?.price.trim())
+  const invalid = Object.values(issues).some((item) => item.price || item.date) || !!reasonProblem || unpriced
   const prices = codes.map((code) => entries[code]?.price.trim() ?? '').filter((price) => price && !moneyIssue(price, { label: 'Unit price' })).map(Number)
   const lowest = prices.length > 1 ? Math.min(...prices) : undefined
 
@@ -109,7 +112,7 @@ export function QuoteEditor({ part, flow, vendors }: { part: Part; flow: VendorF
           <small>{direct ? 'Direct order' : sentAt(code) ? `RFQ sent ${dayLabel(istToday(new Date(sentAt(code)!)))}` : 'Send the RFQ first; prices come from replies'}</small>
         </div>
         <div className="pn-quote-fields">
-          <Field label={direct ? 'Agreed price ₹' : 'Unit price ₹'} optional={direct} error={issues[code]?.price}>
+          <Field label={direct ? 'Agreed price ₹' : 'Unit price ₹'} error={issues[code]?.price}>
             <input inputMode="decimal" autoComplete="off" placeholder="e.g. 1250.50" disabled={!open(code) || busy} value={entry.price} aria-label={`${direct ? 'Agreed' : 'Unit'} price from ${name(code)}`} onChange={(event) => set(code, 'price', event.target.value)} />
           </Field>
           <Field label="Delivery date" optional error={issues[code]?.date}>

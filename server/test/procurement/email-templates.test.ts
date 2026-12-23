@@ -178,6 +178,52 @@ describe('email templates', () => {
     }
   })
 
+  describe('STD parts', () => {
+    const std = (partNo: string, modelNo: string, description: string, assemblyName = 'Control panel') => ({ machineCode: '5070', partNo, partName: description || modelNo || partNo, assemblyName, quantity: 2, material: '', modelNo, make: 'Mitsubishi', description })
+    const parts = [std('5070-901-003', 'FX5-4DA-ADP', 'PLC ANALOG O/P CARD'), std('5070-901-010', '', 'HEX BOLT M6x20', 'Frame'), std('5070-901-002', 'FX5-4AD-ADP', 'PLC ANALOG I/P CARD')]
+    const purchase = { name: 'Neha Purchase', role: 'Purchase' }
+    const noMachine = (mail: { subject: string; html: string; text: string }) => {
+      for (const body of [mail.subject, mail.html, mail.text]) {
+        for (const word of ['Assembly', 'ASSEMBLY', 'Control panel', 'CONTROL PANEL', 'Model 5070', 'Model: 5070', '5070 #1', 'Frame']) expect(body).not.toContain(word)
+      }
+    }
+
+    it('asks for quotations by Model No., with no assembly and no machine model', () => {
+      const mail = combinedEmail('RFQ', '5070', 'Apex', parts.map((part) => ({ part, links: [] })), purchase, undefined, new Date('2026-12-24T05:00:00Z'), undefined, undefined, {}, { std: true })
+      noMachine(mail)
+      expect(mail.subject).toBe('Request for quotation · 3 parts')
+      expect(mail.html).toContain('24 December 2026')
+      expect(mail.text).toMatch(/^REQUEST FOR QUOTATION 24 December 2026\nItems: 3 · Total quantity: 6/)
+      expect(mail.html).toContain('font-weight:600;color:#111827;">FX5-4AD-ADP</div>')
+      expect(mail.html).toContain('PLC ANALOG I/P CARD &middot; Make Mitsubishi')
+      // Model No. order, parts without one last.
+      expect(mail.text.indexOf('1. FX5-4AD-ADP · PLC ANALOG I/P CARD')).toBeLessThan(mail.text.indexOf('2. FX5-4DA-ADP · PLC ANALOG O/P CARD'))
+      expect(mail.text).toContain('3. HEX BOLT M6x20\n   Part no.: 5070-901-010 · Make: Mitsubishi')
+      expect(mail.text).toContain('   Part no.: 5070-901-002 · Make: Mitsubishi')
+      expect(mail.text).not.toContain('Model No.:')
+    })
+
+    it('orders by Model No. without the assembly or machine model, and names one part by its Model No.', () => {
+      const lines = parts.map((part) => ({ part, links: [], price: '100', expectedDate: '2026-12-30' }))
+      const mail = combinedEmail('ORDER', '5070', 'Apex', lines, purchase, 'PO-26-00042', undefined, undefined, {}, undefined, { std: true })
+      noMachine(mail)
+      expect(mail.subject).toBe('Purchase order PO-26-00042 · 3 parts')
+      expect(mail.text).toMatch(/PO date: [^\n]+ · Deliver by: 30 December 2026 · Total quantity: 6/)
+      expect(mail.text).toContain('Grand total')
+      expect(combinedEmail('ORDER', '5070', 'Apex', [lines[0]], purchase, 'PO-26-00043', undefined, undefined, {}, undefined, { std: true }).subject).toBe('Purchase order PO-26-00043 · FX5-4DA-ADP · PLC ANALOG O/P CARD')
+      expect(combinedEmail('RFQ', '5070', 'Apex', [{ part: parts[1], links: [] }], purchase, undefined, undefined, undefined, undefined, {}, { std: true }).subject).toBe('Request for quotation · 5070-901-010 · HEX BOLT M6x20')
+    })
+
+    it('cancels an STD purchase order by Model No., with no assembly and no machine model', () => {
+      const mail = vendorNoticeEmail({ kind: 'CANCEL', machineCode: '5070', vendorName: 'Apex', std: true, sender: { name: 'Asha Rao', role: 'Director' }, poNumber: 'PO-26-00042',
+        lines: parts.map((part) => ({ partNo: part.partNo, partName: part.partName, modelNo: part.modelNo, description: part.description, quantity: 2 })) })
+      noMachine(mail)
+      expect(mail.subject).toBe('Order cancelled · PO-26-00042 · stop all work')
+      expect(mail.text).toContain('1. FX5-4AD-ADP · PLC ANALOG I/P CARD\n   Part no.: 5070-901-002\n   Quantity: 2')
+      expect(mail.html).toContain('font-weight:600;color:#111827;">FX5-4AD-ADP</div>')
+    })
+  })
+
   it("names the part in a one-part combined email's subject, as a row's own send did", () => {
     const one = [{ part, links: [pdf], price: '100', expectedDate: '2026-11-12' }]
     expect(combinedEmail('RFQ', '5069', 'Apex', one, sender).subject).toBe('Request for quotation · 5069-003-001 · Punch <mounting> block')

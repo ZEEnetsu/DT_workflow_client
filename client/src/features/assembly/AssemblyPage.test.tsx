@@ -9,6 +9,11 @@ import { issueText, kitsText } from './kit'
 import { assemblyKpis, cellBlock, issuePiecesText, issueSources, kitSegments, pendingTotals } from '../../domain/assembly'
 import type { AssemblyBoard, AssemblyBoardAssembly, AssemblyBoardPart, AssemblyCell, AssemblyStatus } from '../../domain/types'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+/** Every message the page announced in the bottom pop-up, oldest first. */
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 const profile: Profile = { user: { id: 'a', loginId: 'assembly', displayName: 'Assembly Lead', roles: ['assembly'] }, permissions: ['assembly:read', 'assembly:write', 'drawings:read'], workspaces: [{ key: 'assembly', label: 'Assembly', path: '/assembly' }], comingSoon: [] }
 const at = '2026-10-14T06:30:00.000Z'
 const started = { status: 'In build' as const, startedAt: at, startedBy: 'Assembly Lead' }
@@ -59,6 +64,7 @@ const flush = async () => { await act(async () => { await new Promise((resolve) 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  notify.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
   localStorage.clear()
@@ -143,7 +149,7 @@ describe('Assembly build matrix', () => {
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
     expect(dialog()).toBeNull()
     expect(cellsOf('Head')).toEqual(['building', 'building'])
-    expect(host.textContent).toContain('Build started · 2-BP5069 · 5069-002 Head')
+    expect(said()).toContain('Build started · 2-BP5069 · 5069-002 Head')
   })
 
   it('keeps Complete disabled with its reason while the machine holds an issue, and completes one that can', async () => {
@@ -180,7 +186,7 @@ describe('Assembly build matrix', () => {
     await click(button('Complete 1-BP5069 · 5069-002 Head'))
     await submit()
     expect(dialog()).toBeNull()
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Assembly 5069-002 · This project is not active, so its assemblies can no longer change.')
+    expect(notify).toHaveBeenCalledWith('error', 'Assembly 5069-002 · This project is not active, so its assemblies can no longer change.')
     // The board falls back to the order still active.
     expect(host.querySelector('[aria-label^="Batch:"]')?.getAttribute('aria-label')).toBe('Batch: 1-RS5070 │ 5070 │ Rotary Station ×1. Change batch')
     const loaded = () => fetcher.mock.calls.filter(([url]) => url === '/api/assembly/board').length
@@ -188,8 +194,6 @@ describe('Assembly build matrix', () => {
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     await flush()
     expect(loaded()).toBe(before + 1)
-    await click(button('Dismiss'))
-    expect(host.querySelector('[role="alert"]')).toBeNull()
   })
 
   it('hides every build and issue action from a read-only account', async () => {
@@ -256,7 +260,7 @@ describe('Kit drawer', () => {
     const [, init] = fetcher.mock.calls.find(([, call]) => call?.method === 'POST')!
     expect(JSON.parse(String(init!.body))).toEqual({ qualityRevision: 1, pieces: 1, remark: 'Bore scored', serial: 1 })
     expect(dialog()).toBeNull()
-    expect(drawer()!.textContent).toContain('1 pc of 5069-002-001 sent back to Quality from 1-BP5069.')
+    expect(said()).toContain('1 pc of 5069-002-001 sent back to Quality from 1-BP5069.')
     expect(drawer()!.querySelector('[aria-label="Open issues"]')?.textContent).toContain('1-BP5069 · 5069-002-001 · 1 pc')
   })
 })

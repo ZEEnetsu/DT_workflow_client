@@ -5,7 +5,6 @@ import { shortDate } from '../../shared/components/ui'
 import { RecordHistory } from '../../shared/components/HistoryChange'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { ActionMenu, type ActionItem } from '../../shared/components/ActionMenu'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { StatusLine } from '../../shared/frame/page-frame'
 import { createLoadedAt } from '../../shared/hooks/loaded-at'
 import { useDemo } from '../../state/store'
@@ -68,10 +67,10 @@ function SkillsDialog({ machinist, onClose, onSaved }: { machinist: Machinist; o
  * machines they run and how to reach them. PPC sets the skills; the Director adds, edits, holds and deletes people.
  */
 export function MachinistsPage() {
-  const { state, refresh } = useDemo()
+  const { state, refresh, notify } = useDemo()
   const [data, setData] = useState<MachinistRoster>({ machinists: [], history: [] })
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(''), [loadError, setLoadError] = useState(''), [notice, setNotice] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [editing, setEditing] = useState<Machinist | null>(null)
   const [view, setView] = useState<'active' | 'inactive'>('active')
   const [search, setSearch] = useState('')
@@ -80,7 +79,7 @@ export function MachinistsPage() {
   const load = async () => { const roster = await listMachinists(); loadedAt.touch(); return roster }
   useEffect(() => { let live = true; load().then((value) => { if (live) setData(value) }).catch((failure) => { if (live) setLoadError(failure.message) }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
   // The workspace carries the machinists for the PPC sheets, so it is read again too.
-  const saved = (person: Machinist) => { setEditing(null); setNotice(`Skills of ${person.name} (${person.code}) saved.`); void Promise.all([load().then(setData), refresh()]).catch((failure) => setError(failure.message)) }
+  const saved = (person: Machinist) => { setEditing(null); notify('success', `Skills of ${person.name} (${person.code}) saved.`); void Promise.all([load().then(setData), refresh()]).catch((failure) => notify('error', failure.message)) }
   const retry = () => { setLoadError(''); setLoading(true); load().then(setData).catch((failure) => setLoadError(failure.message)).finally(() => setLoading(false)) }
   const counts = { active: data.machinists.filter((person) => !person.removedAt).length, inactive: data.machinists.filter((person) => person.removedAt).length }
   const query = search.trim().toLowerCase()
@@ -93,7 +92,7 @@ export function MachinistsPage() {
   const actionsFor = (person: Machinist): ActionItem[] => [{
     label: 'Edit skills', icon: I.edit, disabled: !!person.removedAt,
     reason: person.removedAt ? `${person.inactive === 'On hold' ? 'On hold' : person.inactive === 'Not a machinist' ? 'No longer a machinist' : 'Deleted'} in the employee directory.` : undefined,
-    onSelect: () => { setNotice(''); setEditing(person) },
+    onSelect: () => setEditing(person),
   }]
   const contact = (value: string | undefined, href: string) => value ? <a className="ui-link" href={href}>{value}</a> : <Nil />
   const empty = view === 'inactive' ? { title: 'No inactive machinists', text: 'Machinists on hold, deleted or given another role in the employee directory show here.' }
@@ -102,10 +101,6 @@ export function MachinistsPage() {
     <SheetPage
       title="Machinists"
       line="People come from the Director's employee directory; PPC sets their skills"
-      notices={<>
-        <PersistentMessage scope="machinists-error" text={error} onDismiss={() => setError('')} />
-        <PersistentMessage scope="machinists-notice" text={notice} kind="success" onDismiss={() => setNotice('')} />
-      </>}
       tabs={<CountTabs label="Machinist status" value={view} onChange={setView} tabs={[{ key: 'active', label: 'Active', count: counts.active }, { key: 'inactive', label: 'Inactive', count: counts.inactive }]} />}
       search={{ value: search, onChange: setSearch, placeholder: 'Search name, ID, phone or email' }}
       filters={filters}

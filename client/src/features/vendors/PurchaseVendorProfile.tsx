@@ -1,9 +1,9 @@
+import { useNotify } from '../../state/store'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { I } from '../../shared/ui/icons'
 import type { Vendor } from '../../domain/types'
 import { VENDOR_MACHINES } from '../../domain/vendor-fields'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { PageHeading, shortDate, StatusBadge } from '../../shared/components/ui'
 import { tw } from '../../shared/styles/classes'
 import { isHardwareVendor, VendorEditor } from '../director/Vendors'
@@ -20,8 +20,8 @@ export function PurchaseVendorProfile({ code, backTo, vendors, hardwareOnly = fa
   const [vendor, setVendor] = useState<Vendor | null>(null)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  useOnChange([code], () => { setVendor(null); setEditing(false); setError(''); setNotice('') })
+  const notify = useNotify()
+  useOnChange([code], () => { setVendor(null); setEditing(false); setError('') })
   useEffect(() => {
     let live = true
     void getVendorProfile(code).then((profile) => { if (!live) return; if (hardwareOnly && !isHardwareVendor(profile.vendor)) setError(`${profile.vendor.name} is not a Hardware vendor, so it isn't used for STD purchasing.`); else setVendor(profile.vendor) }).catch((cause: Error) => { if (live) setError(cause.message) })
@@ -33,7 +33,6 @@ export function PurchaseVendorProfile({ code, backTo, vendors, hardwareOnly = fa
   return <>
     <PageHeading eyebrow={`PURCHASE / VENDORS / ${vendor.code}`} title={vendor.name} aside={back} />
     <div className="mb-4 flex flex-wrap items-center gap-2"><StatusBadge tone={vendor.deletedAt ? 'red' : 'green'}>{vendor.deletedAt ? `Deleted ${shortDate(vendor.deletedAt)}` : 'Active vendor'}</StatusBadge>{vendor.canEdit && <Tag>Purchase Major can edit</Tag>}</div>
-    <PersistentMessage scope={`purchase-vendor-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={`${tw('surface')} p-5`} aria-label="Company and contact"><h2 className="mb-4 font-bold">Company and contact</h2><dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Vendor code" value={vendor.code} /><Detail label="Company name" value={vendor.name} />
@@ -52,7 +51,7 @@ export function PurchaseVendorProfile({ code, backTo, vendors, hardwareOnly = fa
       </dl></section>
     </div>
     {vendor.canEdit && !vendor.deletedAt ? <section className="mt-5" aria-label="Edit vendor details">
-      {editing ? <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} hardwareOnly={hardwareOnly} onSaved={(saved) => { setVendor(saved); setEditing(false); setNotice(`${saved.name} updated.`) }} />
+      {editing ? <VendorEditor key={`${vendor.code}:${vendor.revision ?? 0}`} vendor={vendor} vendors={vendors} hardwareOnly={hardwareOnly} onSaved={(saved) => { setVendor(saved); setEditing(false); notify('success', `${saved.name} updated.`) }} />
         : <button type="button" className={tw('button button-primary')} onClick={() => setEditing(true)}><I.edit size={16} />Edit vendor details</button>}
     </section> : <p className="mt-5 text-body text-muted">Purchase Major can edit only active vendors added by Purchase Major.</p>}
   </>

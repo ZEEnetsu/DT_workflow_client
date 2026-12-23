@@ -12,6 +12,7 @@ import { stdAction, type StdLine, type StdView } from './std-api'
 import { actualDateIssue, todayIndia } from './StdOfflineEdit'
 import type { PurchaseAction } from './StdPurchase'
 import { NO_HARDWARE, hasHardware, stdPickable } from './std-quotes'
+import { stdPartLines } from './StdPartCell'
 
 const NEW = 'new'
 
@@ -99,9 +100,9 @@ export function StdRfqRecord({ data, lines, act, onClose }: { data: StdView; lin
       <ul className="ui-pick-rows" aria-label="Parts for this RFQ">{lines.map((line) => {
         const reason = why(line)
         return <li key={line.id}><Check checked={!reason && picked.includes(line.id)} disabled={!!reason || busy}
-          line={reason ?? [`Qty ${line.orderQty}`, line.part.modelNo, line.sourcing === 'Direct' ? 'Direct order becomes RFQ' : `${(line.rfqVendorCodes ?? []).length} of 5 vendors`].filter(Boolean).join(' · ')}
+          line={reason ?? [`Qty ${line.orderQty}`, stdPartLines(line.part).rest, line.sourcing === 'Direct' ? 'Direct order becomes RFQ' : `${(line.rfqVendorCodes ?? []).length} of 5 vendors`].filter(Boolean).join(' · ')}
           onChange={() => setPicked((before) => before.includes(line.id) ? before.filter((id) => id !== line.id) : [...before, line.id])}>
-          <b>{line.part.partNo}</b> {line.part.description}
+          <b>{stdPartLines(line.part).main}</b>
         </Check></li>
       })}</ul>
       {tried && lines.length > 0 && <FieldError>{issues.parts}</FieldError>}

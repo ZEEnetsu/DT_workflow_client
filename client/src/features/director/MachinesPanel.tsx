@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { I } from '../../shared/ui/icons'
 import { StatusBadge } from '../../shared/components/ui'
@@ -60,7 +59,7 @@ function MachineChangeDialog({ project, count, onClose, onSaved }: { project: Pr
     {asksReason && impact && !impact.blocked && <Field label={REASON} error={reasonError}>
       <textarea rows={2} maxLength={LIMITS.reason} value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); if (reasonError) setReasonError(reasonIssue(event.target.value, REASON) ?? '') }} />
     </Field>}
-    <PersistentMessage scope="director-machines-action-error" text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }
 

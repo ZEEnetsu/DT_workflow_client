@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useRef, useState, type FormEvent } from 'react'
 import { dayLabel, validDay } from '../../domain/days'
 import { dueDayIssue, LIMITS, reasonIssue, todayIst } from '../../domain/input-rules'
@@ -59,7 +58,7 @@ export function ConfirmReturnDialog({ item, outcome, onClose, onConfirm }: {
     {rework && <Field className="max-w-[280px]" label={inHouse ? 'Machined again by' : 'Rework expected back on'} error={dateProblem}>
       <DateInput ref={dateField} required disabled={busy} {...dueBounds()} value={expectedDate} onChange={(event) => { setExpectedDate(event.target.value); setError('') }} />
     </Field>}
-    <PersistentMessage scope={`ppc-return-confirm-${lot.id}`} text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }
 
@@ -90,7 +89,7 @@ export function ReworkReasonDialog({ item, status, onClose, onSubmit }: {
     actions={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" kind="main" disabled={!reason.trim() || !!reasonProblem} busy={busy} busyLabel="Saving…">{`Move back to ${status}`}</Button></>}>
     {batch.status === 'Received' && <Message signal="todo" live={false}>The {pieces(batch.qty)} handed to Quality{returnLot ? ` as round ${returnLot.round}` : ''} are withdrawn.</Message>}
     <Field label="Reason" error={reasonProblem}><textarea ref={field} rows={3} maxLength={LIMITS.reason} required value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} /></Field>
-    <PersistentMessage scope={`ppc-return-status-${part.id}`} text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }
 
@@ -134,6 +133,6 @@ export function ReworkDatesDialog({ item, onClose, onSubmit }: {
       <DateInput ref={field} required disabled={busy} {...dueBounds()} value={day} onChange={(event) => { setDay(event.target.value); setError('') }} />
     </Field>
     {needsReason && <Field label="Reason" error={reasonProblem}><textarea rows={3} maxLength={LIMITS.reason} required disabled={busy} value={reason} onChange={(event) => { setReason(event.target.value); setError('') }} /></Field>}
-    <PersistentMessage scope={`ppc-return-date-${part.id}`} text={error} onDismiss={() => setError('')} />
+    {error && <Message onClose={() => setError('')}>{error}</Message>}
   </Window>
 }

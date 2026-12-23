@@ -1,19 +1,13 @@
 import type { StdRfqTerms } from './std-api'
-import { poTermWordCount, TermsFields, TermsReview } from './StdPoTerms'
+import { Field } from '../../shared/ui/Field'
 
-const fields = [
-  ['price', 'Price'],
-  ['freight', 'Freight'],
-  ['packingAndForwarding', 'Packing and Forwarding'],
-  ['delivery', 'Delivery'],
-  ['payment', 'Payment'],
-  ['validity', 'Validity'],
-  ['insurance', 'Insurance'],
-] as const
+export const RFQ_REMARKS_MAX = 500
+/** What goes to the server: the remark as written, or nothing. Older keys of a failed RFQ are not sent again. */
+export const cleanRfqTerms = (terms: StdRfqTerms): StdRfqTerms => terms.remarks?.trim() ? { remarks: terms.remarks.trim() } : {}
 
-export const rfqTermsInvalid = (terms: StdRfqTerms) => fields.some(([key]) => poTermWordCount(terms[key] ?? '') > 50)
-export const cleanRfqTerms = (terms: StdRfqTerms): StdRfqTerms => Object.fromEntries(fields.map(([key]) => [key, terms[key]?.trim()]).filter(([, value]) => !!value))
-
-export const StdRfqTermsFields = (props: { id: string; value: StdRfqTerms; onChange: (next: StdRfqTerms) => void; disabled?: boolean }) =>
-  <TermsFields {...props} fields={fields} value={{ ...props.value }} onChange={(next) => props.onChange(next as StdRfqTerms)} />
-export const StdRfqTermsReview = ({ value }: { value: StdRfqTerms }) => <TermsReview fields={fields} value={{ ...value }} none="No optional RFQ terms entered." />
+/** The one optional remark an RFQ email carries, quoted as written below the parts. */
+export function StdRfqRemarks({ id, vendor, value, onChange, disabled }: { id: string; vendor: string; value: string; onChange: (next: string) => void; disabled?: boolean }) {
+  return <Field label="Remarks in the email" aside={`Optional · ${value.length} / ${RFQ_REMARKS_MAX}`} hint={`Sent to ${vendor} as written, below the parts. Leave empty for none.`}>
+    <textarea id={id} rows={3} maxLength={RFQ_REMARKS_MAX} disabled={disabled} value={value} onChange={(event) => onChange(event.target.value)} placeholder="For example: quote per piece, with delivery time" />
+  </Field>
+}

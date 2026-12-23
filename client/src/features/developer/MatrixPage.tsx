@@ -1,4 +1,3 @@
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { useMemo, useState } from 'react'
 import { I } from '../../shared/ui/icons'
 import { ListHeader } from '../../shared/components/ListHeader'
@@ -7,6 +6,8 @@ import { BusyIcon, PageHeading, SearchBox } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
 import { useAuth } from '../../state/auth'
+import { useNotify } from '../../state/store'
+import { Message } from '../../shared/ui/Message'
 import { deviceName, loadOverview, saveMatrix } from './developer-api'
 import { DeviceStatusBadge, ModeBadge, ModeNotice, roleList } from './parts'
 import { useUnsaved } from '../../shared/frame/page-frame'
@@ -21,8 +22,7 @@ export function MatrixPage() {
   useUnsaved(draft.size > 0, () => setDraft(new Map()))
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useNotify()
   const data = query.data
   const linked = useMemo(() => new Set(data?.devices.flatMap((device) => device.accountIds.map((userId) => key(device.id, userId))) ?? []), [data])
   // Approved and changed devices: the ones accounts can (again) sign in on. Requests are approved from Devices.
@@ -36,15 +36,15 @@ export function MatrixPage() {
     return next
   })
   const save = async () => {
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true)
     try {
       const changes = [...draft].map(([pair, assigned]) => { const [deviceId, userId] = pair.split('|'); return { deviceId: deviceId!, userId: userId!, assigned } })
       const next = await saveMatrix(changes)
       query.replace(() => next)
       setDraft(new Map())
-      setNotice(`${changes.length} change${changes.length === 1 ? '' : 's'} saved. Removed accounts were signed out on those devices.`)
+      notify('success', `${changes.length} change${changes.length === 1 ? '' : 's'} saved. Removed accounts were signed out on those devices.`)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not save.')
+      notify('error', failure instanceof Error ? failure.message : 'Could not save.')
     } finally { setBusy(false) }
   }
 
@@ -53,8 +53,7 @@ export function MatrixPage() {
       {draft.size > 0 && <button type="button" className={tw('button button-secondary')} disabled={busy} onClick={() => setDraft(new Map())}><I.back size={15} />Discard</button>}
       <button type="button" className={tw('button button-primary')} disabled={busy || !draft.size} onClick={() => void save()}><BusyIcon busy={busy} icon={I.save} />{busy ? 'Saving…' : `Save (${draft.size})`}</button></>} />
     {data && <ModeNotice mode={data.mode} />}
-    <PersistentMessage scope="developer-matrix-error" text={error || query.error} onDismiss={() => setError('')} className="mb-4 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
-    <PersistentMessage scope="developer-matrix-notice" text={notice} kind="success" onDismiss={() => setNotice('')} className="mb-4 rounded-xl bg-positive-soft p-4 text-body text-positive-ink" />
+    {query.error && <Message className="mb-4">{query.error}</Message>}
     <section className={tw('surface table-surface')}>
       <ListHeader title="Who may sign in where" count={devices.length} download={data && devices.length ? { name: 'Sign-in matrix', blocked: draft.size ? 'Save or discard your changes first' : undefined } : undefined} search={<SearchBox value={search} onChange={setSearch} placeholder="Search account or role" />} />
       {!data ? <p role="status" className="p-8 text-center text-body text-muted">Loading…</p> : !devices.length ? <p className="p-8 text-center text-body text-muted">No approved devices yet. Approve one on the Devices page first.</p> : <ScrollableTable><table className={tw('data-table')}>

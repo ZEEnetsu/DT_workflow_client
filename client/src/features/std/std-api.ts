@@ -4,7 +4,8 @@ export interface StdExternalVendor { code: string; orderCode: string; name: stri
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actor: string }
 export interface StdPoTerms { paymentTerms?: string; freight?: string; delivery?: string; warranty?: string; packingAndForwarding?: string }
 export type StdPoTermsByVendor = Record<string, StdPoTerms>
-export interface StdRfqTerms { price?: string; freight?: string; packingAndForwarding?: string; delivery?: string; payment?: string; validity?: string; insurance?: string }
+/** An RFQ email's one optional remark, quoted as written. */
+export interface StdRfqTerms { remarks?: string }
 export type StdRfqTermsByVendor = Record<string, StdRfqTerms>
 export interface StdLine {
   id: string; catalogId: string; orderCode: string; reqQtyPerMachine: number; inStock: number; orderQty: number; revision: number
@@ -21,7 +22,9 @@ export interface MinorLine {
   part: Pick<StdPart, 'partNo' | 'description' | 'modelNo' | 'make'>
 }
 export interface StdView { order: StdOrder; lines: StdLine[]; vendors: ({ code: string; name: string; email: string; external?: false; /** The vendor's type includes Hardware: only these are offered for STD parts. */ hardware?: boolean } | StdExternalVendor)[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; vendorName?: string; status: string; error?: string; poNumber?: string; senderMailbox?: string; poTerms?: StdPoTerms; rfqTerms?: StdRfqTerms }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
-export type StdOverviewLine = Pick<StdLine, 'id' | 'part' | 'reqQtyPerMachine' | 'inStock' | 'orderQty' | 'approvedBy' | 'approvedAt' | 'assigneeId' | 'assigneeName' | 'purchaseRoute' | 'chosenVendorCode' | 'poSentAt' | 'poSource' | 'expectedAt' | 'revisedExpectedAt' | 'receivedQty'> & { receipts: Pick<StdReceipt, 'quantity' | 'receivedAt'>[]; vendorName?: string; readyForPo?: boolean; canAct: boolean }
+export type StdOverviewLine = Pick<StdLine, 'id' | 'part' | 'reqQtyPerMachine' | 'inStock' | 'orderQty' | 'approvedBy' | 'approvedAt' | 'assigneeId' | 'assigneeName' | 'purchaseRoute' | 'chosenVendorCode' | 'poSentAt' | 'poSource' | 'expectedAt' | 'revisedExpectedAt' | 'receivedQty'> & { receipts: Pick<StdReceipt, 'quantity' | 'receivedAt'>[]; vendorName?: string; readyForPo?: boolean
+  /** What the chosen vendor's PO still waits for, recorded on Get quotation. */
+  needs?: 'date' | 'price'; canAct: boolean }
 export interface StdMajorOverview { order: StdOrder; lines: StdOverviewLine[] }
 
 /** Old STD dispatches predate the Purchase mailbox; their uncertain sends belong to PPC. */

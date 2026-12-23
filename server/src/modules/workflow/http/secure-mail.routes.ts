@@ -39,8 +39,9 @@ function checkSingle(state: WorkflowState, part: PartRecord, kind: 'RFQ' | 'ORDE
   if (flow.orderSentAt) throw new DomainError('conflict', 'The order was already sent.')
   const winner = flow.winningVendorCode
   const quote = flow.quotes.find((item) => item.vendorCode === winner)
-  // A direct order goes to its one vendor, priced or quantities only; otherwise the winner must have had the RFQ and quoted.
+  // A direct order goes to its one vendor; otherwise the winner must have had the RFQ. Every PO carries its unit price.
   if (!winner || !quote?.expectedDate || (flow.sourcing !== 'Direct' && (!flow.rfqSentTo?.[winner] || !quote.price))) throw new DomainError('invalid', flow.sourcing === 'Direct' ? 'Choose the vendor and delivery date first.' : 'Choose an RFQ recipient with a priced quotation and delivery date.')
+  if (!quote.price?.trim()) throw new DomainError('invalid', `${part.partNo}: record the agreed unit price in the part’s details on Get quotation before sending the purchase order.`)
   const problem = (quote.price && moneyIssue(quote.price, { label: 'Unit price' })) || dayIssue(quote.expectedDate, 'Delivery date')
   if (problem) throw new DomainError('invalid', `${part.partNo}: ${problem} Correct it on Get quotation.`)
   checkVendor(state.vendors, winner)

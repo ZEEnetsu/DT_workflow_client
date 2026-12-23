@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
+import { Message } from '../../shared/ui/Message'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { I, type IconType } from '../../shared/ui/icons'
 import { useAuth } from '../../state/auth'
@@ -189,7 +189,7 @@ export function ProjectEditor({ existing, onSaved }: { existing?: Project; onSav
         </button>
       })}
     </nav>
-    <PersistentMessage scope={`director-project-editor-${existing?.code ?? 'new'}-error`} text={error} onDismiss={() => setError('')} className="mb-5 rounded-xl bg-danger-soft p-4 text-body text-danger-ink" />
+    {error && <Message className="mb-5" onClose={() => setError('')}>{error}</Message>}
     <div key={step} className={direction === 'back' ? 'motion-safe:animate-[project-step-back_320ms_cubic-bezier(.22,1,.36,1)_both]' : 'motion-safe:animate-[project-step-in_320ms_cubic-bezier(.22,1,.36,1)_both]'}>
       <div className="mb-6 flex items-start justify-between gap-4"><div><p className="mb-2 text-small font-extrabold text-accent-ink">{step === 0 ? 'THE MODEL & ORDER' : step === 1 ? 'THE CLIENT' : 'THE BIG PICTURE'}</p><h2 ref={titleRef} tabIndex={-1} className="text-head font-extrabold tracking-tight text-ink outline-none sm:text-title">{step === 0 ? 'Give your project a foundation.' : step === 1 ? 'Connect the people behind it.' : 'One last look before launch.'}</h2><p className="mt-2 max-w-xl text-small leading-relaxed text-muted">{step === 0 ? 'Choose the model this order builds and how many machines, then set delivery and budget.' : step === 1 ? 'Say who the order is for and, for a client, how to reach them.' : 'Review the model, machines, planning and client together.'}</p></div><span className="shrink-0 rounded-lg bg-surface-soft px-2.5 py-1.5 text-small font-bold text-muted">{step + 1} / 3</span></div>
       {step < 2 ? <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(250px,1fr)]">

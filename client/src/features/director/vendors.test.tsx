@@ -6,6 +6,11 @@ import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DirectorVendorsPage, VendorCreateDialog } from './Vendors'
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('../../state/store', async (original) => ({ ...(await original<typeof import('../../state/store')>()), useNotify: () => notify }))
+/** Every message the page announced in the bottom pop-up, oldest first. */
+const said = () => notify.mock.calls.map((call) => call[1]).join(' ')
+
 // Saved before vendor types existed, so it has none of the register attributes.
 const vendor = { code: 'VEN-008', revision: 1, name: 'Precision Works', email: 'sales@vendor.example', phone: '', gstNumber: '', city: '', address: '' }
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
@@ -13,6 +18,7 @@ let host: HTMLDivElement, root: Root
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 beforeEach(() => {
+  notify.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
@@ -175,7 +181,7 @@ describe('Director vendors', () => {
     await submit(form)
     await flush()
     // Saved: the profile reloads with the new details and says so.
-    expect(host.querySelector('[role=status]')?.textContent).toContain('Precision Works Pvt Ltd saved')
+    expect(said()).toContain('Precision Works Pvt Ltd saved')
     expect(host.querySelector('h1')?.textContent).toBe('Precision Works Pvt Ltd')
     const patch = fetcher.mock.calls.find((call) => call[1]?.method === 'PATCH')!
     const body = JSON.parse(String(patch[1]!.body))

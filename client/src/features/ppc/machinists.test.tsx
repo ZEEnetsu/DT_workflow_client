@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MachinistsPage } from './Machinists'
-import { DemoProvider } from '../../state/store'
+import { DemoProvider, useDemo } from '../../state/store'
 import { AuthProvider } from '../../state/auth'
 import { createSeedState } from '../../data/demo'
 import type { Machinist } from '../../domain/types'
@@ -36,11 +36,14 @@ const table = () => host.querySelector('table')!.textContent!
 const menuItems = async (name: string) => { await click(button(`Actions for ${name}`)); return [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')] }
 const action = async (name: string, label: string) => click((await menuItems(name)).find((item) => item.textContent === label))
 
+/** Prints the bottom pop-up messages the page raised, the way App shows them. */
+function Said() { return <output>{useDemo().notices.map((item) => item.text).join(' ')}</output> }
+
 async function renderPage(reply: (url: string, init?: RequestInit) => Response | undefined) {
   // A fresh Response per call: background workspace requests must not consume the directory body.
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => reply(String(url), init) ?? (String(url).startsWith('/api/machinists') ? response({ machinists: roster, history }) : response(createSeedState())))
   vi.stubGlobal('fetch', fetcher)
-  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={createSeedState()} initialReady><MachinistsPage /></DemoProvider></AuthProvider></MemoryRouter>))
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><DemoProvider initialState={createSeedState()} initialReady><MachinistsPage /><Said /></DemoProvider></AuthProvider></MemoryRouter>))
   await flush()
   return fetcher
 }

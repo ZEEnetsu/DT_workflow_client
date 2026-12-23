@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { I } from '../../shared/ui/icons'
-import { PersistentMessage } from '../../shared/components/PersistentMessage'
 import { tw } from '../../shared/styles/classes'
 import { Button } from '../../shared/ui/Button'
 import { Empty, Message } from '../../shared/ui/Message'
@@ -15,6 +14,7 @@ import { StdTruncatedText } from './StdTruncatedText'
 import { StdMailReview } from './StdMailReview'
 import { StdExternalVendorDialog } from './StdExternalVendorDialog'
 import { useOnChange } from '../../shared/hooks/useOnChange'
+import { useNotify } from '../../state/store'
 
 export type PurchasePage = 'main' | 'quotations' | 'orders' | 'receiving'
 export type PurchaseAction = <T>(action: () => Promise<T>, success: string) => Promise<T>
@@ -27,21 +27,23 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
   const { code, orders } = useStdOrder()
   const sender = useMailStatus('/api/std/mail/status')
   const [data, setData] = useState<StdView | null>(null)
+  const notify = useNotify()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  // Only a sheet that could not load says so on the page; the outcome of an action shows at the bottom.
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [review, setReview] = useState<{ kind: 'RFQ' | 'ORDER'; ids: string[] } | null>(null)
   const [externalVendorOpen, setExternalVendorOpen] = useState(false)
   const refresh = async (current = code) => { if (current) setData(await getStdOrder(current)) }
-  useOnChange([code, page], () => { setData(null); setError(''); setNotice(''); setReview(null) })
+  useOnChange([code, page], () => { setData(null); setLoadError(''); setReview(null) })
   useEffect(() => {
     if (page === 'main') return
-    void refresh(code).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load assigned STD parts.'))
-  }, [code, page])
+    void refresh(code).catch((cause) => setLoadError(cause instanceof Error ? cause.message : 'Could not load assigned STD parts.'))
+  }, [code, page, attempt])
   const act: PurchaseAction = async (action, success) => {
-    setBusy(true); setError(''); setNotice('')
-    try { const result = await action(); await refresh(); setNotice(success); return result }
-    catch (cause) { await refresh().catch(() => undefined); setError(cause instanceof Error ? cause.message : 'Action failed.'); throw cause }
+    setBusy(true)
+    try { const result = await action(); await refresh(); notify('success', success); return result }
+    catch (cause) { await refresh().catch(() => undefined); notify('error', cause instanceof Error ? cause.message : 'Action failed.'); throw cause }
     finally { setBusy(false) }
   }
   const send = async (kind: 'RFQ' | 'ORDER', lines: StdLine[], terms?: StdPoTermsByVendor | StdRfqTermsByVendor) => {
@@ -58,8 +60,7 @@ export function StdPurchase({ page }: { page: PurchasePage }) {
   return <>
     {/* The menu holds the pages; each sheet names itself. The sender shows only when mail needs attention. */}
     {mailNotice(sender) && <Message signal={mailNotice(sender)!.tone === 'red' ? 'problem' : 'todo'} live={false} className="mb-3">{mailNotice(sender)!.text}</Message>}
-    <PersistentMessage scope={`std-purchase-${code}-error`} text={error} onDismiss={() => setError('')} className={`${tw('mail-banner')} mb-4 text-danger-ink`} />
-    <PersistentMessage scope={`std-purchase-${code}-notice`} text={notice} kind="success" onDismiss={() => setNotice('')} className={`${tw('mail-banner')} mb-4`} />
+    {loadError && !data && <Message className="mb-4" action={{ label: 'Try again', onSelect: () => { setLoadError(''); setAttempt((value) => value + 1) } }}>{loadError}</Message>}
     {!orders.length && <Empty title="No machine orders with STD parts yet">They appear here once the Electrical Head publishes an order.</Empty>}
     {page === 'main' && code && <StdMajorMain code={code} />}
     {page !== 'main' && data && <>

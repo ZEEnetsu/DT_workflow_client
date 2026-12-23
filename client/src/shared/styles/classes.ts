@@ -153,7 +153,7 @@ const recipes = {
   'sticky-selected': '!bg-surface-selected [--pin-fade:var(--surface-selected)]',
   // MFG identity columns share fixed widths so each sticky offset matches the preceding column.
   'mfg-pin-no': `${stickyCol} !w-[136px] !min-w-[136px] !max-w-[136px] max-[640px]:!w-[112px] max-[640px]:!min-w-[112px] max-[640px]:!max-w-[112px]`,
-  'mfg-pin-preview': `${stickyCol} !left-[136px] !w-[88px] !min-w-[88px] !max-w-[88px] max-[640px]:!left-[112px] max-[640px]:!w-[64px] max-[640px]:!min-w-[64px] max-[640px]:!max-w-[64px] max-[640px]:[&_button]:!w-12`,
+  'mfg-pin-preview': `${stickyCol} !left-[136px] !w-[88px] !min-w-[88px] !max-w-[88px] max-[640px]:!left-[112px] max-[640px]:!w-[64px] max-[640px]:!min-w-[64px] max-[640px]:!max-w-[64px] max-[640px]:[&_button:first-child]:!w-12`,
   'mfg-pin-name': `${stickyCol} !left-[224px] !w-[210px] !min-w-[210px] !max-w-[210px] [&_strong]:block [&_strong]:truncate max-[640px]:!left-[176px] max-[640px]:!w-[124px] max-[640px]:!min-w-[124px] max-[640px]:!max-w-[124px]`,
   // The Designer's far-right CAD controls need room to remain clickable on phone widths.
   'designer-mobile-unpin': 'max-[640px]:!static max-[640px]:after:!hidden',
@@ -225,15 +225,18 @@ const recipes = {
   'batch-serial': 'inline-flex min-w-0 shrink-0 items-center text-small font-semibold tabular-nums text-soft',
   // The serial already carries the model code, so phones drop the separate model column.
   'file-upload-button': `inline-flex min-h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-dashed border-field bg-transparent px-2 text-body text-accent-ink transition-colors hover:bg-fill ${focusable}`,
-  replace: 'border-transparent bg-transparent p-1 text-small text-muted hover:text-accent-ink',
+  // A saved file's Replace and Delete, and a picture's upload: always-visible icon buttons on the one grey.
+  'file-icon-button': `inline-grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-fill p-0 text-accent-ink transition-colors hover:bg-fill-2 max-[640px]:size-9 ${focusable}`,
   // Production planning's Next step: an icon that never shrinks and a label that truncates, up to 230 px.
   'next-step-link': `inline-flex max-w-[230px] cursor-pointer items-center gap-1.5 border-0 bg-transparent py-1.5 text-small font-bold text-accent-ink hover:underline [&>svg]:shrink-0 [&>span]:truncate ${focusable}`,
   'next-step-text': '!cursor-default !text-ink-soft hover:!no-underline',
   'inline-file-cell': 'min-w-[132px] py-1 [&_button]:max-w-none',
+  // The picture column is pinned and narrow: the picture and its Replace button only.
+  'inline-file-cell-picture': 'py-1 [&_button]:max-w-none',
   'inline-file-actions': 'flex items-center gap-1.5',
   // A saved file's name as its link: the icon stays, a long name ends in an ellipsis (full name in the tooltip).
   'file-name': 'min-w-0 [&>button]:!max-w-[180px]',
-  'file-delete': 'hover:text-danger-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted',
+  'file-delete': `inline-grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-fill p-0 text-soft transition-colors hover:enabled:bg-fill-2 hover:enabled:text-danger-ink disabled:cursor-not-allowed disabled:opacity-40 max-[640px]:size-9 ${focusable}`,
   'inline-upload-confirm': 'grid w-[205px] gap-1.5 pt-2 pb-2.5 whitespace-normal [&_strong]:truncate [&_strong]:text-small [&_strong]:text-ink [&_input]:h-7 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:bg-input [&_input]:px-2 [&_input]:text-small [&_input]:text-ink [&_input]:outline-none [&_input:focus]:border-[var(--focus-line)] [&_input:focus]:shadow-[0_0_0_2px_var(--accent-soft)] [&>div]:flex [&>div]:gap-1 [&_button]:inline-flex [&_button]:cursor-pointer [&_button]:items-center [&_button]:rounded-md [&_button]:border-0 [&_button]:bg-accent [&_button]:px-2 [&_button]:py-1 [&_button]:text-small [&_button]:font-extrabold [&_button]:text-accent-on [&_button:last-child]:bg-surface-soft [&_button:last-child]:text-ink-soft [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-40',
   'file-cell-error': 'block whitespace-normal text-small font-semibold text-problem-ink',
   'editor-surface': 'mt-5 px-5 pb-5 [scroll-margin-top:20px] max-[640px]:px-3.5 max-[640px]:pb-4',

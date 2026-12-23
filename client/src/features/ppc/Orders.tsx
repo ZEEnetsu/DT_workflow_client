@@ -31,7 +31,6 @@ import { dueDisplay } from './columns'
 import { DirectOrderDialog } from './DirectOrderDialog'
 import { PartDrawer } from './PartDrawer'
 import { reorderFlag } from './ReorderBadge'
-import { useUnpricedConfirm } from './UnpricedConfirm'
 import { VendorSendReview, sendGroups } from './VendorSendReview'
 import { VendorInfoButton } from './VendorDetails'
 
@@ -102,7 +101,6 @@ export function OrderPage() {
   const [review, setReview] = useState<{ parts: Part[]; single?: string } | null>(null)
   const [openPart, setOpenPart] = useState<string | null>(null)
   const beside = useDetailsBeside()
-  const unpricedConfirm = useUnpricedConfirm(state.vendors)
   // A completed order is read-only: nothing is ordered or sent for it any more.
   const lock = orderLock(state.machines, machineCode)
   const closed = lock?.reason ?? null
@@ -156,7 +154,7 @@ export function OrderPage() {
     const blocker = issue(part)
     const busy = sending[part.id] === 'order'
     const rowBlocker = sendBlocker(mail, [!!blocker, blocker ?? ''], [busy || mailBusy, 'Sending emails…'])
-    return <button className="ui-link" type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendorOf(flow.winningVendorCode)?.name}`} onClick={(event) => { event.stopPropagation(); unpricedConfirm.confirm([part], () => setReview({ parts: [part], single: part.id })) }}><BusyIcon busy={busy} icon={failed.has(part.id) ? I.back : I.send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>
+    return <button className="ui-link" type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendorOf(flow.winningVendorCode)?.name}`} onClick={(event) => { event.stopPropagation(); setReview({ parts: [part], single: part.id }) }}><BusyIcon busy={busy} icon={failed.has(part.id) ? I.back : I.send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>
   }
 
   const columns = 10 + (ticks ? 1 : 0)
@@ -179,7 +177,7 @@ export function OrderPage() {
       filters={filters}
       download={{ name: `Purchase orders ${batchFileLabel(state.machines, machineCode)}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
       more={[{ label: 'Get quotation', icon: I.quote, onSelect: () => navigate('/ppc/quotations') }]}
-      actions={!closed && <Button kind="main" icon={I.send} busy={batchSending === 'order'} busyLabel="Sending orders…" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => unpricedConfirm.confirm(ready, () => setReview({ parts: ready }))}>Send all pending orders ({ready.length})</Button>}
+      actions={!closed && <Button kind="main" icon={I.send} busy={batchSending === 'order'} busyLabel="Sending orders…" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => setReview({ parts: ready })}>Send all pending orders ({ready.length})</Button>}
       loadedAt={loadedAt}
     >
       <SheetTable width={1500} state={!visible.length && <SheetState noun="parts" filtered={vendorParts.length > 0} onShowAll={showAll} title="No vendor-route parts yet">
@@ -229,7 +227,7 @@ export function OrderPage() {
                   <small title={vendor?.email || undefined}>{vendor?.email || 'No email — add it in Vendors'}</small>
                 </span>
                 : <span className="text-muted">{flow.rfqSentAt ? 'Quotation in progress' : 'Not chosen'}</span>}</td>
-              <td className="ui-num">{quote?.price ? money(quote.price) : <Nil />}</td>
+              <td className="ui-num">{quote?.price ? money(quote.price) : flow.winningVendorCode && !flow.orderSentAt && !closed ? <Link className="ui-link" to={`/ppc/quotations?part=${encodeURIComponent(part.id)}`} onClick={(event) => event.stopPropagation()}>Add unit price</Link> : <Nil />}</td>
               <td>{effectiveDue(flow) ? dueDisplay(flow) : flow.winningVendorCode && !closed ? <Link className="ui-link" to={`/ppc/quotations?part=${encodeURIComponent(part.id)}`} onClick={(event) => event.stopPropagation()}>Add delivery date</Link> : flow.winningVendorCode ? <span className="text-muted">Add on Get quotation</span> : <Nil />}</td>
               <td><PriorityBadge priority={partPriority(part)} /></td>
               <td className="ui-num">{part.quantity}</td>
@@ -248,6 +246,5 @@ export function OrderPage() {
       setSelected(new Set())
     }} />}
     {review && <VendorSendReview kind="order" groups={sendGroups('order', review.parts)} vendors={state.vendors} onClose={() => setReview(null)} onConfirm={async (terms) => { if (review.single) { const sent = await sendOrderForPart(review.single, demoUsers.ppc, terms); if (!sent) throw new Error('Purchase order was not sent. Review the result on this sheet.') } else await sendAllPending('order', undefined, terms) }} />}
-    {unpricedConfirm.dialog}
   </>
 }

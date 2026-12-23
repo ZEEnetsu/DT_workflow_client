@@ -14,6 +14,20 @@ import type { VendorMailTerms } from '../domain/vendor-terms'
 type TermsByVendor = Record<string, VendorMailTerms>
 
 type Notice = { text: string; kind: 'success' | 'error' } | null
+/** A message at the bottom of the window; several can show at once. */
+export interface NoticeItem { id: string; text: string; kind: 'success' | 'error' }
+const MAX_NOTICES = 3
+let noticeCount = 0
+const noticeId = () => `notice-${++noticeCount}`
+/** A new message goes last; the same message again moves there instead of showing twice; only the newest three stay. */
+export const pushNotice = (list: readonly NoticeItem[], next: { text: string; kind: NoticeItem['kind'] }): NoticeItem[] =>
+  [...list.filter((item) => item.text !== next.text || item.kind !== next.kind), { id: noticeId(), text: next.text, kind: next.kind }].slice(-MAX_NOTICES)
+/** Messages kept in the tab: today a list, earlier a single message. */
+const storedNotices = (raw: string): NoticeItem[] => {
+  const value: unknown = JSON.parse(raw)
+  const items = (Array.isArray(value) ? value : [value]).filter((item): item is { text: string; kind: NoticeItem['kind'] } => !!item && typeof item.text === 'string' && (item.kind === 'success' || item.kind === 'error'))
+  return items.reduce<NoticeItem[]>((list, item) => pushNotice(list, item), [])
+}
 /** A direct order: one vendor and delivery date for all parts, and each part's agreed unit price. */
 export interface DirectOrder { vendorCode: string; deliveryDate: string; prices: Record<string, string>; termsByVendor?: TermsByVendor }
 /** The direct order was saved, but its purchase order did not go out: it waits to be sent again. */
@@ -47,9 +61,13 @@ interface DemoContextValue {
   /** When `state` was last fetched, also when nothing in it was new. */
   loadedAt: LoadedAt
   refresh: () => Promise<void>
+  /** The newest message, or null. */
   notice: Notice
+  /** Every message showing, oldest first. */
+  notices: NoticeItem[]
   notify: (kind: 'success' | 'error', text: string) => void
-  dismissNotice: () => void
+  /** Closes one message; without an id, the newest. */
+  dismissNotice: (id?: string) => void
   dismissBatchResult: () => void
   savePart: (part: Part, reason: string, user: DemoUser) => Promise<boolean>
   /** `saved` names files this Save all already stored before the parts; a failed save then reloads and says so. */
@@ -97,7 +115,8 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const [ready, setReady] = useState(initialReady)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loadedAt] = useState(createLoadedAt)
-  const [notice, setNotice] = useState<Notice>(null)
+  const [notices, setNotices] = useState<NoticeItem[]>([])
+  const addNotice = (next: NonNullable<Notice>) => setNotices((list) => pushNotice(list, next))
   const [drafts, setDrafts] = useState(emptyDrafts)
   const [sending, setSending] = useState<Record<string, 'rfq' | 'order'>>({})
   const [mailBusy, setMailBusy] = useState(false)
@@ -138,7 +157,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   }
 
   useEffect(() => {
-    if (auth.status !== 'signed-in') { setReady(false); setLoadError(null); setDrafts(emptyDrafts()); setNotice(null); setSending({}); setBatchResult(null); batchRequests.current.clear(); if (!initialState) setState(emptyWorkspace()); return }
+    if (auth.status !== 'signed-in') { setReady(false); setLoadError(null); setDrafts(emptyDrafts()); setNotices([]); setSending({}); setBatchResult(null); batchRequests.current.clear(); if (!initialState) setState(emptyWorkspace()); return }
     setDrafts(emptyDrafts())
     setReady(false)
     if (!auth.has('parts:read')) { if (!initialState) setState(emptyWorkspace()); setReady(true); return }
@@ -181,16 +200,19 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     if (!id) return
     try {
       const stored = sessionStorage.getItem(messageKey(id, 'global-toast'))
-      if (stored) setNotice(JSON.parse(stored) as Notice)
+      if (stored) setNotices(storedNotices(stored))
       const result = sessionStorage.getItem(messageKey(id, 'batch-result'))
       if (result) setBatchResult(JSON.parse(result) as DemoContextValue['batchResult'])
     } catch { /* Tab storage is optional. */ }
   }, [auth.profile?.user.id])
   useEffect(() => {
     const id = auth.profile?.user.id
-    if (!id || !notice) return
-    try { sessionStorage.setItem(messageKey(id, 'global-toast'), JSON.stringify(notice)) } catch { /* Still visible in memory. */ }
-  }, [auth.profile?.user.id, notice])
+    if (!id) return
+    try {
+      if (notices.length) sessionStorage.setItem(messageKey(id, 'global-toast'), JSON.stringify(notices.map(({ text, kind }) => ({ text, kind }))))
+      else sessionStorage.removeItem(messageKey(id, 'global-toast'))
+    } catch { /* Still visible in memory. */ }
+  }, [auth.profile?.user.id, notices])
   useEffect(() => {
     const id = auth.profile?.user.id
     if (!id || !batchResult) return
@@ -204,13 +226,13 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     return () => window.removeEventListener('beforeunload', warn)
   }, [unsavedCells])
 
-  const fail = (error: unknown, fallback: string) => setNotice({ kind: 'error', text: error instanceof Error ? error.message : fallback })
+  const fail = (error: unknown, fallback: string) => addNotice({ kind: 'error', text: error instanceof Error ? error.message : fallback })
 
   const savePart = async (part: Part, reason: string, user: DemoUser) => {
     try {
       await saveServerParts(user.role === 'Designer' ? 'Designer' : 'PPC', [part], reason)
       await refresh()
-      setNotice({ kind: 'success', text: 'Changes saved with a history entry.' })
+      addNotice({ kind: 'success', text: 'Changes saved with a history entry.' })
       return true
     } catch (error) {
       fail(error, 'Could not save this row.')
@@ -227,7 +249,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       // Files uploaded just before stay stored and changed the parts' revisions: reload, and say what was kept.
       if (!saved) { fail(error, 'Could not save these changes.'); return false }
       await refresh().catch(() => undefined)
-      setNotice({ kind: 'error', text: `${error instanceof Error ? error.message : 'Could not save these changes.'} Saved: ${saved}. Your other edits are still pending.` })
+      addNotice({ kind: 'error', text: `${error instanceof Error ? error.message : 'Could not save these changes.'} Saved: ${saved}. Your other edits are still pending.` })
       return false
     }
   }
@@ -269,7 +291,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       // Failed and uncertain emails are listed above the sheet, with the mailbox review where it is needed.
       if (sent.length < response.results.length) setBatchResult({ machineCode: latest.current.selectedMachineCode, kind, response })
       if (sent.length) { await refresh(); markSent(sent.flatMap((result) => result.partIds)) }
-      setNotice(message(response))
+      addNotice(message(response))
       return sent.some((result) => result.partIds.includes(partId))
     } catch (error) {
       fail(error, kind === 'rfq' ? 'Could not send the RFQ.' : 'Could not send the order.')
@@ -333,7 +355,7 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       batchRequests.current.delete(key)
       setBatchResult({ machineCode, kind, response })
       const sent = response.results.filter((result) => result.ok).length
-      setNotice({ kind: !sent || response.results.some((result) => !result.ok) || response.skippedPartIds.length ? 'error' : 'success', text: sent ? `${sent} vendor email${sent === 1 ? '' : 's'} sent${deliveryNote(response)}. See the result above the sheet.` : 'No emails sent. Review the skipped part reasons or vendor failures above the sheet.' })
+      addNotice({ kind: !sent || response.results.some((result) => !result.ok) || response.skippedPartIds.length ? 'error' : 'success', text: sent ? `${sent} vendor email${sent === 1 ? '' : 's'} sent${deliveryNote(response)}. See the result above the sheet.` : 'No emails sent. Review the skipped part reasons or vendor failures above the sheet.' })
       await refresh()
       markSent(response.results.filter((result) => result.ok).flatMap((result) => result.partIds))
       return response
@@ -429,7 +451,8 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   const clearPatches = (sheet: SheetId) => setDrafts((current) => ({ ...current, [sheet]: emptyDraft() }))
 
   return <DemoContext.Provider value={{
-    state: scope === 'model' ? designState : state, ready, loadError, loadedAt, refresh, notice, notify: (kind, text) => setNotice({ kind, text }), dismissNotice: () => { setNotice(null); if (auth.profile) try { sessionStorage.removeItem(messageKey(auth.profile.user.id, 'global-toast')) } catch { /* In-memory dismissal still works. */ } },
+    state: scope === 'model' ? designState : state, ready, loadError, loadedAt, refresh, notice: notices.at(-1) ?? null, notices, notify: (kind, text) => addNotice({ kind, text }),
+    dismissNotice: (id) => setNotices((list) => id ? list.filter((item) => item.id !== id) : list.slice(0, -1)),
     dismissBatchResult: () => { setBatchResult(null); if (auth.profile) try { sessionStorage.removeItem(messageKey(auth.profile.user.id, 'batch-result')) } catch { /* In-memory dismissal still works. */ } },
     savePart, saveParts, sendRfqForPart, sendOrderForPart, sendAllPending, directOrder, reconcileDelivery, mailBusy, batchSending, justSent, batchResult, sending,
     scope, selectMachine: scope === 'model' ? selectModel : selectOrder, selectModel, selectOrder,
@@ -437,6 +460,15 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
   }}>
     {children}
   </DemoContext.Provider>
+}
+
+const quiet = () => undefined
+/**
+ * Shows a message at the bottom of the window: good news leaves by itself, a problem stays until closed. Pages that
+ * need nothing else from the store use this; outside the app's store (some tests render a page alone) it does nothing.
+ */
+export function useNotify(): DemoContextValue['notify'] {
+  return useContext(DemoContext)?.notify ?? quiet
 }
 
 export function useDemo() {
