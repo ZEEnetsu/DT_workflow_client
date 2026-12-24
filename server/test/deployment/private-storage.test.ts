@@ -259,8 +259,9 @@ describe('private storage adapters', () => {
       expect(opened.headers.location).toBeUndefined()
       const sent = await app.inject({ method: 'POST', url: '/api/mail/rfq/batch', headers: await signIn(app, 'ppc'), payload: { machineCode: '5069', requestId: randomUUID() } })
       expect(sent.statusCode).toBe(200)
-      expect(drive.files[0].buffer).toEqual(bytes)
+      expect(drive.files).toEqual([])
       expect(mailer.sent).toHaveLength(1)
+      expect(mailer.sent[0].attachments?.map((file) => file.content)).toEqual([bytes])
     } finally { await app.close(); vi.unstubAllGlobals() }
   })
 })

@@ -30,8 +30,8 @@ export function directOrderIssues(vendors: Vendor[], parts: Part[], order: Direc
   issues.date = order.deliveryDate ? dueDayIssue(order.deliveryDate, 'Delivery date', now) : 'Choose the delivery date.'
   for (const part of parts) {
     const price = order.prices[part.id]?.trim() ?? ''
-    // Every purchase order carries its unit prices: one is agreed with the vendor before the PO goes out.
-    const problem = price ? moneyIssue(price, { label: 'Unit price' }) : 'Enter the unit price.'
+    // A unit price is optional: a part without one shows no amount on the PO, and the PO has no total.
+    const problem = price ? moneyIssue(price, { label: 'Unit price' }) : undefined
     if (problem) issues.prices[part.id] = problem
   }
   return issues
@@ -39,8 +39,8 @@ export function directOrderIssues(vendors: Vendor[], parts: Part[], order: Direc
 const hasIssues = (issues: ReturnType<typeof directOrderIssues>) => !!issues.vendor || !!issues.date || Object.keys(issues.prices).length > 0
 
 /**
- * Orders one or many vendor parts directly from one vendor, without quotations: one delivery date and the agreed
- * unit price of every part, then one combined purchase order is emailed. The confirm step says that sending locks
+ * Orders one or many vendor parts directly from one vendor, without quotations: one delivery date and, when agreed,
+ * each part's unit price, then one combined purchase order is emailed. The confirm step says that sending locks
  * the vendor (only the Director can cancel). If the email does not go out, the order stays saved and the dialog
  * offers to send it again.
  */
@@ -72,7 +72,8 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
   const shown = checked ? issues : { prices: {} as Record<string, string> }
   const amount = (part: Part) => Number(prices[part.id]) * orderQuantity(part)
   const total = parts.reduce((sum, part) => sum + (Number.isFinite(amount(part)) ? amount(part) : 0), 0)
-  const priced = parts.filter((part) => !issues.prices[part.id]).length
+  const priced = parts.filter((part) => prices[part.id]?.trim() && !issues.prices[part.id]).length
+  const unpriced = parts.filter((part) => !prices[part.id]?.trim()).length
   const today = todayIst()
   // Any change clears what the last attempt said and goes back to the form.
   const changed = () => { setError(''); setConfirming(false) }
@@ -114,13 +115,13 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
       </Group>
       <div className="overflow-x-auto">
         <table className="ui-mini" data-stack="">
-          <thead><tr><th scope="col">Part</th><th scope="col" className="n">Qty</th><th scope="col">Unit price</th><th scope="col" className="n">Amount</th></tr></thead>
+          <thead><tr><th scope="col">Part</th><th scope="col" className="n">Qty</th><th scope="col">Unit price <span className="font-normal text-muted">optional</span></th><th scope="col" className="n">Amount</th></tr></thead>
           <tbody>{parts.map((part) => {
             const problem = shown.prices[part.id]
             return <tr key={part.id}>
               <th scope="row">{part.partNo}<span className="block text-small font-normal text-muted">{part.partName} <ReorderBadge part={part} /></span></th>
               <td className="n" data-unit="pcs">{orderQuantity(part)}</td>
-              <td className="w-44"><Affix before="₹"><input className={fieldClass} type="text" inputMode="decimal" autoComplete="off" required placeholder="e.g. 1250.50" aria-label={`Unit price for ${part.partNo}`} aria-invalid={!!problem} aria-describedby={problem ? `direct-order-price-${part.id}` : undefined} value={prices[part.id] ?? ''} onChange={(event) => { setPrices((current) => ({ ...current, [part.id]: event.target.value })); changed() }} /></Affix><FieldError id={`direct-order-price-${part.id}`}>{problem}</FieldError></td>
+              <td className="w-44"><Affix before="₹"><input className={fieldClass} type="text" inputMode="decimal" autoComplete="off" placeholder="e.g. 1250.50" aria-label={`Unit price for ${part.partNo}`} aria-invalid={!!problem} aria-describedby={problem ? `direct-order-price-${part.id}` : undefined} value={prices[part.id] ?? ''} onChange={(event) => { setPrices((current) => ({ ...current, [part.id]: event.target.value })); changed() }} /></Affix><FieldError id={`direct-order-price-${part.id}`}>{problem}</FieldError></td>
               <td className="n">{prices[part.id] && Number.isFinite(amount(part)) ? money(amount(part)) : '—'}</td>
             </tr>
           })}</tbody>
@@ -131,7 +132,8 @@ export function DirectOrderDialog({ parts, vendors, blocker, onClose, onOrder }:
     {checked && materialIssues.length > 0 && <Message>{materialIssues[0]}</Message>}
     {confirming && vendor && <div role="group" aria-label="Confirm the purchase order" className="grid gap-2">
       <Message signal="hold" live={false}>Sending locks <b>{vendor.name}</b> for {parts.length === 1 ? 'this part' : `these ${parts.length} parts`}; only the Director can cancel.</Message>
-      <Message signal="idle" live={false}>In live vendor mail, anyone who receives a drawing link can open and download the file, including after forwarding.</Message>
+      {unpriced > 0 && <Message signal="todo" live={false}>{unpriced === parts.length ? (parts.length === 1 ? 'This part has no unit price.' : 'No part has a unit price.') : `${unpriced} of ${parts.length} parts have no unit price.`} The PO shows “—” for {unpriced === 1 ? 'its price' : 'their prices'} and no order total. You can record a price later in the part’s details; it is not emailed.</Message>}
+      <Message signal="idle" live={false}>The email carries these parts' drawings, STEP and DXF files as attachments; anyone who receives it can keep and forward them.</Message>
     </div>}
     {(error || blocker) && <Message onClose={error ? () => setError('') : undefined}>{error || blocker}{saved && !busy ? ' It waits on the Purchase orders page; Retry sends it again.' : ''}</Message>}
   </Window>

@@ -113,9 +113,11 @@ describe('server-only PDF views', () => {
     expect(sent.statusCode).toBe(200)
     expect(sent.body).not.toContain('https://drive.test/'); expect(sent.body).not.toContain(previewId)
     expect(sent.json().results).toMatchObject([{ ok: true, status: 'sent' }])
-    expect(mailer.sent[0].text).toContain(`https://drive.test/${previewId}`)
-    expect(drive.linkShares).toContain(previewId)
-    expect(JSON.stringify(database.getState().emails)).toContain(`https://drive.test/${previewId}`)
+    // The vendor gets the drawing and the STEP file as attachments, never a Drive link.
+    expect(mailer.sent[0].text).not.toContain('https://drive.test/')
+    expect(mailer.sent[0].attachments?.map((file) => file.content)).toEqual([source, source])
+    expect(drive.linkShares).toEqual([])
+    expect(JSON.stringify(database.getState().emails)).not.toContain('https://drive.test/')
     const state = await app.inject({ method: 'GET', url: '/api/workspace', headers: ppc })
     expect(state.body).not.toContain('driveFileId'); expect(state.body).not.toContain('https://drive.test/'); expect(state.json().emails[0].links).toEqual([])
     const part = state.json().parts[0]; part.ppc.route = 'Unassigned'

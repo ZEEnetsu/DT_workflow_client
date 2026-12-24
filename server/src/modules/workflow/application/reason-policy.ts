@@ -52,7 +52,7 @@ export function partCorrections(before: PartRecord, after: PartRecord): string[]
       if (key === 'quotes') {
         const quotes = Array.isArray(a.quotes) ? a.quotes.map(record) : []
         const next = Array.isArray(b.quotes) ? b.quotes.map(record) : []
-        for (const quote of quotes) for (const field of ['price', 'expectedDate']) {
+        for (const quote of quotes) for (const field of ['price', 'expectedDate', 'reference']) {
           if (correction(field, quote[field], next.find((item) => item.vendorCode === quote.vendorCode)?.[field])) found.push(`quote.${quote.vendorCode}.${field}`)
         }
       } else if (correction(`${group}.${key}`, a[key], b[key])) found.push(`${group}.${key}`)

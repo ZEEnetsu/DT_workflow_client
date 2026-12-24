@@ -1,7 +1,7 @@
 # Get quotation (`/ppc/quotations`)
 
 PPC asks up to five vendors for a price, records their replies in the part's details and picks the winner. A direct order skips the
-quotations: one vendor at an agreed price, and its purchase order goes out from the row.
+quotations: one vendor, an optional agreed price (without one the PO shows “—” and no total), and its purchase order goes out from the row.
 
 ## Must keep
 

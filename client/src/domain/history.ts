@@ -81,8 +81,8 @@ export function readableValue(field: string, raw: unknown, vendors: Vendor[]): s
 
 /** How a field reads: quote fields name the vendor instead of its code. */
 export function readableLabel(field: string, vendors: Vendor[]) {
-  const quote = /^Quote (.+) (price|delivery)$/.exec(field)
-  if (quote) return `${vendorName(vendors, quote[1])} · ${quote[2] === 'price' ? 'quoted price' : 'quoted delivery'}`
+  const quote = /^Quote (.+) (price|delivery|ref)$/.exec(field)
+  if (quote) return `${vendorName(vendors, quote[1])} · ${{ price: 'quoted price', delivery: 'quoted delivery', ref: 'quotation ref.' }[quote[2]]}`
   return field
 }
 

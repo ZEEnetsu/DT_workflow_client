@@ -4,7 +4,7 @@ import type pg from 'pg'
 import * as XLSX from 'xlsx'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
-import { cleanLine, dueDayIssue, moneyIssue } from '../../../shared/domain/input-rules.js'
+import { cleanLine, dueDayIssue, moneyIssue, quotationRefIssue } from '../../../shared/domain/input-rules.js'
 import { readAttachment } from '../../../shared/http/attachment-upload.js'
 import type { AuthContext, IdentityService } from '../../identity/application/identity-service.js'
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
@@ -21,7 +21,8 @@ const lineAction = z.object({ revision }).strict()
 const stockAction = z.object({ revision, inStock: z.number().int().min(0).max(100_000_000), reason: z.string().trim().max(1000).default('') }).strict()
 const purchaseRoute = z.enum(['major', 'minor'])
 const assignAction = z.object({ revision, purchaseUserId: z.uuid(), purchaseRoute: purchaseRoute.default('major') }).strict()
-const quote = z.object({ vendorCode: z.string().min(1), price: z.string().trim().max(30), expectedAt: z.string().max(30) })
+// `reference`: the vendor's own quotation number and date, printed on the purchase order. Blank is dropped.
+const quote = z.object({ vendorCode: z.string().min(1), price: z.string().trim().max(30), expectedAt: z.string().max(30), reference: z.string().trim().superRefine((value, context) => { const issue = value ? quotationRefIssue(value) : undefined; if (issue) context.addIssue({ code: 'custom', message: issue }) }).transform((value) => value ? cleanLine(value) : undefined).optional() })
 const sourcingAction = z.object({ revision, sourcing: z.enum(['RFQ', 'Direct']), rfqVendorCodes: z.array(z.string().min(1)).max(5).default([]), quotes: z.array(quote).max(5).default([]), chosenVendorCode: z.string().optional() }).strict()
 const directBatchAction = z.object({ vendorCode: z.string().min(1), requestId: z.uuid().optional(), rows: z.array(z.object({ id: z.string().min(1), revision, price: z.string().trim().max(30), deliveryDate: z.string() }).strict()).min(1).max(500) }).strict()
 const externalVendorFields = { name: z.string().trim().min(1).max(250), email: z.email().or(z.literal('')).default(''), phone: z.string().trim().max(80).default(''), note: z.string().trim().max(1000).default('') }
@@ -236,7 +237,7 @@ const offSystemLine = (state: WorkflowState, code: string, line: StdOrderLine, r
   return { ...line, revision: line.revision + 1, sourcing: chosenVendorCode && [...systemCodes, ...codes].includes(chosenVendorCode) ? 'RFQ' : line.sourcing ?? 'RFQ', rfqVendorCodes: [...systemCodes, ...codes], rfqSentTo, rfqSource, quotes, chosenVendorCode, ...(newDue && newDue !== oldDue?.slice(0, 10) ? { revisedExpectedAt: newDue } : {}) }
 }
 /** A quote's price and day as saved, to tell an edit from what is stored. */
-const quoteKey = (quotes: readonly { vendorCode: string; price: string; expectedAt: string }[] = []) => JSON.stringify(quotes.map((quote) => [quote.vendorCode, quote.price.trim(), quote.expectedAt.slice(0, 10)]).sort())
+const quoteKey = (quotes: readonly { vendorCode: string; price: string; expectedAt: string; reference?: string }[] = []) => JSON.stringify(quotes.map((quote) => [quote.vendorCode, quote.price.trim(), quote.expectedAt.slice(0, 10), quote.reference ?? '']).sort())
 /**
  * One part from the quotation sheet's save: its vendors, winner and emailed vendors' quotes (sheet and details), then
  * its off-system RFQs when the details changed them. The rules of each part's own save apply: a price only after the
@@ -249,7 +250,7 @@ const quotationSheetLine = (state: WorkflowState, code: string, line: StdOrderLi
   if (sheetChanged) {
     if (sheet.sourcing === 'RFQ') for (const quote of sheet.quotes) {
       const before = stored.find((item) => item.vendorCode === quote.vendorCode)
-      const edited = quote.price.trim() !== (before?.price ?? '').trim() || quote.expectedAt.slice(0, 10) !== (before?.expectedAt ?? '').slice(0, 10)
+      const edited = quote.price.trim() !== (before?.price ?? '').trim() || quote.expectedAt.slice(0, 10) !== (before?.expectedAt ?? '').slice(0, 10) || (quote.reference ?? '') !== (before?.reference ?? '')
       if (edited && (quote.price.trim() || quote.expectedAt) && !line.rfqSentTo?.[quote.vendorCode]) throw new DomainError('invalid', 'Send the RFQ before recording its quotation.')
     }
     next = { ...sourcedLine(state, line, sheet), rfqSource: line.rfqSource }
@@ -407,7 +408,7 @@ export const stdRoutes: FastifyPluginAsync<{ pool: pg.Pool; identity: IdentitySe
       const emailed = (before.rfqVendorCodes ?? []).filter((vendorCode) => before.rfqSource?.[vendorCode] !== 'manual')
       const manual = (before.rfqVendorCodes ?? []).filter((vendorCode) => before.rfqSource?.[vendorCode] === 'manual')
       const day = (value: string) => value ? value.slice(0, 10) : ''
-      const sameQuote = (a?: { price: string; expectedAt: string }, b?: { price: string; expectedAt: string }) => (a?.price ?? '').trim() === (b?.price ?? '').trim() && day(a?.expectedAt ?? '') === day(b?.expectedAt ?? '')
+      const sameQuote = (a?: { price: string; expectedAt: string; reference?: string }, b?: { price: string; expectedAt: string; reference?: string }) => (a?.price ?? '').trim() === (b?.price ?? '').trim() && day(a?.expectedAt ?? '') === day(b?.expectedAt ?? '') && (a?.reference ?? '') === (b?.reference ?? '')
       if (input.quotes.some((item) => !emailed.includes(item.vendorCode))) throw new DomainError('invalid', 'A quotation needs a vendor who received the RFQ.')
       if (new Set(input.quotes.map((item) => item.vendorCode)).size !== input.quotes.length) throw new DomainError('invalid', 'Each vendor may have one quotation per STD part.')
       const stored = (code: string) => before.quotes?.find((item) => item.vendorCode === code)

@@ -1,5 +1,5 @@
 export interface StdPart { id: string; modelCode: string; partNo: string; assemblyName: string; category: string; description: string; modelNo: string; make: string; shortForm?: string; remarks?: string }
-export interface StdQuote { vendorCode: string; price: string; expectedAt: string }
+export interface StdQuote { vendorCode: string; price: string; expectedAt: string; reference?: string }
 export interface StdExternalVendor { code: string; orderCode: string; name: string; email?: string; phone?: string; note?: string; revision: number; external: true }
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actor: string }
 export interface StdPoTerms { paymentTerms?: string; freight?: string; delivery?: string; warranty?: string; packingAndForwarding?: string }

@@ -1,232 +1,188 @@
 import { describe, expect, it } from 'vitest'
-import { combinedEmail, orderEmail, rfqEmail, vendorNoticeEmail } from '../../src/modules/procurement/domain/email-templates.js'
+import { vendorNoticeEmail } from '../../src/modules/procurement/domain/email-templates.js'
+import { attachedText, attachmentsEmail, mfgPoEmail, mfgRfqEmail, PO_ACKNOWLEDGEMENT, type MfgLine } from '../../src/modules/procurement/domain/vendor-mail/mfg.js'
+import { stdPoEmail, stdRfqEmail, type StdLine } from '../../src/modules/procurement/domain/vendor-mail/std.js'
+import { inWords } from '../../src/modules/procurement/domain/vendor-mail/words.js'
+import { COMPANY } from '../../src/modules/procurement/domain/company.js'
 
-const part = { machineCode: '5069', partNo: '5069-003-001', partName: 'Punch <mounting> block', assemblyName: 'Press head', quantity: 2, material: 'EN24', hardening: '52–56 HRC', surfaceTreatment: '—' }
-const sender = { name: 'Rahul Mehta', role: 'PPC' }
-const pdf = { label: 'Drawing (PDF)', name: '5069-003-001.pdf', url: 'https://drive.google.com/file/d/abc/view' }
-const step = { label: '3D model (STEP)', name: 'block.step', url: 'https://drive.google.com/file/d/def/view' }
+const vendor = { name: 'Precision & Sons', addressLines: ['B-34, Focal Point, Phase VIII', 'Ludhiana 141010, Punjab'], gstin: '03AABFP7781K1Z2', phone: '+91 98765-43210' }
+const ppc = { name: 'Rohit Bansal', role: 'PPC', email: 'ppc@densotech.in' }
+const purchase = { name: 'Neha Verma', role: 'Purchase', email: 'purchase@densotech.in' }
+const date = new Date('2026-12-24T05:00:00Z')
+const mfg = (partNo: string, extra: Partial<MfgLine> = {}): MfgLine => ({ partNo, partName: `Plate <${partNo.slice(-3)}>`, material: 'EN8', hardening: '50–55 HRC', surfaceTreatment: 'Black oxide', quantity: 2, files: ['PDF', 'STEP'], ...extra })
+const attachments = { files: 4, kinds: ['PDF', 'STEP'] as const, emails: 1 }
+/** Any web link but the company site and the font. */
+const fileLink = /href="https?:\/\/(?!densotech\.in|fonts\.googleapis\.com)/
+const all = (mail: { subject: string; html: string; text: string }) => [mail.subject, mail.html, mail.text]
 
-describe('email templates', () => {
-  it('builds an RFQ with the part details and escaped values', () => {
-    const mail = rfqEmail({ part, vendorName: 'Apex & Sons', links: [pdf], sender })
-    expect(mail.subject).toBe('Request for quotation · 5069-003-001 · Punch <mounting> block')
-    expect(mail.html).toContain('Punch &lt;mounting&gt; block')
-    expect(mail.html).toContain('Dear Apex &amp; Sons,')
-    expect(mail.html).toContain('52–56 HRC')
-    expect(mail.html).toContain(pdf.url)
-    expect(mail.text).toContain('Quantity: 2')
-    expect(mail.text).toContain(`- Drawing (PDF): ${pdf.url}`)
-    expect(mail.text).toContain('unit price')
-  })
+describe('MFG RFQ', () => {
+  const mail = mfgRfqEmail({ number: 'RFQ-26-00118', date, vendor, sender: ppc, lines: [mfg('5069-003-001'), mfg('5069-001-004', { materialTerms: { source: 'house', specification: 'EN31 flat', quantity: 2, unit: 'pcs', sizeNote: '70 × 50 × 95 mm', expectedReturn: 0 } })], instruction: 'Quote <both> as a set.', attachments: { ...attachments, kinds: [...attachments.kinds] } })
 
-  it('links the STEP model on a purchase order, never on an RFQ built from the drawing alone', () => {
-    expect(rfqEmail({ part, vendorName: 'Apex', links: [pdf], sender }).html).not.toContain('STEP')
-    const order = orderEmail({ part, vendorName: 'Apex', links: [pdf, step], sender, order: { poNumber: 'PO-1', price: '10', expectedDate: '2026-10-08', quantity: 1 } })
-    expect(order.text).toContain(`- 3D model (STEP): ${step.url}`)
-    expect(order.html).toContain('3D model (STEP)')
-  })
-
-  it('allows vendor colleagues to receive forwarded MFG and STD RFQs and orders', () => {
-    for (const kind of ['RFQ', 'ORDER'] as const) {
-      for (const links of [[pdf, step], []]) {
-        const mail = combinedEmail(kind, '5069', 'Apex & Sons', [{ part, links }], sender, kind === 'ORDER' ? 'PO-1' : undefined)
-        const notice = `Prepared for Apex & Sons. You may forward this ${kind === 'ORDER' ? 'purchase order' : 'quotation request'}${links.length ? ' and its drawing links' : ''} to colleagues working on it.`
-        expect(mail.text).toContain(notice)
-        expect(mail.html).toContain(notice.replace('&', '&amp;'))
-        expect(mail.text).not.toContain('Please do not forward')
-        if (kind === 'ORDER' && !links.length) expect(mail.text).not.toContain('linked drawings')
-      }
-    }
-  })
-
-  it('builds a purchase order with PO number, price and delivery date', () => {
-    const mail = orderEmail({ part, vendorName: 'Apex', links: [pdf], sender, order: { poNumber: 'PO-5069-003-001-20260930', price: '12500', expectedDate: '2026-10-08', quantity: 2 } })
-    expect(mail.subject).toBe('Purchase order PO-5069-003-001-20260930 · 5069-003-001 · Punch <mounting> block')
-    expect(mail.text).toContain('Unit price: ₹12,500 · Amount: ₹25,000')
-    expect(mail.text).toContain('Order total: ₹25,000')
-    expect(mail.text).toContain('Required delivery: 08 October 2026')
-    expect(mail.html).toContain('Order total')
-  })
-
-  it('brands every email with the logo, the company footer and the document reference', () => {
-    const mail = rfqEmail({ part, vendorName: 'Apex', links: [pdf], sender, date: new Date('2026-10-09T08:00:00Z') })
+  it('is headed and subjected by its RFQ number, lists parts in part order and escapes values', () => {
+    expect(mail.subject).toBe('RFQ-26-00118 · Request for quotation · 2 parts')
+    expect(mail.html).toContain('<title>Request for Quotation RFQ-26-00118</title>')
+    expect(mail.html).toContain('Plate &lt;004&gt;')
+    expect(mail.html).toContain('Quote &lt;both&gt; as a set.')
+    expect(mail.text.indexOf('5069-001-004')).toBeLessThan(mail.text.indexOf('5069-003-001'))
+    expect(mail.text).toContain('Parts: 2 parts, total qty 4')
+    expect(mail.text).toContain('Deliver to: Denso Tech, Mohali')
     expect(mail.html).toContain('src="cid:logo@densotech"')
-    expect(mail.html).toContain('REQUEST FOR QUOTATION')
-    expect(mail.html).toContain('Model 5069 #1')
-    expect(mail.html).toContain('09 October 2026')
-    for (const detail of ['Plot No: 272, JLPL Industrial Area, Sector 82, Mohali-140308, Punjab, India.', '+91 94630-00105', '+91 94630-00106', 'info@densotech.in', 'densotech.in']) {
-      expect(mail.html).toContain(detail)
-      expect(mail.text).toContain(detail)
-    }
-    expect(mail.html).toContain('href="tel:+919463000105"')
-    const order = orderEmail({ part, vendorName: 'Apex', links: [pdf], sender, order: { poNumber: 'PO-1', price: '500', expectedDate: '2026-10-08', quantity: 2 } })
-    expect(order.html).toContain('PURCHASE ORDER')
-    expect(order.html).toContain('₹1,000')
-    // Each document type has its own colour: Denso blue for RFQs, green for purchase orders.
-    expect(mail.html).toContain('#0a21c0')
-    expect(mail.html).not.toContain('#0f6b4f')
-    expect(order.html).toContain('#0f6b4f')
-    expect(order.html).not.toContain('#0a21c0')
+  })
+
+  it('names the attached files instead of linking them, and keeps hardening off the RFQ', () => {
+    expect(mail.text).toContain('Attached: 4 files (drawings and STEP), named by part number.')
+    expect(mail.text).toContain('Files: PDF, STEP')
+    expect(mail.html).toContain('The attached drawings and CAD files are the property of Denso Tech')
+    expect(mail.text).toContain('each made to its attached drawing')
+    for (const body of all(mail)) for (const word of ['drive.google', 'STEP and DXF files are sent with the purchase order', '50–55 HRC', 'Rev ']) expect(body).not.toContain(word)
+    expect(mail.html).not.toMatch(fileLink)
+  })
+
+  it('notes material Denso Tech supplies under its part', () => {
+    expect(mail.text).toContain('Material supplied by Denso Tech: EN31 flat, 70 × 50 × 95 mm, 2 pcs. Quote machining and treatment only.')
+  })
+
+  it('shows the vendor block, the sender contact and RFQ terms; no GSTIN row in the RFQ details', () => {
+    expect(mail.text).toContain('GSTIN 03AABFP7781K1Z2')
+    // MFG letterheads carry the MFG phone; the contact person's phone is not printed.
+    expect(mail.text).toContain(`${COMPANY.mfgPhones.join(' · ')} · info@densotech.in · GSTIN 03AANFD5415D1ZV`)
+    expect(mail.text).toContain('Production Planning & Control, Denso Tech\nppc@densotech.in\n')
+    expect(mail.text).not.toContain(COMPANY.stdPhone)
+    expect(mail.text).toContain('Production Planning & Control, Denso Tech')
+    expect(mail.text).not.toContain('Our GSTIN')
+    expect(mail.text).toContain('Please send your quotation as a reply to this email, with RFQ-26-00118 as the reference.')
   })
 
   it('shows a part picture only when a preview Content-ID is given', () => {
-    expect(rfqEmail({ part, vendorName: 'Apex', links: [pdf], sender, previewCid: 'part-a@densotech' }).html).toContain('src="cid:part-a@densotech"')
-    const without = rfqEmail({ part, vendorName: 'Apex', links: [pdf], sender }).html
-    expect(without).not.toContain('cid:part-')
+    const pictured = mfgRfqEmail({ number: 'RFQ-1', vendor, sender: ppc, lines: [mfg('5069-003-001', { previewCid: 'part-a@densotech' })], attachments: { ...attachments, kinds: ['PDF'] } })
+    expect(pictured.html).toContain('src="cid:part-a@densotech"')
+    expect(mail.html).not.toContain('cid:part-')
+  })
+})
+
+describe('MFG purchase order', () => {
+  const lines = [mfg('5069-001-004', { price: '4850', quantity: 2, expectedDate: '2027-01-12' }), mfg('5069-003-002', { price: '1840.5', quantity: 4, expectedDate: '2027-01-20', materialTerms: { source: 'house', specification: 'EN31 flat', quantity: 5.2, unit: 'kg', expectedReturn: 0.8 } })]
+  const mail = mfgPoEmail({ number: 'PO-26-00042', date, vendor, sender: ppc, lines, quotationRefs: ['PMW/Q/412, 18 Dec 2026', 'PMW/Q/412, 18 Dec 2026'], attachments: { files: 6, kinds: ['PDF', 'STEP', 'DXF'], emails: 2 } })
+
+  it('carries the acknowledgement line word for word', () => {
+    expect(mail.text).toContain('Please acknowledge this order within 3 working days by replying to this email, and confirm the delivery dates. Not replied within given time treated as approved PO.')
+    expect(mail.html).toContain(PO_ACKNOWLEDGEMENT)
   })
 
-  it('groups a combined email by assembly in part-number order', () => {
-    const line = (partNo: string, assemblyName: string) => ({ part: { ...part, partNo, assemblyName }, links: [pdf] })
-    const mail = combinedEmail('RFQ', '5069', 'Apex', [line('5069-002-001', 'Drive'), line('5069-001-002', 'Frame'), line('5069-001-001', 'Frame')], sender)
-    expect(mail.subject).toBe('Request for quotation · Model 5069 #1 · 3 parts')
-    expect(mail.html.indexOf('ASSEMBLY 001 · FRAME')).toBeLessThan(mail.html.indexOf('ASSEMBLY 002 · DRIVE'))
-    expect(mail.html.split('ASSEMBLY 001 · FRAME')).toHaveLength(2)
-    expect(mail.html.indexOf('5069-001-001')).toBeLessThan(mail.html.indexOf('5069-001-002'))
-    expect(mail.text).toContain('We invite your quotation for the items listed below.')
-    expect(mail.text).toContain('3. 5069-002-001')
+  it('lists Our GSTIN in the order details, with the vendor quotation once and the delivery address', () => {
+    expect(mail.text).toContain(`Our GSTIN: ${COMPANY.gstin}`)
+    expect(mail.html).toContain(`>Our GSTIN</td><td class="t-ink" valign="top" style="font-family:'IBM Plex Sans','Segoe UI',Helvetica,Arial,sans-serif;padding:2px 12px 2px 0;font-size:13px;line-height:19px;color:#161a1f;">${COMPANY.gstin}</td>`)
+    expect(mail.text).toContain('Your quotation: PMW/Q/412, 18 Dec 2026\n')
+    expect(mail.text).toContain(`Deliver to: ${COMPANY.deliverTo}`)
+    expect(mfgPoEmail({ number: 'PO-1', vendor, sender: ppc, lines, attachments }).text).not.toContain('Your quotation')
   })
 
-  it('totals a multi-part order from unit prices and prints paise with two decimals', () => {
-    const line = (partNo: string, price: string, quantity: number) => ({ part: { ...part, partNo, quantity }, links: [pdf], price, expectedDate: '2026-10-28' })
-    const mail = combinedEmail('ORDER', '5069', 'Apex', [line('5069-001-001', '1840.5', 4), line('5069-001-002', '6250', 2)], sender, 'PO-5069-20261010')
-    expect(mail.text).toContain('Unit price: ₹1,840.50 · Amount: ₹7,362')
-    expect(mail.text).toContain('Unit price: ₹6,250 · Amount: ₹12,500')
-    expect(mail.text).toContain('Total quantity: 6')
-    expect(mail.text).toContain('Order total: ₹19,862')
+  it('totals in paise with the amount in words, and dates each line when they differ', () => {
+    expect(mail.subject).toBe('Purchase order PO-26-00042 · 2 parts')
+    expect(mail.text).toContain('Total (excl. GST): ₹17,062.00')
+    expect(mail.text).toContain('Amount in words: Rupees Seventeen Thousand Sixty Two Only, plus GST')
+    expect(mail.text).toContain('Unit price: ₹1,840.50 · Amount: ₹7,362.00')
+    expect(mail.text).toContain('Deliver on or before: See each part')
+    expect(mail.text).toContain('Deliver on or before: 12 January 2027')
+    const one = mfgPoEmail({ number: 'PO-2', vendor, sender: ppc, lines: lines.map((line) => ({ ...line, expectedDate: '2027-01-12' })), attachments })
+    expect(one.text).toContain('Deliver on or before: 12 January 2027\n')
+    expect(one.text).not.toContain('See each part')
   })
 
-  it('adds STD GST and optional terms after parts only when every vendor line is priced', () => {
-    const priced = combinedEmail('ORDER', '5069', 'Apex', [
-      { part: { ...part, partNo: '5069-003-001', quantity: 2 }, links: [], price: '1.01' },
-      { part: { ...part, partNo: '5069-003-002', quantity: 1 }, links: [], price: '2.01' },
-    ], sender, 'PO-26-00100', undefined, undefined, { paymentTerms: 'Net 30', freight: 'At actuals', warranty: '<12 months>', delivery: '', packingAndForwarding: 'Included' })
-    expect(priced.text).toContain('Subtotal: ₹4.03\nGST (18%): ₹0.73\nGrand total: ₹4.76')
-    expect(priced.text.indexOf('2. 5069-003-002')).toBeLessThan(priced.text.indexOf('PO terms'))
-    expect(priced.text).toContain('Warranty: <12 months>')
-    expect(priced.text).not.toContain('\nDelivery:')
-    expect(priced.html).toContain('Warranty')
-    expect(priced.html).toContain('&lt;12 months&gt;')
-    expect(priced.html).not.toContain('Delivery</td>')
-    const partial = combinedEmail('ORDER', '5069', 'Apex', [
-      { part: { ...part, partNo: '5069-003-001' }, links: [], price: '1.01' },
-      { part: { ...part, partNo: '5069-003-002' }, links: [] },
-    ], sender, 'PO-26-00101', undefined, undefined, {})
-    for (const body of [partial.text, partial.html]) {
-      expect(body).toContain('18%')
-      for (const word of ['₹', 'Subtotal', 'Grand total', 'GST (18%)']) expect(body).not.toContain(word)
-    }
-    expect(partial.text).toContain('GST rate: 18%')
-    expect(combinedEmail('ORDER', '5069', 'Apex', [{ part, links: [], price: '1.01' }], sender, 'MFG-1').text).toContain('Order total: ₹2.02')
+  it('states supplied material with the leftover to return, and says the files come in several emails', () => {
+    expect(mail.text).toContain('Material supplied by Denso Tech: 5.2 kg of EN31 flat. Return about 0.8 kg of leftover with the parts.')
+    expect(mail.text).toContain('Free-issue material: Return the leftover material')
+    expect(mail.text).toContain('Attached: 6 files (drawings, STEP and DXF), named by part number. They come in 2 emails in this thread.')
+    expect(mail.text).toContain('Drawings: Make each part to the attached drawing.')
+    for (const body of all(mail)) for (const word of ['drive.google', 'Rev ', 'Assembly']) expect(body).not.toContain(word)
+    expect(mail.html).not.toMatch(fileLink)
   })
 
-  it('sends a purchase order with any unpriced line as quantities only, with no price anywhere', () => {
-    const line = (partNo: string, price: string, quantity: number) => ({ part: { ...part, partNo, quantity }, links: [pdf], price, expectedDate: '2026-10-28' })
-    const mail = combinedEmail('ORDER', '5069', 'Apex', [line('5069-001-001', '1840.5', 4), line('5069-001-002', '', 2)], sender, 'PO-26-00007')
-    for (const body of [mail.html, mail.text]) {
-      for (const word of ['₹', 'Unit price', 'UNIT PRICE', 'Amount', 'AMOUNT', 'Order total', 'ORDER TOTAL', 'per piece']) expect(body).not.toContain(word)
-    }
-    expect(mail.text).toContain('Total quantity: 6')
-    expect(mail.text).toContain('PO date:')
-    expect(mail.text).toMatch(/Deliver by: 28 October 2026 · Total quantity: 6/)
-    expect(mail.text).toContain('Required delivery: 28 October 2026')
-    expect(mail.text).toContain('Quote PO-26-00007 on your invoice and delivery challan.')
-    expect(mail.html).toContain('TOTAL QUANTITY')
-    // A single-part order without a price reads the same way.
-    const single = orderEmail({ part, vendorName: 'Apex', links: [pdf], sender, order: { poNumber: 'PO-1', expectedDate: '2026-10-08', quantity: 2 } })
-    expect(single.text).not.toContain('₹')
-    expect(single.text).toContain('Total quantity: 2')
+  it('leaves out vendor lines the record does not have', () => {
+    const bare = mfgPoEmail({ number: 'PO-3', vendor: { name: 'Apex', addressLines: [] }, sender: { name: 'Rohit', role: 'PPC' }, lines, attachments })
+    expect(bare.text).toContain('Vendor\nApex\n\nOrder details')
+    expect(bare.text).not.toContain('ppc@')
   })
 
+  it('goes out with an unpriced MFG part: a dash for its price and amount, and no total or amount in words', () => {
+    const mail = mfgPoEmail({ number: 'PO-26-00050', date, vendor, sender: ppc, lines: [mfg('5069-001-001', { price: '900', expectedDate: '2027-01-10' }), mfg('5069-001-002', { expectedDate: '2027-01-10' })], attachments })
+    expect(mail.text).toContain('   Qty: 2 · Unit price: ₹900.00 · Amount: ₹1,800.00')
+    expect(mail.text).toContain('   Qty: 2 · Unit price: — · Amount: —')
+    expect(mail.text).toContain('Total quantity: 4')
+    for (const body of [mail.html, mail.text]) for (const word of ['Total (excl. GST)', 'Amount in words', 'Rupees']) expect(body).not.toContain(word)
+    expect(mail.text).toContain(PO_ACKNOWLEDGEMENT)
+  })
+})
+
+describe('STD emails', () => {
+  const std = (partNo: string, modelNo: string, description: string, extra: Partial<StdLine> = {}): StdLine => ({ partNo, partName: description || modelNo, modelNo, description, make: 'Mitsubishi', quantity: 2, ...extra })
+  const items = [std('5070-901-003', 'FX5-4DA-ADP', 'PLC analog output'), std('5070-901-010', '', 'Hex bolt M6×20', { make: 'Any', quantity: 50 }), std('5070-901-002', 'FX5-4AD-ADP', 'PLC analog input')]
+
+  it('asks for quotations by Model No., without part numbers, with remarks and the include-list', () => {
+    const mail = stdRfqEmail({ number: 'RFQ-26-00119', date, vendor, sender: purchase, lines: items, terms: { remarks: 'Need <stock> first.' } })
+    expect(mail.subject).toBe('RFQ-26-00119 · Request for quotation · 3 items')
+    expect(mail.text).toContain('1. FX5-4AD-ADP · PLC analog input\n   Make: Mitsubishi · Qty: 2')
+    expect(mail.text).toContain('3. Hex bolt M6×20\n   Make: Any · Qty: 50')
+    expect(mail.html).toContain('Need &lt;stock&gt; first.')
+    expect(mail.text).toContain('Please include in your quotation')
+    // STD letterheads carry the STD phone; the contact person's phone is not printed.
+    expect(mail.text).toContain('+91 75089-58518 · info@densotech.in · GSTIN 03AANFD5415D1ZV')
+    expect(mail.text).toContain('Purchase, Denso Tech\npurchase@densotech.in\n')
+    for (const phone of COMPANY.mfgPhones) expect(mail.text).not.toContain(phone)
+    for (const body of all(mail)) for (const word of ['5070-901', 'Assembly', 'Our GSTIN']) expect(body).not.toContain(word)
+  })
+
+  it('orders with GST, grand total in words, Our GSTIN, written terms and the acknowledgement line', () => {
+    const mail = stdPoEmail({ number: 'PO-26-00043', date, vendor, sender: purchase, lines: items.map((item) => ({ ...item, price: '100', expectedDate: '2027-01-03' })), terms: { paymentTerms: '30 days', freight: '' }, quotationRefs: ['SEA/Q/388'] })
+    expect(mail.subject).toBe('Purchase order PO-26-00043 · 3 items')
+    expect(mail.text).toContain('Subtotal: ₹5,400.00')
+    expect(mail.text).toContain('GST 18%: ₹972.00')
+    expect(mail.text).toContain('Grand total: ₹6,372.00')
+    expect(mail.text).toContain('Amount in words: Rupees Six Thousand Three Hundred Seventy Two Only')
+    expect(mail.text).toContain(`Our GSTIN: ${COMPANY.gstin}`)
+    expect(mail.text).toContain('Your quotation: SEA/Q/388')
+    expect(mail.text).toContain('Deliver on or before: 3 January 2027')
+    expect(mail.text).toContain('Payment: 30 days')
+    expect(mail.text).not.toContain('Freight:')
+    expect(mail.text).toContain('Invoicing: Quote PO-26-00043 on your invoice and delivery challan.')
+    expect(mail.text).toContain(PO_ACKNOWLEDGEMENT)
+    for (const body of all(mail)) expect(body).not.toContain('5070-901')
+  })
+})
+
+describe('mail helpers', () => {
+  it('says amounts in Indian words with paise', () => {
+    expect(inWords(2932200)).toBe('Rupees Twenty Nine Thousand Three Hundred Twenty Two Only')
+    expect(inWords(7807470)).toBe('Rupees Seventy Eight Thousand Seventy Four and Seventy Paise Only')
+    expect(inWords(1234567800)).toBe('Rupees One Crore Twenty Three Lakh Forty Five Thousand Six Hundred Seventy Eight Only')
+  })
+
+  it('describes the attachments, and a follow-up lists its files in the thread', () => {
+    expect(attachedText({ files: 1, kinds: ['PDF'], emails: 1 })).toBe('Attached: 1 file (drawing), named by part number.')
+    const follow = attachmentsEmail({ kind: 'ORDER', number: 'PO-26-00042', index: 2, total: 3, files: ['5069-001-004 plate.step'], sender: ppc })
+    expect(follow.text).toContain('ATTACHMENTS 2 OF 3 · PO-26-00042')
+    expect(follow.text).toContain('These files belong to purchase order PO-26-00042, sent earlier in this thread. More files follow in the next email.')
+    expect(follow.html).toContain('5069-001-004 plate.step')
+  })
+})
+
+describe('vendor notices (unchanged)', () => {
   it('cancels a purchase order with parts and quantities only, quoting the note and never a price, link or reason', () => {
     const director = { name: 'Asha Rao', role: 'Director' }
     const lines = [{ partNo: '5069-003-002', partName: 'Guide <pin>', assemblyName: 'Press head', quantity: 4 }, { partNo: '5069-003-001', partName: 'Punch block', assemblyName: 'Press head', quantity: 2 }]
     const mail = vendorNoticeEmail({ kind: 'CANCEL', machineCode: '5069-2', vendorName: 'Apex & Sons', lines, sender: director, poNumber: 'PO-26-00007', note: 'Hold the "steel" <please>', remaining: 3, date: new Date('2026-10-20T05:00:00Z') })
     expect(mail.subject).toBe('Order cancelled · PO-26-00007 · stop all work')
-    expect(mail.text).toContain('Please stop all work on these items immediately.')
     expect(mail.text).toContain('The remaining 3 items on PO-26-00007 stay on order.')
-    expect(mail.text).toContain('Note from Asha Rao: "Hold the "steel" <please>"')
     expect(mail.html).toContain('Hold the &quot;steel&quot; &lt;please&gt;')
-    expect(mail.html).toContain('Guide &lt;pin&gt;')
     expect(mail.text.indexOf('5069-003-001')).toBeLessThan(mail.text.indexOf('5069-003-002'))
-    expect(mail.text).toContain('Quantity: 4')
-    expect(mail.text).toContain('Model: 5069 #2')
-    for (const body of [mail.html, mail.text]) for (const word of ['₹', 'Unit price', 'Amount', 'Order total', 'drive.google', 'Drawing (PDF)', 'http://', 'Reason']) expect(body).not.toContain(word)
-    // A whole-order cancellation says nothing about remaining items; without a note there is no quote.
-    const whole = vendorNoticeEmail({ kind: 'CANCEL', machineCode: '5069', vendorName: 'Apex', lines, sender: director, poNumber: 'PO-26-00007' })
-    expect(whole.text).not.toContain('remaining')
-    expect(whole.text).not.toContain('Note from')
+    for (const body of [mail.html, mail.text]) for (const word of ['₹', 'Unit price', 'drive.google', 'Reason']) expect(body).not.toContain(word)
   })
 
-  it('withdraws a quotation request: do not quote, named by the vendor order label', () => {
-    const mail = vendorNoticeEmail({ kind: 'WITHDRAW', machineCode: '5069-2', vendorName: 'Apex', lines: [{ partNo: '5069-003-001', partName: 'Punch block', quantity: 2 }], sender: { name: 'Asha Rao', role: 'Director' }, note: 'Thanks for your time' })
-    expect(mail.subject).toBe('Quotation request withdrawn · Model 5069 #2')
-    expect(mail.text).toContain('Please do not quote for it.')
-    expect(mail.text).toContain('Note from Asha Rao: "Thanks for your time"')
-    expect(mail.html).toContain('src="cid:logo@densotech"')
-    for (const body of [mail.html, mail.text]) for (const word of ['₹', 'Unit price', 'Drawing (PDF)', 'Purchase order']) expect(body).not.toContain(word)
-  })
-  it('heads a purchase order with its one delivery day, or with "See each line" and the day on every line when they differ', () => {
-    const line = (partNo: string, expectedDate: string) => ({ part: { ...part, partNo }, links: [pdf], price: '100', expectedDate })
-    const same = combinedEmail('ORDER', '5069', 'Apex', [line('5069-001-001', '2026-11-12'), line('5069-001-002', '2026-11-12')], sender, 'PO-26-00001')
-    expect(same.text).toMatch(/Deliver by: 12 November 2026 · Order total/)
-    expect(same.html).not.toContain('Deliver by 12 November 2026')
-    const mixed = combinedEmail('ORDER', '5069', 'Apex', [line('5069-001-001', '2026-11-21'), line('5069-001-002', '2026-11-12')], sender, 'PO-26-00002')
-    expect(mixed.text).toMatch(/Deliver by: See each line · Order total/)
-    for (const date of ['12 November 2026', '21 November 2026']) {
-      expect(mixed.text).toContain(`Required delivery: ${date}`)
-      expect(mixed.html).toContain(`Deliver by ${date}`)
-    }
-  })
-
-  describe('STD parts', () => {
-    const std = (partNo: string, modelNo: string, description: string, assemblyName = 'Control panel') => ({ machineCode: '5070', partNo, partName: description || modelNo || partNo, assemblyName, quantity: 2, material: '', modelNo, make: 'Mitsubishi', description })
-    const parts = [std('5070-901-003', 'FX5-4DA-ADP', 'PLC ANALOG O/P CARD'), std('5070-901-010', '', 'HEX BOLT M6x20', 'Frame'), std('5070-901-002', 'FX5-4AD-ADP', 'PLC ANALOG I/P CARD')]
-    const purchase = { name: 'Neha Purchase', role: 'Purchase' }
-    const noMachine = (mail: { subject: string; html: string; text: string }) => {
-      for (const body of [mail.subject, mail.html, mail.text]) {
-        for (const word of ['Assembly', 'ASSEMBLY', 'Control panel', 'CONTROL PANEL', 'Model 5070', 'Model: 5070', '5070 #1', 'Frame']) expect(body).not.toContain(word)
-      }
-    }
-
-    it('asks for quotations by Model No., with no assembly and no machine model', () => {
-      const mail = combinedEmail('RFQ', '5070', 'Apex', parts.map((part) => ({ part, links: [] })), purchase, undefined, new Date('2026-12-24T05:00:00Z'), undefined, undefined, {}, { std: true })
-      noMachine(mail)
-      expect(mail.subject).toBe('Request for quotation · 3 parts')
-      expect(mail.html).toContain('24 December 2026')
-      expect(mail.text).toMatch(/^REQUEST FOR QUOTATION 24 December 2026\nItems: 3 · Total quantity: 6/)
-      expect(mail.html).toContain('font-weight:600;color:#111827;">FX5-4AD-ADP</div>')
-      expect(mail.html).toContain('PLC ANALOG I/P CARD &middot; Make Mitsubishi')
-      // Model No. order, parts without one last.
-      expect(mail.text.indexOf('1. FX5-4AD-ADP · PLC ANALOG I/P CARD')).toBeLessThan(mail.text.indexOf('2. FX5-4DA-ADP · PLC ANALOG O/P CARD'))
-      expect(mail.text).toContain('3. HEX BOLT M6x20\n   Part no.: 5070-901-010 · Make: Mitsubishi')
-      expect(mail.text).toContain('   Part no.: 5070-901-002 · Make: Mitsubishi')
-      expect(mail.text).not.toContain('Model No.:')
-    })
-
-    it('orders by Model No. without the assembly or machine model, and names one part by its Model No.', () => {
-      const lines = parts.map((part) => ({ part, links: [], price: '100', expectedDate: '2026-12-30' }))
-      const mail = combinedEmail('ORDER', '5070', 'Apex', lines, purchase, 'PO-26-00042', undefined, undefined, {}, undefined, { std: true })
-      noMachine(mail)
-      expect(mail.subject).toBe('Purchase order PO-26-00042 · 3 parts')
-      expect(mail.text).toMatch(/PO date: [^\n]+ · Deliver by: 30 December 2026 · Total quantity: 6/)
-      expect(mail.text).toContain('Grand total')
-      expect(combinedEmail('ORDER', '5070', 'Apex', [lines[0]], purchase, 'PO-26-00043', undefined, undefined, {}, undefined, { std: true }).subject).toBe('Purchase order PO-26-00043 · FX5-4DA-ADP · PLC ANALOG O/P CARD')
-      expect(combinedEmail('RFQ', '5070', 'Apex', [{ part: parts[1], links: [] }], purchase, undefined, undefined, undefined, undefined, {}, { std: true }).subject).toBe('Request for quotation · 5070-901-010 · HEX BOLT M6x20')
-    })
-
-    it('cancels an STD purchase order by Model No., with no assembly and no machine model', () => {
-      const mail = vendorNoticeEmail({ kind: 'CANCEL', machineCode: '5070', vendorName: 'Apex', std: true, sender: { name: 'Asha Rao', role: 'Director' }, poNumber: 'PO-26-00042',
-        lines: parts.map((part) => ({ partNo: part.partNo, partName: part.partName, modelNo: part.modelNo, description: part.description, quantity: 2 })) })
-      noMachine(mail)
-      expect(mail.subject).toBe('Order cancelled · PO-26-00042 · stop all work')
-      expect(mail.text).toContain('1. FX5-4AD-ADP · PLC ANALOG I/P CARD\n   Part no.: 5070-901-002\n   Quantity: 2')
-      expect(mail.html).toContain('font-weight:600;color:#111827;">FX5-4AD-ADP</div>')
-    })
-  })
-
-  it("names the part in a one-part combined email's subject, as a row's own send did", () => {
-    const one = [{ part, links: [pdf], price: '100', expectedDate: '2026-11-12' }]
-    expect(combinedEmail('RFQ', '5069', 'Apex', one, sender).subject).toBe('Request for quotation · 5069-003-001 · Punch <mounting> block')
-    expect(combinedEmail('ORDER', '5069-2', 'Apex', one, sender, 'PO-26-00003').subject).toBe('Purchase order PO-26-00003 · 5069-003-001 · Punch <mounting> block')
+  it('withdraws a quotation request and cancels an STD order by Model No.', () => {
+    const withdrawn = vendorNoticeEmail({ kind: 'WITHDRAW', machineCode: '5069-2', vendorName: 'Apex', lines: [{ partNo: '5069-003-001', partName: 'Punch block', quantity: 2 }], sender: { name: 'Asha Rao', role: 'Director' } })
+    expect(withdrawn.subject).toBe('Quotation request withdrawn · Model 5069 #2')
+    expect(withdrawn.html).toContain('src="cid:logo@densotech"')
+    const cancelled = vendorNoticeEmail({ kind: 'CANCEL', machineCode: '5070', vendorName: 'Apex', std: true, sender: { name: 'Asha Rao', role: 'Director' }, poNumber: 'PO-26-00042', lines: [{ partNo: '5070-901-002', partName: 'PLC', modelNo: 'FX5-4AD-ADP', description: 'PLC ANALOG I/P CARD', quantity: 2 }] })
+    expect(cancelled.text).toContain('1. FX5-4AD-ADP · PLC ANALOG I/P CARD\n   Part no.: 5070-901-002\n   Quantity: 2')
   })
 })

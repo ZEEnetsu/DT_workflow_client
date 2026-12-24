@@ -316,9 +316,8 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
     return sendRow(partId, 'rfq', (response) => {
       const sent = response.results.filter((result) => result.ok)
       const problems = failures(response)
-      const invited = sent.some((result) => result.invited) ? ' Drive emailed an access invite to vendors without a Google account.' : ''
       if (!sent.length) return { kind: 'error', text: `RFQ not sent for ${part.partNo}. ${problems.join('; ') || 'Nothing was ready to send.'}` }
-      return { kind: problems.length ? 'error' : 'success', text: `RFQ emailed to ${sent.length} of ${response.results.length} ${response.results.length === 1 ? 'vendor' : 'vendors'} for ${part.partNo}${deliveryNote(response)}.${problems.length ? ` Not sent: ${problems.join('; ')}.` : ''}${invited}` }
+      return { kind: problems.length ? 'error' : 'success', text: `RFQ emailed to ${sent.length} of ${response.results.length} ${response.results.length === 1 ? 'vendor' : 'vendors'} for ${part.partNo}${deliveryNote(response)}.${problems.length ? ` Not sent: ${problems.join('; ')}.` : ''}` }
     }, termsByVendor)
   }
 

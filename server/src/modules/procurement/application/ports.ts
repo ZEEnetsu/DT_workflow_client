@@ -6,12 +6,20 @@ export interface InlineImage {
   contentType: 'image/png' | 'image/jpeg'
 }
 
+/** A file attached to the email (a drawing, STEP or DXF), not shown inside the body. */
+export interface MailAttachment {
+  filename: string
+  content: Buffer
+  contentType: string
+}
+
 export interface OutgoingMail {
   to: string
   subject: string
   html: string
   text: string
   images?: InlineImage[]
+  attachments?: MailAttachment[]
   thread?: MailThread
 }
 
@@ -23,7 +31,8 @@ export interface OutgoingMail {
 export interface MailThread { root: string; reply?: boolean; gmailThreadId?: string }
 
 export interface Mailer {
-  send(mail: OutgoingMail): Promise<{ messageId: string }>
+  /** `threadId` is the provider's conversation id (Gmail), when it reports one. */
+  send(mail: OutgoingMail): Promise<{ messageId: string; threadId?: string }>
 }
 
 export interface StoredFile {

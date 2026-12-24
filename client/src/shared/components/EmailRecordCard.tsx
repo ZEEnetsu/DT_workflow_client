@@ -72,6 +72,7 @@ export function EmailRecordCard({ email, vendor }: { email: EmailLog; vendor?: s
         ? email.links.map((link) => <a key={link.url} className={tw('mail-chip')} href={link.url} target="_blank" rel="noreferrer"><I.file size={13} />{link.label}</a>)
         : withheld ? <span className={tw('mail-chip')}><I.lock size={13} /> Drawing links withheld · download rights needed</span>
           : email.attachmentNames.map((name) => <span key={name} className={tw('mail-chip')}><I.file size={13} />{name}</span>)}
+      {(email.attachmentEmails ?? 1) > 1 && <span className="text-small text-muted">Sent in {email.attachmentEmails} emails in one thread</span>}
     </div>}
     <div className={tw('mail-foot')}>
       <span className="min-w-0 truncate" title={email.subject}>{email.subject}</span>
@@ -95,7 +96,7 @@ export function EmailHistory({ emails, vendorName }: { emails: EmailLog[]; vendo
       <button type="button" className={tw('mail-summary')} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : email.id)}>
         <span className={`${tw('mail-icon')} ${tw(tone)}`}><Icon size={16} /></span>
         <span className="min-w-0 flex-1">
-          <span className={tw('mail-title')}>{order ? <>Purchase order <b>{email.poNumber ?? ''}</b></> : email.kind === 'CANCEL' ? <>Order cancelled <b>{email.poNumber ?? ''}</b></> : email.kind === 'WITHDRAW' ? 'Quotation request withdrawn' : email.kind === 'REVISION' ? <>Revised drawing{email.rev ? ` Rev ${email.rev}` : ''} <b>{email.poNumber ?? ''}</b></> : 'Request for quotation'}</span>
+          <span className={tw('mail-title')}>{order ? <>Purchase order <b>{email.poNumber ?? ''}</b></> : email.kind === 'CANCEL' ? <>Order cancelled <b>{email.poNumber ?? ''}</b></> : email.kind === 'WITHDRAW' ? 'Quotation request withdrawn' : email.kind === 'REVISION' ? <>Revised drawing{email.rev ? ` Rev ${email.rev}` : ''} <b>{email.poNumber ?? ''}</b></> : <>Request for quotation{email.rfqNumber ? <> <b>{email.rfqNumber}</b></> : null}</>}</span>
           <span className={tw('mail-sub')}><span className="truncate">{vendorName(email.vendorCode)}</span><span><I.box size={12} />{plural(parts, 'part')}</span>{order && facts.orderTotal !== undefined && <span className="font-bold text-ink-soft">{money(facts.orderTotal)}</span>}</span>
         </span>
         <time className={tw('mail-when')} dateTime={email.at}>{shortDate(email.at)}<small>{new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(email.at))}</small></time>

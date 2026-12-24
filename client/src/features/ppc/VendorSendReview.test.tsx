@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultVendorFlow, seedParts, vendors } from '../../data/demo'
 import type { Part } from '../../domain/types'
-import { VendorSendReview, sendGroups, type SendTerms } from './VendorSendReview'
+import { VendorSendReview, attachedLine, sendGroups, type SendTerms } from './VendorSendReview'
 
 let host: HTMLDivElement
 let root: Root
@@ -105,5 +105,15 @@ describe('RFQ terms review', () => {
     expect(terms['VEN-001'].materials[first.id]).toEqual(terms['VEN-002'].materials[first.id])
     expect(terms['VEN-001'].materials[second.id]).toEqual({ source: 'vendor' })
     expect(terms['VEN-003'].materials[second.id]).toEqual({ source: 'vendor' })
+  })
+})
+
+describe('attached files line', () => {
+  it('counts each drawing, STEP and DXF file once across a vendor\'s parts', () => {
+    const [first, second] = seedParts()
+    const file = (id: string, type: 'PDF' | 'STEP' | 'DXF') => ({ id, name: `${id}.${type.toLowerCase()}`, type, attachedAt: '' })
+    expect(attachedLine([{ ...first, drawing: file('a', 'PDF'), step: file('b', 'STEP'), dxf: undefined }, { ...second, drawing: file('a', 'PDF'), step: undefined, dxf: file('c', 'DXF') }])).toBe('Attached: 3 files (PDF, STEP, DXF)')
+    expect(attachedLine([{ ...first, drawing: file('a', 'PDF'), step: undefined, dxf: undefined }])).toBe('Attached: 1 file (PDF)')
+    expect(attachedLine([{ ...first, drawing: undefined, step: undefined, dxf: undefined }])).toBe('No files attached')
   })
 })

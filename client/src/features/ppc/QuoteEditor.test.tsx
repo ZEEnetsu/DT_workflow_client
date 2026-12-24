@@ -116,3 +116,17 @@ it('opens a vendor\'s details from its quotation without touching the sheet', as
   expect(document.querySelector('dialog[aria-labelledby="vendor-details-VEN-003-title"]')).not.toBeNull()
   expect(host.querySelector('[data-cell][aria-selected="true"]')).toBeNull()
 })
+
+it('records the vendor\'s quotation ref, checked and cleaned, without a reason for a first ref', async () => {
+  await render()
+  await openQuotes()
+  const ref = field('Quotation ref. from Northstar Machining')
+  expect(ref.maxLength).toBe(60)
+  expect(quotes()!.querySelectorAll('.pn-quote')[0].textContent).toContain('printed on the PO')
+  await type(ref, '  NMW/Q/412,   18 Dec 2026 ')
+  expect(quotes()!.textContent).toContain('Northstar Machining · Quotation ref.')
+  expect(quotes()!.querySelector('textarea')).toBeNull()
+  await press('Save quotes', quotes()!)
+  expect(saved()).toHaveLength(1)
+  expect(saved()[0].parts[0].ppc.vendor.quotes[0]).toEqual({ vendorCode: 'VEN-003', price: '500', expectedDate: '', reference: 'NMW/Q/412, 18 Dec 2026' })
+})

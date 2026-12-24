@@ -2,11 +2,14 @@ import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 import type { OutgoingMail } from '../application/ports.js'
 
 /**
- * Builds a complete MIME message (HTML with a plain-text alternative, plus inline pictures).
+ * Builds a complete MIME message (HTML with a plain-text alternative, inline pictures and attached files).
  * Without `from`, Gmail fills in the signed-in account's address.
  */
 export function composeMime(mail: OutgoingMail, from?: string): Promise<Buffer> {
-  const attachments = (mail.images ?? []).map((image) => ({ ...image, contentDisposition: 'inline' as const }))
+  const attachments = [
+    ...(mail.images ?? []).map((image) => ({ ...image, contentDisposition: 'inline' as const })),
+    ...(mail.attachments ?? []).map((file) => ({ ...file, contentDisposition: 'attachment' as const })),
+  ]
   return new MailComposer({ from, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, attachments, ...(mail.thread ? { references: mail.thread.root, ...(mail.thread.reply ? { inReplyTo: mail.thread.root } : {}) } : {}) }).compile().build()
 }
 

@@ -6,8 +6,11 @@ import { DomainError } from '../../../shared/domain/errors.js'
 import { dayIssue, emailIssue, moneyIssue } from '../../../shared/domain/input-rules.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
 import { COMPANY } from '../../procurement/domain/company.js'
-import { combinedEmail, type EmailContent, type FileLink, type PartDetails } from '../../procurement/domain/email-templates.js'
-import { logMailFailure, MAIL_FAILURE, shareDrawings, storeDrawings, type MailDeps, type SendResult } from '../../procurement/application/send-mail.js'
+import type { EmailContent, FileLink, PartDetails } from '../../procurement/domain/email-templates.js'
+import type { DocSender, DocVendor } from '../../procurement/domain/vendor-mail/frame.js'
+import { attachmentsEmail, mfgPoEmail, mfgRfqEmail, type FileKind, type MfgLine } from '../../procurement/domain/vendor-mail/mfg.js'
+import { logMailFailure, MAIL_FAILURE, type MailDeps, type SendResult } from '../../procurement/application/send-mail.js'
+import { EMAIL_FILE_BUDGET_BYTES, loadAttachments, packAttachments, type AttachmentEmail, type PartFile } from '../../procurement/application/attachments.js'
 import type { InlineImage, StoredFile } from '../../procurement/application/ports.js'
 import { logoImage, partImage, placeholderImage, previewCid, PREVIEW_BUDGET_BYTES, referencedImages } from '../../procurement/infrastructure/email-images.js'
 import { getPrivate } from '../infrastructure/private-files.js'
@@ -15,31 +18,49 @@ import { notify, resolveNotices } from '../../notifications/application/notify.j
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dispatchReminder } from '../../notifications/domain/reminders.js'
 import { istDay } from '../../notifications/domain/time.js'
-import { allocatePoNumber, assertOrderActive, readState, withLockedState, withWorkflowTransaction, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
+import { allocatePoNumber, allocateRfqNumber, assertOrderActive, readState, withLockedState, withWorkflowTransaction, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
 import { orderQuantity } from './quality.js'
 import { blockedReason } from './order-status.js'
 
 type Kind = 'RFQ' | 'ORDER'
 interface Flow {
   sourcing?: 'RFQ' | 'Direct'; selectedVendorCodes: string[]; rfqSentAt?: string; rfqSentTo?: Record<string, string>
-  winningVendorCode?: string; quotes: { vendorCode: string; price: string; expectedDate: string }[]
+  winningVendorCode?: string; quotes: { vendorCode: string; price: string; expectedDate: string; reference?: string }[]
   orderSentAt?: string; orderDate: string; deliveryStatus: string
   rfqTermsByVendor?: Record<string, { instruction: string; material: MaterialTerms }>
 }
 interface Line {
   partId: string; part: PartDetails; drawing: AttachmentRecord; step?: AttachmentRecord; dxf?: AttachmentRecord; preview?: AttachmentRecord
   materialTerms?: MaterialTerms
-  price?: string; expectedDate?: string; links?: FileLink[]; stored?: { drawing: StoredFile; step?: StoredFile; dxf?: StoredFile }
+  price?: string; expectedDate?: string
+  /** The winning vendor's own quotation reference, printed on the purchase order. */
+  quotationRef?: string
+  /** Older snapshots only: the Drive links and files they were sent with. */
+  links?: FileLink[]; stored?: { drawing: StoredFile; step?: StoredFile; dxf?: StoredFile }
 }
 interface Snapshot {
   actorId: string; actorName: string; mode: MailDeps['mode']; redirectTo?: string
   recipient: { vendorCode: string; name: string; email: string }; lines: Line[]
   instruction?: string
   signature: string; content?: EmailContent
+  /** RFQ emails: the request's number, issued with the snapshot. */
+  rfqNumber?: string
+  /** The vendor block the email prints: address, GSTIN and phone from the vendor record. */
+  vendor?: DocVendor
+  /** The emails of the thread and the files each carries; the first is the RFQ or purchase order itself. */
+  attachmentEmails?: AttachmentEmail[]
+  /** Gmail's conversation of the first email, so follow-ups join it in our own mailbox. */
+  gmailThreadId?: string
+  /** Sent, but a follow-up with the rest of the files has not gone out yet. */
+  attachmentsPending?: boolean
 }
 interface Dispatch { id: string; machine_code: string; kind: Kind; vendor_code: string; status: string; po_number?: string; data: Snapshot; outcome?: BatchResult }
 interface Batch { id: string; actor_id: string; machine_code: string; kind: Kind; excluded_ids: string[]; skipped_ids: string[]; dispatch_ids: string[] }
-export interface BatchResult extends SendResult { dispatchId: string; partIds: string[]; poNumber?: string; status: string }
+export interface BatchResult extends SendResult {
+  dispatchId: string; partIds: string[]; poNumber?: string; rfqNumber?: string; status: string
+  /** Follow-up emails with files that have not gone out yet; the RFQ or order itself was sent. */
+  attachmentsPending?: number
+}
 export interface BatchResponse { requestId: string; mode: MailDeps['mode']; redirectedTo?: string; results: BatchResult[]; skippedPartIds: string[]; skippedParts: { id: string; partNo: string; reason: string }[] }
 /** `onlyPartIds` limits a send to those parts (a direct bulk order); other parts are left out quietly. */
 export interface BatchInput { machineCode: string; requestId: string; excludedPartIds: string[]; onlyPartIds?: string[]; termsByVendor?: Record<string, VendorMailTerms> }
@@ -60,8 +81,8 @@ export function emailFacts(kind: Kind, machineCode: string, vendorName: string, 
 const details = (part: PartRecord): PartDetails => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: orderQuantity(part), material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
 // JSONB changes object-key order on reads; fingerprints must be independent of that order.
 // The fingerprint covers each line's part details, order quantity included, so a re-order that grows makes old snapshots stale.
-const signature = (recipient: Snapshot['recipient'], lines: Line[], deps: MailDeps, instruction?: string) => createHash('sha256').update(JSON.stringify({ recipient, mode: deps.mode, redirectTo: deps.redirectTo, instruction, lines: lines.map((line) => ({ partId: line.partId, part: line.part, drawing: { id: line.drawing.id, name: line.drawing.name }, step: line.step && { id: line.step.id, name: line.step.name }, dxf: line.dxf && { id: line.dxf.id, name: line.dxf.name }, price: line.price, expectedDate: line.expectedDate, materialTerms: line.materialTerms })) }, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value)).digest('hex')
-const resultOf = (dispatch: Dispatch): BatchResult => dispatch.outcome ?? ({ dispatchId: dispatch.id, vendorCode: dispatch.vendor_code, partIds: dispatch.data.lines.map((line) => line.partId), poNumber: dispatch.po_number, to: dispatch.data.redirectTo ?? dispatch.data.recipient.email, ok: false, status: dispatch.status, sentAt: '', subject: dispatch.data.content?.subject ?? '', text: dispatch.data.content?.text ?? '', error: 'Delivery is uncertain. Check the sending mailbox before resending.' })
+const signature = (recipient: Snapshot['recipient'], lines: Line[], deps: MailDeps, instruction?: string) => createHash('sha256').update(JSON.stringify({ recipient, mode: deps.mode, redirectTo: deps.redirectTo, instruction, lines: lines.map((line) => ({ partId: line.partId, part: line.part, drawing: { id: line.drawing.id, name: line.drawing.name }, step: line.step && { id: line.step.id, name: line.step.name }, dxf: line.dxf && { id: line.dxf.id, name: line.dxf.name }, price: line.price, expectedDate: line.expectedDate, quotationRef: line.quotationRef, materialTerms: line.materialTerms })) }, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value)).digest('hex')
+const resultOf = (dispatch: Dispatch): BatchResult => dispatch.outcome ?? ({ dispatchId: dispatch.id, vendorCode: dispatch.vendor_code, partIds: dispatch.data.lines.map((line) => line.partId), poNumber: dispatch.po_number, ...(dispatch.data.rfqNumber ? { rfqNumber: dispatch.data.rfqNumber } : {}), to: dispatch.data.redirectTo ?? dispatch.data.recipient.email, ok: false, status: dispatch.status, sentAt: '', subject: dispatch.data.content?.subject ?? '', text: dispatch.data.content?.text ?? '', error: 'Delivery is uncertain. Check the sending mailbox before resending.' })
 
 /** The fixed References id of one RFQ's or purchase order's emails, so a later revised drawing joins them. */
 export const threadRoot = (dispatchId: string) => `<${dispatchId}@${COMPANY.website.replace(/^https?:\/\//, '')}>`
@@ -99,17 +120,18 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
     for (const code of codes) {
       const vendor = state.vendors.find((vendor) => vendor.code === code)
       const quote = flow.quotes?.find((quote) => quote.vendorCode === code)
-      // Every purchase order carries its unit price: an RFQ winner's quoted price, or a direct order's agreed price.
+      // An RFQ winner carries its quoted price. A direct order's price is optional: without one the PO shows no amount for it.
       if (!vendor || vendor.deletedAt) { skipped.set(part.id, 'The chosen vendor is unavailable. Ask the Director to correct the vendor.'); continue }
       if (!validEmail(vendor.email)) { skipped.set(part.id, `${vendor.name} has no valid email address. Ask the Director to correct it in Vendors.`); continue }
       if (kind === 'ORDER') {
         if (!quote) { skipped.set(part.id, 'Record the winning quotation and delivery date on Get quotation.'); continue }
         if (flow.sourcing !== 'Direct' && !flow.rfqSentTo?.[code]) { skipped.set(part.id, 'Send the RFQ to the winning vendor before sending its purchase order.'); continue }
-        if (!quote.price?.trim()) { skipped.set(part.id, flow.sourcing === 'Direct' ? 'Record the agreed unit price in the part’s details on Get quotation.' : 'Record a unit price for the winning quotation.'); continue }
+        if (flow.sourcing !== 'Direct' && !quote.price?.trim()) { skipped.set(part.id, 'Record a unit price for the winning quotation.'); continue }
         if (quote.price && moneyIssue(quote.price)) { skipped.set(part.id, 'Correct the winning quotation unit price on Get quotation.'); continue }
         if (!quote.expectedDate || dayIssue(quote.expectedDate)) { skipped.set(part.id, 'Add a valid delivery date on Get quotation.'); continue }
       }
-      const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { step: part.step, dxf: part.dxf, ...(quote!.price ? { price: quote!.price } : {}), expectedDate: quote!.expectedDate } : {}) }
+      // Both the RFQ and the purchase order carry every file of the part: PDF drawing, STEP and DXF.
+      const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, ...(part.step ? { step: part.step } : {}), ...(part.dxf ? { dxf: part.dxf } : {}), ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { ...(quote!.price ? { price: quote!.price } : {}), expectedDate: quote!.expectedDate, ...(quote!.reference?.trim() ? { quotationRef: quote!.reference.trim() } : {}) } : {}) }
       groups.set(code, [...groups.get(code) ?? [], line])
     }
   }
@@ -117,6 +139,14 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
   return { groups, skipped }
 }
 const byPartNo = (a: Line, b: Line) => a.part.partNo.localeCompare(b.part.partNo)
+/** The vendor as the email's Vendor box shows it: address lines (and city, when the address does not name it), GSTIN, phone. */
+export function vendorBlock(vendor: Record<string, unknown>): DocVendor {
+  const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+  const address = text(vendor.address).split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  const city = text(vendor.city)
+  if (city && !address.some((line) => line.toLowerCase().includes(city.toLowerCase()))) address.push(city)
+  return { name: text(vendor.name), addressLines: address, ...(text(vendor.gstNumber) ? { gstin: text(vendor.gstNumber) } : {}), ...(text(vendor.phone) ? { phone: text(vendor.phone) } : {}) }
+}
 const validEmail = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && !emailIssue(value)
 function termsFor(vendorCode: string, lines: Line[], input: BatchInput, prior: Dispatch[]): { lines: Line[]; instruction?: string } {
   const terms = input.termsByVendor?.[vendorCode]
@@ -173,6 +203,11 @@ async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: Ma
       return current.length === dispatch.data.lines.length && signature(recipient, current, deps, terms.instruction) === dispatch.data.signature
     })
     if (retry && retry.data.lines.length === lines.length) {
+      // A snapshot made before RFQs were numbered gets its number (and vendor block) now; its email is rebuilt.
+      if (kind === 'RFQ' && !retry.data.rfqNumber) {
+        const data: Snapshot = { ...retry.data, rfqNumber: await allocateRfqNumber(client), vendor: vendorBlock(vendor), content: undefined, attachmentEmails: undefined }
+        await client.query('update workflow_mail_dispatches set data=$2 where id=$1', [retry.id, JSON.stringify(data)])
+      }
       dispatchIds.push(retry.id)
       continue
     }
@@ -182,7 +217,8 @@ async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: Ma
     // A number an older single send held for this one part is used before a new one is issued.
     const held = lines.length === 1 ? state.poReservations?.[lines[0].partId] : undefined
     const poNumber = kind === 'ORDER' ? retry?.po_number ?? held ?? await allocatePoNumber(client) : undefined
-    const data: Snapshot = { actorId: auth.userId, actorName: auth.displayName, recipient, lines, instruction: terms.instruction, mode: deps.mode, redirectTo: deps.redirectTo, signature: signature(recipient, lines, deps, terms.instruction) }
+    const rfqNumber = kind === 'RFQ' ? retry?.data.rfqNumber ?? await allocateRfqNumber(client) : undefined
+    const data: Snapshot = { actorId: auth.userId, actorName: auth.displayName, recipient, lines, instruction: terms.instruction, mode: deps.mode, redirectTo: deps.redirectTo, signature: signature(recipient, lines, deps, terms.instruction), ...(rfqNumber ? { rfqNumber } : {}), vendor: vendorBlock(vendor) }
     await client.query('insert into workflow_mail_dispatches(id,machine_code,kind,vendor_code,status,po_number,data) values($1,$2,$3,$4,$5,$6,$7)', [id, input.machineCode, kind, vendorCode, 'prepared', poNumber ?? null, JSON.stringify(data)])
     dispatchIds.push(id)
   }
@@ -191,25 +227,52 @@ async function createBatch(client: pg.PoolClient, state: WorkflowState, deps: Ma
   return batch
 }
 
-async function prepare(client: pg.PoolClient, dispatch: Dispatch, deps: MailDeps, files: Map<string, Promise<{ drawing: StoredFile; step?: StoredFile; dxf?: StoredFile }>>) {
-  // An older RFQ snapshot carrying CAD files is rebuilt, so those links are never resent.
-  if (dispatch.kind === 'RFQ' && dispatch.data.lines.some((line) => line.stored?.step || line.stored?.dxf)) dispatch.data.content = undefined
-  if (dispatch.data.content) return
-  for (const line of dispatch.data.lines) {
-    // Only a purchase order carries CAD files; an RFQ shares the PDF drawing alone.
-    const step = dispatch.kind === 'ORDER' ? line.step : undefined
-    const dxf = dispatch.kind === 'ORDER' ? line.dxf : undefined
-    const key = `${line.drawing.id}:${step?.id ?? ''}:${dxf?.id ?? ''}`
-    let stored = files.get(key)
-    if (!stored) {
-      stored = (async () => (await storeDrawings(deps, { drawing: { name: line.drawing.name, fileId: line.drawing.driveFileId }, step: step && { name: step.name, fileId: step.driveFileId }, dxf: dxf && { name: dxf.name, fileId: dxf.driveFileId } }, { drawing: await getPrivate(`attachments/${line.drawing.id}`), step: step ? await getPrivate(`attachments/${step.id}`) : undefined, dxf: dxf ? await getPrivate(`attachments/${dxf.id}`) : undefined })).stored)()
-      files.set(key, stored)
+const readFile = (id: string) => getPrivate(`attachments/${id}`)
+/** Every file of the email's parts, in part order: the PDF drawing, then STEP and DXF when the part has them. */
+const partFiles = (lines: Line[]): PartFile[] => lines.flatMap((line) => [
+  { id: line.drawing.id, partNo: line.part.partNo, kind: 'PDF' as const, name: line.drawing.name },
+  ...(line.step ? [{ id: line.step.id, partNo: line.part.partNo, kind: 'STEP' as const, name: line.step.name }] : []),
+  ...(line.dxf ? [{ id: line.dxf.id, partNo: line.part.partNo, kind: 'DXF' as const, name: line.dxf.name }] : []),
+])
+const senderOf = (dispatch: Dispatch, deps: MailDeps): DocSender => ({ name: dispatch.data.actorName, role: 'PPC', ...(deps.fromAddress ? { email: deps.fromAddress } : {}) })
+const documentNumber = (dispatch: Dispatch) => (dispatch.kind === 'RFQ' ? dispatch.data.rfqNumber : dispatch.po_number) ?? ''
+
+/**
+ * Builds the email once and keeps it with the snapshot: the document, and how its files are spread over the
+ * thread's emails. Files are measured here and read again at send time; their bytes are never stored.
+ */
+async function prepare(client: pg.PoolClient, dispatch: Dispatch, deps: MailDeps) {
+  // Snapshots from before attachments (Drive links) are rebuilt, so no link is ever sent again.
+  if (dispatch.data.content && dispatch.data.attachmentEmails) return
+  const lines = dispatch.data.lines
+  const files = partFiles(lines)
+  const sizes = new Map<string, number>()
+  for (const file of files) {
+    if (sizes.has(file.id)) continue
+    try { sizes.set(file.id, (await readFile(file.id)).length) }
+    catch (error) {
+      logMailFailure(`reading ${file.name} for dispatch ${dispatch.id}`, error)
+      throw new DomainError('upstream', MAIL_FAILURE.attach)
     }
-    line.stored = await stored
-    line.links = [{ label: 'Drawing (PDF)', name: line.drawing.name, url: line.stored.drawing.url }, ...(step && line.stored.step ? [{ label: '3D model (STEP)', name: step.name, url: line.stored.step.url }] : []), ...(dxf && line.stored.dxf ? [{ label: 'CAD drawing (DXF)', name: dxf.name, url: line.stored.dxf.url }] : [])]
   }
-  dispatch.data.content = combinedEmail(dispatch.kind, dispatch.machine_code, dispatch.data.recipient.name, dispatch.data.lines.map((line) => ({ part: line.part, links: line.links!, price: line.price, expectedDate: line.expectedDate, materialTerms: line.materialTerms, previewCid: line.preview && previewCid(line.preview.id) })), { name: dispatch.data.actorName, role: 'PPC' }, dispatch.po_number, undefined, dispatch.data.instruction)
+  const pictures = (await previewImages(lines)).reduce((total, image) => total + image.content.length, 0)
+  const emails = packAttachments(files, sizes, { firstBudget: Math.max(0, EMAIL_FILE_BUDGET_BYTES - pictures) })
+  const attached = emails.flatMap((email) => email.files)
+  const kinds = (['PDF', 'STEP', 'DXF'] as const).filter((kind) => attached.some((file) => file.kind === kind))
+  const mfgLines: MfgLine[] = lines.map((line) => ({
+    partNo: line.part.partNo, partName: line.part.partName, material: line.part.material, hardening: line.part.hardening, surfaceTreatment: line.part.surfaceTreatment, quantity: line.part.quantity,
+    files: (['PDF', 'STEP', 'DXF'] as FileKind[]).filter((kind) => kind === 'PDF' || (kind === 'STEP' ? !!line.step : !!line.dxf)),
+    ...(line.preview ? { previewCid: previewCid(line.preview.id) } : {}),
+    ...(dispatch.kind === 'ORDER' ? { price: line.price, expectedDate: line.expectedDate } : {}),
+    ...(line.materialTerms ? { materialTerms: line.materialTerms } : {}),
+  }))
+  const doc = {
+    number: documentNumber(dispatch), vendor: dispatch.data.vendor ?? { name: dispatch.data.recipient.name, addressLines: [] }, sender: senderOf(dispatch, deps),
+    lines: mfgLines, instruction: dispatch.data.instruction, attachments: { files: attached.length, kinds, emails: emails.length },
+  }
+  dispatch.data.content = dispatch.kind === 'RFQ' ? mfgRfqEmail(doc) : mfgPoEmail({ ...doc, quotationRefs: lines.map((line) => line.quotationRef ?? '') })
   if (dispatch.data.redirectTo) dispatch.data.content.subject = `[TEST for ${dispatch.data.recipient.email}] ${dispatch.data.content.subject}`
+  dispatch.data.attachmentEmails = emails
   await client.query('update workflow_mail_dispatches set data=$2 where id=$1', [dispatch.id, JSON.stringify(dispatch.data)])
 }
 
@@ -239,7 +302,7 @@ function sortedKeys(_: string, value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value
 }
 /** The part's design moved on while its email was on the way, so the vendor got the earlier version. */
-const designMoved = (line: Line, part: PartRecord, kind: Kind) => !sameJson(details(part), line.part) || part.drawing?.id !== line.drawing.id || (kind === 'ORDER' && ((part.step?.id ?? null) !== (line.step?.id ?? null) || (part.dxf?.id ?? null) !== (line.dxf?.id ?? null)))
+const designMoved = (line: Line, part: PartRecord) => !sameJson(details(part), line.part) || part.drawing?.id !== line.drawing.id || (part.step?.id ?? null) !== (line.step?.id ?? null) || (part.dxf?.id ?? null) !== (line.dxf?.id ?? null)
 
 /** `verify` runs first inside the transaction, against the state the success is recorded on. */
 async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dispatch, outcome: BatchResult, reconciliation?: AuthContext, verify?: (state: WorkflowState) => void) {
@@ -253,12 +316,12 @@ async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dis
       const index = parts.findIndex((part) => part.id === line.partId)
       if (index < 0) throw new DomainError('conflict', 'A dispatched part no longer exists.')
       const current = parts[index]
-      if (designMoved(line, current, dispatch.kind)) moved.push(current)
+      if (designMoved(line, current)) moved.push(current)
       const flow = current.ppc.vendor as Flow
       // A purchase order keeps the quantity it asked for, so a later change to the part's quantity does not rewrite the order.
       // Its order date is the India day it went out.
       const nextFlow = dispatch.kind === 'RFQ' ? { ...flow, rfqSentAt: flow.rfqSentAt ?? outcome.sentAt, rfqSentTo: { ...flow.rfqSentTo, [dispatch.vendor_code]: outcome.sentAt }, ...(line.materialTerms && dispatch.data.instruction ? { rfqTermsByVendor: { ...flow.rfqTermsByVendor, [dispatch.vendor_code]: { instruction: dispatch.data.instruction, material: line.materialTerms } } } : {}) } : { ...flow, poNumber: dispatch.po_number, orderSentAt: outcome.sentAt, orderDate: istDay(new Date(outcome.sentAt)), deliveryStatus: 'Ordered', orderQty: line.part.quantity, ...(line.materialTerms && dispatch.data.instruction ? { poTerms: { instruction: dispatch.data.instruction, material: line.materialTerms } } : {}) }
-      parts[index] = { ...current, drawing: current.drawing && { ...current.drawing, driveFileId: line.stored!.drawing.fileId }, step: current.step && line.stored?.step ? { ...current.step, driveFileId: line.stored.step.fileId } : current.step, dxf: current.dxf && current.dxf.id === line.dxf?.id && line.stored?.dxf ? { ...current.dxf, driveFileId: line.stored.dxf.fileId } : current.dxf, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
+      parts[index] = { ...current, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
       // Readable in the sheet history: the vendor's name, and the PO number for orders.
       const vendor = dispatch.data.recipient.name || dispatch.vendor_code
       const changes = [{ field: dispatch.kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: dispatch.kind === 'RFQ' ? vendor : `${dispatch.po_number} · ${vendor}` }]
@@ -267,7 +330,10 @@ async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dis
       events.push(event)
       await transaction.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, line.partId, reconciliation?.userId ?? dispatch.data.actorId, event.actor, 'PPC', event.reason, JSON.stringify(changes), outcome.sentAt])
     }
-    const email = { id: dispatch.id, partIds: dispatch.data.lines.map((line) => line.partId), vendorCode: dispatch.vendor_code, ...emailFacts(dispatch.kind, dispatch.machine_code, dispatch.data.recipient.name, dispatch.data.lines, dispatch.data.redirectTo), kind: dispatch.kind, poNumber: dispatch.po_number, subject: outcome.subject, body: outcome.text, html: dispatch.data.content!.html, attachmentNames: dispatch.data.lines.flatMap((line) => [line.drawing.name, ...(line.step && line.stored?.step ? [line.step.name] : []), ...(line.dxf && line.stored?.dxf ? [line.dxf.name] : [])]), actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId, mode: dispatch.data.mode, links: dispatch.data.lines.flatMap((line) => line.links!.map((link) => ({ label: `${line.part.partNo} · ${link.label}`, url: link.url }))) }
+    // The files went as attachments: the history lists them by the names the vendor saw, with no links.
+    const attachmentNames = (dispatch.data.attachmentEmails ?? []).flatMap((email) => email.files.map((file) => file.filename))
+    const email = { id: dispatch.id, partIds: dispatch.data.lines.map((line) => line.partId), vendorCode: dispatch.vendor_code, ...emailFacts(dispatch.kind, dispatch.machine_code, dispatch.data.recipient.name, dispatch.data.lines, dispatch.data.redirectTo), kind: dispatch.kind, poNumber: dispatch.po_number, ...(dispatch.data.rfqNumber ? { rfqNumber: dispatch.data.rfqNumber } : {}), subject: outcome.subject, body: outcome.text, html: dispatch.data.content!.html, attachmentNames, attachmentEmails: dispatch.data.attachmentEmails?.length ?? 1, actor: dispatch.data.actorName, at: outcome.sentAt, to: outcome.to, messageId: outcome.messageId, mode: dispatch.data.mode, links: [] }
+    await transaction.query('update workflow_mail_dispatches set data=$2 where id=$1', [dispatch.id, JSON.stringify(dispatch.data)])
     await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [dispatch.id, 'sent', JSON.stringify(outcome)])
     await resolveNotices(transaction, `mail:${dispatch.id}`)
     const machine = state.machines.find((item) => item.code === dispatch.machine_code)
@@ -324,25 +390,27 @@ export async function withDispatchLock<T>(pool: pg.Pool, id: string, run: (clien
  * lock, so a sheet save or another request can no longer change or resend it, and a lost reply leaves it
  * 'uncertain' until a mailbox review.
  */
-async function sendDispatch(pool: pg.Pool, deps: MailDeps, id: string, batch: Batch, files: Map<string, Promise<{ drawing: StoredFile; step?: StoredFile; dxf?: StoredFile }>>): Promise<BatchResult> {
+async function sendDispatch(pool: pg.Pool, deps: MailDeps, id: string, batch: Batch): Promise<BatchResult> {
   return withDispatchLock(pool, id, async (client) => {
     const selected = await client.query<Dispatch>('select * from workflow_mail_dispatches where id=$1', [id])
     const dispatch = selected.rows[0]
     if (!dispatch) throw new DomainError('conflict', 'Dispatch record missing.')
     if (dispatch.data.mode !== deps.mode || dispatch.data.redirectTo !== deps.redirectTo) throw new DomainError('conflict', 'Mail configuration changed. Start a new Send all pending request.')
+    // Sent, with files still to follow: only the missing follow-ups go out.
+    if (dispatch.status === 'sent' && dispatch.data.attachmentsPending) return sendFollowUps(pool, deps, client, dispatch, resultOf(dispatch))
     if (!['prepared', 'failed'].includes(dispatch.status)) return resultOf(dispatch)
     // An old request may not send an obsolete snapshot after a Designer/PPC edit.
     const early = staleReason((await readState(client)).state, dispatch, batch, deps)
     if (early) return { ...resultOf(dispatch), status: 'stale', error: early }
-    let step: 'store' | 'share' | 'send' = 'store'
-    let invited = false
+    let step: 'store' | 'send' = 'store'
     let outcome: BatchResult
     try {
-      await prepare(client, dispatch, deps, files)
-      step = 'share'
+      await prepare(client, dispatch, deps)
       const to = dispatch.data.redirectTo ?? dispatch.data.recipient.email
-      const ids = new Set(dispatch.data.lines.flatMap((line) => [line.stored!.drawing.fileId, ...(line.stored?.step ? [line.stored.step.fileId] : []), ...(line.stored?.dxf ? [line.stored.dxf.fileId] : [])]))
-      invited = await shareDrawings(deps, ids, to)
+      // The first email's files are read before the send is claimed, so a storage failure leaves it retryable.
+      let attachments
+      try { attachments = await loadAttachments(dispatch.data.attachmentEmails![0], readFile) }
+      catch (error) { logMailFailure(`reading files for dispatch ${id}`, error); throw new DomainError('upstream', MAIL_FAILURE.attach) }
       const refused = await withWorkflowTransaction(pool, async (transaction) => {
         const latest = (await transaction.query<Dispatch>('select * from workflow_mail_dispatches where id=$1', [id])).rows[0]
         if (!latest || !['prepared', 'failed'].includes(latest.status)) return { ...resultOf(dispatch), status: 'stale', error: 'Parts changed. Start a new Send all pending request.' }
@@ -354,13 +422,18 @@ async function sendDispatch(pool: pg.Pool, deps: MailDeps, id: string, batch: Ba
       if (refused) return refused
       step = 'send'
       const images = referencedImages(dispatch.data.content!.html, [logoImage(), ...await previewImages(dispatch.data.lines)])
-      const { messageId } = await deps.mailer.send({ to, ...dispatch.data.content!, images, thread: { root: threadRoot(id) } })
-      outcome = { ...resultOf(dispatch), ok: true, status: 'sent', sentAt: new Date().toISOString(), subject: dispatch.data.content!.subject, text: dispatch.data.content!.text, messageId, invited, error: undefined }
+      const { messageId, threadId } = await deps.mailer.send({ to, ...dispatch.data.content!, images, attachments, thread: { root: threadRoot(id) } })
+      const sentAt = new Date().toISOString()
+      const emails = dispatch.data.attachmentEmails!
+      emails[0] = { ...emails[0], messageId, sentAt }
+      if (threadId) dispatch.data.gmailThreadId = threadId
+      dispatch.data.attachmentsPending = emails.length > 1
+      outcome = { ...resultOf(dispatch), ok: true, status: 'sent', sentAt, subject: dispatch.data.content!.subject, text: dispatch.data.content!.text, messageId, error: undefined, ...(emails.length > 1 ? { attachmentsPending: emails.length - 1 } : {}) }
     } catch (error) {
       const status = step === 'send' && !knownRejection(error) ? 'uncertain' : 'failed'
       logMailFailure(`${step} for ${dispatch.kind} dispatch ${id}`, error)
       // A failure of ours before the send names itself; a provider's or the disk's own words never reach the person.
-      const reason = status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : step === 'send' ? MAIL_FAILURE.rejected : error instanceof DomainError ? error.message : step === 'share' && !deps.redirectTo ? MAIL_FAILURE.linkShare : MAIL_FAILURE[step]
+      const reason = status === 'uncertain' ? 'Delivery is uncertain. Check the sending mailbox before resending.' : step === 'send' ? MAIL_FAILURE.rejected : error instanceof DomainError ? error.message : MAIL_FAILURE.attach
       const failed: BatchResult = { ...resultOf(dispatch), ok: false, status, error: reason }
       await withWorkflowTransaction(pool, async (transaction) => {
         // A request that superseded this email meanwhile keeps it superseded.
@@ -373,8 +446,47 @@ async function sendDispatch(pool: pg.Pool, deps: MailDeps, id: string, batch: Ba
     }
     // If this transaction fails after provider acceptance, durable 'sending' prevents an automatic duplicate.
     await recordSuccess(pool, client, dispatch, outcome)
-    return outcome
+    return dispatch.data.attachmentsPending ? sendFollowUps(pool, deps, client, dispatch, outcome) : outcome
   })
+}
+
+/**
+ * Sends the thread's remaining emails, each carrying the files the earlier ones had no room for, as replies to the
+ * first. The RFQ or order is already sent and recorded; a follow-up that fails stays pending for the next Send all
+ * pending, with a reminder to PPC. A lost reply is simply sent again: a duplicate file does no harm.
+ */
+async function sendFollowUps(pool: pg.Pool, deps: MailDeps, client: pg.PoolClient, dispatch: Dispatch, outcome: BatchResult): Promise<BatchResult> {
+  const emails = dispatch.data.attachmentEmails ?? []
+  const to = dispatch.data.redirectTo ?? dispatch.data.recipient.email
+  const content = dispatch.data.content!
+  const save = () => client.query('update workflow_mail_dispatches set data=$2 where id=$1', [dispatch.id, JSON.stringify(dispatch.data)])
+  for (let index = 1; index < emails.length; index++) {
+    if (emails[index].sentAt) continue
+    try {
+      const attachments = await loadAttachments(emails[index], readFile)
+      const body = attachmentsEmail({ kind: dispatch.kind, number: documentNumber(dispatch), index: index + 1, total: emails.length, files: emails[index].files.map((file) => file.filename), sender: senderOf(dispatch, deps) })
+      const thread = { root: threadRoot(dispatch.id), reply: true, ...(dispatch.data.gmailThreadId ? { gmailThreadId: dispatch.data.gmailThreadId } : {}) }
+      const { messageId } = await deps.mailer.send({ to, subject: `Re: ${content.subject}`, ...body, images: referencedImages(body.html, [logoImage()]), attachments, thread })
+      emails[index] = { files: emails[index].files, messageId, sentAt: new Date().toISOString() }
+    } catch (error) {
+      logMailFailure(`attachments ${index + 1} of ${emails.length} for dispatch ${dispatch.id}`, error)
+      emails[index] = { ...emails[index], error: 'Not sent.' }
+      await save()
+      break
+    }
+    await save()
+  }
+  const pending = emails.filter((email, index) => index > 0 && !email.sentAt).length
+  dispatch.data.attachmentsPending = pending > 0
+  await save()
+  const first = emails.findIndex((email, index) => index > 0 && !email.sentAt)
+  const result: BatchResult = { ...outcome, attachmentsPending: pending || undefined, error: pending ? `Attachments ${first + 1} of ${emails.length} to ${dispatch.data.recipient.name} did not go out. Send all pending again to send the rest.` : undefined }
+  await withWorkflowTransaction(pool, async (transaction) => {
+    await transaction.query('update workflow_mail_dispatches set status=$2,outcome=$3 where id=$1', [dispatch.id, 'sent', JSON.stringify(result)])
+    if (pending) await notify(transaction, dispatchReminder({ id: dispatch.id, machineCode: dispatch.machine_code, kind: dispatch.kind, vendorName: dispatch.data.recipient.name, status: 'attachments', parts: dispatch.data.lines.length, poNumber: dispatch.po_number }))
+    else await resolveNotices(transaction, `mail:${dispatch.id}`)
+  }, client)
+  return result
 }
 
 export async function sendBatch(pool: pg.Pool, deps: MailDeps, kind: Kind, input: BatchInput, auth: AuthContext): Promise<BatchResponse> {
@@ -386,8 +498,10 @@ export async function sendBatch(pool: pg.Pool, deps: MailDeps, kind: Kind, input
     return existing ?? createBatch(client, (await readState(client)).state, deps, kind, input, auth)
   })
   const results: BatchResult[] = []
-  const files = new Map<string, Promise<{ drawing: StoredFile; step?: StoredFile; dxf?: StoredFile }>>()
-  for (const id of batch.dispatch_ids) results.push(await sendDispatch(pool, deps, id, batch, files))
+  for (const id of batch.dispatch_ids) results.push(await sendDispatch(pool, deps, id, batch))
+  // Emails of this order that went out while some of their files did not: the rest follow now.
+  const waiting = await pool.query<Dispatch>("select * from workflow_mail_dispatches where machine_code=$1 and kind=$2 and status='sent' and data->>'attachmentsPending'='true'", [batch.machine_code, kind])
+  for (const dispatch of waiting.rows.filter((row) => !batch.dispatch_ids.includes(row.id) && (!input.onlyPartIds?.length || row.data.lines.some((line) => input.onlyPartIds!.includes(line.partId))))) results.push(await sendDispatch(pool, deps, dispatch.id, batch))
   const { state } = await readState(pool)
   const currentSkipped = candidates(state, kind, { machineCode: batch.machine_code, requestId: batch.id, excludedPartIds: batch.excluded_ids }).skipped
   return { requestId: input.requestId, mode: deps.mode, redirectedTo: deps.redirectTo, results, skippedPartIds: batch.skipped_ids, skippedParts: batch.skipped_ids.map((id) => ({
@@ -410,6 +524,13 @@ export async function reconcileDispatch(pool: pg.Pool, id: string, delivery: 'se
     const outcome: BatchResult = { ...resultOf(dispatch), status: delivery === 'sent' ? 'sent' : 'failed', ok: delivery === 'sent', sentAt: new Date().toISOString(), subject: dispatch.data.content!.subject, text: dispatch.data.content!.text, ...(delivery === 'sent' ? { messageId, error: undefined } : { error: 'Confirmed not sent after mailbox review. Ready to retry.' }) }
     if (delivery === 'sent') {
       if (!messageId?.trim()) throw new DomainError('invalid', 'Enter the message reference from the sending mailbox.')
+      // The first email is confirmed; any follow-ups with the rest of the files go out with the next Send all pending.
+      const emails = dispatch.data.attachmentEmails
+      if (emails?.length) {
+        emails[0] = { ...emails[0], messageId, sentAt: outcome.sentAt }
+        dispatch.data.attachmentsPending = emails.length > 1
+        if (emails.length > 1) outcome.attachmentsPending = emails.length - 1
+      }
       await recordSuccess(pool, client, dispatch, outcome, auth, (state) => {
         const lines = candidates(state, dispatch.kind, { machineCode: dispatch.machine_code, requestId: id, excludedPartIds: [] }).groups.get(dispatch.vendor_code)?.filter((line) => dispatch.data.lines.some((old) => old.partId === line.partId)) ?? []
         if (lines.length !== dispatch.data.lines.length || signature(dispatch.data.recipient, lines.map((line) => ({ ...line, materialTerms: dispatch.data.lines.find((old) => old.partId === line.partId)?.materialTerms })), { mode: dispatch.data.mode, redirectTo: dispatch.data.redirectTo } as MailDeps, dispatch.data.instruction) !== dispatch.data.signature) throw new DomainError('conflict', 'These parts changed after the send. Restore the original terms before recording confirmed delivery.')

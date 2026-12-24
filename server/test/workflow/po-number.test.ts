@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyState, nextPoNumber } from '../../src/modules/workflow/application/state.js'
+import { emptyState, nextPoNumber, nextRfqNumber } from '../../src/modules/workflow/application/state.js'
 
 describe('purchase-order numbers', () => {
   it('issues PO-YY-NNNNN in sequence', () => {
@@ -20,5 +20,15 @@ describe('purchase-order numbers', () => {
   it('refuses to wrap past 99999 in one year', () => {
     expect(nextPoNumber({ ...emptyState(), poCounter: { year: 2026, last: 99_998 } }, new Date('2026-06-01T00:00:00Z')).poNumber).toBe('PO-26-99999')
     expect(() => nextPoNumber({ ...emptyState(), poCounter: { year: 2026, last: 99_999 } }, new Date('2026-06-01T00:00:00Z'))).toThrow('exhausted')
+  })
+
+  it('issues RFQ-YY-NNNNN from its own counter', () => {
+    const po = nextPoNumber(emptyState(), new Date('2026-10-11T06:00:00Z'))
+    const first = nextRfqNumber(po.state, new Date('2026-10-11T06:00:00Z'))
+    expect(first.rfqNumber).toBe('RFQ-26-00001')
+    expect(first.state.poCounter).toEqual({ year: 2026, last: 1 })
+    const second = nextRfqNumber(first.state, new Date('2026-12-31T18:31:00Z'))
+    expect(second.rfqNumber).toBe('RFQ-27-00001')
+    expect(second.state.rfqCounter).toEqual({ year: 2027, last: 1 })
   })
 })

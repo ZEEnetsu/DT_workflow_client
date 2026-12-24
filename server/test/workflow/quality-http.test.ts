@@ -620,8 +620,8 @@ describe('PPC quality returns over HTTP', () => {
     expect(order.json().poNumber).toBe(`PO-${yy}-00004`)
     expect(mailer.sent).toHaveLength(1)
     expect(mailer.sent[0].subject).toContain(`PO-${yy}-00004`)
-    expect(mailer.sent[0].text).toContain('Quantity: 1')
-    expect(mailer.sent[0].text).not.toContain('Quantity: 3')
+    expect(mailer.sent[0].text).toContain('Qty: 1 ·')
+    expect(mailer.sent[0].text).not.toContain('Qty: 3')
     expect(database.getState().emails[0]).toMatchObject({ kind: 'ORDER', poNumber: `PO-${yy}-00004`, vendorCode: 'V2', lines: [{ partId: 'a', quantity: 1, price: '250' }], orderTotal: 250 })
     expect(partOf(database, 'a').ppc.vendor).toMatchObject({ poNumber: `PO-${yy}-00004`, deliveryStatus: 'Ordered', orderQty: 1 })
 
@@ -767,7 +767,7 @@ describe('PPC quality returns over HTTP', () => {
     mailer.send = send
     const dispatch = batch.results[0]
     expect(dispatch).toMatchObject({ status: 'uncertain', poNumber: `PO-${yy}-00004` })
-    expect(mailer.sent[0].text).toContain('Quantity: 1')
+    expect(mailer.sent[0].text).toContain('Qty: 1 ·')
 
     // The rework comes back and is rejected: the reject waits instead of joining the order the vendor may hold.
     let current = partOf(database, 'a')

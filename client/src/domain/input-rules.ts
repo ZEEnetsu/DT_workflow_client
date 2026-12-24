@@ -184,3 +184,9 @@ export function fileNameIssue(value: string, extensions: readonly string[]): str
   if (!name.includes('.') || !extensions.includes(extension)) return `Choose a ${extensions.map((item) => `.${item}`).join(' or ')} file.`
   return undefined
 }
+
+/** A vendor's own quotation reference, printed on the purchase order: "PMW/Q/412, 18 Dec 2026". Optional. */
+export const QUOTATION_REF_MAX = 60
+export function quotationRefIssue(value: string): string | undefined {
+  return lineIssue('Quotation ref.', value, { max: QUOTATION_REF_MAX })
+}

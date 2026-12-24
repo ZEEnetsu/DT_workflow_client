@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { dayLabel } from '../../domain/days'
-import { moneyIssue } from '../../domain/input-rules'
+import { moneyIssue, QUOTATION_REF_MAX } from '../../domain/input-rules'
 import { Button } from '../../shared/ui/Button'
 import { DateInput } from '../../shared/ui/DateInput'
 import { Facts } from '../../shared/ui/Details'
@@ -56,7 +56,7 @@ export function StdLineDrawer({ line, data, draft, start, onChange, onClose }: {
   const winner = draft.winner
 
   const quoteOf = (code: string) => draft.quotes.find((quote) => quote.vendorCode === code)
-  const setQuote = (code: string, change: { price?: string; expectedAt?: string }) => onChange({
+  const setQuote = (code: string, change: { price?: string; expectedAt?: string; reference?: string }) => onChange({
     ...draft,
     quotes: draft.quotes.some((quote) => quote.vendorCode === code)
       ? draft.quotes.map((quote) => quote.vendorCode === code ? { ...quote, ...change } : quote)
@@ -109,6 +109,9 @@ export function StdLineDrawer({ line, data, draft, start, onChange, onClose }: {
                   </Field>
                   <Field label="Delivery date" optional error={problem?.date}>
                     <DateInput away={false} disabled={!priceOpen(code)} value={quote?.expectedAt ?? ''} aria-label={`Delivery date from ${name(code)}`} onChange={(event) => setQuote(code, { expectedAt: event.target.value })} />
+                  </Field>
+                  <Field className="ui-wide" label="Quotation ref." optional hint="The vendor's quotation number and date, printed on the PO." error={problem?.reference}>
+                    <input autoComplete="off" placeholder="e.g. APX/Q/77, 18 Dec 2026" maxLength={QUOTATION_REF_MAX} disabled={!priceOpen(code)} value={quote?.reference ?? ''} aria-label={`Quotation ref. from ${name(code)}`} onChange={(event) => setQuote(code, { reference: event.target.value })} />
                   </Field>
                 </div>
               </li>

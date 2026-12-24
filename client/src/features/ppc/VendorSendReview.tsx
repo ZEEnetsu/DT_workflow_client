@@ -8,6 +8,18 @@ import { Field } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
 
 export interface SendGroup { vendorCode: string; parts: Part[] }
+
+/** What a vendor email carries as attachments: every drawing, STEP and DXF of its parts, each file once. */
+export function attachedLine(parts: Part[]) {
+  const files = new Map<string, 'PDF' | 'STEP' | 'DXF'>()
+  for (const part of parts) {
+    if (part.drawing) files.set(part.drawing.id, 'PDF')
+    if (part.step) files.set(part.step.id, 'STEP')
+    if (part.dxf) files.set(part.dxf.id, 'DXF')
+  }
+  const kinds = (['PDF', 'STEP', 'DXF'] as const).filter((kind) => [...files.values()].includes(kind))
+  return files.size ? `Attached: ${files.size} ${files.size === 1 ? 'file' : 'files'} (${kinds.join(', ')})` : 'No files attached'
+}
 export type SendTerms = Record<string, VendorMailTerms>
 
 export function sendGroups(kind: 'rfq' | 'order', parts: Part[]): SendGroup[] {
@@ -106,13 +118,13 @@ export function VendorTermsFields({ groups, vendors, values, onChange, showError
     </Group>}
     {sharedRfqTerms && <Group title="Goes to"><ul className="pn-rows">{groups.map(({ vendorCode, parts }) => {
       const recipient = vendors.find((vendor) => vendor.code === vendorCode)
-      return <li key={vendorCode} aria-label={`Terms for ${recipient?.name ?? vendorCode}`}><div><b>{recipient?.name ?? vendorCode}</b><small>{recipient?.email ?? 'Recipient email unavailable'} · {vendorCode}</small></div><span>{parts.length} {parts.length === 1 ? 'part' : 'parts'}</span></li>
+      return <li key={vendorCode} aria-label={`Terms for ${recipient?.name ?? vendorCode}`}><div><b>{recipient?.name ?? vendorCode}</b><small>{recipient?.email ?? 'Recipient email unavailable'} · {vendorCode}</small><small>{attachedLine(parts)}</small></div><span>{parts.length} {parts.length === 1 ? 'part' : 'parts'}</span></li>
     })}</ul></Group>}
     {!sharedRfqTerms && groups.map(({ vendorCode, parts }) => {
       const group = values[vendorCode]
       const recipient = vendors.find((vendor) => vendor.code === vendorCode)
       const name = recipient?.name ?? vendorCode
-      return <Group key={vendorCode} label={`Terms for ${name}`} title={name} aside={`${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`} line={`To: ${recipient?.email ?? 'recipient email unavailable'} · ${vendorCode}`}>
+      return <Group key={vendorCode} label={`Terms for ${name}`} title={name} aside={`${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`} line={`To: ${recipient?.email ?? 'recipient email unavailable'} · ${vendorCode} · ${attachedLine(parts)}`}>
         <InstructionField id={`instruction-${vendorCode}`} value={group.instruction} onChange={(instruction) => update(vendorCode, null, instruction)} showErrors={showErrors} />
         {parts.map((part) => <MaterialCard key={part.id} part={part} material={group.materials[part.id]} onChange={(patch) => update(vendorCode, part.id, patch)} showErrors={showErrors} />)}
       </Group>
@@ -134,9 +146,15 @@ export function VendorSendReview({ kind, groups, vendors, onClose, onConfirm }: 
     setBusy(true)
     try { await onConfirm(values); onClose() } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not send vendor mail.') } finally { setBusy(false) }
   }
+  // A direct order may go without a unit price: the review names those parts before anything is sent.
+  const unpriced = kind === 'order' ? groups.flatMap((group) => group.parts).filter((part) => {
+    const flow = part.ppc.vendor
+    return !flow?.quotes.find((quote) => quote.vendorCode === flow.winningVendorCode)?.price?.trim()
+  }) : []
   return <Window id="vendor-send" size="l" title={`${reviewing ? 'Review' : 'Prepare'} ${kind === 'rfq' ? 'RFQ' : 'purchase order'}`} line={`${groups.length} vendor ${groups.length === 1 ? 'email' : 'emails'}. Nothing is sent before you have reviewed it.`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
     actions={<><Button disabled={busy} onClick={reviewing ? () => setReviewing(false) : onClose}>{reviewing ? 'Back' : 'Cancel'}</Button><Button type="submit" kind="main" busy={busy} busyLabel="Sending…">{reviewing ? `Send ${kind === 'rfq' ? 'RFQ' : 'PO'}` : 'Review email'}</Button></>}>
-    {reviewing && <Message signal="todo" live={false} title="Check before sending">The instruction and each part's material terms below go into every applicable vendor email. In live vendor mail, anyone who receives a drawing link can open and download the file, including after forwarding.</Message>}
+    {reviewing && <Message signal="todo" live={false} title="Check before sending">The instruction and each part's material terms below go into every applicable vendor email. Each email carries its parts' drawings, STEP and DXF files as attachments; anyone who receives it can keep and forward them.</Message>}
+    {reviewing && unpriced.length > 0 && <Message signal="todo" live={false} title={unpriced.length === 1 ? 'One part has no unit price' : `${unpriced.length} parts have no unit price`}>{unpriced.map((part) => part.partNo).join(', ')}: the PO shows “—” for {unpriced.length === 1 ? 'its price' : 'their prices'} and no order total. You can record a price later in the part’s details; it is not emailed.</Message>}
     <fieldset disabled={busy || reviewing}><VendorTermsFields groups={groups} vendors={vendors} values={values} onChange={(next) => { setValues(next); setReviewing(false) }} showErrors={attempted} sharedRfqTerms={kind === 'rfq'} /></fieldset>
     {attempted && issues.length > 0 && <Message>{issues[0]}</Message>}
     {error && <Message>{error}</Message>}

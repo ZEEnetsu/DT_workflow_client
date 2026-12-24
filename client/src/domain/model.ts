@@ -1,6 +1,6 @@
 import { defaultMaterialFlow, defaultVendorFlow } from '../data/demo'
 import { istToday } from './days'
-import { dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue } from './input-rules'
+import { dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, quotationRefIssue } from './input-rules'
 import { modelCodeOf, partNumberPattern } from './orders'
 import { deliveryStage } from './receiving'
 import { operationField, operationIssues } from './operations'
@@ -24,6 +24,7 @@ function trackedFields(part: Part): Record<string, unknown> {
   const quotes = Object.fromEntries((vendor?.quotes ?? []).flatMap((quote) => [
     [`Quote ${quote.vendorCode} price`, quote.price],
     [`Quote ${quote.vendorCode} delivery`, quote.expectedDate],
+    [`Quote ${quote.vendorCode} ref`, quote.reference],
   ]))
   return {
     'Part number': part.partNo,
@@ -77,7 +78,7 @@ export function changesBetween(before: Part, after: Part): Change[] {
   // Switching to a direct order keeps one vendor; dropping the others is part of that choice.
   const toDirect = isDirect(after.ppc.vendor) && !isDirect(before.ppc.vendor)
   // ...and so is closing the quotations: the agreed price replaces any earlier quote, which stays in the history.
-  const planned = (field: string) => toDirect && (field === 'RFQ vendors' || /^Quote .+ (price|delivery)$/.test(field))
+  const planned = (field: string) => toDirect && (field === 'RFQ vendors' || /^Quote .+ (price|delivery|ref)$/.test(field))
   return fields.filter((field) => !(blank(a[field]) && blank(b[field])) && JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null) || replaced.has(field))
     .map((field) => ({ field, before: display(field, a[field]), after: display(field, b[field]), ...(a[field] === '—' ? { beforeEmpty: false } : {}), ...(planned(field) ? { planned: true } : {}) }))
 }
@@ -224,6 +225,9 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
         if (priceIssue) issues.push({ field: `Quote ${quote.vendorCode} price`, message: priceIssue })
         const dayProblem = day && day !== (stored?.expectedDate ?? '').trim() ? dueDayIssue(day, 'Delivery date') : undefined
         if (dayProblem) issues.push({ field: `Quote ${quote.vendorCode} delivery`, message: dayProblem })
+        const reference = quote.reference?.trim() ?? ''
+        const referenceProblem = reference && reference !== (stored?.reference ?? '').trim() ? quotationRefIssue(reference) : undefined
+        if (referenceProblem) issues.push({ field: `Quote ${quote.vendorCode} ref`, message: referenceProblem })
       }
       const revised = vendor.revisedDate?.trim()
       if (revised && revised !== before?.ppc.vendor?.revisedDate) {
@@ -397,29 +401,19 @@ export function orderBlocker(part: Part): string | null {
   if (flow.orderSentAt) return 'The order has already been sent.'
   if (!flow.winningVendorCode) return isDirect(flow) ? 'Choose the vendor first.' : 'Choose a winning quotation first.'
   const quote = winningQuote(flow)
-  // Every purchase order carries its unit price: the RFQ winner's quote, or a direct order's agreed price.
-  if (!quote?.price?.trim()) return isDirect(flow) ? 'Record the agreed unit price in the part’s details on Get quotation.' : 'The winning vendor needs a price.'
+  // An RFQ winner carries its quoted price; a direct order may go without one (the PO shows no amount for it).
+  if (!isDirect(flow) && !quote?.price?.trim()) return 'The winning vendor needs a price.'
   if (!quote?.expectedDate) return 'Add the delivery date on Get quotation.'
   return null
-}
-
-// Remembers the Drive copies so later emails reuse them instead of uploading again.
-function withDriveIds(part: Part, links: MailResponse['links']): Part {
-  return {
-    ...part,
-    drawing: part.drawing && { ...part.drawing, driveFileId: links.drawing.fileId },
-    step: part.step && links.step ? { ...part.step, driveFileId: links.step.fileId } : part.step,
-    dxf: part.dxf && links.dxf ? { ...part.dxf, driveFileId: links.dxf.fileId } : part.dxf,
-  }
 }
 
 function emailRecord(part: Part, kind: EmailLog['kind'], result: MailSendResult, response: MailResponse, actor: string): EmailLog {
   return {
     id: result.messageId || id(), partId: part.id, vendorCode: result.vendorCode, kind,
     subject: result.subject, body: result.text,
-    attachmentNames: [part.drawing?.name, ...(kind === 'ORDER' ? [part.step?.name, part.dxf?.name] : [])].filter((name): name is string => !!name),
-    actor, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode,
-    links: [{ label: 'Drawing (PDF)', url: response.links.drawing.url }, ...(kind === 'ORDER' && response.links.step ? [{ label: '3D model (STEP)', url: response.links.step.url }] : []), ...(kind === 'ORDER' && response.links.dxf ? [{ label: 'CAD drawing (DXF)', url: response.links.dxf.url }] : [])],
+    // The drawing, STEP and DXF travel as attachments, on RFQs and orders alike.
+    attachmentNames: response.attachments?.length ? response.attachments : [part.drawing?.name, part.step?.name, part.dxf?.name].filter((name): name is string => !!name),
+    actor, at: result.sentAt, to: result.to, messageId: result.messageId, mode: response.mode, links: [],
   }
 }
 
@@ -430,10 +424,10 @@ export function recordRfqEmails(state: AppState, partId: string, user: DemoUser,
   if (!part || part.ppc.route !== 'Vendor' || !flow || !part.drawing) throw new Error('This part is not ready for an RFQ.')
   const sent = response.results.filter((result) => result.ok && flow.selectedVendorCodes.includes(result.vendorCode))
   if (!sent.length) throw new Error(response.results.find((result) => result.error)?.error ?? 'No RFQ email was sent.')
-  const nextPart = withDriveIds({
+  const nextPart: Part = {
     ...part,
     ppc: { ...part.ppc, vendor: { ...flow, rfqSentAt: flow.rfqSentAt ?? sent[0].sentAt, rfqSentTo: { ...flow.rfqSentTo, ...Object.fromEntries(sent.map((result) => [result.vendorCode, result.sentAt])) } } },
-  }, response.links)
+  }
   const changed = commitPart(state, nextPart, user, `RFQ emailed to ${sent.length} vendor${sent.length === 1 ? '' : 's'}`, at)
   return { ...changed, emails: [...sent.map((result) => emailRecord(part, 'RFQ', result, response, user.name)), ...changed.emails] }
 }
@@ -448,10 +442,10 @@ export function recordOrderEmail(state: AppState, partId: string, user: DemoUser
   const result = response.results.find((item) => item.ok && item.vendorCode === flow.winningVendorCode)
   if (!result) throw new Error(response.results.find((item) => item.error)?.error ?? 'The order email was not sent.')
   const vendorName = state.vendors.find((vendor) => vendor.code === result.vendorCode)?.name ?? result.vendorCode
-  const nextPart = withDriveIds({
+  const nextPart: Part = {
     ...part,
     ppc: { ...part.ppc, vendor: { ...flow, orderSentAt: result.sentAt, orderDate: istToday(new Date(result.sentAt)), deliveryStatus: 'Ordered' } },
-  }, response.links)
+  }
   const changed = commitPart(state, nextPart, user, `Order emailed to ${vendorName}`, at)
   return { ...changed, emails: [emailRecord(part, 'ORDER', result, response, user.name), ...changed.emails] }
 }

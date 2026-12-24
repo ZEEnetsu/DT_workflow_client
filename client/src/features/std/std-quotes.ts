@@ -1,4 +1,4 @@
-import { dayIssue, dueDayIssue, moneyIssue } from '../../domain/input-rules'
+import { cleanLine, dayIssue, dueDayIssue, moneyIssue, quotationRefIssue } from '../../domain/input-rules'
 import { dayLabel } from '../../domain/days'
 import { money } from '../../shared/components/ui'
 import type { Signal } from '../../shared/ui/Status'
@@ -95,12 +95,13 @@ export function draftIssues(line: StdLine, draft: Draft, name: (code: string) =>
   const emailed = emailedCodes(line)
   const quotes = Object.fromEntries(emailed.map((code) => {
     const now = quoteIn(draft, code), before = quoteIn(saved, code)
-    const price = (now?.price ?? '').trim(), day = now?.expectedAt ?? ''
+    const price = (now?.price ?? '').trim(), day = now?.expectedAt ?? '', reference = cleanLine(now?.reference ?? '')
     return [code, {
       price: price && price !== (before?.price ?? '').trim() ? moneyIssue(price, { label: 'Unit price' }) : undefined,
       date: day && day !== (before?.expectedAt ?? '') ? dueDayIssue(day, 'Delivery date') : undefined,
+      reference: reference && reference !== (before?.reference ?? '') ? quotationRefIssue(reference) : undefined,
     }]
-  })) as Record<string, { price?: string; date?: string }>
+  })) as Record<string, { price?: string; date?: string; reference?: string }>
   const slots = draftSlots(line, draft, name)
   const taken = (index: number) => {
     const text = slots[index].name.trim().toLocaleLowerCase('en')
@@ -118,7 +119,7 @@ export function draftIssues(line: StdLine, draft: Draft, name: (code: string) =>
   const winnerDay = quoteIn(draft, draft.winner)?.expectedAt ?? ''
   const vendors = !draft.codes.length && !!(line.rfqVendorCodes ?? []).length ? 'Keep at least one vendor.' : undefined
   const date = draft.winner && winnerDay && winnerDay !== (quoteIn(saved, draft.winner)?.expectedAt ?? '') ? dueDayIssue(winnerDay, 'Delivery date') : undefined
-  const count = [vendors, date, ...Object.values(quotes).flatMap((item) => [item.price, item.date]), ...slotIssues.flatMap((item) => Object.values(item))].filter(Boolean).length
+  const count = [vendors, date, ...Object.values(quotes).flatMap((item) => [item.price, item.date, item.reference]), ...slotIssues.flatMap((item) => Object.values(item))].filter(Boolean).length
   // After an off-system PO, a new delivery day of its winner is a correction: the save asks why.
   const due = stdDay(line.revisedExpectedAt ?? line.expectedAt)
   const needsReason = !!draft.slots && line.poSource === 'manual' && winnerSlot >= 0 && !!slots[winnerSlot]?.expectedAt && slots[winnerSlot].expectedAt !== due
@@ -135,6 +136,7 @@ export function draftChanges(line: StdLine, draft: Draft, name: (code: string) =
     if (line.rfqSource?.[code] === 'manual') continue
     if ((now?.price ?? '').trim() !== (before?.price ?? '').trim()) items.push({ name: `${name(code)} · Unit price`, before: shownPrice(before?.price), after: shownPrice(now?.price?.trim()) })
     if ((now?.expectedAt ?? '') !== (before?.expectedAt ?? '')) items.push({ name: `${name(code)} · Delivery date`, before: shownDay(before?.expectedAt), after: shownDay(now?.expectedAt) })
+    if (cleanLine(now?.reference ?? '') !== (before?.reference ?? '')) items.push({ name: `${name(code)} · Quotation ref.`, before: before?.reference ?? '', after: cleanLine(now?.reference ?? '') })
   }
   if (draft.winner !== saved.winner) items.push({ name: 'Winner', before: saved.winner ? name(saved.winner) : '', after: draft.winner ? name(draft.winner) : '' })
   if (draft.slots) {
@@ -155,6 +157,6 @@ export function draftChanges(line: StdLine, draft: Draft, name: (code: string) =
 /** The row the sheet's save sends for a part: its vendors, quotes and winner, and its off-system RFQs when changed. */
 export const draftRow = (line: StdLine, draft: Draft) => ({
   id: line.id, revision: line.revision, sourcing: 'RFQ' as const, rfqVendorCodes: draft.codes, chosenVendorCode: draft.winner || undefined,
-  quotes: draft.quotes.filter((quote) => draft.codes.includes(quote.vendorCode)).map((quote) => ({ ...quote, price: quote.price.trim() })),
+  quotes: draft.quotes.filter((quote) => draft.codes.includes(quote.vendorCode)).map(({ reference, ...quote }) => ({ ...quote, price: quote.price.trim(), ...(cleanLine(reference ?? '') ? { reference: cleanLine(reference ?? '') } : {}) })),
   ...(draft.slots ? { offSystem: cleanSlots(draft.slots) } : {}),
 })

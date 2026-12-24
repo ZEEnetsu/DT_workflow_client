@@ -54,15 +54,24 @@ const DEVELOPER: MenuGroup = { key: 'developer', label: 'Developer', icon: I.shi
 ] }
 
 const STANDARD: MenuGroup = { key: 'standard', label: 'Standard parts', icon: I.part, pages: [{ to: '/electrical', label: 'Electrical Head', icon: I.part, permission: 'std:import' }] }
-const PURCHASE: MenuGroup = { key: 'purchase', label: 'Purchase', icon: I.quote, pages: [
-  { to: '/purchase/main', label: 'Main sheet', icon: I.sheet },
-  { to: '/purchase/quotations', label: 'Get quotation', icon: I.quote },
-  { to: '/purchase/orders', label: 'Purchase orders', icon: I.cart },
-  { to: '/purchase/po-register', label: 'PO register', icon: I.clipboard },
-  { to: '/purchase/rfq-register', label: 'RFQ register', icon: I.mail },
-  { to: '/purchase/receiving', label: 'Receiving', icon: I.truck },
-  { to: '/purchase/vendors', label: 'Vendors', icon: I.shop, permission: 'vendors:read' },
-] }
+/** Purchase Major pages in the order an STD item moves through them, headed like the PPC stages. */
+const PURCHASE: readonly MenuGroup[] = [
+  { key: 'purchase-overview', label: 'Overview', icon: I.sheet, pages: [
+    { to: '/purchase/main', label: 'Main sheet', icon: I.sheet },
+  ] },
+  { key: 'purchase-source', label: 'Source', icon: I.quote, pages: [
+    { to: '/purchase/quotations', label: 'Get quotation', icon: I.quote },
+    { to: '/purchase/orders', label: 'Purchase orders', icon: I.cart },
+    { to: '/purchase/po-register', label: 'PO register', icon: I.clipboard },
+    { to: '/purchase/rfq-register', label: 'RFQ register', icon: I.mail },
+  ] },
+  { key: 'purchase-receive', label: 'Receive', icon: I.truck, pages: [
+    { to: '/purchase/receiving', label: 'Receiving', icon: I.truck },
+  ] },
+  { key: 'purchase-directory', label: 'Directory', icon: I.shop, pages: [
+    { to: '/purchase/vendors', label: 'Vendors', icon: I.shop, permission: 'vendors:read' },
+  ] },
+]
 const DIRECTOR: readonly MenuGroup[] = [
   { key: 'orders', label: 'Orders', icon: I.sheet, pages: [
     { to: '/director', label: 'Orders', icon: I.sheet, permission: 'projects:read' },
@@ -92,7 +101,7 @@ export function menuFor(has: (permission: string) => boolean, developer: boolean
     ...(has('parts.design:write') ? [DESIGN] : []),
     ...(has('parts.planning:write') ? PPC_STAGES : []),
     STANDARD,
-    ...(has('std:purchase') ? [PURCHASE] : []),
+    ...(has('std:purchase') ? PURCHASE : []),
     MINOR,
     ...DIRECTOR,
     FLOOR,

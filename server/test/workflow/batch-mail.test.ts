@@ -13,6 +13,9 @@ import type { MailDeps } from '../../src/modules/procurement/application/send-ma
 vi.mock('../../src/modules/workflow/infrastructure/private-files.js', () => ({
   getPrivate: async (key: string) => {
     if (key === 'attachments/missing.png') throw new Error('Stored file not found.')
+    if (key.includes('unreadable')) throw new Error("EACCES: permission denied, open 'C:\\srv\\outbox\\files\\drawing.pdf'")
+    // Large CAD files, to fill an email: 10 MB each.
+    if (key.includes('big-')) return Buffer.alloc(10 * 1024 * 1024, 1)
     // A tiny valid PNG stands in for a workbook preview picture.
     if (key.endsWith('.png')) return (await import('../../src/modules/procurement/infrastructure/email-images.js')).placeholderImage('x').content
     return Buffer.from('%PDF-1.4 test drawing')
@@ -56,10 +59,9 @@ describe('combined vendor mail', () => {
     const sent = await send(terms)
     expect(sent.statusCode, sent.body).toBe(200)
     expect(sent.json().results[0].ok).toBe(true)
-    expect(test.mailer.sent[0].text).toContain('Instruction from PPC: Return unused material with the finished parts.')
-    expect(test.mailer.sent[0].text).toContain('Denso Tech supplies 10 kg of EN8 round bar')
-    expect(test.mailer.sent[0].text).toContain('Leftover to return: 2 kg')
-    expect(test.mailer.sent[0].html).toContain('Leftover to return: 2 kg')
+    expect(test.mailer.sent[0].text).toContain('Special instructions\nReturn unused material with the finished parts.')
+    expect(test.mailer.sent[0].text).toContain('Material supplied by Denso Tech: 10 kg of EN8 round bar (25 mm diameter). Return about 2 kg of leftover with the parts.')
+    expect(test.mailer.sent[0].html).toContain('Return about 2 kg of leftover with the parts.')
     expect(test.database.getState().parts[0].ppc.vendor?.poTerms).toMatchObject({ material: { expectedReturn: 2 } })
     expect(test.database.getDispatches()[0].data).toMatchObject({ instruction: terms['VEN-001'].instruction, lines: [{ materialTerms: terms['VEN-001'].materials[orderPart(1).id] }] })
   })
@@ -69,8 +71,9 @@ describe('combined vendor mail', () => {
     const termsByVendor = { 'VEN-001': { instruction: 'Quote separately for material and machining.', materials: { [part(1).id]: { source: 'vendor', specification: 'EN8', quantity: 3, unit: 'pcs' } } } }
     const sent = await test.app.inject({ method: 'POST', url: '/api/mail/rfq/batch', headers: test.headers, payload: { machineCode: '5069', requestId: randomUUID(), excludedPartIds: [], termsByVendor } })
     expect(sent.statusCode, sent.body).toBe(200)
-    expect(test.mailer.sent[0].text).toContain('Vendor supplies raw material')
-    expect(test.mailer.sent[0].text).not.toContain('Vendor supplies 3 pcs')
+    // A vendor who supplies the material needs no note: the quotation terms say so.
+    expect(test.mailer.sent[0].text).not.toContain('Material supplied by Denso Tech')
+    expect(test.mailer.sent[0].text).toContain('Special instructions\nQuote separately for material and machining.')
     expect(test.database.getState().parts[0].ppc.vendor?.rfqTermsByVendor?.['VEN-001']).toMatchObject({ instruction: termsByVendor['VEN-001'].instruction, material: { source: 'vendor' } })
   })
 
@@ -114,25 +117,28 @@ describe('combined vendor mail', () => {
     expect(state.parts.filter((item) => (item.ppc.vendor as { orderSentAt?: string }).orderSentAt).map((item) => item.id).sort()).toEqual([directPart(1).id, directPart(2).id])
     const orders = test.mailer.sent.filter((mail) => mail.subject.includes('PO-'))
     expect(orders).toHaveLength(2)
-    expect(orders[0].text).toContain('as agreed')
+    expect(orders[0].text).toContain('Unit price: ₹300.00 · Amount: ₹300.00')
   })
 
-  it('refuses a purchase order without its unit price: a direct order needs its agreed price, as an RFQ winner its quote', async () => {
+  it('sends a direct order without a unit price (no amount, no total), but holds back an RFQ winner without its quote price', async () => {
     const unpriced = (n: number) => { const value = directPart(n); (value.ppc.vendor as { quotes: { price: string }[] }).quotes[0].price = ''; return value }
     const rfq = orderPart(4, 'VEN-002'); (rfq.ppc.vendor as { quotes: { price: string }[] }).quotes[0].price = ''
     const test = await setup([directPart(1), unpriced(2), unpriced(3), rfq])
     const single = await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: unpriced(3).id } })
-    expect(single.statusCode).toBe(400)
-    expect(single.json().error).toContain('record the agreed unit price in the part')
-    expect(test.mailer.sent).toHaveLength(0)
-    const bulk = (await test.request('order')).json()
-    expect(bulk.skippedPartIds.sort()).toEqual([unpriced(2).id, unpriced(3).id, rfq.id].sort())
-    expect(bulk.results.flatMap((result: { partIds: string[] }) => result.partIds)).toEqual([directPart(1).id])
-    // Only the priced part went out, with its price and total.
+    expect(single.statusCode, single.body).toBe(200)
     expect(test.mailer.sent).toHaveLength(1)
-    expect(test.mailer.sent[0].text).toContain('₹')
+    expect(test.mailer.sent[0].text).toContain('Unit price: —')
+    expect(test.mailer.sent[0].text).not.toContain('Total (excl. GST)')
+    const bulk = (await test.request('order')).json()
+    // The RFQ winner still needs its quoted price; the two direct orders go together, one priced and one not.
+    expect(bulk.skippedPartIds).toEqual([rfq.id])
+    expect(bulk.skippedParts[0].reason).toBe('Record a unit price for the winning quotation.')
+    expect(bulk.results.flatMap((result: { partIds: string[] }) => result.partIds).sort()).toEqual([directPart(1).id, unpriced(2).id].sort())
+    expect(test.mailer.sent).toHaveLength(2)
+    expect(test.mailer.sent[1].text).toContain('₹')
+    expect(test.mailer.sent[1].text).not.toContain('Total (excl. GST)')
     const state = test.database.getState()
-    expect(state.parts.filter((item) => (item.ppc.vendor as { orderSentAt?: string }).orderSentAt).map((item) => item.id)).toEqual([directPart(1).id])
+    expect(state.parts.filter((item) => (item.ppc.vendor as { orderSentAt?: string }).orderSentAt).map((item) => item.id).sort()).toEqual([directPart(1).id, unpriced(2).id, unpriced(3).id].sort())
   })
 
   const yy = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: '2-digit' }).format(new Date())
@@ -182,33 +188,33 @@ describe('combined vendor mail', () => {
     // RFQ (combined): the vendor quotes for the two replaced pieces.
     expect((await test.request('rfq')).statusCode).toBe(200)
     expect(test.mailer.sent).toHaveLength(1)
-    expect(test.mailer.sent[0].text).toContain('Quantity: 2')
-    expect(test.mailer.sent[0].text).not.toContain('Quantity: 5')
+    expect(test.mailer.sent[0].text).toContain('Qty: 2')
+    expect(test.mailer.sent[0].text).not.toContain('Qty: 5')
     expect(test.database.getState().emails[0]).toMatchObject({ kind: 'RFQ', lines: [{ partId: part(1).id, quantity: 2 }] })
     // RFQ (single part).
     const rfq = await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: part(1).id } })
     expect(rfq.statusCode).toBe(400)
     const state = test.database.getState(); (state.parts[0].ppc.vendor as { selectedVendorCodes: string[] }).selectedVendorCodes.push('VEN-002'); test.database.setState(state)
     expect((await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: part(1).id } })).statusCode).toBe(200)
-    expect(test.mailer.sent[1].text).toContain('Quantity: 2')
+    expect(test.mailer.sent[1].text).toContain('Qty: 2')
     expect(test.database.getState().emails[0]).toMatchObject({ kind: 'RFQ', vendorCode: 'VEN-002', lines: [{ quantity: 2 }] })
 
     // Purchase order (single part): a new number, never the archived order's.
     const single = await test.app.inject({ method: 'POST', url: '/api/mail/order', headers: test.headers, payload: { partId: reorderPart(3, 1).id } })
     expect(single.json().poNumber).toBe(`PO-${yy}-00002`)
     expect(test.mailer.sent[2].subject).toContain(`PO-${yy}-00002`)
-    expect(test.mailer.sent[2].text).toContain('Quantity: 1')
-    expect(test.mailer.sent[2].text).toContain('Unit price: ₹900 · Amount: ₹900')
+    expect(test.mailer.sent[2].text).toContain('Qty: 1')
+    expect(test.mailer.sent[2].text).toContain('Unit price: ₹900.00 · Amount: ₹900.00')
     expect(test.database.getState().emails[0]).toMatchObject({ kind: 'ORDER', poNumber: `PO-${yy}-00002`, lines: [{ quantity: 1, price: '900' }], orderTotal: 900 })
 
     // Purchase order (combined): line quantity, amount and totals use the order quantity.
     const bulk = (await test.request('order')).json()
     expect(bulk.results.map((result: { poNumber: string; partIds: string[] }) => [result.poNumber, result.partIds])).toEqual([[`PO-${yy}-00003`, [reorderPart(2, 3).id]]])
     const order = test.mailer.sent[3]
-    expect(order.text).toContain('Quantity: 3')
-    expect(order.text).toContain('Unit price: ₹600 · Amount: ₹1,800')
+    expect(order.text).toContain('Qty: 3')
+    expect(order.text).toContain('Unit price: ₹600.00 · Amount: ₹1,800.00')
     expect(order.text).toContain('Total quantity: 3')
-    expect(order.text).not.toContain('Quantity: 5')
+    expect(order.text).not.toContain('Qty: 5')
     expect(test.database.getState().emails[0]).toMatchObject({ kind: 'ORDER', poNumber: `PO-${yy}-00003`, lines: [{ partId: reorderPart(2, 3).id, quantity: 3, price: '600' }], orderTotal: 1800 })
     const parts = test.database.getState().parts
     expect(parts.map((item) => (item.ppc.vendor as { poNumber?: string }).poNumber)).toEqual([undefined, `PO-${yy}-00003`, `PO-${yy}-00002`])
@@ -248,42 +254,40 @@ describe('combined vendor mail', () => {
     const sent = (await test.request('order')).json().results[0]
     expect(sent).toMatchObject({ ok: true, status: 'sent', poNumber: `PO-${yy}-00003` })
     expect(test.mailer.sent).toHaveLength(1)
-    expect(test.mailer.sent[0].text).toContain('Quantity: 2')
+    expect(test.mailer.sent[0].text).toContain('Qty: 2')
     expect(test.database.getDispatches().map((dispatch) => [dispatch.status, (dispatch.data as { lines: { part: { quantity: number } }[] }).lines[0].part.quantity])).toEqual([['superseded', 1], ['sent', 2]])
   })
 
-  it('withholds drawing URLs in batch/replayed responses without changing vendor mail or stored evidence', async () => {
+  it('sends files as attachments, never as Drive links, in vendor mail, responses or stored evidence', async () => {
     const test = await setup([part(1), part(2)])
     const requestId = randomUUID()
     const result = await test.request('rfq', requestId)
     expect(result.statusCode).toBe(200)
-    expect(result.body).not.toContain('https://drive.test/')
-    expect((await test.request('rfq', requestId)).body).not.toContain('https://drive.test/')
+    expect((await test.request('rfq', requestId)).statusCode).toBe(200)
     expect(test.mailer.sent).toHaveLength(1)
-    expect(test.mailer.sent[0].text).toContain('https://drive.test/')
-    expect(JSON.stringify(test.database.getState().emails)).toContain('https://drive.test/')
+    expect(test.mailer.sent[0].attachments?.map((file) => file.filename)).toEqual(['5069-001-001 plate-1.pdf', '5069-001-002 plate-2.pdf'])
+    expect(test.drive.files).toEqual([])
+    expect(test.drive.linkShares).toEqual([])
+    for (const body of [test.mailer.sent[0].text, test.mailer.sent[0].html, JSON.stringify(test.database.getState().emails), result.body]) expect(body).not.toContain('https://drive.test/')
+    expect(test.database.getState().emails[0]).toMatchObject({ attachmentNames: ['5069-001-001 plate-1.pdf', '5069-001-002 plate-2.pdf'], links: [], rfqNumber: `RFQ-${yy}-00001` })
     const workspace = await test.app.inject({ url: '/api/workspace', headers: test.headers })
-    expect(workspace.body).not.toContain('https://drive.test/'); expect(workspace.body).not.toContain('driveFileId')
-    const orders = await setup([orderPart(1)])
-    const sentOrder = await orders.request('order')
-    expect(sentOrder.statusCode).toBe(200); expect(sentOrder.body).not.toContain('https://drive.test/')
-    expect(orders.mailer.sent[0].text).toContain('https://drive.test/')
-    expect(sentOrder.json().results[0].poNumber).toBeTruthy()
+    expect(workspace.body).not.toContain('driveFileId')
   })
 
   it('sends five RFQ parts as one vendor email, stores one email and five audit entries', async () => {
     const test = await setup([1, 2, 3, 4, 5].map((n) => part(n)))
     const response = await test.request()
     expect(response.statusCode).toBe(200)
+    expect(response.json().results[0].rfqNumber).toBe(`RFQ-${yy}-00001`)
     expect(test.mailer.sent).toHaveLength(1)
-    expect(test.mailer.sent[0].text).toContain('Assembly: Head')
+    expect(test.mailer.sent[0].subject).toBe(`RFQ-${yy}-00001 · Request for quotation · 5 parts`)
     for (const value of [1, 2, 3, 4, 5]) expect(test.mailer.sent[0].text).toContain(`Mounting plate ${value}`)
-    expect(test.mailer.sent[0].html).toContain('ASSEMBLY 001 · BASE')
-    expect(test.mailer.sent[0].html).toContain('ASSEMBLY 002 · HEAD')
+    // No assembly grouping or machine model on the new MFG emails.
+    for (const word of ['Assembly', 'ASSEMBLY', 'Model 5069']) expect(test.mailer.sent[0].html).not.toContain(word)
     expect(test.mailer.sent[0].images?.map((image) => image.cid)).toEqual(['logo@densotech'])
+    expect(test.mailer.sent[0].attachments).toHaveLength(5)
     expect(test.mailer.sent[0].text).not.toContain('CUSTOM BODY')
     expect(test.mailer.sent[0].subject).not.toContain('CUSTOM SUBJECT')
-    expect(test.drive.files).toHaveLength(5)
     expect(test.database.getState().emails).toHaveLength(1)
     expect(test.database.getState().emails[0].partIds).toHaveLength(5)
     expect(test.database.getEvents()).toHaveLength(5)
@@ -301,17 +305,16 @@ describe('combined vendor mail', () => {
     expect(JSON.stringify(test.database.getState())).not.toContain('base64')
   })
 
-  it('groups overlapping vendor selections and link-shares each file once', async () => {
+  it('groups overlapping vendor selections, one RFQ number per vendor email', async () => {
     const test = await setup([part(1, ['VEN-001', 'VEN-002']), part(2), part(3, ['VEN-002'])])
     await test.request()
     expect(test.mailer.sent).toHaveLength(2)
-    expect(test.drive.files).toHaveLength(3)
     expect(test.mailer.sent[0].text).toContain('Mounting plate 2')
     expect(test.mailer.sent[0].text).not.toContain('Mounting plate 3')
     expect(test.mailer.sent[1].text).toContain('Mounting plate 3')
     expect(test.mailer.sent[1].text).not.toContain('Mounting plate 2')
-    expect(test.drive.linkShares).toHaveLength(3)
-    expect(test.drive.shares).toEqual([])
+    expect(test.mailer.sent.map((mail) => mail.subject.split(' · ')[0]).sort()).toEqual([`RFQ-${yy}-00001`, `RFQ-${yy}-00002`])
+    expect(test.drive.files).toEqual([])
   })
 
   it('excludes other machines, STD, in-house, completed RFQs and unsaved parts', async () => {
@@ -340,10 +343,12 @@ describe('combined vendor mail', () => {
     expect(test.mailer.sent).toHaveLength(2)
     const numbers = response.json().results.map((result: { poNumber: string }) => result.poNumber)
     expect(new Set(numbers).size).toBe(2)
-    expect(test.mailer.sent[0].text).toContain('Unit price: ₹500 · Amount: ₹500')
-    expect(test.mailer.sent[0].text).toContain('Unit price: ₹1,000 · Amount: ₹2,000')
-    expect(test.mailer.sent[0].text).toContain('Order total: ₹2,500')
-    expect(test.mailer.sent[0].text).toContain('11 October 2026')
+    expect(test.mailer.sent[0].text).toContain('Unit price: ₹500.00 · Amount: ₹500.00')
+    expect(test.mailer.sent[0].text).toContain('Unit price: ₹1,000.00 · Amount: ₹2,000.00')
+    expect(test.mailer.sent[0].text).toContain('Total (excl. GST): ₹2,500.00')
+    expect(test.mailer.sent[0].text).toContain('Amount in words: Rupees Two Thousand Five Hundred Only, plus GST')
+    expect(test.mailer.sent[0].text).toContain('Deliver on or before: 11 October 2026')
+    expect(test.mailer.sent[0].text).toContain('Our GSTIN: 03AANFD5415D1ZV')
     const state = test.database.getState()
     expect((state.parts[0].ppc.vendor as { poNumber: string }).poNumber).toBe(numbers[0])
     expect((state.parts[1].ppc.vendor as { poNumber: string }).poNumber).toBe(numbers[0])
@@ -461,36 +466,32 @@ describe('combined vendor mail', () => {
     expect(test.database.getDispatches()).toHaveLength(1)
   })
 
-  it('shares only relevant links and preserves separate vendor groups under a test redirect', async () => {
+  it('attaches PDF, STEP and DXF to RFQs too, and keeps separate vendor groups under a test redirect', async () => {
     const value = part(1, ['VEN-001', 'VEN-002']); value.step = { id: 'step-1', name: 'plate.step', type: 'STEP', attachedAt: '2026-10-01' }
     value.dxf = { id: 'dxf-1', name: 'plate.dxf', type: 'DXF', attachedAt: '2026-10-01' }
     const test = await setup([value], 'tester@company.test')
     await test.request()
     expect(test.mailer.sent).toHaveLength(2)
     expect(test.mailer.sent.every((mail) => mail.to === 'tester@company.test')).toBe(true)
-    // An RFQ shares the PDF drawing only; the STEP model waits for the purchase order.
-    expect(test.mailer.sent[0].text).not.toContain('3D model (STEP)')
-    expect(test.mailer.sent[0].text).not.toContain('CAD drawing (DXF)')
-    expect(test.drive.files).toHaveLength(1)
-    expect(test.drive.shares.every((share) => share.email === 'tester@company.test')).toBe(true)
-    expect(test.drive.linkShares).toEqual([])
-    expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf'])
+    expect(test.mailer.sent[0].subject).toMatch(/^\[TEST for vendor-\d@supplier.test\] RFQ-/)
+    expect(test.mailer.sent[0].attachments?.map((file) => [file.filename, file.contentType])).toEqual([['5069-001-001 plate-1.pdf', 'application/pdf'], ['5069-001-001 plate.step', 'model/step'], ['5069-001-001 plate.dxf', 'image/vnd.dxf']])
+    expect(test.mailer.sent[0].text).toContain('Files: PDF, STEP, DXF')
+    expect(test.drive.shares).toEqual([])
+    expect(test.database.getState().emails[0].attachmentNames).toEqual(['5069-001-001 plate-1.pdf', '5069-001-001 plate.step', '5069-001-001 plate.dxf'])
   })
 
-  it('links and shares STEP and optional DXF with the winning vendor on the purchase order', async () => {
+  it('attaches STEP and DXF to the purchase order, with the quotation reference, and writes no Drive ids', async () => {
     const value = orderPart(1); value.step = { id: 'step-1', name: 'plate.step', type: 'STEP', attachedAt: '2026-10-01' }
     value.dxf = { id: 'dxf-1', name: 'plate.dxf', type: 'DXF', attachedAt: '2026-10-01' }
+    ;(value.ppc.vendor as { quotes: { reference?: string }[] }).quotes[0].reference = 'PMW/Q/412, 18 Dec 2026'
     const test = await setup([value])
     expect((await test.request('order')).statusCode).toBe(200)
-    expect(test.mailer.sent[0].text).toContain('3D model (STEP)')
-    expect(test.mailer.sent[0].text).toContain('CAD drawing (DXF)')
-    expect(test.mailer.sent[0].html).toContain('CAD drawing (DXF)</a>')
-    expect(test.drive.files.map((file) => file.name)).toEqual(['plate-1.pdf', 'plate.step', 'plate.dxf'])
-    expect(test.drive.linkShares).toHaveLength(3)
-    expect(test.drive.shares).toEqual([])
-    expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf', 'plate.step', 'plate.dxf'])
-    expect(test.database.getState().parts[0].dxf?.driveFileId).toBe('file-3')
-    expect(test.database.getState().designParts?.[0].dxf?.driveFileId).toBeUndefined()
+    expect(test.mailer.sent[0].attachments?.map((file) => file.filename)).toEqual(['5069-001-001 plate-1.pdf', '5069-001-001 plate.step', '5069-001-001 plate.dxf'])
+    expect(test.mailer.sent[0].text).toContain('Your quotation: PMW/Q/412, 18 Dec 2026')
+    expect(test.mailer.sent[0].text).toContain('Please acknowledge this order within 3 working days by replying to this email, and confirm the delivery dates. Not replied within given time treated as approved PO.')
+    expect(test.drive.files).toEqual([])
+    expect(test.database.getState().emails[0].attachmentNames).toEqual(['5069-001-001 plate-1.pdf', '5069-001-001 plate.step', '5069-001-001 plate.dxf'])
+    expect(test.database.getState().parts[0].dxf?.driveFileId).toBeUndefined()
   })
 
   it('refuses retrying a purchase-order snapshot after its DXF changes', async () => {
@@ -505,15 +506,15 @@ describe('combined vendor mail', () => {
     expect((await test.request('order', requestId)).json().results[0]).toMatchObject({ ok: false, status: 'stale' })
     expect(test.mailer.sent).toHaveLength(0)
     expect((await test.request('order')).json().results[0]).toMatchObject({ ok: true, status: 'sent' })
-    expect(test.drive.files.map((file) => file.name)).toContain('revised.dxf')
-    expect(test.database.getState().emails[0].attachmentNames).toEqual(['plate-1.pdf', 'revised.dxf'])
+    expect(test.mailer.sent[0].attachments?.map((file) => file.filename)).toContain('5069-001-001 revised.dxf')
+    expect(test.database.getState().emails[0].attachmentNames).toEqual(['5069-001-001 plate-1.pdf', '5069-001-001 revised.dxf'])
   })
 
   it('keeps individual sends and serializes a concurrent bulk send against them', async () => {
     const test = await setup([part(1), part(2)])
     const individual = await test.app.inject({ method: 'POST', url: '/api/mail/rfq', headers: test.headers, payload: { partId: part(1).id } })
     expect(individual.statusCode).toBe(200)
-    expect(test.mailer.sent[0].subject).toBe('Request for quotation · 5069-001-001 · Mounting plate 1')
+    expect(test.mailer.sent[0].subject).toBe(`RFQ-${yy}-00001 · Request for quotation · 1 part`)
     expect(test.mailer.sent[0].text).not.toContain('CUSTOM BODY')
     const combined = await test.request()
     expect(combined.json().results[0].partIds).toEqual([part(2).id])
@@ -601,19 +602,42 @@ describe('combined vendor mail', () => {
     expect(test.database.getNotifications().filter((notice) => notice.type === 'design-changed')).toMatchObject([{ role: 'ppc', body: expect.stringContaining(`designer user changed 1 part (${value.partNo}) after the RFQ or purchase order went out`) }])
   })
 
-  it('stops before Gmail when link sharing fails and retries the failed group', async () => {
-    const test = await setup([part(1, ['VEN-001', 'VEN-002'])])
-    const share = test.drive.shareByLink.bind(test.drive)
-    let firstAttempt = true
-    test.drive.shareByLink = async (id) => { if (firstAttempt) { firstAttempt = false; throw new Error('Sharing denied') } return share(id) }
-    const first = await test.request()
-    expect(first.json().results.map((result: { status: string }) => result.status)).toEqual(['failed', 'sent'])
-    expect(test.mailer.sent).toHaveLength(1)
-    expect(first.json().results[0].error).toContain('anyone with the link')
-    test.drive.shareByLink = share
-    await test.request()
+  it('sends files that do not fit one email as replies in the same thread', async () => {
+    const value = orderPart(1); value.step = { id: 'big-step-1', name: 'plate.step', type: 'STEP', attachedAt: '2026-10-01' }
+    value.dxf = { id: 'big-dxf-1', name: 'plate.dxf', type: 'DXF', attachedAt: '2026-10-01' }
+    const test = await setup([value])
+    const result = (await test.request('order')).json().results[0]
+    expect(result).toMatchObject({ ok: true, status: 'sent' })
+    expect(result.attachmentsPending).toBeUndefined()
     expect(test.mailer.sent).toHaveLength(2)
-    expect(Object.keys((test.database.getState().parts[0].ppc.vendor as { rfqSentTo: object }).rfqSentTo)).toHaveLength(2)
+    const [first, second] = test.mailer.sent
+    expect(first.attachments?.map((file) => file.filename)).toEqual(['5069-001-001 plate-1.pdf', '5069-001-001 plate.step'])
+    expect(first.text).toContain('They come in 2 emails in this thread.')
+    expect(second.subject).toBe(`Re: ${first.subject}`)
+    expect(second.attachments?.map((file) => file.filename)).toEqual(['5069-001-001 plate.dxf'])
+    expect(second.text).toContain('ATTACHMENTS 2 OF 2')
+    expect(second.thread).toMatchObject({ root: first.thread!.root, reply: true })
+    expect(test.database.getState().emails[0].attachmentNames).toEqual(['5069-001-001 plate-1.pdf', '5069-001-001 plate.step', '5069-001-001 plate.dxf'])
+  })
+
+  it('keeps an order sent when a follow-up with files fails, and sends only that follow-up with the next Send all pending', async () => {
+    const value = orderPart(1); value.step = { id: 'big-step-1', name: 'plate.step', type: 'STEP', attachedAt: '2026-10-01' }
+    value.dxf = { id: 'big-dxf-1', name: 'plate.dxf', type: 'DXF', attachedAt: '2026-10-01' }
+    const test = await setup([value])
+    const send = test.mailer.send.bind(test.mailer)
+    test.mailer.send = async (mail) => { if (mail.subject.startsWith('Re:')) throw Object.assign(new Error('Timeout'), { code: 503 }); return send(mail) }
+    const first = (await test.request('order')).json().results[0]
+    expect(first).toMatchObject({ ok: true, status: 'sent', attachmentsPending: 1 })
+    expect(first.error).toContain('Attachments 2 of 2')
+    expect((test.database.getState().parts[0].ppc.vendor as { orderSentAt?: string }).orderSentAt).toBeTruthy()
+    const reminders = () => test.database.getNotifications().filter((notice) => notice.kind === 'reminder' && !notice.resolved_at)
+    expect(reminders().map((notice) => notice.title)).toEqual([`Files for the purchase order PO-${yy}-00001 to Apex Precision Works not all sent`])
+    test.mailer.send = send
+    const retry = (await test.request('order')).json().results
+    expect(retry).toMatchObject([{ ok: true, status: 'sent' }])
+    expect(retry[0].attachmentsPending).toBeUndefined()
+    expect(test.mailer.sent.map((mail) => mail.subject.startsWith('Re:'))).toEqual([false, true])
+    expect(reminders()).toEqual([])
   })
 
   it('writes exactly one complete RFQ and one complete order preview message for five parts', async () => {
@@ -708,14 +732,16 @@ describe('combined vendor mail', () => {
   })
 
   it('reports a storage failure in plain words, without server paths or the provider reply', async () => {
-    const test = await setup([part(1)])
-    const ensure = test.drive.ensureFile.bind(test.drive)
-    test.drive.ensureFile = async () => { throw new Error("EACCES: permission denied, open 'C:\\srv\\outbox\\files\\drawing.pdf'") }
+    const broken = part(1); broken.drawing = { id: 'unreadable-1', name: 'plate-1.pdf', type: 'PDF', attachedAt: '2026-10-01' }
+    const test = await setup([broken])
     const failed = await test.request()
-    expect(failed.json().results).toMatchObject([{ ok: false, status: 'failed', error: 'Could not store the drawing for the email. Try again.' }])
+    expect(failed.json().results).toMatchObject([{ ok: false, status: 'failed', error: 'Could not read a drawing or CAD file for the email. Try again.' }])
     expect(failed.body).not.toContain('EACCES')
     expect(failed.body).not.toContain('outbox')
-    test.drive.ensureFile = ensure
+    expect(test.mailer.sent).toEqual([])
+    const state = test.database.getState()
+    test.database.setState({ ...state, parts: state.parts.map((item) => ({ ...item, drawing: { ...item.drawing!, id: 'pdf-1' } })) })
     expect((await test.request()).json().results).toMatchObject([{ ok: true, status: 'sent' }])
   })
+
 })

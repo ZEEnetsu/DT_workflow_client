@@ -23,10 +23,12 @@ describe('vendor mail threads', () => {
   })
 
   it('replies inside the Gmail thread, and sends once more without it when Gmail no longer has the thread', async () => {
-    const send = vi.fn(async (_: { requestBody: { raw: string; threadId?: string } }) => ({ data: { id: 'm1' } }))
-    expect(await gmail(send).send({ ...mail, thread })).toEqual({ messageId: 'm1' })
+    const send = vi.fn(async (_: { requestBody: { threadId?: string }; media: { mimeType: string } }) => ({ data: { id: 'm1', threadId: 't1' } }))
+    expect(await gmail(send).send({ ...mail, thread })).toEqual({ messageId: 'm1', threadId: 't1' })
     expect(send).toHaveBeenCalledOnce()
     expect(send.mock.calls[0][0].requestBody.threadId).toBe(thread.gmailThreadId)
+    // The message goes as an upload, so attachments are not held to the raw field's 5 MB.
+    expect(send.mock.calls[0][0].media.mimeType).toBe('message/rfc822')
 
     const gone = vi.fn().mockRejectedValueOnce(Object.assign(new Error('Not found'), { code: 404 })).mockResolvedValueOnce({ data: { id: 'm2' } })
     expect(await gmail(gone).send({ ...mail, thread })).toEqual({ messageId: 'm2' })

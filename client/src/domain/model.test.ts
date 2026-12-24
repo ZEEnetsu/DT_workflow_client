@@ -9,7 +9,7 @@ const part = (state: AppState, id: string) => state.parts.find((item) => item.id
 function mailReply(codes: string[], at: string, failed: string[] = []): MailResponse {
   return {
     mode: 'preview',
-    links: { drawing: { fileId: 'drive-pdf', url: 'https://drive.test/drive-pdf' } },
+    attachments: [],
     results: [...codes, ...failed].map((vendorCode) => ({
       vendorCode, to: `${vendorCode.toLowerCase()}@vendor.test`, ok: !failed.includes(vendorCode), sentAt: at,
       subject: `Request for quotation · ${vendorCode}`, text: 'Please quote.', messageId: failed.includes(vendorCode) ? undefined : `msg-${vendorCode}`,
@@ -82,24 +82,23 @@ describe('route-specific work', () => {
 })
 
 describe('vendor RFQ and order flow', () => {
-  it('keeps RFQ history PDF-only and records both CAD links and Drive copies on purchase orders', () => {
+  it('records the drawing, STEP and DXF as attachments on RFQs and purchase orders, with no Drive links', () => {
     const state = createSeedState()
     const current = part(state, 'mfg-03')
     const withCad = { ...state, parts: state.parts.map((item) => item.id === current.id ? {
       ...item, step: { id: 'step', name: 'plate.stp', type: 'STEP' as const, attachedAt: '' }, dxf: { id: 'dxf', name: 'plate.dxf', type: 'DXF' as const, attachedAt: '' },
     } : item) }
     const quoting = recordRfqEmails(withCad, current.id, demoUsers.ppc, mailReply(['VEN-001'], '2026-09-29T11:00:00.000Z'))
-    expect(quoting.emails[0].attachmentNames).toEqual([current.drawing!.name])
-    expect(quoting.emails[0].links).toHaveLength(1)
+    expect(quoting.emails[0].attachmentNames).toEqual([current.drawing!.name, 'plate.stp', 'plate.dxf'])
+    expect(quoting.emails[0].links).toEqual([])
     const ready = commitPart(quoting, { ...part(quoting, current.id), ppc: { route: 'Vendor', vendor: directOrderFlow(part(quoting, current.id).ppc.vendor!, 'VEN-001', '1000', '2026-10-09') } }, demoUsers.ppc, '')
     const response = mailReply(['VEN-001'], '2026-09-30T11:00:00.000Z')
-    response.links.step = { fileId: 'drive-step', url: 'https://drive.test/step' }
-    response.links.dxf = { fileId: 'drive-dxf', url: 'https://drive.test/dxf' }
+    response.attachments = [`${current.partNo} ${current.drawing!.name}`, `${current.partNo} plate.stp`, `${current.partNo} plate.dxf`]
     const ordered = recordOrderEmail(ready, current.id, demoUsers.ppc, response)
-    expect(ordered.emails[0].attachmentNames).toEqual([current.drawing!.name, 'plate.stp', 'plate.dxf'])
-    expect(ordered.emails[0].links).toContainEqual({ label: 'CAD drawing (DXF)', url: 'https://drive.test/dxf' })
-    expect(part(ordered, current.id).dxf?.driveFileId).toBe('drive-dxf')
-    expect(part(ordered, current.id).step?.driveFileId).toBe('drive-step')
+    // The names the vendor saw, as the server reports them.
+    expect(ordered.emails[0].attachmentNames).toEqual(response.attachments)
+    expect(ordered.emails[0].links).toEqual([])
+    expect(part(ordered, current.id).step?.driveFileId).toBeUndefined()
   })
 
   it('limits RFQs to five vendors and records one email per vendor the server reached', () => {
@@ -115,8 +114,7 @@ describe('vendor RFQ and order flow', () => {
     const messages = sent.emails.filter((email) => email.partId === current.id)
     expect(messages).toHaveLength(1)
     expect(messages[0]).toMatchObject({ vendorCode: 'VEN-001', to: 'ven-001@vendor.test', messageId: 'msg-VEN-001', mode: 'preview' })
-    expect(messages[0].links?.[0].url).toBe('https://drive.test/drive-pdf')
-    expect(part(sent, current.id).drawing?.driveFileId).toBe('drive-pdf')
+    expect(messages[0].links).toEqual([])
     expect(sent.audit[0].reason).toBe('RFQ emailed to 1 vendor')
   })
 
@@ -298,17 +296,17 @@ describe('direct orders', () => {
     expect(unsentVendors(rfq)).toEqual(['VEN-001'])
   })
 
-  it('saves a vendor without an RFQ, then is ready to order once its agreed price and date are in', () => {
+  it('saves a vendor without an RFQ, then is ready to order once its date is in; the agreed price is optional', () => {
     const state = createSeedState()
     const draft = part(state, 'mfg-03')
     const direct = { ...draft, ppc: { route: 'Vendor' as const, vendor: directFlow() } }
     const saved = part(commitPart(state, direct, demoUsers.ppc, ''), 'mfg-03')
     expect(saved.ppc.vendor).toMatchObject({ sourcing: 'Direct', winningVendorCode: 'VEN-002' })
     expect(partStatus(saved)).toBe('Ready to order')
-    expect(orderBlocker(saved)).toBe('Record the agreed unit price in the part’s details on Get quotation.')
+    expect(orderBlocker(saved)).toBe('Add the delivery date on Get quotation.')
     const dated = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] } } }
-    // Every purchase order carries its unit price.
-    expect(orderBlocker(dated)).toBe('Record the agreed unit price in the part’s details on Get quotation.')
+    // A direct order may go without a unit price: its PO then shows no amount for the part.
+    expect(orderBlocker(dated)).toBeNull()
     const priced = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '450', expectedDate: '' }] } } }
     expect(orderBlocker(priced)).toBe('Add the delivery date on Get quotation.')
     const ready = { ...saved, ppc: { route: 'Vendor' as const, vendor: { ...saved.ppc.vendor!, quotes: [{ vendorCode: 'VEN-002', price: '450', expectedDate: '2026-11-20' }] } } }

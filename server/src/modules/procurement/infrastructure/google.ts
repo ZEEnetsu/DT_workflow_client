@@ -27,14 +27,15 @@ export class GmailMailer implements Mailer {
   }
 
   async send(mail: OutgoingMail) {
-    const raw = (await composeMime(mail, fromHeader(this.fromName, this.fromAddress))).toString('base64url')
+    const mime = await composeMime(mail, fromHeader(this.fromName, this.fromAddress))
     const threadId = mail.thread?.gmailThreadId
-    const send = (requestBody: { raw: string; threadId?: string }) => this.api.users.messages.send({ userId: 'me', requestBody })
+    // The message goes as an upload, not as a raw field (capped near 5 MB), so drawings up to Gmail's 25 MB fit.
+    const send = (requestBody: { threadId?: string }) => this.api.users.messages.send({ userId: 'me', requestBody, media: { mimeType: 'message/rfc822', body: Readable.from(mime) } })
     // A thread that was deleted, or belongs to another account, refuses the message: it then goes out on its own.
     const response = threadId
-      ? await send({ raw, threadId }).catch((error: unknown) => { if ([400, 404].includes(Number(statusOf(error)))) return send({ raw }); throw error })
-      : await send({ raw })
-    return { messageId: response.data.id ?? '' }
+      ? await send({ threadId }).catch((error: unknown) => { if ([400, 404].includes(Number(statusOf(error)))) return send({}); throw error })
+      : await send({})
+    return { messageId: response.data.id ?? '', ...(response.data.threadId ? { threadId: response.data.threadId } : {}) }
   }
 }
 

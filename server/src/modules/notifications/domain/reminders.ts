@@ -29,7 +29,10 @@ interface VendorFlow {
 }
 interface MaterialFlow { status?: string; expectedDate?: string }
 
-/** A combined RFQ or order email, or a cancellation notice to a vendor, that failed or whose delivery is uncertain. */
+/**
+ * A combined RFQ or order email, or a cancellation notice to a vendor, that failed or whose delivery is uncertain.
+ * Status 'attachments': an RFQ or order that went out while a follow-up with the rest of its files did not.
+ */
 export interface DispatchInfo {
   id: string; machineCode: string; kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW' | 'REVISION'; vendorName: string; status: string; parts: number; poNumber?: string
 }
@@ -60,6 +63,13 @@ export function dispatchReminder(dispatch: DispatchInfo): Notice[] {
     }))
   }
   const document = dispatch.kind === 'RFQ' ? 'RFQ' : `Purchase order${dispatch.poNumber ? ` ${dispatch.poNumber}` : ''}`
+  // The RFQ or PO went out; a follow-up email in its thread with the rest of the files did not.
+  if (dispatch.status === 'attachments') return [{
+    ...base, role: 'ppc', severity: 'warning',
+    title: `Files for the ${dispatch.kind === 'RFQ' ? 'RFQ' : document.replace('Purchase order', 'purchase order')} to ${dispatch.vendorName} not all sent`,
+    body: `${orderLabel(dispatch.machineCode)} · ${plural(dispatch.parts, 'part')}. The ${dispatch.kind === 'RFQ' ? 'RFQ' : 'purchase order'} went out, but an email with its remaining drawing files did not. Send them with Send all pending ${dispatch.kind === 'RFQ' ? 'RFQs' : 'orders'}.`,
+    link: dispatch.kind === 'RFQ' ? '/ppc/quotations' : '/ppc/orders',
+  }]
   return [{
     ...base, role: 'ppc',
     title: uncertain ? `Check the mailbox: ${document} to ${dispatch.vendorName} may not have gone out` : `${document} email to ${dispatch.vendorName} failed`,

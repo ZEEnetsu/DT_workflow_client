@@ -100,6 +100,18 @@ describe('PPC quotation and planning inputs', () => {
     expect(test.database.getState().parts[0].ppc.vendor).toMatchObject({ quotes: [{ vendorCode: 'VEN-001', price: '1250.50', expectedDate: '' }] })
   })
 
+  it('takes an optional quotation ref of up to 60 characters, stored cleaned, and drops an empty one', async () => {
+    const test = await setup([part('a', '5069', flow({ rfqSentTo: rfqSent, rfqSentAt: rfqSent['VEN-001'] }))])
+    const referenced = (reference: string, reason = '') => test.save(['a'], (item) => { item.ppc.vendor.quotes = [{ vendorCode: 'VEN-001', price: '500', expectedDate: '', reference }] }, { reason })
+    expect((await referenced('x'.repeat(61))).statusCode).toBe(400)
+    expect((await referenced('  PMW/Q/412,   18 Dec 2026 ')).statusCode).toBe(200)
+    expect(test.database.getState().parts[0].ppc.vendor?.quotes[0].reference).toBe('PMW/Q/412, 18 Dec 2026')
+    // Like a price, a recorded ref is corrected only with a reason.
+    expect((await referenced('')).json().error).toContain('Enter a reason before correcting')
+    expect((await referenced('', 'Vendor withdrew the quotation number')).statusCode).toBe(200)
+    expect(test.database.getState().parts[0].ppc.vendor?.quotes[0]).not.toHaveProperty('reference')
+  })
+
   it('refuses fields the sheet does not have, and a second quotation from one vendor', async () => {
     const test = await setup([part('a', '5069', flow({ rfqSentTo: rfqSent, rfqSentAt: rfqSent['VEN-001'] }))])
     expect((await test.save(['a'], (item) => { item.ppc.vendor.discount = '5%' })).json().error).toBe('5069-001-001: "discount" is not a field of the PPC sheet.')

@@ -62,6 +62,8 @@ export interface Quote {
   vendorCode: string
   price: string
   expectedDate: string
+  /** The vendor's own quotation number and date, printed on the purchase order as "Your quotation". */
+  reference?: string
 }
 
 export interface VendorFlow {
@@ -403,12 +405,16 @@ export interface EmailLog {
   partId?: string
   partIds?: string[]
   poNumber?: string
+  /** RFQ-YY-NNNNN of a request for quotation sent since RFQ numbering began. */
+  rfqNumber?: string
   vendorCode: string
   /** CANCEL and WITHDRAW are the Director's cancellation notices: parts and quantities only. REVISION brings a revised drawing to an open RFQ or order. */
   kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW' | 'REVISION'
   subject: string
   body: string
   attachmentNames: string[]
+  /** How many emails in the thread carried the files, when they did not fit in one. */
+  attachmentEmails?: number
   actor: string
   at: string
   /** Address the message went to (a test inbox when the server redirects). */
@@ -482,8 +488,6 @@ export interface MailSendResult {
   subject: string
   text: string
   messageId?: string
-  /** Drive emailed the vendor an invitation because the address has no Google account. */
-  invited?: boolean
   error?: string
 }
 
@@ -491,7 +495,8 @@ export interface MailSendResult {
 export interface MailResponse {
   mode: 'google' | 'preview' | 'simulated'
   redirectedTo?: string | null
-  links: { drawing: { fileId: string; url: string }; step?: { fileId: string; url: string }; dxf?: { fileId: string; url: string } }
+  /** The drawing, STEP and DXF files attached to every email, by the names the vendor sees. */
+  attachments: string[]
   results: MailSendResult[]
   /** Set for purchase orders: the sequential PO number (PO-26-00001). */
   poNumber?: string
@@ -501,7 +506,10 @@ export interface BatchMailResult extends MailSendResult {
   dispatchId: string
   partIds: string[]
   poNumber?: string
+  rfqNumber?: string
   status: string
+  /** Follow-up emails with files still to go out; the RFQ or order itself was sent. */
+  attachmentsPending?: number
 }
 
 export interface BatchMailResponse {

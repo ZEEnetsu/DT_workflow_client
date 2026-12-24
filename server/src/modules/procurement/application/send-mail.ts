@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import { issuesText } from '../../../shared/domain/input-schemas.js'
 import { DomainError } from '../../../shared/domain/errors.js'
-import { orderEmail, rfqEmail, type EmailContent, type FileLink } from '../domain/email-templates.js'
+import type { EmailContent, FileLink } from '../domain/email-templates.js'
+import { mfgPoEmail, mfgRfqEmail, type FileKind, type MfgLine } from '../domain/vendor-mail/mfg.js'
 import { logoImage, partImage, referencedImages } from '../infrastructure/email-images.js'
-import type { DriveStore, InlineImage, Mailer, StoredFile } from './ports.js'
+import { CONTENT_TYPES, EMAIL_FILE_BUDGET_BYTES, packAttachments, type PartFile } from './attachments.js'
+import type { DriveStore, InlineImage, MailAttachment, Mailer } from './ports.js'
 
 /** A request the caller got wrong (HTTP 400), as opposed to a Google or disk failure. */
 export const invalidRequest = (message: string) => new DomainError('invalid', message)
@@ -14,6 +16,7 @@ export const invalidRequest = (message: string) => new DomainError('invalid', me
  */
 export const MAIL_FAILURE = {
   store: 'Could not store the drawing for the email. Try again.',
+  attach: 'Could not read a drawing or CAD file for the email. Try again.',
   share: 'Could not share the drawings with the vendor. Try again.',
   linkShare: 'Could not make the drawing links available to anyone with the link. Check Google Drive sharing settings, then retry.',
   rejected: "The mail service refused this email. Check the vendor's email address, then try again.",
@@ -43,7 +46,7 @@ const baseSchema = z.object({
   files: z.object({ drawing: fileRefSchema, step: fileRefSchema.optional(), dxf: fileRefSchema.optional() }),
   sender: z.object({ name: text, role: text }),
 })
-export const rfqSchema = baseSchema.extend({ recipients: z.array(recipientSchema).min(1).max(5) })
+export const rfqSchema = baseSchema.extend({ recipients: z.array(recipientSchema).min(1).max(5), rfqNumber: z.string().trim().min(1).max(30).optional() })
 export const orderSchema = baseSchema.extend({
   recipient: recipientSchema,
   // Without a price the purchase order lists quantities only.
@@ -95,7 +98,8 @@ export interface SendResponse {
   poNumber?: string
   mode: 'preview' | 'google' | 'simulated'
   redirectedTo?: string
-  links: { drawing: StoredFile; step?: StoredFile; dxf?: StoredFile }
+  /** The files attached to every email, by the names the vendor sees. */
+  attachments: string[]
   results: SendResult[]
 }
 
@@ -150,20 +154,17 @@ export async function shareDrawings(deps: MailDeps, fileIds: Iterable<string>, t
   return invited
 }
 
-// Shares the drawings before sending; a failure is reported for that vendor only.
-async function deliver(deps: MailDeps, recipient: Recipient, fileIds: string[], content: EmailContent, images: InlineImage[]): Promise<SendResult> {
+// One email per vendor; a failure is reported for that vendor only.
+async function deliver(deps: MailDeps, recipient: Recipient, content: EmailContent, images: InlineImage[], attachments: MailAttachment[]): Promise<SendResult> {
   const to = deps.redirectTo ?? recipient.email
   const subject = deps.redirectTo ? `[TEST for ${recipient.email}] ${content.subject}` : content.subject
   const base = { vendorCode: recipient.vendorCode, to, sentAt: new Date().toISOString(), subject, text: content.text }
-  let step: 'share' | 'send' = 'share'
   try {
-    const invited = await shareDrawings(deps, fileIds, to)
-    step = 'send'
-    const { messageId } = await deps.mailer.send({ to, subject, html: content.html, text: content.text, images: referencedImages(content.html, images) })
-    return { ...base, ok: true, messageId, invited, sentAt: new Date().toISOString() }
+    const { messageId } = await deps.mailer.send({ to, subject, html: content.html, text: content.text, images: referencedImages(content.html, images), attachments })
+    return { ...base, ok: true, messageId, sentAt: new Date().toISOString() }
   } catch (error) {
-    logMailFailure(`${step === 'share' ? 'sharing drawings with' : 'sending to'} ${recipient.vendorCode}`, error)
-    return { ...base, ok: false, error: step === 'share' && !deps.redirectTo ? MAIL_FAILURE.linkShare : MAIL_FAILURE[step] }
+    logMailFailure(`sending to ${recipient.vendorCode}`, error)
+    return { ...base, ok: false, error: MAIL_FAILURE.send }
   }
 }
 
@@ -173,24 +174,43 @@ function inlineImages(uploads: Uploads): { images: InlineImage[]; previewCid?: s
   return { images: [logoImage(), ...(preview ? [preview] : [])], previewCid: preview?.cid }
 }
 
-// An RFQ carries the PDF drawing only; CAD files go out with the purchase order.
+/**
+ * The uploaded drawing and CAD files as attachments: this route has no stored files to read, so a file named only by
+ * an earlier reference is refused. They must fit one email, as this route sends no follow-ups.
+ */
+function uploadedAttachments(input: Pick<RfqInput, 'files' | 'part'>, uploads: Uploads) {
+  const named: [FileKind, { name: string } | undefined, Buffer | undefined][] = [['PDF', input.files.drawing, uploads.drawing], ['STEP', input.files.step, uploads.step], ['DXF', input.files.dxf, uploads.dxf]]
+  if (!uploads.drawing) throw invalidRequest('The PDF drawing is required.')
+  const present = named.filter(([, file]) => file)
+  for (const [kind, , buffer] of present) if (!buffer) throw invalidRequest(`The ${kind === 'PDF' ? 'PDF drawing' : `${kind} file`} was named but not sent.`)
+  const files: PartFile[] = present.map(([kind, file]) => ({ id: kind, partNo: input.part.partNo, kind, name: file!.name }))
+  const emails = packAttachments(files, new Map(present.map(([kind, , buffer]) => [kind, buffer!.length])), { firstBudget: EMAIL_FILE_BUDGET_BYTES })
+  if (emails.length > 1) throw invalidRequest('The drawing and CAD files are too large for one email together.')
+  const attachments: MailAttachment[] = emails[0].files.map((file) => ({ filename: file.filename, content: present.find(([kind]) => kind === file.kind)![2]!, contentType: CONTENT_TYPES[file.kind] }))
+  return { attachments, kinds: present.map(([kind]) => kind) }
+}
+
+const sender = (input: Pick<RfqInput, 'sender'>, deps: MailDeps) => ({ name: input.sender.name, role: input.sender.role, email: deps.fromAddress })
+const vendorOf = (recipient: Recipient) => ({ name: recipient.name, addressLines: [] })
+const lineOf = (input: Pick<RfqInput, 'part'>, files: FileKind[], previewCid?: string): MfgLine => ({ partNo: input.part.partNo, partName: input.part.partName, material: input.part.material, hardening: input.part.hardening, surfaceTreatment: input.part.surfaceTreatment, quantity: input.part.quantity, files, previewCid })
+const yearPart = () => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: '2-digit' }).format(new Date())
+
 export async function sendRfqEmails(deps: MailDeps, input: RfqInput, uploads: Uploads): Promise<SendResponse> {
-  const { stored, links } = await storeDrawings(deps, { drawing: input.files.drawing }, { drawing: uploads.drawing, drawingSizes: uploads.drawingSizes })
-  const fileIds = [stored.drawing.fileId]
+  const { attachments, kinds } = uploadedAttachments(input, uploads)
   const { images, previewCid } = inlineImages(uploads)
   const results: SendResult[] = []
   // One at a time keeps within Gmail's sending rate and gives each vendor its own message.
   for (const recipient of input.recipients) {
-    const content = rfqEmail({ part: input.part, vendorName: recipient.name, links, sender: input.sender, previewCid })
-    results.push(await deliver(deps, recipient, fileIds, content, images))
+    const content = mfgRfqEmail({ number: input.rfqNumber ?? `RFQ-${yearPart()}-${input.part.partNo}`, vendor: vendorOf(recipient), sender: sender(input, deps), lines: [lineOf(input, kinds, previewCid)], attachments: { files: attachments.length, kinds, emails: 1 } })
+    results.push(await deliver(deps, recipient, content, images, attachments))
   }
-  return { mode: deps.mode, redirectedTo: deps.redirectTo, links: stored, results }
+  return { mode: deps.mode, redirectedTo: deps.redirectTo, attachments: attachments.map((file) => file.filename), results }
 }
 
 export async function sendOrderEmail(deps: MailDeps, input: OrderInput, uploads: Uploads): Promise<SendResponse> {
-  const { stored, links } = await storeDrawings(deps, input.files, uploads)
-  const fileIds = [stored.drawing.fileId, ...(stored.step ? [stored.step.fileId] : []), ...(stored.dxf ? [stored.dxf.fileId] : [])]
+  const { attachments, kinds } = uploadedAttachments(input, uploads)
   const { images, previewCid } = inlineImages(uploads)
-  const content = orderEmail({ part: input.part, vendorName: input.recipient.name, links, sender: input.sender, order: input.order, previewCid })
-  return { mode: deps.mode, redirectedTo: deps.redirectTo, links: stored, results: [await deliver(deps, input.recipient, fileIds, content, images)] }
+  const line = { ...lineOf(input, kinds, previewCid), quantity: input.order.quantity, price: input.order.price, expectedDate: input.order.expectedDate }
+  const content = mfgPoEmail({ number: input.order.poNumber, vendor: vendorOf(input.recipient), sender: sender(input, deps), lines: [line], attachments: { files: attachments.length, kinds, emails: 1 } })
+  return { mode: deps.mode, redirectedTo: deps.redirectTo, attachments: attachments.map((file) => file.filename), results: [await deliver(deps, input.recipient, content, images, attachments)] }
 }

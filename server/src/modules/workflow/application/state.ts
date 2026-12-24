@@ -3,7 +3,7 @@ import type { MaterialTerms } from '../../../shared/domain/vendor-terms.js'
 import type pg from 'pg'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { priorityIssue, priorityOf } from '../../../shared/domain/design-rules.js'
-import { cleanLine, dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, reasonIssue, textIssue } from '../../../shared/domain/input-rules.js'
+import { cleanLine, dayIssue, dueDayIssue, lineIssue, LIMITS, moneyIssue, quotationRefIssue, reasonIssue, textIssue } from '../../../shared/domain/input-rules.js'
 import { partNumberPattern } from '../../../shared/domain/orders.js'
 import type { EmployeeRole } from '../../../shared/domain/employee-rules.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
@@ -201,7 +201,8 @@ export interface StdCatalogPart {
   id: string; modelCode: string; partNo: string; assemblyName: string; category: string
   description: string; modelNo: string; make: string; shortForm?: string; remarks?: string
 }
-export interface StdQuote { vendorCode: string; price: string; expectedAt: string }
+/** `reference`: the vendor's own quotation number and date, printed on the purchase order as "Your quotation". */
+export interface StdQuote { vendorCode: string; price: string; expectedAt: string; reference?: string }
 export interface StdExternalVendor { code: string; orderCode: string; name: string; email?: string; phone?: string; note?: string; revision: number }
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actorId: string; actor: string }
 export interface StdDispatch {
@@ -210,6 +211,8 @@ export interface StdDispatch {
   lineIds?: string[]; requestId?: string
   status: 'sending' | 'sent' | 'failed' | 'uncertain' | 'superseded'; signature: string
   to: string; poNumber?: string; sentAt?: string; error?: string
+  /** RFQ emails: the request's own number, RFQ-26-00118. */
+  rfqNumber?: string
   vendorName?: string
   /** Sending account for mailbox review. Absent on dispatches made before the Purchase cutover. */
   senderMailbox?: string
@@ -269,6 +272,8 @@ export interface WorkflowState {
   shopCalendar?: WorkCalendar
   /** Last purchase-order number issued; the count restarts each calendar year. */
   poCounter?: { year: number; last: number }
+  /** Last RFQ number issued, counted like purchase orders. */
+  rfqCounter?: { year: number; last: number }
   /** Numbers held for single orders not yet sent, so a retry reuses the same number. */
   poReservations?: Record<string, string>
   /** Builds Assembly started or completed, keyed `${machineCode}:${assemblyCode}`. Collecting and Ready are derived. */
@@ -383,6 +388,22 @@ export function nextPoNumber(state: WorkflowState, now = new Date()): { state: W
   return { state: { ...state, poCounter: { year, last } }, poNumber: `PO-${String(year).slice(-2)}-${String(last).padStart(5, '0')}` }
 }
 
+/** Issues the next RFQ number, RFQ-26-00118, counted like purchase orders. */
+export function nextRfqNumber(state: WorkflowState, now = new Date()): { state: WorkflowState; rfqNumber: string } {
+  const year = Number(indiaYear.format(now))
+  const last = state.rfqCounter?.year === year ? state.rfqCounter.last + 1 : 1
+  if (last > 99_999) throw new DomainError('conflict', `RFQ numbers for ${year} are exhausted.`)
+  return { state: { ...state, rfqCounter: { year, last } }, rfqNumber: `RFQ-${String(year).slice(-2)}-${String(last).padStart(5, '0')}` }
+}
+
+/** For callers already inside a transaction that holds the workflow lock; a rollback releases the number. */
+export async function allocateRfqNumber(client: pg.PoolClient, now = new Date()): Promise<string> {
+  const row = await client.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1 for update')
+  const { state, rfqNumber } = nextRfqNumber(row.rows[0].data, now)
+  await client.query('update workflow_state set data=$1, version=$2, updated_at=now() where id=1', [state, row.rows[0].version + 1])
+  return rfqNumber
+}
+
 /** For callers already inside a transaction that holds the workflow lock; a rollback releases the number. */
 export async function allocatePoNumber(client: pg.PoolClient, now = new Date()): Promise<string> {
   const row = await client.query<{ data: WorkflowState; version: number }>('select data, version from workflow_state where id = 1 for update')
@@ -437,7 +458,7 @@ export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number]
 export interface CancelRequest { id?: string; at: string; by: string; byId: string; reason: string }
 export interface VendorFlow {
   selectedVendorCodes: string[]; rfqSubject: string; rfqBody: string; rfqSentAt?: string
-  rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]
+  rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string; /** The vendor's quotation number and date. */ reference?: string }[]
   winningVendorCode?: string; orderSentAt?: string; orderDate: string; deliveryStatus: DeliveryStatus; poNumber?: string
   /** Server-owned: the India day PPC marked the order Received; cleared when it moves back. */
   receivedDate?: string
@@ -505,7 +526,7 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
 // stored unchanged on the part, so records written by earlier versions stay saveable.
 const PPC_KEYS = ['route', 'vendor', 'material', 'operations', 'vendorHistory']
 const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'reorder', 'cancelRequest', 'rfqCancelRequests', 'rfqTermsByVendor', 'poTerms', 'returnedMaterialQty']
-const QUOTE_KEYS = ['vendorCode', 'price', 'expectedDate']
+const QUOTE_KEYS = ['vendorCode', 'price', 'expectedDate', 'reference']
 const MATERIAL_KEYS = ['supplier', 'price', 'orderDate', 'expectedDate', 'status', 'assignedMachinist']
 const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 function onlyKnownKeys(partNo: string, value: Record<string, unknown>, allowed: readonly string[], stored?: unknown) {
@@ -578,7 +599,7 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     const quoted = new Set<string>()
     const quotes = flow.quotes.map((raw) => {
       const quote = record(raw)
-      if (!quote || !isText(quote.vendorCode) || !isText(optionalText(quote.price)) || !isText(optionalText(quote.expectedDate))) throw new DomainError('invalid', `${before.partNo}: a quotation is incomplete.`)
+      if (!quote || !isText(quote.vendorCode) || !isText(optionalText(quote.price)) || !isText(optionalText(quote.expectedDate)) || !isText(optionalText(quote.reference))) throw new DomainError('invalid', `${before.partNo}: a quotation is incomplete.`)
       const stored = old?.quotes?.find((item) => item.vendorCode === quote.vendorCode)
       onlyKnownKeys(before.partNo, quote, QUOTE_KEYS, stored)
       if (quoted.has(quote.vendorCode)) throw new DomainError('invalid', `${before.partNo}: a vendor has one quotation.`)
@@ -587,7 +608,10 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
       const price = String(optionalText(quote.price)).trim(), expectedDate = String(optionalText(quote.expectedDate)).trim()
       if (price && price !== (stored?.price ?? '').trim()) check(before.partNo, moneyIssue(price, { label: 'Unit price' }))
       if (expectedDate && expectedDate !== (stored?.expectedDate ?? '').trim()) check(before.partNo, dueDayIssue(expectedDate, 'Delivery date'))
-      return { ...quote, vendorCode: quote.vendorCode, price, expectedDate } as VendorFlow['quotes'][number]
+      const reference = cleanLine(String(optionalText(quote.reference)))
+      if (reference && reference !== (stored?.reference ?? '')) check(before.partNo, quotationRefIssue(reference))
+      const { reference: _, ...rest } = quote
+      return { ...rest, vendorCode: quote.vendorCode, price, expectedDate, ...(reference ? { reference } : {}) } as VendorFlow['quotes'][number]
     })
     flow.quotes = quotes
     // After a direct order is sent, its unit price may still be filled in (or corrected, with a reason); it is internal and never re-sent.
