@@ -91,7 +91,9 @@ export interface VendorFlow {
   /** Server-owned: set on a fresh order for pieces Quality rejected. */
   reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
   /** Server-owned: PPC asked the Director to cancel this chosen vendor or open PO; cleared on cancel or dismiss, dropped once Received. */
-  cancelRequest?: { at: string; by: string; byId: string; reason: string }
+  cancelRequest?: CancelRequest
+  /** Server-owned: PPC asked the Director to withdraw these vendors' open RFQs, by vendor code. */
+  rfqCancelRequests?: Record<string, CancelRequest>
   rfqTermsByVendor?: Record<string, { instruction: string; material: import('./vendor-terms').MaterialTerms }>
   poTerms?: { instruction: string; material: import('./vendor-terms').MaterialTerms }
   returnedMaterialQty?: number
@@ -139,6 +141,8 @@ export interface ArchivedOrder {
  * The Director's cancellation of a sent purchase order ('PO'), a chosen vendor before its order went out ('Winner')
  * or one vendor's open RFQ ('RFQ'). `reason` is internal; `note` was added to the vendor's email.
  */
+/** PPC's request to cancel vendor work; `id` is shared by the parts asked about together. */
+export interface CancelRequest { id?: string; at: string; by: string; byId: string; reason: string }
 export interface Cancellation { id: string; kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string; reason: string; note?: string; by: string; byId: string; pendingQty?: number; email?: { dispatchId: string; status: 'pending' | 'sent' | 'failed' | 'uncertain' } }
 
 export type DefectCategory = 'Dimension' | 'Surface finish' | 'Hardening' | 'Material' | 'Damage' | 'Missing feature' | 'Other'

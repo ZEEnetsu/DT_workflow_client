@@ -2,7 +2,6 @@ import { Message } from '../../shared/ui/Message'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { I, type IconType } from '../../shared/ui/icons'
 import { Button } from '../../shared/ui/Button'
-import { Tag } from '../../shared/ui/Status'
 import { initialsOf, roleTone } from '../../shared/components/HistoryChange'
 import { useLocation, useNavigate } from 'react-router'
 import { pageChime } from '../notifications/chime'
@@ -89,6 +88,9 @@ export function AccountMenu({ theme, onTheme }: { theme?: Theme; onTheme?: (orig
   const director = !!profile?.user.roles.includes('director')
   const activeRole = profile?.activeRole ?? 'director'
   const activeLabel = businessRoles.find((item) => item.role === activeRole)?.label ?? 'Director'
+  // Under the name: the Director's role, and the role worked as now ("Director as PPC"); other logins their roles.
+  const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? ''
+  const roleLine = director ? activeLabel === 'Director' ? 'Director' : `Director as ${activeLabel}` : listed(roleNames)
   const initials = initialsOf(name)
   // Job floor has two roles behind one page: the Director picks it once.
   const choices = businessRoles.filter((item, index) => businessRoles.findIndex((other) => other.label === item.label) === index)
@@ -147,11 +149,10 @@ export function AccountMenu({ theme, onTheme }: { theme?: Theme; onTheme?: (orig
   return <div ref={root} className="relative">
     <button ref={trigger} type="button" aria-label="Account options" title={name} aria-controls="account-actions" aria-expanded={open} onClick={() => { setOpen((value) => !value); setError('') }} className="fr-me"><span>{initials}</span></button>
     {open && <div id="account-actions" className="am">
-      <div className="am-head">
+      <div className="am-head" title={profile?.user.loginId ? `Login ID: ${profile.user.loginId}` : undefined}>
         <span className={`am-avatar ${tw(roleTone(director ? 'Director' : roleNames[0]))}`} aria-hidden="true">{initials}</span>
-        <span className="am-who"><strong>{name}</strong><small>{profile?.user.loginId}</small></span>
+        <span className="am-who"><strong>{name}</strong>{roleLine && <small>{roleLine}</small>}</span>
       </div>
-      <div className="am-tags">{director ? <><Tag>Director</Tag><Tag>Working as {activeLabel}</Tag></> : roleNames.map((role) => <Tag key={role}>{role}</Tag>)}</div>
       {director && <section className="am-group" aria-label="Working as">
         <p className="am-label" aria-hidden="true">Working as</p>
         <button type="button" disabled={busy} aria-expanded={choosingRole} onClick={() => setChoosingRole((value) => !value)} className={menuItem}><I.users size={16} /><span className="am-text">{activeLabel}<small>Switch role · the pages and menu follow it</small></span><I.down size={14} className="am-chev" /></button>

@@ -117,7 +117,7 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await action('PATCH', 'lines/line-2/manual-order', purchase, { revision: 2, vendor: { ...vendor, name: 'Corrected supplier' }, placedDate: todayIst(), deliveryDate, reference: '', price: '40' })).statusCode).toBe(200)
     expect(database.getState().stdExternalVendors!.at(-1)?.name).toBe('Corrected supplier')
   })
-  it('records batch work with an external vendor without mail, then tracks receiving and Director cancellation', async () => {
+  it('records batch work with an external vendor without mail, then tracks receiving and Purchase cancellation', async () => {
     const start = initial()
     start.stdLines![1] = { ...start.stdLines![1], orderQty: 2, inStock: 0 }
     const { app, database, buyer1, purchase, other, action } = await setup(start)
@@ -145,9 +145,15 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 3 })).statusCode).toBe(409)
     expect((await action('POST', 'lines/line-1/receipts', purchase, { revision: 3, quantity: 2, receivedAt: todayIst() })).statusCode).toBe(200)
     expect((await action('PATCH', 'lines/line-1/manual-order', purchase, { revision: 4, vendorCode: vendor.code, placedDate: todayIst(), deliveryDate, reference: 'EXT-1', price: '20' })).statusCode).toBe(409)
-    expect((await action('POST', 'lines/line-2/manual-cancel', purchase, { revision: 3, reason: 'Cancelled externally' })).statusCode).toBe(403)
-    expect((await action('POST', 'lines/line-2/manual-cancel', director, { revision: 3, reason: 'Cancelled externally' })).statusCode).toBe(200)
+    // Purchase cancels its own off-system PO without email; the Director no longer does.
+    const offSystemCancel = { kind: 'PO', vendorCode: vendor.code, offSystem: true, lines: [{ id: 'line-2', revision: 3 }], reason: 'Cancelled externally', requestId: randomUUID() }
+    expect((await action('POST', 'orders/5069/cancel', director, offSystemCancel)).statusCode).toBe(403)
+    expect((await action('POST', 'orders/5069/cancel', purchase, { ...offSystemCancel, lines: [{ id: 'line-1', revision: 4 }] })).json().error).toBe('Parts were already received on this purchase order, so it can no longer be cancelled.')
+    expect((await action('POST', 'orders/5069/cancel', purchase, { ...offSystemCancel, offSystem: false })).json().error).toBe('This purchase order was placed off-system.')
+    const offCancelled = await action('POST', 'orders/5069/cancel', purchase, offSystemCancel)
+    expect(offCancelled.statusCode, offCancelled.body).toBe(200)
     expect(database.getState().stdLines![1].poSentAt).toBeUndefined()
+    expect(database.getState().stdLines![1].cancellations).toEqual([expect.objectContaining({ kind: 'PO', vendorCode: vendor.code, offSystem: true, reason: 'Cancelled externally', quantity: 2, by: buyer1.displayName })])
     expect(database.getState().stdDispatches ?? []).toHaveLength(0)
   })
 
@@ -300,12 +306,13 @@ describe('STD role and purchasing HTTP flow', () => {
     const { app, action, electrical, purchase, buyer1, database } = await setup(start, senders)
     const director = await signIn(app, 'director')
     expect((await app.inject({ url: '/api/std/mail/status', headers: purchase })).json()).toMatchObject({ mode: 'google', account: 'purchase@example.test' })
-    expect((await app.inject({ url: '/api/std/mail/status', headers: director })).statusCode).toBe(200)
+    // STD cancellation is Purchase's own, so the Director no longer reads the Purchase sender.
+    expect((await app.inject({ url: '/api/std/mail/status', headers: director })).statusCode).toBe(403)
     await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })
     await action('POST', 'lines/line-1/assign', electrical, { revision: 2, purchaseUserId: buyer1.id })
     await action('PUT', 'lines/line-1/sourcing', purchase, { revision: 3, sourcing: 'Direct', rfqVendorCodes: [], chosenVendorCode: 'VEN-001', quotes: [{ vendorCode: 'VEN-001', price: '125', expectedAt: '2026-11-20T14:00' }] })
     expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 4 })).json().status).toBe('sent')
-    expect((await action('POST', 'lines/line-1/cancel', director, { revision: 5, reason: 'No longer needed' })).json().status).toBe('sent')
+    expect((await action('POST', 'orders/5069/cancel', purchase, { kind: 'PO', vendorCode: 'VEN-001', lines: [{ id: 'line-1', revision: 5 }], reason: 'No longer needed', requestId: randomUUID() })).json().status).toBe('sent')
     expect(senders.purchase.sent).toHaveLength(2)
     expect(senders.purchase.sent[0].subject).toContain('R1')
     expect(senders.purchase.sent[1].html).toContain('R1')
@@ -444,7 +451,7 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(database.getState().stdLines![0].poNumber).toMatch(/^PO-/)
   })
 
-  it('reconciles uncertain mail before retry and requires Director cancellation before stock correction', async () => {
+  it('reconciles uncertain mail before retry and requires cancellation before stock correction', async () => {
     const { app, action, electrical, purchase, buyer1, mailer, database } = await setup()
     const director = await signIn(app, 'director')
     await action('POST', 'lines/line-1/approve', electrical, { revision: 1 })
@@ -459,8 +466,11 @@ describe('STD role and purchasing HTTP flow', () => {
     expect((await action('POST', 'lines/line-1/order/send', purchase, { revision: 4 })).json().status).toBe('sent')
     expect(mailer.sent).toHaveLength(1)
     expect((await action('PATCH', 'lines/line-1/stock', electrical, { revision: 5, inStock: 2, reason: 'Count corrected' })).statusCode).toBe(409)
-    expect((await app.inject({ url: '/api/std/cancellable', headers: director })).json().lines).toHaveLength(1)
-    expect((await action('POST', 'lines/line-1/cancel', director, { revision: 5, reason: 'Stock discrepancy' })).json().status).toBe('sent')
+    const register = (await app.inject({ url: '/api/std/register', headers: purchase })).json()
+    expect(register.pos).toEqual([expect.objectContaining({ kind: 'PO', scope: 'std', status: 'Delayed', vendorCode: 'VEN-001', lines: [expect.objectContaining({ id: 'line-1', open: true })] })])
+    expect((await app.inject({ url: '/api/std/register', headers: director })).statusCode).toBe(403)
+    expect((await action('POST', 'orders/5069/cancel', purchase, { kind: 'PO', vendorCode: 'VEN-001', lines: [{ id: 'line-1', revision: 5 }], reason: 'Stock discrepancy', requestId: randomUUID() })).json().status).toBe('sent')
+    expect((await app.inject({ url: '/api/std/register', headers: purchase })).json().pos).toEqual([expect.objectContaining({ status: 'Cancelled', cancellation: expect.objectContaining({ reason: 'Stock discrepancy', email: expect.objectContaining({ status: 'sent' }) }) })])
     expect((await action('PATCH', 'lines/line-1/stock', electrical, { revision: 6, inStock: 2 })).statusCode).toBe(200)
     expect(database.getState().stdLines![0].orderQty).toBe(4)
     expect(database.getState().stdLines![0].approvedAt).toBeUndefined()
@@ -533,9 +543,17 @@ describe('STD role and purchasing HTTP flow', () => {
     expect(second).toMatchObject({ expectedAt: later, sentUnitPrice: '40' })
     // Its price came with the PO, so there is nothing to record later.
     expect((await action('PATCH', 'lines/line-1/direct-price', purchase, { revision: first.revision, price: '130' })).statusCode).toBe(409)
-    const director = await signIn(app, 'director')
-    const cancelled = await action('POST', 'lines/line-1/cancel', director, { revision: database.getState().stdLines![0].revision, reason: 'Part no longer needed' })
+    const request = { kind: 'PO', vendorCode: 'VEN-001', lines: [{ id: 'line-1', revision: database.getState().stdLines![0].revision }], reason: 'Part no longer needed', note: 'Please confirm', requestId: randomUUID() }
+    const preview = await action('POST', 'orders/5069/cancel-preview', purchase, { kind: request.kind, vendorCode: request.vendorCode, lines: request.lines, note: request.note })
+    expect(preview.statusCode, preview.body).toBe(200)
+    expect(preview.json().text).toContain('remaining 1 item')
+    const cancelled = await action('POST', 'orders/5069/cancel', purchase, request)
     expect(cancelled.statusCode, cancelled.body).toBe(200)
+    // A second press of the same request sends nothing more.
+    expect((await action('POST', 'orders/5069/cancel', purchase, request)).json().status).toBe('sent')
+    expect(mailer.sent).toHaveLength(2)
+    expect(mailer.sent[1].text).toContain('Please confirm')
+    expect(mailer.sent[1].text).not.toContain('Part no longer needed')
     expect(mailer.sent[1].text).toContain('remaining 1 item')
     expect(mailer.sent[1].text).toContain('1. R1 · Relay\n   Part no.: 5069-001-001')
     for (const body of [mailer.sent[1].html, mailer.sent[1].text]) for (const word of ['Electrical', 'Model 5069', 'Model: 5069']) expect(body).not.toContain(word)

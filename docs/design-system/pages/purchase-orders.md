@@ -1,7 +1,8 @@
 # Purchase orders (`/ppc/orders`)
 
 PPC sends the purchase order for a chosen quotation, or orders straight from one vendor without quotations, for
-one part or many at once. Once sent, a row follows receiving.
+one part or many at once. Once sent, a row follows receiving. Every sent PO and RFQ, and asking the Director to
+cancel one, is on the PO and RFQ registers: see [vendor-registers.md](vendor-registers.md).
 
 ## Must keep
 

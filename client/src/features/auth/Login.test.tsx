@@ -28,6 +28,41 @@ const type = async (input: HTMLInputElement, value: string) => {
   })
 }
 
+describe('sign-in form checks', () => {
+  it('names an empty field under it, focuses it, sends nothing, and clears the note once typed in', async () => {
+    const fetcher = vi.fn()
+    const { password } = await render(fetcher)
+    const id = host.querySelector<HTMLInputElement>('[autocomplete="username"]')!
+
+    await act(async () => host.querySelector('form')!.requestSubmit())
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(id.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(id.getAttribute('aria-describedby')!)!.textContent).toBe('Enter your Employee ID.')
+    expect(password.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(password.getAttribute('aria-describedby')!)!.textContent).toBe('Enter your password.')
+    expect(document.activeElement).toBe(id)
+    // The note is not part of the field's name.
+    expect(id.closest('label')!.textContent).toBe('Employee ID')
+
+    await type(id, 'EMP-014')
+    expect(id.hasAttribute('aria-invalid')).toBe(false)
+    expect(host.textContent).not.toContain('Enter your Employee ID.')
+    await act(async () => host.querySelector('form')!.requestSubmit())
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(password)
+  })
+
+  it('says when Caps Lock is on while typing the password', async () => {
+    const { password } = await render()
+    const key = async (type: 'keydown' | 'keyup', capsLock: boolean) => act(async () => { password.dispatchEvent(new KeyboardEvent(type, { key: 'A', bubbles: true, modifierCapsLock: capsLock } as KeyboardEventInit)) })
+    await key('keydown', true)
+    expect(host.querySelector('#login-caps')!.textContent).toBe('Caps Lock is on.')
+    expect(password.getAttribute('aria-describedby')).toBe('login-caps')
+    await key('keyup', false)
+    expect(host.querySelector('#login-caps')).toBeNull()
+  })
+})
+
 describe('password visibility on sign-in', () => {
   it('starts hidden, shows and hides on request without submitting, and keeps the field named Password', async () => {
     const fetcher = vi.fn()

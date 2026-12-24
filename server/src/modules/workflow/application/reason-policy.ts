@@ -20,7 +20,7 @@ export function correction(field: string, before: unknown, after: unknown): bool
   // Choosing RFQ or direct ordering is a planning choice; a dropped price is still its own correction.
   if (field === 'vendor.sourcing') return false
   // PPC's cancellation request is the server's to keep; receiving the parts simply ends it.
-  if (field === 'vendor.cancelRequest') return false
+  if (field === 'vendor.cancelRequest' || field === 'vendor.rfqCancelRequests') return false
   if (field === 'material.status') {
     const steps = ['Needed', 'Ordered', 'Received']
     return !(steps.indexOf(String(before)) >= 0 && steps.indexOf(String(after)) > steps.indexOf(String(before)))

@@ -205,7 +205,7 @@ export interface StdQuote { vendorCode: string; price: string; expectedAt: strin
 export interface StdExternalVendor { code: string; orderCode: string; name: string; email?: string; phone?: string; note?: string; revision: number }
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actorId: string; actor: string }
 export interface StdDispatch {
-  id: string; lineId: string; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string
+  id: string; lineId: string; kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW'; vendorCode: string
   /** New combined vendor emails include every line; old single-line records use lineId. */
   lineIds?: string[]; requestId?: string
   status: 'sending' | 'sent' | 'failed' | 'uncertain' | 'superseded'; signature: string
@@ -217,6 +217,17 @@ export interface StdDispatch {
   poTerms?: PoTextTerms
   /** Requested RFQ terms frozen with this send attempt for review and retry. */
   rfqTerms?: RfqTextTerms
+  /** CANCEL and WITHDRAW: the internal reason and the note the vendor reads, applied once the email went out. */
+  reason?: string; note?: string; cancellationId?: string
+}
+/** A purchase order cancelled or an RFQ withdrawn on an STD line, kept for the registers after the line moves on. */
+export interface StdCancellation {
+  /** Shared by every line cancelled together. */
+  id: string; kind: 'PO' | 'RFQ'; vendorCode: string; vendorName: string
+  poNumber?: string; offSystem?: boolean; quantity: number; price?: string
+  /** The day the PO was placed or the RFQ went out. */
+  placedAt?: string
+  at: string; by: string; byId: string; reason: string; note?: string; dispatchId?: string
 }
 /** One machine order's independently approved stock and purchasing record. */
 export interface StdOrderLine {
@@ -236,6 +247,8 @@ export interface StdOrderLine {
   /** The price actually present on the sent PO; later price entries do not change it. */
   sentUnitPrice?: string
   receipts?: StdReceipt[]; cancelledAt?: string; cancelledBy?: string
+  /** Cancelled POs and withdrawn RFQs, oldest first. */
+  cancellations?: StdCancellation[]
 }
 export interface WorkflowState {
   version: 3; selectedMachineCode: string; machines: MachineRecord[]; vendors: Record<string, unknown>[]
@@ -420,6 +433,8 @@ const fieldChanges = (before: PartRecord, after: PartRecord) => [...new Set([...
 /** Ordered is set when the purchase order is sent; PPC marks Received. Delayed is derived (quality.ts deliveryStage). */
 export const DELIVERY_STATUSES = ['Not ordered', 'Ordered', 'Partially received', 'Received'] as const
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number]
+/** PPC's request to cancel; `id` is shared by every part asked about together (absent on older requests). */
+export interface CancelRequest { id?: string; at: string; by: string; byId: string; reason: string }
 export interface VendorFlow {
   selectedVendorCodes: string[]; rfqSubject: string; rfqBody: string; rfqSentAt?: string
   rfqSentTo?: Record<string, string>; quotes: { vendorCode: string; price: string; expectedDate: string }[]
@@ -437,7 +452,9 @@ export interface VendorFlow {
   /** Server-owned: set on a fresh order cycle that replaces rejected pieces. */
   reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
   /** Server-owned: PPC asked the Director to cancel this chosen vendor or open PO; cleared on cancel or dismiss, dropped once Received. */
-  cancelRequest?: { at: string; by: string; byId: string; reason: string }
+  cancelRequest?: CancelRequest
+  /** Server-owned: PPC asked the Director to withdraw one vendor's open RFQ, by vendor; dropped once that RFQ is no longer open. */
+  rfqCancelRequests?: Record<string, CancelRequest>
   /** Terms actually sent to each RFQ recipient, retained for the PO review. */
   rfqTermsByVendor?: Record<string, { instruction: string; material: MaterialTerms }>
   /** Terms on the sent PO. Legacy POs have none. */
@@ -449,10 +466,17 @@ export interface MaterialFlow { supplier: string; price: string; orderDate: stri
 /** Shape of PartRecord.ppc. `vendorHistory` is server-owned and survives every sheet save. */
 export interface PpcFlow { route: 'Unassigned' | 'In-house' | 'Vendor'; vendor?: VendorFlow; material?: MaterialFlow; operations?: OperationStep[]; vendorHistory?: ArchivedOrder[] }
 /** Keys of the vendor flow only the server sets: mail actions, the receiving day, PPC's cancellation request, and Quality re-orders. */
-const SERVER_FLOW_KEYS = ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber', 'receivedDate', 'cancelRequest'] as const
+const SERVER_FLOW_KEYS = ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber', 'receivedDate', 'cancelRequest', 'rfqCancelRequests'] as const
 const QUALITY_FLOW_KEYS = ['orderQty', 'reorder'] as const
 export const defaultVendor = (): VendorFlow => ({ selectedVendorCodes: [], rfqSubject: 'Quotation request · {partNo} · {partName}', rfqBody: 'Please quote for this part.', quotes: [], orderDate: '', deliveryStatus: 'Not ordered' })
 const defaultMaterial = (): MaterialFlow => ({ supplier: '', price: '', orderDate: '', expectedDate: '', status: 'Needed', assignedMachinist: '' })
+
+/** The RFQ withdrawal requests still open on `flow`: the vendor has the RFQ, is not the winner, and no order went out. */
+export function openRfqRequests(flow: Pick<VendorFlow, 'rfqSentTo' | 'winningVendorCode' | 'orderSentAt' | 'sourcing'>, requests: VendorFlow['rfqCancelRequests']): VendorFlow['rfqCancelRequests'] {
+  if (!requests || flow.orderSentAt || flow.sourcing === 'Direct') return undefined
+  const open = Object.entries(requests).filter(([code]) => !!flow.rfqSentTo?.[code] && code !== flow.winningVendorCode)
+  return open.length ? Object.fromEntries(open) : undefined
+}
 
 /** Once a vendor is chosen (an RFQ winner or a direct order's vendor), PPC keeps it; only the Director cancels. */
 export const CHOSEN_VENDOR_LOCK = 'Chosen vendor — only the Director can cancel.'
@@ -480,7 +504,7 @@ export function validatePlanning(before: PartRecord, proposed: PartRecord, vendo
 // What a sheet save may carry, so nothing unknown is stored. A key not listed is still accepted when it is
 // stored unchanged on the part, so records written by earlier versions stay saveable.
 const PPC_KEYS = ['route', 'vendor', 'material', 'operations', 'vendorHistory']
-const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'reorder', 'cancelRequest', 'rfqTermsByVendor', 'poTerms', 'returnedMaterialQty']
+const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'reorder', 'cancelRequest', 'rfqCancelRequests', 'rfqTermsByVendor', 'poTerms', 'returnedMaterialQty']
 const QUOTE_KEYS = ['vendorCode', 'price', 'expectedDate']
 const MATERIAL_KEYS = ['supplier', 'price', 'orderDate', 'expectedDate', 'status', 'assignedMachinist']
 const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -599,9 +623,11 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
     const receivedDate = flow.deliveryStatus !== 'Received' ? undefined : old?.deliveryStatus === 'Received' ? old.receivedDate : istDay(new Date())
     // A request to cancel an order ends once its parts are received.
     const cancelRequest = flow.deliveryStatus === 'Received' ? undefined : old?.cancelRequest
-    const { winnerChosenAt: _submitted, winningVendorCode, sourcing: _sourcing, revisedDate: _revised, receivedDate: _received, cancelRequest: _request, ...vendor } = flow
+    const { winnerChosenAt: _submitted, winningVendorCode, sourcing: _sourcing, revisedDate: _revised, receivedDate: _received, cancelRequest: _request, rfqCancelRequests: _rfqRequests, ...vendor } = flow
+    // A request to withdraw an RFQ ends once that vendor wins or the part goes direct.
+    const rfqCancelRequests = openRfqRequests({ ...flow, winningVendorCode, sourcing: direct ? 'Direct' : flow.sourcing }, old?.rfqCancelRequests)
     const chosenAt = !winningVendorCode ? undefined : winningVendorCode === old?.winningVendorCode ? old?.winnerChosenAt : new Date().toISOString()
-    return { ...proposed, ppc: { route, vendor: { ...vendor, selectedVendorCodes: codes, ...(winningVendorCode ? { winningVendorCode } : {}), ...(direct ? { sourcing } : {}), ...(chosenAt ? { winnerChosenAt: chosenAt } : {}), ...(revisedDate ? { revisedDate } : {}), ...(receivedDate ? { receivedDate } : {}), ...(cancelRequest ? { cancelRequest } : {}) } } }
+    return { ...proposed, ppc: { route, vendor: { ...vendor, selectedVendorCodes: codes, ...(winningVendorCode ? { winningVendorCode } : {}), ...(direct ? { sourcing } : {}), ...(chosenAt ? { winnerChosenAt: chosenAt } : {}), ...(revisedDate ? { revisedDate } : {}), ...(receivedDate ? { receivedDate } : {}), ...(cancelRequest ? { cancelRequest } : {}), ...(rfqCancelRequests ? { rfqCancelRequests } : {}) } } }
   }
   if (route === 'In-house') {
     const material = record(proposed.ppc.material) as MaterialFlow | undefined
@@ -670,7 +696,7 @@ function batchPriorityOf(before: PartRecord, proposed: PartRecord): PartRecord['
 }
 
 /** What a sheet save may change on an order on hold: whether the vendor's parts were received, and the vendor's revised day. */
-const RECEIVING_KEYS = ['deliveryStatus', 'revisedDate', 'receivedDate', 'cancelRequest', 'returnedMaterialQty']
+const RECEIVING_KEYS = ['deliveryStatus', 'revisedDate', 'receivedDate', 'cancelRequest', 'rfqCancelRequests', 'returnedMaterialQty']
 const withoutReceiving = (part: PartRecord) => ({
   ...part, revision: undefined,
   ppc: { ...part.ppc, vendor: record(part.ppc.vendor) && Object.fromEntries(Object.entries(record(part.ppc.vendor)!).filter(([key]) => !RECEIVING_KEYS.includes(key))) },

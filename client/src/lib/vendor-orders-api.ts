@@ -8,6 +8,7 @@ export interface VendorOrderLine {
   stage: VendorOrderStage; due?: string
   /** What may be cancelled on this line now; absent once Received or when the order is not Active. */
   action?: CancelKind
+  /** PPC's request for this line: to cancel the PO or chosen vendor, or (an RFQ line) to withdraw the RFQ. */
   cancelRequest?: VendorFlow['cancelRequest']
 }
 export interface VendorOrderGroup { kind: CancelKind; vendorCode: string; vendorName: string; poNumber?: string; orderDate?: string; lines: VendorOrderLine[] }
@@ -38,6 +39,8 @@ export const previewCancellation = (code: string, body: { kind: CancelKind; vend
 export const cancelVendorOrder = (code: string, body: { kind: CancelKind; vendorCode: string; lines: { partId: string; revision: number }[]; reason?: string; note?: string }) =>
   request<VendorOrders & { email?: NoticeResult }>(`${orderPath(code)}/cancel`, body)
 export const dismissCancelRequest = (code: string, partId: string) => request<VendorOrders>(`${orderPath(code)}/requests/${encodeURIComponent(partId)}/dismiss`, {})
+/** Declines PPC's request for these parts: a PO or chosen vendor's comes off the part, an RFQ's off that vendor. */
+export const declineCancelRequests = (code: string, body: { kind: CancelKind; vendorCode: string; partIds: string[] }) => request<VendorOrders>(`${orderPath(code)}/requests/dismiss`, body)
 export const retryCancellationEmail = (dispatchId: string) => request<NoticeResult>(`/cancellations/dispatches/${encodeURIComponent(dispatchId)}/retry`, {})
 /** After checking the sending mailbox: the uncertain email went out, or it did not and may be retried. */
 export const reconcileCancellationEmail = (dispatchId: string, outcome: 'sent' | 'not-sent') => request<NoticeResult>(`/cancellations/dispatches/${encodeURIComponent(dispatchId)}/reconcile`, { outcome })

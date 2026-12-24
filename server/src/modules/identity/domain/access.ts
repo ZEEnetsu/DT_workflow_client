@@ -70,7 +70,7 @@ export const PERMISSIONS = {
   'std:purchase': 'Source and order assigned standard parts',
   'std:receive': 'Record receipts of assigned standard parts',
   'std:minor:receive': 'Receive assigned minor standard parts directly',
-  'std:cancel': 'Cancel standard-part purchase orders',
+  'std:cancel': 'Cancel standard-part purchase orders and withdraw RFQs, and email the vendor',
   // quality
   'quality:read': 'View the Quality inspection board and finding photos',
   'quality:inspect': 'Record OK, Rework and Reject verdicts on received parts',
@@ -91,12 +91,12 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   developer: ['users:read', 'users:manage', 'devices:manage', 'security:read', 'security:manage'],
   designer: ['machines:read', 'parts:read', 'parts.design:write', 'parts:import', 'parts:create', 'drawings:read', 'drawings:download', 'drawings:upload', 'sheet-history:read'],
   ppc: ['machines:read', 'parts:read', 'drawings:read', 'parts.planning:write', 'machinists:read', 'machinists:write', 'vendors:read', 'quotations:write', 'rfq:send', 'orders:send', 'sheet-history:read', 'quality.returns:write'],
-  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'revisions:decide', 'std:cancel', 'shopmachines:write', 'employees:read', 'employees:write'],
+  director: ['projects:read', 'projects:write', 'projects:publish', 'projects:delete', 'parts:create', 'drawings:read', 'vendors:read', 'vendors:create', 'vendors:write', 'vendors:delete', 'orders:cancel', 'revisions:decide', 'shopmachines:write', 'employees:read', 'employees:write'],
   mechanist: ['shopfloor:read', 'shopfloor:write', 'drawings:read'],
   quality: ['quality:read', 'quality:inspect', 'drawings:read'],
   assembly: ['assembly:read', 'assembly:write', 'drawings:read'],
   electrical: ['std:read', 'std:import', 'std:approve', 'std:assign'],
-  purchase: ['std:read', 'std:purchase', 'std:receive', 'vendors:read', 'vendors:create', 'vendors:write'],
+  purchase: ['std:read', 'std:purchase', 'std:receive', 'std:cancel', 'vendors:read', 'vendors:create', 'vendors:write'],
   purchase_minor: ['std:read', 'std:minor:receive'],
   // The shared Job Floor account can take quick jobs and mark running work done; drawings open in the page viewer only.
   shopfloor: ['shopfloor:read', 'shopfloor:write', 'drawings:read'],

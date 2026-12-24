@@ -251,6 +251,39 @@ ssh USER@SERVER "cd /opt/denso-workflow && bash deploy/scripts/unlock-cad-upload
 ssh USER@SERVER "cd /opt/denso-workflow && bash deploy/scripts/unlock-cad-upload.sh 5069 5069-001-001 --apply"
 ```
 
+### Clear the Operation planning of one order
+
+After deploying the API, preview PPC's Operation planning of one order (`5069` for the first order of model 5069, `5069-2` for the second), then clear it:
+
+```bash
+cd /opt/denso-workflow
+bash deploy/scripts/clear-operation-plan.sh 5069
+bash deploy/scripts/clear-operation-plan.sh 5069 --apply
+```
+
+The preview lists each part with its operations and machines and says whether it can be cleared. `--apply` removes, for that order only, each part's operations, their queued machine jobs, PPC's queue order and the machines' job order, and writes one history line per part. Parts stay In-house, ready to plan again; their old operation ids are never reused, and each part's revision moves on, so a page opened before the clear cannot save the old plan back (it asks to refresh).
+
+This clears only planning, never shop-floor facts. If any part of the order has work running, paused, stopped or finished, recorded pieces or time, or pieces handed to Quality, nothing changes and the parts are named. Other orders, machine time totals, the work log, Quality, Assembly and part history are not touched.
+
+To also remove the operation history of parts whose raw material is **Received** (In-house - Receiving), add `--with-history`:
+
+```bash
+bash deploy/scripts/clear-operation-plan.sh 5069 --with-history
+bash deploy/scripts/clear-operation-plan.sh 5069 --with-history --apply
+```
+
+For those parts, `--apply` also removes:
+- their machine jobs in any state: running, paused, stopped and finished jobs too. A shop-floor screen opened earlier is told the operation is no longer in the plan;
+- their shop-floor work log;
+- their operation lines in Part History. This covers operations and machines, shop-floor work, shift-end holds and earlier clears, in the history pages and in the `workflow_events` table, in the same transaction. A history entry that also recorded something else, such as Raw material status, keeps that part;
+- the machine time their jobs counted.
+
+No history line is added for them. A stopped job keeps its machine held, so clearing one frees the machine: during the shift the app then starts that machine's next ready job by itself, as it does after a finish. The preview names those jobs. Parts whose raw material is not Received are cleared as planning only, and their recorded work (running or not) still blocks the clear. Quality lots, receiving, Assembly and the parts themselves stay. Neither command takes a backup, and `--with-history` cannot be undone; run `bash deploy/scripts/backup-compose.sh` first if a copy is wanted. Refresh Operation planning afterwards.
+
+From Windows: `ssh USER@SERVER "cd /opt/denso-workflow && bash deploy/scripts/clear-operation-plan.sh 5069"`.
+
+On a development PC, the same command runs against the database in `server/.env`: `cd server`, then `pnpm operation-plan:clear 5069 --with-history` (add `--apply` to clear).
+
 ```bash
 docker compose --profile standalone ps
 docker stats --no-stream

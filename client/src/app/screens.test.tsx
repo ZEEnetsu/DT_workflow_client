@@ -56,7 +56,7 @@ describe('role routes and visible controls', () => {
   })
   it('shows the shared login and protects a direct workspace URL', () => {
     expect(renderRoute('/login', null)).toContain('Every part has a history.')
-    expect(renderRoute('/login?switch=1', null)).toContain('Switch account.')
+    expect(renderRoute('/login?switch=1', null)).toContain('>Switch account</h1>')
     expect(renderRoute('/designer', null)).not.toContain('Design control')
     const ppcOnly: Profile = { ...profile, user: { ...profile.user, roles: ['ppc'] }, permissions: ['parts:read', 'parts.planning:write'], workspaces: [{ key: 'ppc', label: 'PPC', path: '/ppc' }] }
     expect(renderRoute('/designer', ppcOnly)).toContain('Access denied')

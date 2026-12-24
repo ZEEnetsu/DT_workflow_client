@@ -106,13 +106,14 @@ export const handoffs = {
   }),
 
   /**
-   * PPC asks the Director to cancel a chosen vendor or an open purchase order. Open while the request stands
-   * and the line can still be cancelled: the reminder job rebuilds it and resolves it after that.
+   * PPC asks the Director to cancel a purchase order or a chosen vendor, or to withdraw one vendor's RFQ, for
+   * the parts asked about together. Open while any of them can still be cancelled: the reminder job rebuilds
+   * it and resolves it after that.
    */
-  cancelRequested: (machine: Machine, line: { partId: string; partNo: string; vendorName: string; poNumber?: string }, request: { by: string; reason: string }): Notice => ({
-    role: 'director', kind: 'reminder', type: 'cancel-requested', severity: 'warning', link: `/director/projects/${machine.code}?line=${line.partId}`, machineCode: machine.code, dedupeKey: `cancel-requested:${line.partId}`,
-    title: `Cancellation requested: ${line.partNo} from ${line.vendorName}`,
-    body: `${label(machine)}${line.poNumber ? ` · ${line.poNumber}` : ''}. ${request.by} asks: ${request.reason}`,
+  cancelRequested: (machine: Machine, ask: { key: string; link: string; kind: 'PO' | 'Winner' | 'RFQ'; vendorName: string; poNumber?: string; partNos: string[] }, request: { by: string; reason: string }): Notice => ({
+    role: 'director', kind: 'reminder', type: 'cancel-requested', severity: 'warning', link: ask.link, machineCode: machine.code, dedupeKey: ask.key,
+    title: ask.kind === 'RFQ' ? `RFQ withdrawal requested: ${ask.vendorName}` : ask.kind === 'PO' ? `Cancellation requested: ${ask.poNumber ?? 'purchase order'} · ${ask.vendorName}` : `Cancellation requested: ${ask.partNos.length === 1 ? ask.partNos[0] : partList(ask.partNos)} from ${ask.vendorName}`,
+    body: `${label(machine)}${ask.kind === 'Winner' ? '' : ` · ${partList(ask.partNos)}`}. ${request.by} asks: ${request.reason}`,
   }),
 
   /** The Director changed how many machines an order builds: PPC's quantities follow, Assembly gets or loses columns. */
@@ -174,9 +175,9 @@ export const handoffs = {
   },
 
   /** The Director kept the order PPC asked to cancel. */
-  cancelRequestDeclined: (machine: Machine, partNo: string, actor: string): Notice => ({
-    role: 'ppc', kind: 'update', type: 'cancel-request-declined', severity: 'info', link: '/ppc/orders', machineCode: machine.code,
-    title: 'Cancellation request declined', body: `${label(machine)}: ${actor} kept the vendor order for ${partNo}.`,
+  cancelRequestDeclined: (machine: Machine, partNos: string[], actor: string, kind: 'PO' | 'Winner' | 'RFQ' = 'PO'): Notice => ({
+    role: 'ppc', kind: 'update', type: 'cancel-request-declined', severity: 'info', link: kind === 'RFQ' ? '/ppc/rfq-register' : kind === 'PO' ? '/ppc/po-register' : '/ppc/orders', machineCode: machine.code,
+    title: kind === 'RFQ' ? 'RFQ withdrawal declined' : 'Cancellation request declined', body: `${label(machine)}: ${actor} kept the ${kind === 'RFQ' ? 'RFQ' : 'vendor order'} for ${partList(partNos)}.`,
   }),
 
   /**

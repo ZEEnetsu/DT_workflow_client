@@ -1,7 +1,7 @@
 import { DomainError } from '../../../shared/domain/errors.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { deliveryStage, effectiveDue, orderQuantity, pendingPieces, requiredPieces, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type Cancellation } from './quality.js'
-import { defaultVendor, type MachineRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
+import { defaultVendor, openRfqRequests, type MachineRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
 import { onBoard } from './order-status.js'
 
 /**
@@ -57,7 +57,13 @@ export function activeOrder(state: WorkflowState, machineCode: string): MachineR
   return order
 }
 
-const withoutRequest = ({ cancelRequest: _request, ...flow }: VendorFlow): VendorFlow => flow
+const withoutRequest = ({ cancelRequest: _request, rfqCancelRequests: _requests, ...flow }: VendorFlow): VendorFlow => flow
+/** The flow without PPC's request to withdraw this vendor's RFQ; other requests stay. */
+function withoutRfqRequest(flow: VendorFlow, code: string): VendorFlow {
+  const { rfqCancelRequests, ...rest } = flow
+  const left = Object.fromEntries(Object.entries(rfqCancelRequests ?? {}).filter(([vendor]) => vendor !== code))
+  return Object.keys(left).length ? { ...rest, rfqCancelRequests: left } : rest
+}
 
 /** The part's vendor flow when `kind` with this vendor is still open; a received order is final. */
 export function cancellableFlow(part: PartRecord, kind: CancelKind, vendorCode: string): VendorFlow {
@@ -72,7 +78,8 @@ export function cancellableFlow(part: PartRecord, kind: CancelKind, vendorCode: 
  * Cancels the part's work with one vendor and archives it on the part with reason 'Cancelled'. (a) and (b)
  * archive the whole flow and start completely fresh; a cancelled replacement order keeps the pieces it was
  * for. (c) archives only that vendor's slice: the other vendors and their quotes carry on and its slot frees.
- * Every kind bumps part.revision (the PPC sheet token) and drops an open cancellation request.
+ * Every kind bumps part.revision (the PPC sheet token); (a) and (b) drop every open cancellation request,
+ * (c) only the request to withdraw that vendor's RFQ.
  */
 export function applyCancellation(part: PartRecord, input: CancelInput, actor: Actor, at: string): { part: PartRecord; archived: ArchivedOrder } {
   const flow = cancellableFlow(part, input.kind, input.vendorCode)
@@ -84,13 +91,13 @@ export function applyCancellation(part: PartRecord, input: CancelInput, actor: A
     ...(input.kind === 'PO' && pendingPieces(part, flow) < orderQuantity(part) ? { pendingQty: pendingPieces(part, flow) } : {}),
     ...(input.dispatchId ? { email: { dispatchId: input.dispatchId, status: 'pending' } } : {}),
   }
-  const live = withoutRequest(flow)
+  const live = input.kind === 'RFQ' ? withoutRfqRequest(flow, input.vendorCode) : withoutRequest(flow)
   let archivedFlow: VendorFlow
   let next: VendorFlow
   if (input.kind === 'RFQ') {
     const code = input.vendorCode
     const sentAt = flow.rfqSentTo![code]
-    const { winningVendorCode: _winner, winnerChosenAt: _chosen, rfqSentAt: _sentAt, rfqSentTo: _sentTo, rfqTermsByVendor: _archivedTerms, ...rest } = live
+    const { winningVendorCode: _winner, winnerChosenAt: _chosen, rfqSentAt: _sentAt, rfqSentTo: _sentTo, rfqTermsByVendor: _archivedTerms, ...rest } = withoutRequest(live)
     archivedFlow = { ...rest, selectedVendorCodes: [code], rfqSentAt: sentAt, rfqSentTo: { [code]: sentAt }, quotes: flow.quotes.filter((quote) => quote.vendorCode === code), ...(flow.rfqTermsByVendor?.[code] ? { rfqTermsByVendor: { [code]: flow.rfqTermsByVendor[code] } } : {}) }
     const rfqSentTo = Object.fromEntries(Object.entries(flow.rfqSentTo ?? {}).filter(([vendor]) => vendor !== code))
     // ISO timestamps sort as text; with no RFQ left the part reads as never asked.
@@ -160,7 +167,8 @@ export function vendorOrdersView(state: WorkflowState, machineCode: string, now 
     }
     if (flow.winningVendorCode) add('chosen', flow.winningVendorCode, { kind: 'Winner', vendorCode: flow.winningVendorCode }, { ...base, quantity, stage: 'Winner chosen', ...(due ? { due } : {}), ...(open ? { action: 'Winner' as const } : {}), ...request })
     for (const code of Object.keys(flow.rfqSentTo ?? {})) {
-      if (code !== flow.winningVendorCode) add('rfqs', code, { kind: 'RFQ', vendorCode: code }, { ...base, quantity, stage: 'RFQ sent', ...(open ? { action: 'RFQ' as const } : {}) })
+      const rfqRequest = openRfqRequests(flow, flow.rfqCancelRequests)?.[code]
+      if (code !== flow.winningVendorCode) add('rfqs', code, { kind: 'RFQ', vendorCode: code }, { ...base, quantity, stage: 'RFQ sent', ...(open ? { action: 'RFQ' as const } : {}), ...(rfqRequest ? { cancelRequest: rfqRequest } : {}) })
     }
   }
   const byVendor = (a: VendorOrderGroup, b: VendorOrderGroup) => a.vendorName.localeCompare(b.vendorName)

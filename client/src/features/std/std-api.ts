@@ -21,7 +21,7 @@ export interface MinorLine {
   approvedAt?: string; poSentAt?: string; routedAt?: string
   part: Pick<StdPart, 'partNo' | 'description' | 'modelNo' | 'make'>
 }
-export interface StdView { order: StdOrder; lines: StdLine[]; vendors: ({ code: string; name: string; email: string; external?: false; /** The vendor's type includes Hardware: only these are offered for STD parts. */ hardware?: boolean } | StdExternalVendor)[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL'; vendorCode: string; vendorName?: string; status: string; error?: string; poNumber?: string; senderMailbox?: string; poTerms?: StdPoTerms; rfqTerms?: StdRfqTerms }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
+export interface StdView { order: StdOrder; lines: StdLine[]; vendors: ({ code: string; name: string; email: string; external?: false; /** The vendor's type includes Hardware: only these are offered for STD parts. */ hardware?: boolean } | StdExternalVendor)[]; dispatches: { id: string; lineId: string; lineIds?: string[]; kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW'; vendorCode: string; vendorName?: string; status: string; error?: string; poNumber?: string; senderMailbox?: string; poTerms?: StdPoTerms; rfqTerms?: StdRfqTerms }[]; events: { id: string; partId: string; reason?: string; at: string; actor: string; changes: { field: string; before: unknown; after: unknown }[] }[] }
 export type StdOverviewLine = Pick<StdLine, 'id' | 'part' | 'reqQtyPerMachine' | 'inStock' | 'orderQty' | 'approvedBy' | 'approvedAt' | 'assigneeId' | 'assigneeName' | 'purchaseRoute' | 'chosenVendorCode' | 'poSentAt' | 'poSource' | 'expectedAt' | 'revisedExpectedAt' | 'receivedQty'> & { receipts: Pick<StdReceipt, 'quantity' | 'receivedAt'>[]; vendorName?: string; readyForPo?: boolean
   /** What the chosen vendor's PO still waits for, recorded on Get quotation. */
   needs?: 'date' | 'price'; canAct: boolean }
@@ -46,7 +46,6 @@ export const getStdOrder = async (code: string): Promise<StdView> => checked(awa
 export const getStdMajorOverview = async (code: string): Promise<StdMajorOverview> => checked(await fetch(`/api/std/orders/${encodeURIComponent(code)}/major-overview`, { credentials: 'same-origin' }))
 export const purchaseAccounts = async (): Promise<{ accounts: { id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }[] }> => checked(await fetch('/api/std/purchase-accounts', { credentials: 'same-origin' }))
 export const minorLines = async (): Promise<{ lines: MinorLine[] }> => checked(await fetch('/api/std/minor/lines', { credentials: 'same-origin' }))
-export const cancellableStd = async (): Promise<{ lines: { id: string; revision: number; orderCode: string; poNumber?: string; poSentAt?: string; poSource?: 'manual'; orderQty: number; part: StdPart; dispatches: StdView['dispatches'] }[] }> => checked(await fetch('/api/std/cancellable', { credentials: 'same-origin' }))
 export async function previewStdImport(code: string, file: File): Promise<StdImportPreview> {
   const form = new FormData(); form.append('file', file)
   return checked(await fetch(`/api/std/orders/${encodeURIComponent(code)}/imports/preview`, { method: 'POST', credentials: 'same-origin', body: form }))

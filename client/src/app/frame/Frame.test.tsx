@@ -15,7 +15,9 @@ vi.mock('../../features/notifications/NotificationBell', () => ({ NotificationBe
 vi.mock('../../features/auth/AccountMenu', () => ({ AccountMenu: () => null }))
 
 const counts: MenuCounts = { plan: 2, operations: 0, quotations: 1, orders: 1, receiving: 2, machining: 3, returns: 0, drawings: 0, revisions: 0, devices: 0 }
+// Eight pages at most, so the folded menu shows one icon per page (the registers would fold it into headings).
 const menu = menuFor((permission) => permission === 'parts.planning:write', false)
+  .map((group) => ({ ...group, pages: group.pages.filter((page) => !page.to.endsWith('-register')) }))
 const timers = vi.fn()
 
 function Page({ name }: { name: string }) {

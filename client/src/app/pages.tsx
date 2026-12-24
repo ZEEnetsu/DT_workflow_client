@@ -25,7 +25,7 @@ import { QuotationPage } from '../features/ppc/Quotations'
 import { ReceivingPage } from '../features/ppc/Receiving'
 import { VendorDetailPage, VendorListPage } from '../features/ppc/Vendors'
 import { QualityPage } from '../features/quality/QualityPage'
-import { StdCancellation } from '../features/std/StdCancellation'
+import { RegisterPage } from '../features/register/RegisterPage'
 import { StdPurchase } from '../features/std/StdPurchase'
 import { StdPurchaseMinor } from '../features/std/StdPurchaseMinor'
 import { StdWorkspace } from '../features/std/StdWorkspace'
@@ -48,11 +48,12 @@ export function Pages({ home, location }: { home: string; location: Location }) 
     <Route path="/" element={<Navigate to={home} replace />} />
     <Route path="/login" element={<Navigate to={home} replace />} />
     <Route path="/director/*" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
-    <Route path="/director/std-orders" element={has('std:cancel') ? <StdCancellation /> : <AccessDenied />} />
     <Route path="/director/vendors" element={has('vendors:delete') ? <DirectorVendorsPage /> : <AccessDenied />} />
     <Route path="/director/vendors/:code" element={has('vendors:delete') ? <DirectorVendorsPage /> : <AccessDenied />} />
     <Route path="/director/machines" element={has('shopmachines:write') ? <DirectorMachinesPage /> : <AccessDenied />} />
     <Route path="/director/revisions" element={has('revisions:decide') ? <RevisionsPage /> : <AccessDenied />} />
+    <Route path="/director/po-register" element={has('orders:cancel') ? <RegisterPage kind="PO" role="director" /> : <AccessDenied />} />
+    <Route path="/director/rfq-register" element={has('orders:cancel') ? <RegisterPage kind="RFQ" role="director" /> : <AccessDenied />} />
     <Route path="/director/employees" element={has('employees:read') ? <EmployeesPage /> : <AccessDenied />} />
     <Route path="/director/projects/:code" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
     <Route path="/director/projects/:code/edit" element={has('projects:read') ? <DirectorPage /> : <AccessDenied />} />
@@ -63,6 +64,8 @@ export function Pages({ home, location }: { home: string; location: Location }) 
     <Route path="/purchase/main" element={has('std:purchase') ? <StdPurchase page="main" /> : <AccessDenied />} />
     <Route path="/purchase/quotations" element={has('std:purchase') ? <StdPurchase page="quotations" /> : <AccessDenied />} />
     <Route path="/purchase/orders" element={has('std:purchase') ? <StdPurchase page="orders" /> : <AccessDenied />} />
+    <Route path="/purchase/po-register" element={has('std:purchase') ? <RegisterPage kind="PO" role="purchase" /> : <AccessDenied />} />
+    <Route path="/purchase/rfq-register" element={has('std:purchase') ? <RegisterPage kind="RFQ" role="purchase" /> : <AccessDenied />} />
     <Route path="/purchase/receiving" element={has('std:purchase') ? <StdPurchase page="receiving" /> : <AccessDenied />} />
     <Route path="/purchase/vendors" element={has('std:purchase') && has('vendors:read') ? <DirectorVendorsPage mode="purchase" /> : <AccessDenied />} />
     <Route path="/purchase/vendors/:code" element={has('std:purchase') && has('vendors:read') ? <DirectorVendorsPage mode="purchase" /> : <AccessDenied />} />
@@ -74,6 +77,8 @@ export function Pages({ home, location }: { home: string; location: Location }) 
     <Route path="/ppc/machines/:id" element={canPpc ? <MachinePlanningPage /> : <AccessDenied />} />
     <Route path="/ppc/quotations" element={canPpc ? (published ? <QuotationPage /> : <NoPublishedMachine />) : <AccessDenied />} />
     <Route path="/ppc/orders" element={canPpc ? (published ? <OrderPage /> : <NoPublishedMachine />) : <AccessDenied />} />
+    <Route path="/ppc/po-register" element={canPpc ? <RegisterPage kind="PO" role="ppc" /> : <AccessDenied />} />
+    <Route path="/ppc/rfq-register" element={canPpc ? <RegisterPage kind="RFQ" role="ppc" /> : <AccessDenied />} />
     <Route path="/ppc/receiving" element={canPpc ? (published ? <ReceivingPage /> : <NoPublishedMachine />) : <AccessDenied />} />
     <Route path="/ppc/deliveries" element={<MovedTo to="/ppc/receiving" />} />
     <Route path="/ppc/machining" element={canPpc ? (published ? <MachiningPage /> : <NoPublishedMachine />) : <AccessDenied />} />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useNotify } from '../../state/store'
 import { NoticeEmailStatus } from './NoticeEmail'
 import { useLocation } from 'react-router'
@@ -6,16 +6,11 @@ import { I, type IconType } from '../../shared/ui/icons'
 import { shortDate, shortDateTime, StatusBadge } from '../../shared/components/ui'
 import { useLiveQuery } from '../../shared/hooks/useLiveQuery'
 import { tw } from '../../shared/styles/classes'
-import { cleanText, LIMITS, reasonIssue, textIssue } from '../../domain/input-rules'
-import { Window } from '../../shared/ui/Window'
-import { Button } from '../../shared/ui/Button'
-import { Field } from '../../shared/ui/Field'
-import { Message, Loading } from '../../shared/ui/Message'
-import { Check } from '../../shared/ui/Choice'
-import { MailPreview } from '../../shared/ui/Details'
+import { CancelWindow } from '../register/CancelWindow'
+import { pcs } from '../register/look'
 import {
-  cancelVendorOrder, dismissCancelRequest, previewCancellation, vendorOrders,
-  type CancelKind, type EmailPreview, type NoticeResult, type VendorOrderGroup, type VendorOrderLine, type VendorOrders as VendorOrdersData, type VendorOrderStage,
+  cancelVendorOrder, declineCancelRequests, dismissCancelRequest, previewCancellation, vendorOrders,
+  type CancelKind, type NoticeResult, type VendorOrderGroup, type VendorOrderLine, type VendorOrders as VendorOrdersData, type VendorOrderStage,
 } from '../../lib/vendor-orders-api'
 
 const STAGE_TONE: Record<VendorOrderStage, 'purple' | 'amber' | 'blue' | 'red' | 'green'> = { 'RFQ sent': 'purple', 'Winner chosen': 'amber', Ordered: 'blue', Delayed: 'red', Received: 'green' }
@@ -25,9 +20,6 @@ const KIND_LOOK: Record<CancelKind, { icon: IconType; tone: string; button: stri
   RFQ: { icon: I.send, tone: 'vo-kind-rfq', button: 'Withdraw RFQ', title: 'Withdraw the RFQ', confirm: 'Withdraw RFQ & email vendor', done: 'RFQ withdrawn' },
 }
 const SECTIONS = [['orders', 'Purchase orders'], ['chosen', 'Chosen, not ordered'], ['rfqs', 'Open RFQs']] as const
-const pcs = (count: number) => `${count} ${count === 1 ? 'pc' : 'pcs'}`
-/** The server's check of the note that goes into the vendor's email, with its message. */
-const noteIssue = (note: string) => textIssue('Note to the vendor', note, { max: LIMITS.note })
 const failure =(error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 
 /** How the vendor's email went, in one line for the Director. */
@@ -44,64 +36,16 @@ function emailMessage(group: VendorOrderGroup, email?: NoticeResult) {
  */
 function CancelDialog({ code, group, only, onClose, onDone }: { code: string; group: VendorOrderGroup; only?: string; onClose: () => void; onDone: (result: VendorOrdersData & { email?: NoticeResult }) => void }) {
   const look = KIND_LOOK[group.kind]
-  const emails = group.kind !== 'Winner'
-  const [picked, setPicked] = useState(() => new Set(group.lines.filter((line) => line.action && (!only || line.partId === only)).map((line) => line.partId)))
-  const [reason, setReason] = useState('')
-  const [note, setNote] = useState('')
-  // A field's message shows once the Director leaves it or tries to send.
-  const [checked, setChecked] = useState({ reason: false, note: false })
-  const [preview, setPreview] = useState<EmailPreview | null>(null)
-  const [previewError, setPreviewError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const partIds = useMemo(() => group.lines.filter((line) => picked.has(line.partId)).map((line) => line.partId), [group.lines, picked])
-  // The reason is optional; one that is written must still read as a reason.
-  const reasonProblem = reason.trim() ? reasonIssue(reason) : undefined
-  const noteProblem = emails ? noteIssue(note) : undefined
-  useEffect(() => {
-    // The preview shows the note as the vendor will read it, so it waits for a note the server accepts.
-    if (!emails || !partIds.length || noteIssue(note)) { setPreview(null); return }
-    let live = true
-    const timer = window.setTimeout(() => {
-      previewCancellation(code, { kind: group.kind, vendorCode: group.vendorCode, partIds, ...(cleanText(note) ? { note: note.trim() } : {}) })
-        .then((value) => { if (live) { setPreview(value); setPreviewError('') } })
-        .catch((reason) => { if (live) setPreviewError(failure(reason, 'Could not prepare the email preview.')) })
-    }, 350)
-    return () => { live = false; window.clearTimeout(timer) }
-  }, [code, emails, group.kind, group.vendorCode, partIds, note])
-
-  const toggle = (partId: string) => setPicked((current) => { const next = new Set(current); if (next.has(partId)) next.delete(partId); else next.add(partId); return next })
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (busy || !partIds.length) return
-    setChecked({ reason: true, note: true })
-    if (reasonProblem || noteProblem) return
-    setBusy(true); setError('')
-    try {
+  return <CancelWindow id="vo-cancel" title={look.title} line={[group.vendorName, group.poNumber].filter(Boolean).join(' · ')} only={only} confirm={look.confirm} busyLabel="Cancelling…"
+    lines={group.lines.map((line) => ({ id: line.partId, title: line.partNo, line: `${line.partName} · ${pcs(line.quantity)}`, stage: line.stage, open: !!line.action }))}
+    reason={{ required: false, hint: 'Kept internal. The vendor does not see it.' }}
+    email={group.kind === 'Winner' ? undefined : { vendorName: group.vendorName, preview: (partIds, note) => previewCancellation(code, { kind: group.kind, vendorCode: group.vendorCode, partIds, ...(note ? { note } : {}) }) }}
+    onSubmit={async ({ ids, reason, note }) => {
+      const picked = new Set(ids)
       const lines = group.lines.filter((line) => picked.has(line.partId)).map((line) => ({ partId: line.partId, revision: line.revision }))
-      onDone(await cancelVendorOrder(code, { kind: group.kind, vendorCode: group.vendorCode, lines, ...(reason.trim() ? { reason: reason.trim() } : {}), ...(emails && cleanText(note) ? { note: note.trim() } : {}) }))
-    } catch (reason) { setError(failure(reason, 'Could not cancel.')); setBusy(false) }
-  }
-
-  return <Window id="vo-cancel" size="l" title={look.title} line={[group.vendorName, group.poNumber].filter(Boolean).join(' · ')} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
-    summary={`${partIds.length} of ${group.lines.length} ${group.lines.length === 1 ? 'part' : 'parts'} chosen`}
-    actions={<><Button disabled={busy} onClick={onClose}>Keep it</Button><Button type="submit" kind="reject" icon={I.ban} disabled={!partIds.length} busy={busy} busyLabel="Cancelling…">{look.confirm}</Button></>}>
-    <fieldset aria-label="Parts to cancel"><ul className="pn-rows">
-      {group.lines.map((line) => <li key={line.partId}>
-        <Check checked={picked.has(line.partId)} disabled={!line.action || busy} onChange={() => toggle(line.partId)} line={`${line.partName} · ${pcs(line.quantity)}`}><b>{line.partNo}</b></Check>
-        <span className="ml-auto"><StatusBadge tone={STAGE_TONE[line.stage]}>{line.stage}</StatusBadge></span>
-      </li>)}
-    </ul></fieldset>
-    <Field label="Reason" optional hint="Kept internal. The vendor does not see it." error={checked.reason && reasonProblem}>
-      <textarea maxLength={LIMITS.reason} value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} onBlur={() => { if (reason.trim()) setChecked((old) => ({ ...old, reason: true })) }} />
-    </Field>
-    {emails && <Field label={`Note to ${group.vendorName}`} optional error={checked.note && noteProblem}>
-      <textarea maxLength={LIMITS.note} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} onBlur={() => setChecked((old) => ({ ...old, note: true }))} />
-    </Field>}
-    {emails && partIds.length > 0 && (noteProblem ? <p role="status" className="text-muted">The email preview follows once the note can be sent.</p>
-      : preview ? <MailPreview subject={preview.subject} html={preview.html} /> : previewError ? <Message>{previewError}</Message> : <Loading label="Preparing the email preview…" rows={3} />)}
-    {error && <Message onClose={() => setError('')}>{error}</Message>}
-  </Window>
+      onDone(await cancelVendorOrder(code, { kind: group.kind, vendorCode: group.vendorCode, lines, ...(reason ? { reason } : {}), ...(note ? { note } : {}) }))
+    }}
+    onClose={onClose} />
 }
 
 function LineRow({ line, target, onCancel, onDismiss, busy }: { line: VendorOrderLine; target: boolean; onCancel: () => void; onDismiss: () => void; busy: boolean }) {
@@ -112,7 +56,7 @@ function LineRow({ line, target, onCancel, onDismiss, busy }: { line: VendorOrde
     <time dateTime={line.due}>{line.due ? `Due ${shortDate(line.due)}` : ''}</time>
     {line.cancelRequest && <div className={tw('vo-request')}>
       <I.hand size={15} aria-hidden="true" />
-      <p>PPC asks to cancel: <b>“{line.cancelRequest.reason}”</b> · {line.cancelRequest.by}, {shortDate(line.cancelRequest.at)}</p>
+      <p>{line.stage === 'RFQ sent' ? 'PPC asks to withdraw the RFQ' : 'PPC asks to cancel'}: <b>“{line.cancelRequest.reason}”</b> · {line.cancelRequest.by}, {shortDate(line.cancelRequest.at)}</p>
       {/* ml-auto keeps both buttons, Approve last, at the right edge when they wrap below the request on a phone. */}
       <button type="button" className={`${tw('button button-ghost')} ml-auto`} disabled={busy} onClick={onDismiss}>Dismiss</button>
       {line.action && <button type="button" className={tw('button button-primary')} disabled={busy} onClick={onCancel}>Approve cancellation</button>}
@@ -144,9 +88,14 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
   const requests = groups.reduce((sum, group) => sum + group.lines.filter((line) => line.cancelRequest).length, 0)
 
   const settled = (text: string) => { setMessage({ tone: 'ok', text }); void orders.refresh(); onChanged?.() }
-  const dismiss = async (partId: string) => {
+  // A PO or chosen vendor's request comes off the part; an RFQ request off that vendor.
+  const dismiss = async (group: VendorOrderGroup, partId: string) => {
     setBusy(true)
-    try { const next = await dismissCancelRequest(code, partId); orders.replace(() => next); setMessage({ tone: 'ok', text: 'Request declined. PPC has been told the order stays.' }); onChanged?.() }
+    try {
+      const next = group.kind === 'RFQ'
+        ? await declineCancelRequests(code, { kind: 'RFQ', vendorCode: group.vendorCode, partIds: [partId] })
+        : await dismissCancelRequest(code, partId)
+      orders.replace(() => next); setMessage({ tone: 'ok', text: 'Request declined. PPC has been told the order stays.' }); onChanged?.() }
     catch (reason) { setMessage({ tone: 'error', text: failure(reason, 'Could not decline the request.') }) }
     finally { setBusy(false) }
   }
@@ -176,7 +125,7 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
                 </header>
                 <ul className={tw('vo-lines')}>{group.lines.map((line) => <LineRow key={line.partId} line={line} busy={busy}
                   target={target === group && line.partId === wanted}
-                  onCancel={() => setCancelling({ group, only: line.partId })} onDismiss={() => void dismiss(line.partId)} />)}</ul>
+                  onCancel={() => setCancelling({ group, only: line.partId })} onDismiss={() => void dismiss(group, line.partId)} />)}</ul>
               </article>
             })}
           </div>)}

@@ -64,12 +64,21 @@ it('lets a Director choose a business role without changing the signed-in name',
   const choices = () => [...host.querySelectorAll('[aria-label="Director role choices"] [role="radio"]')]
   expect(choices().map((item) => item.textContent)).toEqual(['Director', 'Designer', 'PPC', 'Electrical Head', 'Purchase Major', 'Purchase Minor', 'Quality', 'Assembly', 'Job floor'])
   expect(choices().find((item) => item.getAttribute('aria-checked') === 'true')?.textContent).toBe('Director')
-  expect(host.textContent).toContain('Working as Director')
+  // Under the name: the role, and the role worked as when it is another one.
+  expect(host.querySelector('.am-who')!.textContent).toBe('Asha DirectorDirector')
+  expect(host.querySelector('.am-head')!.getAttribute('title')).toBe('Login ID: director')
+  expect(host.querySelector('.am-tags')).toBeNull()
   expect(button('Developer')).toBeUndefined()
   await act(async () => (choices().find((item) => item.textContent === 'PPC') as HTMLButtonElement).click())
   expect(fetchMock).toHaveBeenCalledWith('/api/auth/active-role', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ role: 'ppc' }) }))
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Account options"]')!.click())
-  expect(host.textContent).toContain('Working as PPC')
+  expect(host.querySelector('.am-who small')!.textContent).toBe('Director as PPC')
+  expect(host.textContent).not.toContain('Working as PPC')
+})
+
+it('names every role of a login with several, under the name', async () => {
+  await openMenu(profile(['quality', 'assembly']))
+  expect(host.querySelector('.am-who small')!.textContent).toBe('Quality and Assembly')
 })
 
 it('shows a staff login its reminder email from the employee record, without editing it here', async () => {
@@ -87,8 +96,8 @@ it('groups the menu: who, preferences with theme and rows, and Log out without S
   const onTheme = vi.fn()
   await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile(['ppc'])}><AccountMenu theme="light" onTheme={onTheme} /></AuthProvider></MemoryRouter>))
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Account options"]')!.click())
-  expect(host.querySelector('.am-who')!.textContent).toBe('ppc userppc')
-  expect(host.querySelector('.am-tags')!.textContent).toBe('PPC')
+  expect(host.querySelector('.am-who')!.textContent).toBe('ppc userPPC')
+  expect(host.querySelector('.am-tags')).toBeNull()
   expect([...host.querySelectorAll('section')].map((item) => item.getAttribute('aria-label'))).toEqual(['Preferences'])
   const radios = (name: string) => [...host.querySelectorAll(`[role="radiogroup"]`)].find((group) => group.previousElementSibling?.textContent === name)!.querySelectorAll<HTMLButtonElement>('[role="radio"]')
   expect([...radios('Theme')].map((item) => `${item.textContent}:${item.getAttribute('aria-checked')}`)).toEqual(['Light:true', 'Dark:false'])

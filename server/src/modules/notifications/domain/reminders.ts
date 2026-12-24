@@ -1,6 +1,6 @@
 import { orderLabel } from '../../../shared/domain/orders.js'
 import { normalizeState } from '../../workflow/application/models.js'
-import { cancelRequestNotice } from '../../workflow/application/cancel-request.js'
+import { cancelRequestNotices } from '../../workflow/application/cancel-request.js'
 import { effectiveDue } from '../../workflow/application/quality.js'
 import type { MachineRecord, WorkflowState } from '../../workflow/application/state.js'
 import { pausedDays } from '../../workflow/application/order-status.js'
@@ -91,8 +91,6 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
   for (const event of state.audit) if (typeof event.partId === 'string' && typeof event.at === 'string' && !lastChange.has(event.partId)) lastChange.set(event.partId, event.at)
 
   const groups = new Map<string, Group>()
-  // PPC's cancellation requests wait for the Director while the line can still be cancelled.
-  const requests: Notice[] = []
   const add = (key: string, partNo: string, day: string, group: Omit<Group, 'partNos' | 'day'>) => {
     const existing = groups.get(key)
     if (existing) { existing.partNos.push(partNo); if (day < existing.day) existing.day = day }
@@ -113,8 +111,6 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
     if (part.ppc.route === 'Vendor') {
       const flow = part.ppc.vendor as VendorFlow | undefined
       if (!flow) continue
-      const request = cancelRequestNotice(state, part)
-      if (request) requests.push(request)
       // A direct order no longer waits for quotes, even if RFQs went out earlier.
       if (!flow.winningVendorCode && !flow.orderSentAt && flow.sourcing !== 'Direct') {
         for (const [code, sentAt] of Object.entries(flow.rfqSentTo ?? {})) {
@@ -160,7 +156,8 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
     role: group.role, kind: 'reminder', type: group.type, severity: group.severity, link: group.link, machineCode: group.machine.code, dedupeKey,
     ...group.render(partList(group.partNos), group.day),
   }))
-  reminders.push(...requests)
+  // PPC's cancellation requests wait for the Director while the work can still be cancelled.
+  reminders.push(...cancelRequestNotices(state))
 
   // The Designer works on each model's one parts list: one reminder per model, from its first active order.
   for (const model of state.models ?? []) {

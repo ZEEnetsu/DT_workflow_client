@@ -23,6 +23,7 @@ import {
 } from '../application/drawing-revision.js'
 import { modelOf } from '../application/models.js'
 import { settledReturnKeys } from '../application/quality.js'
+import { syncRequestNotices } from '../application/cancel-request.js'
 import { readState, syncDeliveredNotice, withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from '../application/state.js'
 import { deletePrivate, putPrivate } from '../infrastructure/private-files.js'
 
@@ -233,13 +234,14 @@ export const revisionRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps 
           ] }, auth, at))
           if (outcome === 'reorder') {
             await supersedeUnsent(transaction, order.code, [partId])
-            await resolveNotices(transaction, `cancel-requested:${partId}`)
             await syncDeliveredNotice(transaction, approved.state, order.code, now)
             for (const key of settledReturns(approved.state, state.parts.find((part) => part.id === partId)!, now)) await resolveNotices(transaction, key, now)
             // An earlier revised-drawing email that failed would tell the vendor about a drawing that is already replaced.
           } else await supersedeUnsent(transaction, order.code, [partId], ['REVISION'])
           await notify(transaction, handoffs.drawingRevised(order, { partNo: design.partNo, rev, outcome, withPieces: !!stage && STAGES_WITH_PIECES.includes(stage), piecesWithdrawn, reason: decided.reason, actor: auth.displayName }))
         }
+        // A reorder closes the PO or RFQ PPC asked about: its request notice goes with it.
+        await syncRequestNotices(transaction, state, approved.state)
         for (const { dispatchId, orderCode, notice, cancellationId } of planned) await insertNotice(transaction, dispatchId, orderCode, notice, cancellationId, auth, at)
         await resolveNotices(transaction, `revision-requested:${id}`)
         await notify(transaction, handoffs.revisionApproved(modelFor(state, design.modelCode), decided, openSlots))

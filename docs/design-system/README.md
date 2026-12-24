@@ -194,14 +194,16 @@ Older mockups are in **`artifacts/redesign/workbench.html`**, the one file with 
 - **Director's Employees:** `pages/director-employees.md`, status **Implemented**, waiting for the user's review. No mockup (approved 2026-12-20). PPC's Machinists (`pages/ppc-directory.md`) now sets skills only.
 - **Get quotation, PPC and Purchase STD:** `pages/quotations.md` and `pages/std-quotations.md`, status **Implemented**, waiting for the user's review. One Vendors checklist and one Quotes cell per part; prices (and STD off-system RFQs) are recorded in the part's details. The STD page moved to the new look ahead of the Purchase step; its Purchase links above the sheet wait for that step.
 - **Design control (Designer):** `pages/designer.md`, status **Implemented**, waiting for the user's review. No mockup. Tabs with counts, ⋯ for history, template and samples; Request revision, Withdraw request and Delete from an order are in the part's details; files upload in their cells with motion. The Electrical STD sheet waits for its own turn.
+- **Sign in:** `pages/login.md`, status **Implemented**, waiting for the user's review. No mockup (approved in chat on 2026-12-24 from two reference pictures). A card with an inset hero in the accent's blue ramp (`#8cc3fc`, the same in both themes) and a quiet form: filled fields, a raised accent button, empty-field and Caps Lock notes under the fields.
 - **Electrical Head STD sheet:** `pages/std-electrical.md`, status **Implemented**, waiting for the user's review. No mockup. Tabs with counts (All, To approve, To route, With Purchase, Delayed, Done), ⋯ for Upload STD list, Numbered list and Sheet history, Add part as the main button, a ⋮ menu per row, part details on the right, and the import review in a window. Excel unchanged.
+- **PO register and RFQ register (PPC, Director, Purchase):** `pages/vendor-registers.md`, status **Implemented**, waiting for the user's review. No mockup. One row per PO or RFQ, details beside the sheet. PPC asks the Director to cancel MFG work; Purchase cancels STD work itself. The Director's STD orders page is gone.
 
 Each page file records: who uses it, the main job, what must not break, what moves or is removed, then layout, states and mockup file.
 
 | Area | Screens |
 | --- | --- |
 | Shell | App frame, login, notifications |
-| Director | Overview (new), projects, project detail, part journey, STD orders, vendors, machines, revisions, employees |
+| Director | Overview (new), projects, project detail, part journey, PO register, RFQ register, vendors, machines, revisions, employees |
 | Designer | Part sheet |
 | Electrical | STD import |
 | Purchase | Main, quotations, orders, receiving, vendors, minor purchase |
@@ -283,4 +285,5 @@ Measured in `client/src` on 2026-12-19, before any change:
 | 2026-12-24 | Every new purchase order needs a unit price, on PPC and Purchase STD: recorded on Get quotation (an RFQ quote or a direct order's agreed price) or typed in the Direct order window. "Send without prices" and the STD PO review's price box are gone; the server refuses an unpriced PO. A part waiting for its price says so where its PO would go: PPC Purchase orders shows "Add unit price" in the Unit price column, Purchase Major shows "Unit price needed" / "Add unit price", both leading to Get quotation. A PO already sent without prices can still get its price recorded. This replaces "Direct price optional" of 2026-10-22. |
 | 2026-12-24 | Purchase Major names an STD part by its Model no. everywhere (Description · Part no. under it) and lists parts in Model no. order; the Part column chooser is gone. STD vendor emails name no assembly and no machine model. Excel keeps its columns. |
 | 2026-12-24 | Design control: the Preview column is wide enough for the picture and its Replace button, and a file's Replace and Delete are always-visible icon buttons on the one grey (they were muted and the picture's Replace hid under Part name). |
-
+| 2026-12-24 | Account menu head: under the name only the role, "Director" or "Director as {role}" while working as another role (other logins: their roles); the "Director · Working as …" chips line is gone. The Director's role list stays as it was. The Electrical Head STD sheet keeps its separate Part no., Description and Model no. columns, in Part no. order: they are edited in their cells, which one merged Part cell would lose (user: "leave it"). |
+| 2026-12-24 | Sign in rebuilt: one card with an inset hero (the accent's blue ramp from `#09152c` to `#8cc3fc`, the same in light and dark) and the form on the right; the light theme keeps the navy `accent` button. New values for this page only: card radius 20px and a display size for the hero headline (`component.login` in `tokens.json`). Empty fields are named under themselves instead of the browser bubble. |

@@ -4,13 +4,15 @@ import type pg from 'pg'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { requireAny, requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
-import { notify, resolveNotices } from '../../notifications/application/notify.js'
+import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { parsePayload, type MailDeps } from '../../procurement/application/send-mail.js'
 import { hasUncertainDispatch } from '../application/batch-mail.js'
 import { insertNotice, noticeKindOf, prepareNotice, reconcileNoticeDispatch, sendNoticeDispatch, supersedeUnsent } from '../application/cancel-mail.js'
 import { activeOrder, applyCancellation, CANCEL_KINDS, vendorOrdersView, type CancelKind } from '../application/cancellation.js'
+import { declineRequests, requestCancellations, syncRequestNotices } from '../application/cancel-request.js'
+import { vendorRegister } from '../application/vendor-register.js'
 import { deliveryStage, pendingPieces, vendorFlowOf, type ChangeRow } from '../application/quality.js'
 import { readState, withLockedState, withWorkflowLock, type VendorFlow } from '../application/state.js'
 import { issuesText } from '../application/projects.js'
@@ -34,6 +36,9 @@ function bodyOf<T>(schema: z.ZodType<T, unknown>, raw: unknown): T {
   if (!parsed.success) throw new DomainError('invalid', issuesText(parsed.error))
   return parsed.data
 }
+const linesPayload = z.array(z.object({ partId: z.string().min(1).max(120), revision: z.number().int().nonnegative() }).strict()).min(1).max(500)
+const requestPayload = z.object({ machineCode: z.string().min(1).max(20), kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), lines: linesPayload, reason: z.string().max(2000) }).strict()
+const declinePayload = z.object({ kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), partIds: z.array(z.string().min(1).max(120)).min(1).max(500) }).strict()
 const WHAT: Record<CancelKind, string> = { PO: 'Order cancelled', Winner: 'Selection cancelled', RFQ: 'RFQ withdrawn' }
 
 /**
@@ -42,6 +47,16 @@ const WHAT: Record<CancelKind, string> = { PO: 'Order cancelled', Winner: 'Selec
  */
 export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps }> = async (app, { pool, deps }) => {
   const view = async (code: string) => vendorOrdersView((await readState(pool)).state, code)
+
+  // The PO and RFQ registers: every purchase order and RFQ of the published batches, for PPC and the Director.
+  app.get('/vendor-register', { preHandler: requireAny('parts:read', 'orders:cancel') }, async () => vendorRegister((await readState(pool)).state))
+
+  // PPC asks the Director to cancel a purchase order or chosen vendor, or to withdraw an RFQ, for the parts it picked.
+  app.post('/cancel-requests', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
+    const body = bodyOf(requestPayload, request.body)
+    await requestCancellations(pool, requireAuth(request), body)
+    return vendorRegister((await readState(pool)).state)
+  })
 
   app.get('/projects/:code/vendor-orders', { preHandler: requirePermission('orders:cancel') }, async (request) => view(parsePayload(codeParams, request.params).code))
 
@@ -95,8 +110,9 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
           const event = { id: randomUUID(), batchId: cancellationId, partId: before.id, machineCode: code, actor: auth.displayName, actorId: auth.userId, role: 'Director', at, reason: body.reason ?? '', changes, cancellation: { id: cancellationId, kind: body.kind } }
           events.push(event)
           await transaction.query(INSERT_EVENT, [event.id, before.id, auth.userId, auth.displayName, 'Director', body.reason ?? '', JSON.stringify(changes), at])
-          await resolveNotices(transaction, `cancel-requested:${before.id}`)
         }
+        // PPC's request on these parts is answered; one that also named other parts stays open for them.
+        await syncRequestNotices(transaction, state, { ...state, parts })
         // A number held for an unsent single order is released; a later order takes a new one.
         const poReservations = { ...state.poReservations }
         for (const partId of partIds) delete poReservations[partId]
@@ -112,27 +128,41 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
     return { ...await view(code), ...(email ? { email } : {}) }
   })
 
-  app.post('/projects/:code/vendor-orders/requests/:partId/dismiss', { preHandler: requirePermission('orders:cancel') }, async (request) => {
-    const auth = requireAuth(request)
-    const { code, partId } = parsePayload(codeParams.extend({ partId: z.string().min(1).max(120) }), request.params)
+  /** The Director keeps the vendor work PPC asked to cancel, for these parts; PPC hears it stays. */
+  const decline = async (auth: ReturnType<typeof requireAuth>, code: string, input: { kind: CancelKind; vendorCode: string; partIds: string[] }) => {
     await withLockedState(pool, async (state, _, client) => {
       const order = state.machines.find((item) => item.code === code)
-      const index = state.parts.findIndex((item) => item.id === partId && item.machineCode === code)
-      if (!order || index < 0) throw new DomainError('not_found', 'Part not found on this order.')
-      const part = state.parts[index]
-      const flow = vendorFlowOf(part)
-      if (!flow?.cancelRequest) throw new DomainError('conflict', 'There is no open cancellation request on this part.')
-      const { cancelRequest, ...vendor } = flow
-      const parts = [...state.parts]
-      parts[index] = { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor } }
+      if (!order) throw new DomainError('not_found', 'Project not found.')
+      const { state: next, declined } = declineRequests(state, code, input)
       const at = new Date().toISOString()
-      const changes = [{ field: 'Cancellation request', before: cancelRequest.reason, after: 'Declined' }]
-      const event = { id: randomUUID(), partId, machineCode: code, actor: auth.displayName, actorId: auth.userId, role: 'Director', at, reason: 'Cancellation request declined', changes }
-      await client.query(INSERT_EVENT, [event.id, partId, auth.userId, auth.displayName, 'Director', event.reason, JSON.stringify(changes), at])
-      await resolveNotices(client, `cancel-requested:${partId}`)
-      await notify(client, handoffs.cancelRequestDeclined(order, part.partNo, auth.displayName))
-      return { state: { ...state, parts, audit: [event, ...state.audit] }, result: undefined }
+      const events: Record<string, unknown>[] = []
+      for (const { part, request } of declined) {
+        const changes = [{ field: input.kind === 'RFQ' ? 'RFQ withdrawal request' : 'Cancellation request', before: request.reason, after: 'Declined' }]
+        const event = { id: randomUUID(), partId: part.id, machineCode: code, actor: auth.displayName, actorId: auth.userId, role: 'Director', at, reason: 'Cancellation request declined', changes }
+        events.push(event)
+        await client.query(INSERT_EVENT, [event.id, part.id, auth.userId, auth.displayName, 'Director', event.reason, JSON.stringify(changes), at])
+      }
+      await syncRequestNotices(client, state, next)
+      await notify(client, handoffs.cancelRequestDeclined(order, declined.map(({ part }) => part.partNo), auth.displayName, input.kind))
+      return { state: { ...next, audit: [...events, ...state.audit] }, result: undefined }
     })
+  }
+
+  app.post('/projects/:code/vendor-orders/requests/dismiss', { preHandler: requirePermission('orders:cancel') }, async (request) => {
+    const { code } = parsePayload(codeParams, request.params)
+    await decline(requireAuth(request), code, bodyOf(declinePayload, request.body))
+    return view(code)
+  })
+
+  // One part's request for its purchase order or chosen vendor (older clients).
+  app.post('/projects/:code/vendor-orders/requests/:partId/dismiss', { preHandler: requirePermission('orders:cancel') }, async (request) => {
+    const { code, partId } = parsePayload(codeParams.extend({ partId: z.string().min(1).max(120) }), request.params)
+    const { state } = await readState(pool)
+    const part = state.parts.find((item) => item.id === partId && item.machineCode === code)
+    if (!part) throw new DomainError('not_found', 'Part not found on this order.')
+    const flow = vendorFlowOf(part)
+    if (!flow?.cancelRequest || !flow.winningVendorCode) throw new DomainError('conflict', 'There is no open cancellation request on this part.')
+    await decline(requireAuth(request), code, { kind: flow.orderSentAt ? 'PO' : 'Winner', vendorCode: flow.winningVendorCode, partIds: [partId] })
     return view(code)
   })
 

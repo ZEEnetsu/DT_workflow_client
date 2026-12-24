@@ -30,6 +30,8 @@ export const PPC_STAGES: readonly MenuGroup[] = [
   { key: 'source', label: 'Source', icon: I.quote, pages: [
     { to: '/ppc/quotations', label: 'Get quotation', icon: I.quote, count: 'quotations' },
     { to: '/ppc/orders', label: 'Purchase orders', icon: I.cart, count: 'orders' },
+    { to: '/ppc/po-register', label: 'PO register', icon: I.clipboard },
+    { to: '/ppc/rfq-register', label: 'RFQ register', icon: I.mail },
   ] },
   { key: 'receive', label: 'Receive', icon: I.truck, pages: [
     { to: '/ppc/receiving', label: 'Vendor - Receiving', icon: I.truck, count: 'receiving', alert: true },
@@ -56,13 +58,16 @@ const PURCHASE: MenuGroup = { key: 'purchase', label: 'Purchase', icon: I.quote,
   { to: '/purchase/main', label: 'Main sheet', icon: I.sheet },
   { to: '/purchase/quotations', label: 'Get quotation', icon: I.quote },
   { to: '/purchase/orders', label: 'Purchase orders', icon: I.cart },
+  { to: '/purchase/po-register', label: 'PO register', icon: I.clipboard },
+  { to: '/purchase/rfq-register', label: 'RFQ register', icon: I.mail },
   { to: '/purchase/receiving', label: 'Receiving', icon: I.truck },
   { to: '/purchase/vendors', label: 'Vendors', icon: I.shop, permission: 'vendors:read' },
 ] }
 const DIRECTOR: readonly MenuGroup[] = [
   { key: 'orders', label: 'Orders', icon: I.sheet, pages: [
     { to: '/director', label: 'Orders', icon: I.sheet, permission: 'projects:read' },
-    { to: '/director/std-orders', label: 'STD orders', icon: I.cart, permission: 'std:cancel' },
+    { to: '/director/po-register', label: 'PO register', icon: I.clipboard, permission: 'orders:cancel' },
+    { to: '/director/rfq-register', label: 'RFQ register', icon: I.mail, permission: 'orders:cancel' },
     { to: '/director/revisions', label: 'Revisions', icon: I.turn, permission: 'revisions:decide', count: 'revisions', alert: true },
   ] },
   { key: 'records', label: 'Directory', icon: I.shop, pages: [

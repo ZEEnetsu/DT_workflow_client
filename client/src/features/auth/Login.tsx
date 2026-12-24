@@ -1,12 +1,15 @@
 import { Message } from '../../shared/ui/Message'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { I } from '../../shared/ui/icons'
 import { AuthError, useAuth } from '../../state/auth'
 import { useDevice } from '../device/DeviceContext'
-import { BrandLockup } from '../../shared/components/Brand'
+import { BrandLockup, ChevronMark } from '../../shared/components/Brand'
 
 const legalLink = 'font-bold text-ink-soft underline decoration-line underline-offset-[3px] transition-colors hover:text-accent-ink hover:decoration-current focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]'
+const stages = ['Design', 'Purchase', 'PPC', 'Quality', 'Assembly']
+
+type Missing = { loginId?: string; password?: string }
 
 export function LoginPage() {
   const { status, profile, login } = useAuth()
@@ -18,14 +21,27 @@ export function LoginPage() {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [capsLock, setCapsLock] = useState(false)
+  const [missing, setMissing] = useState<Missing>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const idRef = useRef<HTMLInputElement>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
   if (status === 'signed-in') return <Navigate to={profile?.workspaces[0]?.path ?? '/'} replace />
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     // Hidden again on submit, so a shared screen never keeps showing it after a failed attempt.
     setShowPassword(false)
+    const empty: Missing = {
+      ...(loginId.trim() ? {} : { loginId: 'Enter your Employee ID.' }),
+      ...(password ? {} : { password: 'Enter your password.' }),
+    }
+    setMissing(empty)
+    if (empty.loginId || empty.password) {
+      (empty.loginId ? idRef : passwordRef).current?.focus()
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -37,56 +53,65 @@ export function LoginPage() {
       if (failure instanceof AuthError && failure.code === 'device_not_approved') void recheck()
     } finally { setBusy(false) }
   }
+  const readCaps = (event: KeyboardEvent<HTMLInputElement>) => setCapsLock(event.getModifierState('CapsLock'))
 
-  return <main className="relative grid min-h-dvh overflow-hidden bg-[var(--login-backdrop)] px-4 py-8 font-sans text-ink sm:px-6 lg:px-10">
-    <div aria-hidden="true" className="pointer-events-none absolute -top-28 -left-32 size-96 rounded-full bg-[var(--login-glow-a)] blur-3xl" />
-    <div aria-hidden="true" className="pointer-events-none absolute -right-28 -bottom-40 size-[32rem] rounded-full bg-[var(--login-glow-b)] blur-3xl" />
-    <section className="relative m-auto grid w-full max-w-[1120px] overflow-hidden rounded-xl bg-surface p-2.5 shadow-[var(--login-shadow)] lg:min-h-[660px] lg:grid-cols-[1.03fr_0.97fr]" aria-label="Sign in">
-      <div className="relative isolate flex min-h-[300px] flex-col overflow-hidden rounded-xl bg-[radial-gradient(circle_at_72%_40%,#4969ec_0%,#122fba_39%,#081b61_74%,#071740_100%)] p-6 text-white sm:p-8 lg:min-h-[640px] lg:p-10">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(#ffffff12_1px,transparent_1px),linear-gradient(90deg,#ffffff12_1px,transparent_1px)] bg-[size:42px_42px] opacity-35" />
-        <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-12 size-80 rounded-full bg-[#9baeff]/25 blur-3xl" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -left-16 size-80 rounded-full bg-[#48d5ed]/15 blur-3xl" />
-        <div className="relative z-10 flex items-center gap-3.5"><BrandLockup variant="hero" /></div>
-        <div className="pointer-events-none absolute top-5 right-[-50px] h-[260px] w-[290px] opacity-85 sm:top-7 sm:right-4 lg:top-[118px] lg:right-[-8px] lg:h-[340px] lg:w-[400px]" aria-hidden="true">
-          <div className="absolute top-[7%] left-[7%] size-[86%] rounded-full border border-white/20" />
-          <div className="absolute top-[19%] left-[19%] size-[62%] rounded-full border border-white/20" />
-          <div className="absolute top-[31%] left-[31%] size-[38%] rounded-full border border-white/20" />
-          <div className="absolute top-[46%] left-[3%] h-[8%] w-[94%] -rotate-[33deg] rounded-full bg-[linear-gradient(180deg,#c1d7ff_0%,#4778e9_30%,#082480_75%,#071b5d_100%)] shadow-[0_16px_25px_#03134a99]" />
-          <div className="absolute top-[46%] left-[3%] h-[8%] w-[94%] rotate-[56deg] rounded-full bg-[linear-gradient(180deg,#c1d7ff_0%,#4778e9_30%,#082480_75%,#071b5d_100%)] shadow-[0_16px_25px_#03134a99]" />
-          <div className="absolute top-[34%] left-[34%] grid size-[32%] place-items-center rounded-[27%] border border-[#a9c2ff]/70 bg-[radial-gradient(circle_at_32%_28%,#a9c8ff_0%,#3163df_31%,#1132a4_68%,#071b5e_100%)] shadow-[inset_0_2px_12px_#e8f2ff88,0_18px_32px_#03134aaa]">
-            <div className="grid size-[48%] place-items-center rounded-full border-[9px] border-[#0c2b9b] bg-[#091c65] shadow-[inset_0_6px_9px_#0008,0_2px_4px_#d9e7ff88] sm:border-[12px]"><div className="size-[27%] rounded-full bg-[#8caeff]" /></div>
-          </div>
-          <span className="absolute top-[13%] right-[14%] size-2 rounded-full bg-white shadow-[0_0_16px_#fff]" />
-          <span className="absolute right-[12%] bottom-[12%] size-1.5 rounded-full bg-cyan-200 shadow-[0_0_14px_#a5f3fc]" />
-          <span className="absolute bottom-[17%] left-[15%] size-1 rounded-full bg-white/80" />
-        </div>
-        <div className="relative z-10 mt-auto max-w-[440px] pt-36 sm:pt-40 lg:pt-0">
-          <span className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-small font-bold text-white/90 ring-1 ring-white/20 backdrop-blur-sm"><span className="size-1.5 rounded-full bg-[#71e8ff]" /> ONE CONNECTED WORKSPACE</span>
-          <h2 className="max-w-[390px] text-figure leading-[1.08] font-extrabold tracking-[-.055em] sm:text-figure lg:text-figure">Every part has a history.</h2>
-          <p className="mt-4 max-w-[360px] text-small leading-[1.8] text-white/75 sm:text-body">From design lists to production planning, keep each change clear and every handoff connected.</p>
-          <div className="mt-7 hidden items-center gap-3 border-t border-white/20 pt-5 text-small font-bold text-white/65 lg:flex"><span>DESIGN</span><span className="h-px w-7 bg-white/35" /><span>PROCUREMENT</span><span className="h-px w-7 bg-white/35" /><span>PRODUCTION</span></div>
+  return <main className="login">
+    <div aria-hidden="true" className="login-bg login-bg-a" />
+    <div aria-hidden="true" className="login-bg login-bg-b" />
+    <section className="login-card" aria-label="Sign in">
+      <div className="login-hero">
+        <div className="login-art" aria-hidden="true"><span className="login-deep" /><span className="login-glow" /><span className="login-haze" /></div>
+        <div className="login-brand"><BrandLockup variant="hero" /></div>
+        <div className="login-copy">
+          <p className="login-pill"><span className="login-faces" aria-hidden="true"><i>D</i><i>P</i><i>Q</i><i>A</i></span>Every team, one workflow</p>
+          <h2 className="login-display">Every part has a history.</h2>
+          <p className="login-blurb">From design lists to production planning, keep each change clear and every handoff connected.</p>
         </div>
       </div>
-      <div className="flex min-w-0 flex-col justify-center px-5 py-10 sm:px-10 lg:px-[clamp(2.5rem,5vw,5.5rem)] lg:py-14">
-        <div className="mx-auto w-full max-w-[390px]">
-          <div className="mb-9 flex items-center justify-between gap-3"><span className="font-brand text-small font-bold tracking-[.2em] text-accent-ink">DENSO TECH / ACCESS</span><span className="rounded-full bg-accent-soft px-3 py-1.5 text-small font-bold text-accent-ink">WORKSPACE</span></div>
-          <h1 className="text-figure leading-tight font-extrabold tracking-[-.055em] text-ink sm:text-figure">{switching ? 'Switch account.' : 'Welcome back.'}</h1>
-          <p className="mt-3 text-body leading-6 text-muted">{switching ? 'Sign in with the Employee ID and password for your next account.' : 'Sign in to continue where your team left off.'}</p>
-          {signedOut && <p role="status" className="mt-5 rounded-xl bg-positive-soft px-4 py-3 text-small font-semibold text-positive-ink">You have signed out successfully.</p>}
-          <form onSubmit={submit} className="mt-9 space-y-5">
-            <label className="block text-small font-bold text-ink-soft">Employee ID<div className="mt-2 flex items-center gap-3 rounded-xl border border-line bg-input px-4 transition-colors focus-within:border-[var(--focus-line)] focus-within:ring-2 focus-within:ring-accent-soft"><I.user size={17} className="shrink-0 text-muted" /><input className="w-full min-w-0 bg-transparent py-3.5 text-body text-ink outline-none placeholder:text-muted" autoComplete="username" spellCheck={false} autoCapitalize="none" placeholder="e.g. EMP-014" value={loginId} onChange={(event) => setLoginId(event.target.value)} required /></div></label>
+
+      <div className="login-side">
+        <div className="login-col">
+          <span className="login-mark"><ChevronMark /></span>
+          <h1 className="login-title">{switching ? 'Switch account' : 'Welcome back'}</h1>
+          <p className="login-lead">{switching ? 'Sign in with the Employee ID and password for your next account.' : 'Sign in to continue where your team left off.'}</p>
+          {signedOut && <Message signal="done" className="login-note">You have signed out successfully.</Message>}
+          <form onSubmit={submit} noValidate className="login-form">
+            {/* The hints sit outside the label, so they never become part of the field's name. */}
+            <div className="login-field">
+              <label className="login-label">Employee ID
+                <span className="login-input" data-invalid={missing.loginId ? '' : undefined}>
+                  <input ref={idRef} autoComplete="username" spellCheck={false} autoCapitalize="none" placeholder="e.g. EMP-014" value={loginId} required
+                    aria-invalid={missing.loginId ? true : undefined} aria-describedby={missing.loginId ? 'login-id-error' : undefined}
+                    onChange={(event) => { setLoginId(event.target.value); setMissing((now) => ({ ...now, loginId: undefined })) }} />
+                </span>
+              </label>
+              {missing.loginId && <p id="login-id-error" className="login-hint" data-s="problem"><I.alert size={14} aria-hidden="true" />{missing.loginId}</p>}
+            </div>
             {/* aria-labelledby keeps the toggle's label out of the field's name. Visible text is never spell-checked
                 (Edge/Chrome send it to a cloud service) or auto-capitalised; Edge's own reveal eye is hidden. */}
-            <label className="block text-small font-bold text-ink-soft"><span id="login-password-label">Password</span><div className="mt-2 flex items-center gap-3 rounded-xl border border-line bg-input pr-1.5 pl-4 transition-colors focus-within:border-[var(--focus-line)] focus-within:ring-2 focus-within:ring-accent-soft"><I.lock size={17} className="shrink-0 text-muted" /><input id="login-password" aria-labelledby="login-password-label" className="w-full min-w-0 bg-transparent py-3.5 text-body text-ink outline-none placeholder:text-muted [&::-ms-reveal]:hidden" type={showPassword ? 'text' : 'password'} autoComplete="current-password" spellCheck={false} autoCapitalize="none" autoCorrect="off" placeholder="Enter your password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-              <button type="button" aria-controls="login-password" aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'} onMouseDown={(event) => event.preventDefault()} onClick={() => setShowPassword((shown) => !shown)} className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-accent-soft hover:text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)]">{showPassword ? <I.eyeOff size={17} aria-hidden="true" /> : <I.eye size={17} aria-hidden="true" />}</button></div></label>
+            <div className="login-field">
+              <label className="login-label"><span id="login-password-label">Password</span>
+                <span className="login-input" data-invalid={missing.password ? '' : undefined}>
+                  <input ref={passwordRef} id="login-password" aria-labelledby="login-password-label" type={showPassword ? 'text' : 'password'} autoComplete="current-password" spellCheck={false} autoCapitalize="none" autoCorrect="off" placeholder="Enter your password" value={password} required
+                    aria-invalid={missing.password ? true : undefined} aria-describedby={[missing.password && 'login-password-error', capsLock && 'login-caps'].filter(Boolean).join(' ') || undefined}
+                    onKeyDown={readCaps} onKeyUp={readCaps} onBlur={() => setCapsLock(false)}
+                    onChange={(event) => { setPassword(event.target.value); setMissing((now) => ({ ...now, password: undefined })) }} />
+                  <button type="button" className="login-eye" aria-controls="login-password" aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'} onMouseDown={(event) => event.preventDefault()} onClick={() => setShowPassword((shown) => !shown)}>{showPassword ? <I.eyeOff size={17} aria-hidden="true" /> : <I.eye size={17} aria-hidden="true" />}</button>
+                </span>
+              </label>
+              {missing.password && <p id="login-password-error" className="login-hint" data-s="problem"><I.alert size={14} aria-hidden="true" />{missing.password}</p>}
+              {capsLock && <p id="login-caps" className="login-hint" data-s="todo"><I.warn size={14} aria-hidden="true" />Caps Lock is on.</p>}
+            </div>
             {error && <Message onClose={() => setError('')}>{error}</Message>}
-            <button disabled={busy} className="group flex w-full cursor-pointer items-center justify-between rounded-xl bg-accent px-5 py-4 text-body font-bold text-accent-on transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-line)] disabled:cursor-wait disabled:opacity-50"><span>{busy ? 'Signing in…' : 'Sign in to workspace'}</span><I.move size={18} className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></button>
+            <button type="submit" disabled={busy} className="login-submit">{busy && <I.spin size={16} aria-hidden="true" />}{busy ? 'Signing in…' : 'Sign in'}</button>
           </form>
-          <div className="mt-9 border-t border-line-soft pt-5 text-small leading-5 text-muted">
-            <p>Your workspace and permissions are assigned to your account.</p>
-            <p className="mt-1">By signing in, you agree to the <Link to="/terms" className={legalLink}>Terms of Service</Link> and <Link to="/privacy" className={legalLink}>Privacy Policy</Link>.</p>
-          </div>
+          <p className="login-help">No login yet? Ask your Developer for one.</p>
         </div>
+        <footer className="login-foot">
+          <p className="login-stages-cap">One workspace for</p>
+          <ul className="login-stages">{stages.map((stage) => <li key={stage}>{stage}</li>)}</ul>
+          <p className="login-legal">By signing in, you agree to the <Link to="/terms" className={legalLink}>Terms of Service</Link> and <Link to="/privacy" className={legalLink}>Privacy Policy</Link>.</p>
+        </footer>
       </div>
     </section>
   </main>
