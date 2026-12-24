@@ -1,4 +1,4 @@
-import { FILE_EXTENSIONS, uploadIssue, type FileKind } from '../domain/file-checks'
+import { FILE_EXTENSIONS, partFileNameIssue, uploadIssue, type FileKind } from '../domain/file-checks'
 import { fileNameIssue } from '../domain/input-rules'
 
 export const MAX_DRAWING_BYTES = 1024 * 1024
@@ -25,11 +25,12 @@ async function bytesOf(file: Blob): Promise<Uint8Array> {
 }
 
 /**
- * The server's upload checks, run in the browser before anything is sent: the name, the size, then the content
+ * The server's upload checks, run in the browser before anything is sent: the name (starting with `partNo` for a
+ * part's drawing or CAD file), the size, then the content
  * (file-checks.ts). The server also looks inside compressed PDF object streams, which this check leaves to it.
  */
-export async function uploadFileIssue(type: FileKind, file: File): Promise<string | undefined> {
-  const nameIssue = fileNameIssue(file.name, FILE_EXTENSIONS[type])
+export async function uploadFileIssue(type: FileKind, file: File, partNo?: string): Promise<string | undefined> {
+  const nameIssue = fileNameIssue(file.name, FILE_EXTENSIONS[type]) ?? (partNo === undefined ? undefined : partFileNameIssue(type, partNo, file.name))
   if (nameIssue) return nameIssue
   const sizeIssue = attachmentSizeError(type, file)
   if (sizeIssue) return sizeIssue

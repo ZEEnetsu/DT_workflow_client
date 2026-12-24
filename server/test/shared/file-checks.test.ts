@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { pdfIssue, pictureIssue, pictureSize, stepIssue, uploadIssue } from '../../src/shared/domain/file-checks.js'
+import { partFileNameIssue, pdfIssue, pictureIssue, pictureSize, stepIssue, uploadIssue } from '../../src/shared/domain/file-checks.js'
 import { checkUpload } from '../../src/shared/http/attachment-upload.js'
 import { encodePng, samplePreview } from '../../src/modules/workflow/application/sample-previews.js'
 import { pdfFixture } from '../support/pdf-fixture.js'
@@ -23,6 +23,19 @@ describe('uploaded file checks', () => {
   it('is the same file the client checks with', () => {
     const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8').replace(/\r\n/g, '\n')
     expect(read('../../../client/src/domain/file-checks.ts')).toBe(read('../../src/shared/domain/file-checks.ts'))
+  })
+
+  it('takes a drawing or CAD file only when its name starts with the part number', () => {
+    for (const name of ['5059-001-001.pdf', '5059-001-001 Rev B.pdf', '5059-001-001_BASE PLATE.pdf', '5059-001-001-rev1.pdf', ' 5059-001-001.PDF']) expect(partFileNameIssue('PDF', '5059-001-001', name), name).toBeUndefined()
+    expect(partFileNameIssue('STEP', '5059-001-001', '5059-001-001.stp')).toBeUndefined()
+    expect(partFileNameIssue('DXF', 'dt-5059-001', 'DT-5059-001 profile.dxf')).toBeUndefined()
+    expect(partFileNameIssue('PDF', '5059-001-001', 'base plate.pdf')).toBe('The file name must start with the part number 5059-001-001, e.g. 5059-001-001.pdf. This file is named "base plate.pdf".')
+    // Another part's number, or one that only begins the same way, is not this part.
+    expect(partFileNameIssue('PDF', '5059-001-001', '5059-001-002.pdf')).toBeDefined()
+    expect(partFileNameIssue('PDF', '5059-001-001', '5059-001-0012.pdf')).toBeDefined()
+    expect(partFileNameIssue('STEP', '5059-001-001', 'plate 5059-001-001.step')).toContain('e.g. 5059-001-001.step')
+    // Part pictures keep any name.
+    expect(partFileNameIssue('IMAGE', '5059-001-001', 'photo.png')).toBeUndefined()
   })
 
   it('accepts complete, plain PDFs of every version', () => {

@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { assemblyConflicts, priorityOf } from '../../../shared/domain/design-rules.js'
 import { issuesText } from '../../../shared/domain/input-schemas.js'
 import { DomainError } from '../../../shared/domain/errors.js'
-import { FILE_EXTENSIONS } from '../../../shared/domain/file-checks.js'
+import { FILE_EXTENSIONS, partFileNameIssue } from '../../../shared/domain/file-checks.js'
 import { fileNameIssue, reasonIssue } from '../../../shared/domain/input-rules.js'
 import { isOrderKey, modelCodeOf, ORDER_KEY } from '../../../shared/domain/orders.js'
 import { MAX_CAD_BYTES, MAX_DRAWING_BYTES, prepareAttachment, readAttachment } from '../../../shared/http/attachment-upload.js'
@@ -277,6 +277,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       if (!before) throw new DomainError('not_found', 'Part not found.')
       if (!publishedModel(state, before.modelCode)) throw new DomainError('not_found', 'Publish the project before attaching files.')
       if (type !== 'IMAGE' && before.kind !== 'MFG') throw new DomainError('invalid', 'Only MFG parts accept drawings.')
+      const partNameProblem = partFileNameIssue(type, before.partNo, filename)
+      if (partNameProblem) throw new DomainError('invalid', partNameProblem)
       if (before.revision !== revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
       if (type !== 'IMAGE' && pendingRevisionOf(state, before.id)) throw new DomainError('conflict', `A revision of ${before.partNo} is waiting for the Director. Withdraw it before changing files.`)
       const lock = type !== 'IMAGE' ? drawingLock(state, before) : undefined

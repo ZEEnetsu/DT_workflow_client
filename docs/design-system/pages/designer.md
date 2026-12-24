@@ -82,3 +82,8 @@ Code: `features/designer/Designer.tsx`, `DesignerPartPanel.tsx`, `columns.tsx`, 
 - The picture's Replace button was cut off by the pinned Part name column (Preview was 72px for a 40px picture plus the button). Preview is now 104px and Part name starts at 280px; on phones nothing is pinned, as before, and Preview is 112px there: the picture is 48px wide on phones (only the picture: `mfg-pin-preview` now widens the first button, not every button) and Replace 36px.
 - Replace and Delete of every file, and the empty picture's upload, are icon buttons that are always visible: accent icon (Delete: grey, red on hover) on the one grey, 28px (36px on phones), with a focus ring. They stay icon-only with their labels and titles.
 
+
+## 2026-12-24 file name rule (user request)
+- A part's PDF drawing, STEP and DXF file must be named after the part: the name starts with its part number, then anything after a break (`5059-001-001.pdf`, `5059-001-001 Rev B.pdf`, `5059-001-001_BASE PLATE.pdf`). `5059-001-0012.pdf` and `base plate.pdf` are refused; the part name is not checked. Part pictures keep any name.
+- It applies to sheet uploads, drops and the revision request. The browser refuses the file at once, in the cell or the window, with "The file name must start with the part number …, e.g. ….pdf". The server enforces it too (`partFileNameIssue` in file-checks.ts). The upload button's tooltip says "Name starts with <part no.>".
+- Files already saved under other names stay as they are.

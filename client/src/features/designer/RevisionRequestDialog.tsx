@@ -44,7 +44,7 @@ export function RevisionRequestDialog({ part, onClose, onRequested }: { part: Pa
   const pick = async (slot: typeof SLOTS[number], file: File) => {
     const turn = (latest.current[slot.key] ?? 0) + 1
     latest.current[slot.key] = turn
-    const issue = await uploadFileIssue(slot.type, file)
+    const issue = await uploadFileIssue(slot.type, file, part.partNo)
     // Another file was chosen, or the slot cleared, while this one was read.
     if (latest.current[slot.key] !== turn) return
     setError('')

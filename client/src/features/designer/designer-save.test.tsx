@@ -65,9 +65,21 @@ describe('Designer Save all', () => {
   it('refuses a file the server would refuse as soon as it is chosen', async () => {
     await render(() => response({}))
     const [first] = waitingForPdf()
-    await pick(first, pdf('plate.pdf', 'Hello, not a drawing'))
+    await pick(first, pdf(`${first} plate.pdf`, 'Hello, not a drawing'))
     expect(host.textContent).toContain('This file is not a PDF. Export the drawing as a PDF, then upload it.')
     expect(host.querySelector('[aria-label="Unsaved sheet changes"]')).toBeNull()
+  })
+
+  it('refuses a drawing whose name does not start with the part number, and takes it once renamed', async () => {
+    const fetcher = await render(() => response({}))
+    const [first] = waitingForPdf()
+    await pick(first, pdf('base plate.pdf'))
+    expect(host.textContent).toContain(`The file name must start with the part number ${first}, e.g. ${first}.pdf. This file is named "base plate.pdf".`)
+    expect(host.querySelector('[aria-label="Unsaved sheet changes"]')).toBeNull()
+    await pick(first, pdf(`${first} base plate.pdf`))
+    expect(host.textContent).not.toContain('The file name must start with the part number')
+    expect(host.textContent).toContain('1 unsaved')
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/attachments?'))).toBe(false)
   })
 
   it('keeps the files stored before a failed upload, reloads, and says what was saved', async () => {
@@ -75,8 +87,8 @@ describe('Designer Save all', () => {
       ? response({ attachment: { id: 'stored-1', name: 'first.pdf', type: 'PDF', attachedAt: '2026-10-22T00:00:00Z' }, revision: 2 })
       : response({ error: 'The part changed after you opened it. Refresh the list.' }, 409))
     const [first, second] = waitingForPdf()
-    await pick(first, pdf('first.pdf'))
-    await pick(second, pdf('second.pdf'))
+    await pick(first, pdf(`${first} first.pdf`))
+    await pick(second, pdf(`${second} second.pdf`))
     expect(host.textContent).toContain('2 unsaved')
     const reloads = () => fetcher.mock.calls.filter(([url]) => url === '/api/workspace').length
     const loaded = reloads()
@@ -89,14 +101,14 @@ describe('Designer Save all', () => {
     expect(host.querySelector('#notice')!.textContent).toBe(`The part changed after you opened it. Refresh the list. Saved: Drawing PDF for ${first}. Your other edits are still pending.`)
     // Only the file that failed is still waiting to be saved.
     expect(host.textContent).toContain('1 unsaved')
-    expect(host.querySelector(`[title="second.pdf"]`)).not.toBeNull()
-    expect(host.querySelector(`[title="first.pdf"]`)).toBeNull()
+    expect(host.querySelector(`[title="${second} second.pdf"]`)).not.toBeNull()
+    expect(host.querySelector(`[title="${first} first.pdf"]`)).toBeNull()
   })
 
   it('reloads and names the stored files when the sheet save after them fails', async () => {
     const fetcher = await render(() => response({ attachment: { id: 'stored-1', name: 'first.pdf', type: 'PDF', attachedAt: '2026-10-22T00:00:00Z' }, revision: 2 }), () => response({ error: 'Parts changed meanwhile. Refresh the list.' }, 409))
     const [first] = waitingForPdf()
-    await pick(first, pdf('first.pdf'))
+    await pick(first, pdf(`${first} first.pdf`))
     await saveAll()
     const calls = fetcher.mock.calls.map(([url]) => String(url))
     expect(calls.lastIndexOf('/api/workspace')).toBeGreaterThan(calls.indexOf('/api/parts/batch'))

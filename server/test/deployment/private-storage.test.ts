@@ -240,7 +240,7 @@ describe('private storage adapters', () => {
     const { app, drive, mailer } = await testApp({ pool: db.pool })
     const download = vi.fn().mockImplementation(async () => new Response(bytes)); vi.stubGlobal('fetch', download)
     try {
-      const form = await multipart({}, [{ field: 'file', name: 'plate.pdf', content: bytes }])
+      const form = await multipart({}, [{ field: 'file', name: '5069-001-001.pdf', content: bytes }])
       const url = '/api/parts/part-1/attachments?type=PDF&reason=New+drawing&revision=0'
       expect((await app.inject({ method: 'POST', url, ...form })).statusCode).toBe(401)
       expect((await app.inject({ method: 'POST', url, ...form, headers: { ...form.headers, ...await signIn(app, 'ppc') } })).statusCode).toBe(403)

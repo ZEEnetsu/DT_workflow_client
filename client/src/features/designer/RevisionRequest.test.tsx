@@ -16,8 +16,8 @@ const locked: Part = {
   id: 'a', revision: 3, machineCode: '5069', kind: 'MFG', partNo: '5069-001-001', partName: 'Precision plate', assemblyName: 'Main frame', material: 'EN8', quantity: 1, priority: 'Normal', hardening: '', surfaceTreatment: '', drawnBy: '', ppc: { route: 'Unassigned' },
   drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', 'plate.STP'), drawingLock: 'PO sent', drawingStages: [{ orderCode: '5069', stage: 'PO sent', detail: '4 pcs · Apex · PO-26-00012' }],
 }
-const pdf = (name = 'plate-rev1.pdf') => new File(['%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n'], name, { type: 'application/pdf' })
-const step = () => new File(['ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n'], 'plate-rev1.STP')
+const pdf = (name = '5069-001-001-rev1.pdf') => new File(['%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n'], name, { type: 'application/pdf' })
+const step = () => new File(['ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n'], '5069-001-001-rev1.STP')
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const pendingRevision = { id: '11111111-1111-4111-8111-111111111111', rev: 1, reason: 'Hole moved 2 mm', requestedAt: at, requestedBy: 'Designer' }
 
@@ -97,14 +97,14 @@ describe('Request revision', () => {
     expect(dialog().textContent).toContain('Rev 0 → Rev 1 · no files yet')
     await choose('drawing', pdf())
     await choose('step', step())
-    expect(row('drawing')).toMatch(/^plate\.pdfplate-rev1\.pdf\d+ KB$/)
-    expect(row('step')).toMatch(/^plate\.STPplate-rev1\.STP\d+ KB$/)
+    expect(row('drawing')).toMatch(/^plate\.pdf5069-001-001-rev1\.pdf\d+ KB$/)
+    expect(row('step')).toMatch(/^plate\.STP5069-001-001-rev1\.STP\d+ KB$/)
     expect(dialog().textContent).toContain('Rev 0 → Rev 1 · 2 new files')
     expect(dialog().textContent).not.toContain('is removed on approval')
     await write('Hole moved 2 mm')
     await submit()
     const form = sent()[0][1]!.body as FormData
-    expect([form.get('revision'), form.get('reason'), (form.get('drawing') as File).name, (form.get('step') as File).name, form.get('dxf')]).toEqual(['3', 'Hole moved 2 mm', 'plate-rev1.pdf', 'plate-rev1.STP', null])
+    expect([form.get('revision'), form.get('reason'), (form.get('drawing') as File).name, (form.get('step') as File).name, form.get('dxf')]).toEqual(['3', 'Hole moved 2 mm', '5069-001-001-rev1.pdf', '5069-001-001-rev1.STP', null])
     expect(document.querySelector('dialog')).toBeNull()
     expect(context.notice?.text).toContain('Rev 1 of 5069-001-001 sent to the Director')
     // The sheet only says where the request is; the details hold it.
@@ -119,7 +119,7 @@ describe('Request revision', () => {
     await submit()
     expect(dialog().textContent).toContain('Choose the revised PDF drawing.')
     expect(dialog().textContent).toContain('Reason is required.')
-    await choose('drawing', new File(['not a pdf'], 'plate.pdf', { type: 'application/pdf' }))
+    await choose('drawing', new File(['not a pdf'], '5069-001-001 plate.pdf', { type: 'application/pdf' }))
     expect(dialog().querySelector('[role="alert"]')?.textContent).toBeTruthy()
     expect(button('Choose PDF file', dialog())).toBeTruthy()
     await choose('drawing', step())
@@ -135,7 +135,7 @@ describe('Request revision', () => {
     await write('Hole moved 2 mm')
     await submit()
     expect(dialog().textContent).toContain('5069-001-001 changed. Refresh and try again.')
-    expect(dialog().textContent).toContain('plate-rev1.pdf')
+    expect(dialog().textContent).toContain('5069-001-001-rev1.pdf')
     expect(dialog().querySelector('textarea')!.value).toBe('Hole moved 2 mm')
     expect(button('Send to the Director', dialog()).disabled).toBe(false)
   })
@@ -168,7 +168,7 @@ describe('Request revision', () => {
   })
 
   it('shows the Rev number and the drawings it replaced', async () => {
-    await render({ drawing: attachment('PDF', 'plate-rev1.pdf', 1), revisions: [{ rev: 0, drawing: attachment('PDF', 'plate.pdf'), replacedAt: at, requestedBy: 'Dev Shah', approvedBy: 'Meera Iyer', reason: 'Hole moved 2 mm' }] })
+    await render({ drawing: attachment('PDF', '5069-001-001-rev1.pdf', 1), revisions: [{ rev: 0, drawing: attachment('PDF', 'plate.pdf'), replacedAt: at, requestedBy: 'Dev Shah', approvedBy: 'Meera Iyer', reason: 'Hole moved 2 mm' }] })
     expect(host.querySelector('[data-file-field="drawing"]')!.textContent).toContain('Rev 1')
     await details()
     await click(button('Earlier drawings1'))

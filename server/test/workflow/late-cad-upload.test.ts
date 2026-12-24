@@ -33,7 +33,7 @@ async function setup(state: WorkflowState) {
   const { app } = await testApp({ pool: db.pool })
   const designer = await signIn(app, 'designer')
   const upload = async (type: 'STEP' | 'DXF' | 'PDF', revision: number, bytes = type === 'DXF' ? dxfFixture() : type === 'PDF' ? pdfFixture() : step) => {
-    const name = type === 'STEP' ? 'plate.stp' : type === 'DXF' ? 'plate.dxf' : 'plate.pdf'
+    const name = type === 'STEP' ? '5069-001-001.stp' : type === 'DXF' ? '5069-001-001.dxf' : '5069-001-001.pdf'
     const form = await multipart({}, [{ field: 'file', name, content: bytes }])
     return app.inject({ method: 'POST', url: `/api/parts/active/attachments?type=${type}&revision=${revision}`, ...form, headers: { ...form.headers, ...designer } })
   }
@@ -73,9 +73,9 @@ describe('temporary late CAD upload grant', () => {
       expect(second.statusCode, second.body).toBe(200)
       const saved = db.getState()
       expect(saved.cadUploadGrants?.active).toBeUndefined()
-      expect(saved.designParts![0].step?.name).toBe('plate.stp')
-      expect(saved.designParts![0].dxf?.name).toBe('plate.dxf')
-      expect(saved.parts.find((part) => part.id === 'active')?.dxf?.name).toBe('plate.dxf')
+      expect(saved.designParts![0].step?.name).toBe('5069-001-001.stp')
+      expect(saved.designParts![0].dxf?.name).toBe('5069-001-001.dxf')
+      expect(saved.parts.find((part) => part.id === 'active')?.dxf?.name).toBe('5069-001-001.dxf')
       expect(saved.parts.find((part) => part.id === 'completed')?.step).toBeUndefined()
       expect(saved.parts.find((part) => part.id === 'completed')?.dxf).toBeUndefined()
       expect(saved.emails).toEqual([])

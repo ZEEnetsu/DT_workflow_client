@@ -13,8 +13,8 @@ const profile: Profile = { user: { id: 'designer', loginId: 'designer', displayN
 const at = '2026-10-27T06:00:00Z'
 const attachment = (type: Attachment['type'], name: string): Attachment => ({ id: `saved:${name}`, name, type, attachedAt: at })
 const basePart: Part = { id: 'a', revision: 3, machineCode: '5069', kind: 'MFG', partNo: '5069-001-001', partName: 'Precision plate', assemblyName: 'Main frame', material: 'EN8', quantity: 1, priority: 'Normal', hardening: '', surfaceTreatment: '', drawnBy: '', ppc: { route: 'Unassigned' } }
-const stepFile = (name = 'plate.STP') => new File(['ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n'], name)
-const dxfFile = (name = 'plate.DXF') => new File(['0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n'], name)
+const stepFile = (name = '5069-001-001.STP') => new File(['ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n'], name)
+const dxfFile = (name = '5069-001-001.DXF') => new File(['0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n'], name)
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 let host: HTMLDivElement, root: Root, context: ReturnType<typeof useDemo>
 function Probe() { context = useDemo(); return <output aria-label="Save status">{context.notice?.text}</output> }
@@ -107,7 +107,7 @@ describe('Designer PDF and separate CAD attachments', () => {
 
   it('keeps picks and undo independent, including long pending DXF names', async () => {
     await render()
-    const longName = `${'precision-'.repeat(10)}REV_B.DXF`
+    const longName = `5069-001-001 ${'precision-'.repeat(9)}REV_B.DXF`
     await pick('STEP', stepFile())
     await pick('DXF', dxfFile(longName))
     expect(Object.keys(context.drafts.Designer.patches.a)).toEqual(['step', 'dxf'])
@@ -126,15 +126,15 @@ describe('Designer PDF and separate CAD attachments', () => {
     expect(context.drafts.Designer.patches.a.step).toBeUndefined()
     await drop(stepFile())
     expect(context.drafts.Designer.patches.a.step).toBeInstanceOf(File)
-    await drop(new File(['not CAD'], 'broken.DXF'))
+    await drop(new File(['not CAD'], '5069-001-001 broken.DXF'))
     expect(context.notice?.text).toContain('DXF file: This file is not a complete DXF drawing')
-    expect((context.drafts.Designer.patches.a.dxf as File).name).toBe('plate.DXF')
+    expect((context.drafts.Designer.patches.a.dxf as File).name).toBe('5069-001-001.DXF')
     await drop(new File(['not CAD'], 'wrong.pdf'))
     expect(context.notice?.text).toContain('Choose a .step, .stp or .dxf file.')
   })
 
   it('shows independent replacement reasons for both files, even when names stay the same', async () => {
-    await render({ step: attachment('STEP', 'plate.STP'), dxf: attachment('DXF', 'plate.DXF') })
+    await render({ step: attachment('STEP', '5069-001-001.STP'), dxf: attachment('DXF', '5069-001-001.DXF') })
     await pick('STEP', stepFile())
     await pick('DXF', dxfFile())
     await click(button('Save (2)'))
@@ -153,11 +153,11 @@ describe('Designer PDF and separate CAD attachments', () => {
     const submit = async () => { await act(async () => document.querySelector('dialog form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush() }
     await submit()
     expect(context.notice?.text).toContain('Saved: STEP file for 5069-001-001')
-    expect(state.current.parts[0].step?.name).toBe('plate.STP')
+    expect(state.current.parts[0].step?.name).toBe('5069-001-001.STP')
     expect(state.current.parts[0].revision).toBe(4)
     expect(Object.keys(context.drafts.Designer.patches.a)).toEqual(['dxf'])
     await submit()
-    expect(state.current.parts[0].dxf?.name).toBe('plate.DXF')
+    expect(state.current.parts[0].dxf?.name).toBe('5069-001-001.DXF')
     expect(state.current.parts[0].revision).toBe(5)
     expect(context.drafts.Designer.patches).toEqual({})
     const uploads = fetcher.mock.calls.filter(([url]) => url.startsWith('/api/parts/a/attachments?')).map(([url]) => new URL(url, 'http://test').searchParams)
@@ -183,13 +183,13 @@ describe('Designer PDF and separate CAD attachments', () => {
     expect(context.drafts.Designer.patches).toEqual({ a: { partName: 'Precision plate revised' } })
     await click(button('Undo'))
     expect(context.drafts.Designer.patches).toEqual({})
-    expect(context.state.parts[0].step?.name).toBe('plate.STP')
+    expect(context.state.parts[0].step?.name).toBe('5069-001-001.STP')
     expect(button(`Replace STEP for ${basePart.partNo}`)).toBeTruthy()
     expect(button(`Upload DXF for ${basePart.partNo}`)).toBeTruthy()
   })
 
   it('reveals the shared visible cell and focuses DXF from its own history entry', async () => {
-    await render({}, false, [{ id: 'dxf-event', partId: 'a', actor: 'Designer', role: 'Designer', at, reason: '', changes: [{ field: 'dxf', before: '', after: JSON.stringify(attachment('DXF', 'plate.DXF')) }] }])
+    await render({}, false, [{ id: 'dxf-event', partId: 'a', actor: 'Designer', role: 'Designer', at, reason: '', changes: [{ field: 'dxf', before: '', after: JSON.stringify(attachment('DXF', '5069-001-001.DXF')) }] }])
     await pick('DXF', dxfFile())
     await click(button('More for Design control'))
     await click(button('Sheet history'))
@@ -211,20 +211,20 @@ describe('Designer PDF and separate CAD attachments', () => {
     // An empty cell still says what it takes.
     expect(cadCell().textContent).toContain('1 MB max')
     expect(cadCell().textContent).toContain('Optional · 1 MB max')
-    await pick('PDF', new File(['not a PDF'], 'drawing.pdf'))
+    await pick('PDF', new File(['not a PDF'], '5069-001-001 drawing.pdf'))
     expect(pdfCell.querySelector('[role="alert"]')?.textContent).toContain('This file is not a PDF')
     expect(context.drafts.Designer.patches).toEqual({})
   })
 
   it('deletes a saved file on Save all with a reason, and undo brings it back first', async () => {
-    const { state, fetcher } = await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', 'plate.STP') })
+    const { state, fetcher } = await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', '5069-001-001.STP') })
     await click(button(`Delete STEP for ${basePart.partNo}`))
     expect(context.drafts.Designer.patches).toEqual({ a: { step: '' } })
     expect(button(`Upload STEP for ${basePart.partNo}`)).toBeTruthy()
-    expect(cadCell().textContent).not.toContain('plate.STP')
+    expect(cadCell().textContent).not.toContain('5069-001-001.STP')
     await click(button('Undo'))
     expect(context.drafts.Designer.patches).toEqual({})
-    expect(cadCell().textContent).toContain('plate.STP')
+    expect(cadCell().textContent).toContain('5069-001-001.STP')
 
     await click(button(`Delete STEP for ${basePart.partNo}`))
     await click(button('Save (1)'))
@@ -255,13 +255,13 @@ describe('Designer PDF and separate CAD attachments', () => {
   })
 
   it('locks PDF and CAD changes while a vendor RFQ or PO is active', async () => {
-    await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', 'plate.STP'), drawingLock: 'RFQ sent' })
+    await render({ drawing: attachment('PDF', 'plate.pdf'), step: attachment('STEP', '5069-001-001.STP'), drawingLock: 'RFQ sent' })
     expect(button(`Delete PDF for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Replace PDF for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Delete STEP for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Replace STEP for ${basePart.partNo}`)).toBeUndefined()
     await act(async () => root.unmount()); root = createRoot(host)
-    await render({ step: attachment('STEP', 'plate.STP'), drawingLock: 'PO sent' })
+    await render({ step: attachment('STEP', '5069-001-001.STP'), drawingLock: 'PO sent' })
     expect(button(`Delete STEP for ${basePart.partNo}`)).toBeUndefined()
   })
 
@@ -278,8 +278,8 @@ describe('Designer PDF and separate CAD attachments', () => {
     expect([...dialog.querySelectorAll('.ui-review ul > li > span:first-child')].map((item) => item.textContent)).toEqual(['STEP file', 'DXF file'])
     await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
     await flush()
-    expect(state.current.parts[0].step?.name).toBe('plate.STP')
-    expect(state.current.parts[0].dxf?.name).toBe('plate.DXF')
+    expect(state.current.parts[0].step?.name).toBe('5069-001-001.STP')
+    expect(state.current.parts[0].dxf?.name).toBe('5069-001-001.DXF')
     expect(button(`Replace STEP for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Replace DXF for ${basePart.partNo}`)).toBeUndefined()
     const uploads = fetcher.mock.calls.filter(([url]) => url.startsWith('/api/parts/a/attachments?')).map(([url]) => new URL(url, 'http://test').searchParams)
@@ -287,12 +287,12 @@ describe('Designer PDF and separate CAD attachments', () => {
   })
 
   it('unlocks only the empty granted CAD slot in the shared cell', async () => {
-    await render({ step: attachment('STEP', 'plate.STP'), drawingLock: 'RFQ sent', lateCadUpload: ['DXF'] })
-    expect(cadCell().textContent).toContain('plate.STP')
+    await render({ step: attachment('STEP', '5069-001-001.STP'), drawingLock: 'RFQ sent', lateCadUpload: ['DXF'] })
+    expect(cadCell().textContent).toContain('5069-001-001.STP')
     expect(button(`Replace STEP for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Delete STEP for ${basePart.partNo}`)).toBeUndefined()
     expect(button(`Upload DXF for ${basePart.partNo}`)).toBeTruthy()
-    await drop(stepFile('other.stp'))
+    await drop(stepFile('5069-001-001 other.stp'))
     expect(context.notice?.text).toContain('This file is locked')
     expect(context.drafts.Designer.patches).toEqual({})
     await pick('DXF', dxfFile())
@@ -391,6 +391,6 @@ describe('Design control page', () => {
     await act(async () => held.shift()!()); await flush()
     expect(states()).toEqual([])
     expect([...cadCell().querySelectorAll('.dz-stored')].map((item) => item.textContent)).toEqual(['STEP stored', 'DXF stored'])
-    expect(context.state.parts[0].dxf?.name).toBe('plate.DXF')
+    expect(context.state.parts[0].dxf?.name).toBe('5069-001-001.DXF')
   })
 })

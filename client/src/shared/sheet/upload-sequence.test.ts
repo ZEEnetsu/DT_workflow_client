@@ -16,15 +16,15 @@ const columns = [
   },
 ]
 const a = part('a', '5069-001-001'), b = part('b', '5069-001-002')
-const rows: { original: Part; row: Record<string, CellValue> }[] = [{ original: a, row: { partName: 'Base plate', drawing: pdf('a.pdf') } }, { original: b, row: { drawing: pdf('b.pdf') } }]
+const rows: { original: Part; row: Record<string, CellValue> }[] = [{ original: a, row: { partName: 'Base plate', drawing: pdf('5069-001-001 a.pdf') } }, { original: b, row: { drawing: pdf('5069-001-002 b.pdf') } }]
 const noRemove = vi.fn(async () => ({ revision: 0 }))
 
 describe('Designer Save all with files', () => {
   it('lists every pending file in apply order and checks them all before the first upload', async () => {
     const uploads = pendingUploads(rows, columns)
-    expect(uploads.map((item) => [item.partNo, item.label, item.file?.name])).toEqual([['5069-001-001', 'PDF drawing', 'a.pdf'], ['5069-001-002', 'PDF drawing', 'b.pdf']])
+    expect(uploads.map((item) => [item.partNo, item.label, item.file?.name])).toEqual([['5069-001-001', 'PDF drawing', '5069-001-001 a.pdf'], ['5069-001-002', 'PDF drawing', '5069-001-002 b.pdf']])
     expect(await firstUploadIssue(uploads)).toBeUndefined()
-    const bad = pendingUploads([rows[0], { original: b, row: { drawing: new File(['not a pdf'], 'b.pdf') } }], columns)
+    const bad = pendingUploads([rows[0], { original: b, row: { drawing: new File(['not a pdf'], '5069-001-002 b.pdf') } }], columns)
     expect(await firstUploadIssue(bad)).toBe('5069-001-002 · PDF drawing: This file is not a PDF. Export the drawing as a PDF, then upload it.')
   })
 
@@ -32,7 +32,7 @@ describe('Designer Save all with files', () => {
     const upload = vi.fn(async (item: { file: File }, current: Part) => ({ attachment: { id: `id-${item.file.name}`, name: item.file.name, type: 'PDF' as const, attachedAt: '' }, revision: (current.revision ?? 0) + 1 }))
     const result = await uploadAll([a, b], pendingUploads(rows, columns), columns, upload, noRemove)
     expect(result.error).toBeUndefined()
-    expect(result.parts.map((item) => [item.drawing?.name, item.revision])).toEqual([['a.pdf', 4], ['b.pdf', 4]])
+    expect(result.parts.map((item) => [item.drawing?.name, item.revision])).toEqual([['5069-001-001 a.pdf', 4], ['5069-001-002 b.pdf', 4]])
     expect(upload.mock.calls.map(([, current]) => current.revision)).toEqual([3, 3])
     expect(noRemove).not.toHaveBeenCalled()
   })
@@ -54,7 +54,7 @@ describe('Designer Save all with files', () => {
 
   it('reports which files went in when a later upload fails, and keeps only the rest pending', async () => {
     const upload = vi.fn(async (item: { file: File }) => {
-      if (item.file.name === 'b.pdf') throw new Error('5069-001-002 changed after you opened it. Refresh the list.')
+      if (item.file.name === '5069-001-002 b.pdf') throw new Error('5069-001-002 changed after you opened it. Refresh the list.')
       return { attachment: { id: 'id-a', name: 'a.pdf', type: 'PDF' as const, attachedAt: '' }, revision: 4 }
     })
     const uploads = pendingUploads(rows, columns)

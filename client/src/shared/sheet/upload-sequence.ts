@@ -30,7 +30,7 @@ export function pendingUploads(rows: readonly { original: Part; row: Record<stri
 export async function firstUploadIssue(uploads: readonly PendingUpload[]): Promise<string | undefined> {
   for (const item of uploads) {
     if (!item.file) continue
-    const issue = await uploadFileIssue(item.type, item.file)
+    const issue = await uploadFileIssue(item.type, item.file, item.partNo)
     if (issue) return `${item.partNo} · ${item.label}: ${issue}`
   }
   return undefined

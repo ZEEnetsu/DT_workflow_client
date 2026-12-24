@@ -92,7 +92,7 @@ describe('conditional reason policy', () => {
     const { app } = await testApp({ pool: database.pool })
     try {
       const headers = await signIn(app, 'designer')
-      const form = await multipart({}, [{ field: 'file', name: 'plate.pdf', content: pdfFixture(1) }])
+      const form = await multipart({}, [{ field: 'file', name: '5069-001-001.pdf', content: pdfFixture(1) }])
       const upload = (revision: number, reason = '') => app.inject({ method: 'POST', url: `/api/parts/part-1/attachments?type=PDF&revision=${revision}&reason=${encodeURIComponent(reason)}`, headers: { ...headers, ...form.headers }, payload: form.payload })
       expect((await upload(0)).statusCode).toBe(200)
       expect(stored).toHaveBeenCalledTimes(1)

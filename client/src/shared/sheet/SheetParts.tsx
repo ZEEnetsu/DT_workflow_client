@@ -111,7 +111,7 @@ export function SheetCell({ sheet, part, column, className = '', prefix, suffix,
       if (!target?.fileType) { notify('error', `${part.partNo} · ${column.label}: Choose a .step, .stp or .dxf file.`); return }
       if (!canEdit(target, sheet.candidateOf(part), part)) { notify('error', `${part.partNo} · ${target.label}: This file is locked.`); return }
       // A dropped file passes the same name, size and content checks as an uploaded one.
-      const issue = await uploadFileIssue(target.fileType, file)
+      const issue = await uploadFileIssue(target.fileType, file, part.partNo)
       if (issue) notify('error', `${part.partNo} · ${target.label}: ${issue}`)
       else sheet.setCell(part.id, target.key, file)
     } : undefined}

@@ -39,7 +39,7 @@ describe('server drawing upload limits', () => {
     try {
       const auth = await signIn(app, 'designer')
       const send = async (size: number) => {
-        const form = await multipart({}, [{ field: 'file', name: type === 'PDF' ? 'plate.pdf' : type === 'STEP' ? 'plate.stp' : 'plate.DXF', content: content(type, size) }])
+        const form = await multipart({}, [{ field: 'file', name: type === 'PDF' ? '5069-001-001.pdf' : type === 'STEP' ? '5069-001-001.stp' : '5069-001-001.DXF', content: content(type, size) }])
         return app.inject({ method: 'POST', url: `/api/parts/test-part/attachments?type=${type}&reason=Drawing&revision=0`, ...form, headers: { ...form.headers, ...auth } })
       }
       const rejected = await send(MAX_DRAWING_BYTES + 1)
@@ -56,7 +56,7 @@ describe('server drawing upload limits', () => {
       else expect(accepted.json().attachment).toMatchObject({ originalBytes: MAX_DRAWING_BYTES, storedBytes: storedBytes[0].length })
       // The file lands on the model's part and on the open order's copy.
       expect(db.getState().parts[0].revision).toBe(1)
-      expect(db.getState().designParts![0]).toMatchObject({ id: 'test-part', revision: 1, [type === 'PDF' ? 'drawing' : type === 'STEP' ? 'step' : 'dxf']: { name: type === 'PDF' ? 'plate.pdf' : type === 'STEP' ? 'plate.stp' : 'plate.DXF' } })
+      expect(db.getState().designParts![0]).toMatchObject({ id: 'test-part', revision: 1, [type === 'PDF' ? 'drawing' : type === 'STEP' ? 'step' : 'dxf']: { name: type === 'PDF' ? '5069-001-001.pdf' : type === 'STEP' ? '5069-001-001.stp' : '5069-001-001.DXF' } })
     } finally { await app.close() }
   })
 

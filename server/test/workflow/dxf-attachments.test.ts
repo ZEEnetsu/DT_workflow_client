@@ -32,7 +32,7 @@ describe('optional DXF attachments', () => {
     const { app } = await testApp({ pool: database.pool })
     try {
       const designer = await signIn(app, 'designer')
-      const upload = await multipart({}, [{ field: 'file', name: 'precision.DXF', content: source }])
+      const upload = await multipart({}, [{ field: 'file', name: '5069-001-001 precision.DXF', content: source }])
       const send = (query: string) => app.inject({ method: 'POST', url: `/api/parts/live/attachments?type=DXF&revision=1${query}`, ...upload, headers: { ...designer, ...upload.headers } })
       expect((await send('')).json().error).toBe('Enter a reason before replacing this file.')
       const response = await send('&reason=Updated%20profile')
@@ -43,13 +43,13 @@ describe('optional DXF attachments', () => {
       expect(copies.filter((copy) => copy.machineCode !== '5069-3').map((copy) => copy.dxf?.id)).toEqual([attachment.id, attachment.id])
       expect(copies.find((copy) => copy.id === 'done')?.dxf).toEqual(old)
       for (const copy of copies) expect([copy.drawing?.id, copy.step?.id]).toEqual(['drawing.pdf', 'model.stp'])
-      expect(database.getState().audit[0]).toMatchObject({ reason: 'Updated profile', changes: [{ field: 'dxf', before: 'old.dxf', after: 'precision.DXF' }] })
+      expect(database.getState().audit[0]).toMatchObject({ reason: 'Updated profile', changes: [{ field: 'dxf', before: 'old.dxf', after: '5069-001-001 precision.DXF' }] })
       const ppc = await signIn(app, 'ppc')
       const url = `/api/attachments/${attachment.id}`
       const downloaded = await app.inject({ url, headers: ppc })
       expect(downloaded.statusCode).toBe(200)
       expect(downloaded.rawPayload).toEqual(source)
-      expect(downloaded.headers['content-disposition']).toContain('precision.DXF')
+      expect(downloaded.headers['content-disposition']).toContain('5069-001-001 precision.DXF')
       expect((await app.inject({ url, headers: await signIn(app, 'mechanist') })).statusCode).toBe(200)
       await app.inject({ method: 'POST', url: '/api/auth/logout', headers: ppc })
       expect((await app.inject({ url, headers: ppc })).statusCode).toBe(401)
@@ -61,7 +61,7 @@ describe('optional DXF attachments', () => {
     const { app } = await testApp({ pool: database.pool })
     try {
       const headers = await signIn(app, 'designer')
-      for (const [type, name, content] of [['DXF', 'plate.dxf', Buffer.from('0\nSECTION\n2\nENTITIES\n')], ['STEP', 'plate.stp', Buffer.from('ISO-10303-21;')]] as const) {
+      for (const [type, name, content] of [['DXF', '5069-001-001.dxf', Buffer.from('0\nSECTION\n2\nENTITIES\n')], ['STEP', '5069-001-001.stp', Buffer.from('ISO-10303-21;')]] as const) {
         const form = await multipart({}, [{ field: 'file', name, content }])
         const result = await app.inject({ method: 'POST', url: `/api/parts/live/attachments?type=${type}&revision=1&reason=New%20revision`, ...form, headers: { ...headers, ...form.headers } })
         expect(result.statusCode).toBe(400)

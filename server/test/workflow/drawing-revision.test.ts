@@ -59,7 +59,7 @@ async function setup(state: WorkflowState, redirectTo?: string) {
   const as = { designer: await signIn(app, 'designer'), director: await signIn(app, 'director'), ppc: await signIn(app, 'ppc'), quality: await signIn(app, 'quality') }
   const designRevision = () => database.getState().designParts?.find((part) => part.id === 'p1')?.revision ?? state.parts.find((part) => part.id === 'p1')!.revision ?? 0
   const submit = async (withFiles: ('drawing' | 'step' | 'dxf')[] = ['drawing'], fields: Record<string, string> = {}, headers = as.designer) => {
-    const content = { drawing: { name: 'plate-rev1.pdf', content: pdfFixture() }, step: { name: 'plate-rev1.stp', content: Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n') }, dxf: { name: 'plate-rev1.dxf', content: dxfFixture() } }
+    const content = { drawing: { name: '5069-001-001-rev1.pdf', content: pdfFixture() }, step: { name: '5069-001-001-rev1.stp', content: Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n') }, dxf: { name: '5069-001-001-rev1.dxf', content: dxfFixture() } }
     const form = await multipart({ reason: 'Hole moved by two millimetres', revision: String(designRevision()), ...fields }, withFiles.map((field) => ({ field, ...content[field] })))
     return app.inject({ method: 'POST', url: '/api/parts/p1/revisions', ...form, headers: { ...form.headers, ...headers } })
   }
@@ -80,6 +80,17 @@ const history = (part: PartRecord) => (part.ppc.vendorHistory ?? []) as Archived
 const notices = (test: Awaited<ReturnType<typeof setup>>, type: string) => test.database.getNotifications().filter((row) => row.type === type)
 
 describe('asking for a drawing revision', () => {
+  it('refuses revised files that are not named after the part, and keeps none of them', async () => {
+    const test = await setup(world([copy('5069', { ppc: { route: 'Vendor', vendor: ordered } })]))
+    const before = files.size
+    const form = await multipart({ reason: 'Hole moved by two millimetres', revision: String(test.database.getState().designParts?.find((item) => item.id === 'p1')?.revision ?? test.part().revision ?? 0) }, [{ field: 'drawing', name: 'plate-rev1.pdf', content: pdfFixture() }])
+    const response = await test.app.inject({ method: 'POST', url: '/api/parts/p1/revisions', ...form, headers: { ...form.headers, ...test.as.designer } })
+    expect(response.statusCode, response.body).toBe(400)
+    expect(response.json().error).toBe('The file name must start with the part number 5069-001-001, e.g. 5069-001-001.pdf. This file is named "plate-rev1.pdf".')
+    expect((await test.list()).pending).toEqual([])
+    expect(files.size).toBe(before)
+  })
+
   it.each<[string, Partial<PartRecord>, Partial<WorkflowState>]>([
     ['RFQ sent', { ppc: { route: 'Vendor', vendor: rfq } }, {}],
     ['Vendor chosen', { ppc: { route: 'Vendor', vendor: chosen } }, {}],
@@ -91,7 +102,7 @@ describe('asking for a drawing revision', () => {
     ['Pieces received', { ppc: { route: 'Vendor', vendor: { ...defaultVendor(), reorder: { qty: 1, lotIds: [], at, by: 'PPC user' } as never, orderQty: 1 } }, quality: { revision: 1, lots: [lot(4, { verdict: verdict(3, 0, 1) as never })], reworks: [], issues: [] } }, {}],
   ])('locks direct changes and takes a request once the part is at: %s', async (stage, extra, more) => {
     const test = await setup(world([copy('5069', extra)], undefined, more))
-    const form = await multipart({}, [{ field: 'file', name: 'new.pdf', content: pdfFixture() }])
+    const form = await multipart({}, [{ field: 'file', name: '5069-001-001 new.pdf', content: pdfFixture() }])
     const direct = await test.app.inject({ method: 'POST', url: '/api/parts/p1/attachments?type=PDF&revision=3&reason=New%20drawing', ...form, headers: { ...form.headers, ...test.as.designer } })
     expect(direct.statusCode).toBe(409)
     expect(direct.json().error).toBe(`5069-001-001 is locked: ${stage}. Request a revision instead.`)
@@ -196,8 +207,8 @@ describe('the Director decides', () => {
     expect(after.ppc).toEqual(test.part().ppc)
     expect(flowOf(after)).toEqual(ordered)
     expect(after.rerouteRev).toBeUndefined()
-    expect(after.drawing).toMatchObject({ name: 'plate-rev1.pdf', rev: 1 })
-    expect(after.step).toMatchObject({ name: 'plate-rev1.stp' })
+    expect(after.drawing).toMatchObject({ name: '5069-001-001-rev1.pdf', rev: 1 })
+    expect(after.step).toMatchObject({ name: '5069-001-001-rev1.stp' })
     // No revised DXF came, so the old one is gone and its slot is open.
     expect(after.dxf).toBeUndefined()
     expect(test.design().revisions).toMatchObject([{ rev: 0, drawing: { id: drawing.id }, step: { id: step.id }, dxf: { id: dxf.id }, reason: 'Hole moved by two millimetres', requestedBy: 'designer user', approvedBy: 'director user' }])
@@ -212,7 +223,7 @@ describe('the Director decides', () => {
     expect(sent.text).toContain('3D model (STEP): https://drive.test/')
     expect(sent.text).toContain('The STEP and DXF files we sent earlier belong to the old drawing')
     expect(test.drive.linkShares).toHaveLength(2)
-    expect(test.database.getState().emails[0]).toMatchObject({ kind: 'REVISION', poNumber: 'PO-26-00007', rev: 1, replyTo: 'dispatch-1', attachmentNames: ['plate-rev1.pdf', 'plate-rev1.stp'] })
+    expect(test.database.getState().emails[0]).toMatchObject({ kind: 'REVISION', poNumber: 'PO-26-00007', rev: 1, replyTo: 'dispatch-1', attachmentNames: ['5069-001-001-rev1.pdf', '5069-001-001-rev1.stp'] })
     expect(notices(test, 'revision-approved')).toMatchObject([{ role: 'designer', body: expect.stringContaining('DXF is open for upload') }])
     expect(notices(test, 'drawing-revised').map((row) => row.role)).toEqual(['ppc'])
   })
@@ -416,7 +427,7 @@ describe('the Director decides', () => {
     await test.submit()
     await test.approve('record', { emailVendors: false })
     const upload = async (type: 'STEP' | 'DXF' | 'PDF') => {
-      const form = await multipart({}, [{ field: 'file', name: `new.${type === 'STEP' ? 'stp' : type.toLowerCase()}`, content: type === 'DXF' ? dxfFixture() : type === 'PDF' ? pdfFixture() : Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n') }])
+      const form = await multipart({}, [{ field: 'file', name: `5069-001-001 new.${type === 'STEP' ? 'stp' : type.toLowerCase()}`, content: type === 'DXF' ? dxfFixture() : type === 'PDF' ? pdfFixture() : Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n') }])
       return test.app.inject({ method: 'POST', url: `/api/parts/p1/attachments?type=${type}&revision=${test.design().revision}&reason=Better%20file`, ...form, headers: { ...form.headers, ...test.as.designer } })
     }
     const view = async () => (await test.app.inject({ url: '/api/workspace', headers: test.as.designer })).json().designParts[0]
@@ -440,9 +451,9 @@ describe('the Director decides', () => {
     const test = await setup(world([copy('5069', { ppc: { route: 'Vendor', vendor: ordered } })]))
     await test.submit()
     await test.approve('reorder')
-    const form = await multipart({}, [{ field: 'file', name: 'fixed.pdf', content: pdfFixture() }])
+    const form = await multipart({}, [{ field: 'file', name: '5069-001-001 fixed.pdf', content: pdfFixture() }])
     const response = await test.app.inject({ method: 'POST', url: `/api/parts/p1/attachments?type=PDF&revision=${test.design().revision}&reason=Typing%20error`, ...form, headers: { ...form.headers, ...test.as.designer } })
     expect(response.statusCode, response.body).toBe(200)
-    expect(test.design()).toMatchObject({ drawing: { name: 'fixed.pdf', rev: 1 }, revisions: [{ rev: 0 }] })
+    expect(test.design()).toMatchObject({ drawing: { name: '5069-001-001 fixed.pdf', rev: 1 }, revisions: [{ rev: 0 }] })
   })
 })

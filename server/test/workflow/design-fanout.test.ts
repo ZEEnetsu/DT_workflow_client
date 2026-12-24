@@ -153,7 +153,7 @@ describe('one live parts list per model', () => {
     active.parts[2].ppc = { route: 'Vendor', vendor: rfq }
     const { app, designer } = await setup(active)
     try {
-      const upload = await multipart({}, [{ field: 'file', name: 'plate-rev-b.pdf', content: pdfFixture(1) }])
+      const upload = await multipart({}, [{ field: 'file', name: '5069-001-001-rev-b.pdf', content: pdfFixture(1) }])
       const response = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Revision%20B&revision=1', ...upload, headers: { ...upload.headers, ...designer } })
       expect(response.statusCode, response.body).toBe(409)
       expect(response.json().error).toContain('Request a revision')
@@ -178,7 +178,7 @@ describe('one live parts list per model', () => {
       }
       cancel('a1')
       expect((await workspace()).designParts.find((part) => part.id === 'a1')?.sentToVendor).toBe('RFQ')
-      const file = await multipart({}, [{ field: 'file', name: 'reissued.pdf', content: pdfFixture(1) }])
+      const file = await multipart({}, [{ field: 'file', name: '5069-001-001 reissued.pdf', content: pdfFixture(1) }])
       const locked = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Reissue&revision=1', ...file, headers: { ...file.headers, ...designer } })
       expect(locked.statusCode).toBe(409)
       cancel('a2')
@@ -194,11 +194,11 @@ describe('one live parts list per model', () => {
     unsent.parts[0].ppc = { route: 'Vendor', vendor: { ...rfq, rfqSentAt: undefined, rfqSentTo: {} } }
     const { app, database, designer } = await setup(unsent)
     try {
-      const upload = await multipart({}, [{ field: 'file', name: 'plate-rev-b.pdf', content: pdfFixture(1) }])
+      const upload = await multipart({}, [{ field: 'file', name: '5069-001-001-rev-b.pdf', content: pdfFixture(1) }])
       const response = await app.inject({ method: 'POST', url: '/api/parts/a1/attachments?type=PDF&reason=Revision%20B&revision=1', ...upload, headers: { ...upload.headers, ...designer } })
       expect(response.statusCode, response.body).toBe(200)
       const state = database.getState()
-      for (const key of ['5069', '5069-2']) expect(state.parts.find((part) => part.machineCode === key && part.designId === 'a1')?.drawing).toEqual({ id: '00000000-0000-4000-8000-0000000000aa', name: 'plate-rev-b.pdf', type: 'PDF', attachedAt: expect.any(String), originalBytes: pdfFixture(1).length, storedBytes: pdfFixture(1).length })
+      for (const key of ['5069', '5069-2']) expect(state.parts.find((part) => part.machineCode === key && part.designId === 'a1')?.drawing).toEqual({ id: '00000000-0000-4000-8000-0000000000aa', name: '5069-001-001-rev-b.pdf', type: 'PDF', attachedAt: expect.any(String), originalBytes: pdfFixture(1).length, storedBytes: pdfFixture(1).length })
       expect(state.parts.find((part) => part.id === 'a3')?.drawing?.id).toBe('pdf-1')
     } finally { await app.close() }
   })
@@ -217,10 +217,10 @@ describe('one live parts list per model', () => {
         const file = await multipart({}, [{ field: 'file', name, content: pdfFixture(1) }])
         return app.inject({ method: 'POST', url: `/api/parts/b1/attachments?type=PDF&reason=Drawing%20revision&revision=${revision}`, ...file, headers: { ...file.headers, ...designer } })
       }
-      expect((await upload(1, 'first.pdf')).statusCode).toBe(200)
+      expect((await upload(1, '5069-001-002 first.pdf')).statusCode).toBe(200)
       expect((await view(first)).drawingReview.b1).toEqual({ replaceCount: 0, needsReview: false })
       vi.mocked(putPrivate).mockResolvedValueOnce('attachments/00000000-0000-4000-8000-0000000000bb')
-      expect((await upload(2, 'replaced.pdf')).statusCode).toBe(200)
+      expect((await upload(2, '5069-001-002 replaced.pdf')).statusCode).toBe(200)
       expect((await view(first)).drawingReview.b1).toEqual({ replaceCount: 1, needsReview: true })
       expect((await view(second)).drawingReview.b1.needsReview).toBe(true)
       const acknowledged = await app.inject({ method: 'POST', url: '/api/parts/b1/drawing-review', headers: first, payload: { drawingId: '00000000-0000-4000-8000-0000000000bb' } })
@@ -230,7 +230,7 @@ describe('one live parts list per model', () => {
       const stale = await app.inject({ method: 'POST', url: '/api/parts/b1/drawing-review', headers: second, payload: { drawingId: '00000000-0000-4000-8000-0000000000aa' } })
       expect(stale.statusCode).toBe(409)
       vi.mocked(putPrivate).mockResolvedValueOnce('attachments/00000000-0000-4000-8000-0000000000cc')
-      expect((await upload(3, 'third.pdf')).statusCode).toBe(200)
+      expect((await upload(3, '5069-001-002 third.pdf')).statusCode).toBe(200)
       expect((await view(first)).drawingReview.b1).toEqual({ replaceCount: 2, needsReview: true })
     } finally { await app.close() }
   })

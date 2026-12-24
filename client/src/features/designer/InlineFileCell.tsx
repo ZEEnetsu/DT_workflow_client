@@ -53,7 +53,7 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
           ? <span className="dz-chip" data-up={upload ?? 'chosen'}>{upload === 'done' ? <I.check size={13} aria-hidden="true" /> : <I.file size={13} aria-hidden="true" />}<span className={tw("pending-file")} title={pending.name}>{pending.name}</span>{upload === 'uploading' && <i className="dz-sweep" aria-hidden="true" />}</span>
           : attachment && <span className={tw("file-name")}><AttachmentButton attachment={attachment} label={attachment.name} /></span>}
       {upload === 'done' && !pending && attachment && <span className="dz-stored" role="status"><I.check size={13} aria-hidden="true" /><span className="sr-only">{kind.short} stored</span></span>}
-      {!uploadBlocked && <button className={tw(hasFile || type === 'IMAGE' ? 'file-icon-button' : 'file-upload-button')} type="button" data-export="skip" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ' · Max 1 MB' : ''}`}>
+      {!uploadBlocked && <button className={tw(hasFile || type === 'IMAGE' ? 'file-icon-button' : 'file-upload-button')} type="button" data-export="skip" onClick={() => input.current?.click()} aria-label={hasFile ? `Replace ${kind.short} for ${part.partNo}` : `Upload ${kind.short} for ${part.partNo}`} title={`${hasFile ? `Replace ${kind.short}` : `Upload ${kind.short} or drop it here`}${type !== 'IMAGE' ? ` · Name starts with ${part.partNo} · Max 1 MB` : ''}`}>
         {hasFile ? <I.turn size={14} className={pending ? 'dz-turn' : undefined} /> : type === 'IMAGE' ? <I.photo size={15} /> : <><I.up size={15} />{`Upload ${kind.short}`}</>}
       </button>}
       {uploadBlocked && !hasFile && <span className={`${tw('muted-cell')} py-1.5`} title={uploadBlocked}>No {kind.short}</span>}
@@ -65,7 +65,7 @@ export function InlineFileCell({ part, type, pending, removed = false, onPick, o
         event.target.value = ''
         if (!file) return
         // The same name, size and content checks the server runs, so a bad file never waits in the sheet.
-        const issue = await uploadFileIssue(type, file)
+        const issue = await uploadFileIssue(type, file, part.partNo)
         setError(issue ?? '')
         if (!issue) onPick(file)
       }} />}

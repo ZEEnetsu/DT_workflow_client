@@ -176,3 +176,19 @@ export function uploadIssue(kind: FileKind, name: string, bytes: Uint8Array, inf
   if (kind === 'DXF') return dxfIssue(bytes)
   return pictureIssue(bytes, name.trim().split('.').pop())
 }
+
+/**
+ * A part's drawing or CAD file (PDF, STEP, DXF) is named after the part: the name starts with its part number,
+ * then anything after a break, e.g. "5069-001-001.pdf" or "5069-001-001 Rev B.pdf". "5069-001-0012.pdf" starts
+ * another part number, so it is refused. Part pictures keep any name.
+ */
+export function partFileNameIssue(kind: FileKind, partNo: string, name: string): string | undefined {
+  if (kind === 'IMAGE') return undefined
+  const number = partNo.normalize('NFC').trim().toUpperCase()
+  const file = name.normalize('NFC').trim()
+  if (!number) return undefined
+  const head = file.slice(0, number.length).toUpperCase()
+  const next = file.charAt(number.length)
+  if (head === number && !/[\p{L}\p{N}]/u.test(next)) return undefined
+  return `The file name must start with the part number ${partNo.trim()}, e.g. ${partNo.trim()}.${FILE_EXTENSIONS[kind][0]}. This file is named "${file}".`
+}

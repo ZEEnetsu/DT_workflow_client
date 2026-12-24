@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { partFileNameIssue } from '../../../shared/domain/file-checks.js'
 import { orderLabel } from '../../../shared/domain/orders.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { applyCancellation } from './cancellation.js'
@@ -138,6 +139,11 @@ export function requestRevision(state: WorkflowState, designId: string, input: {
   if (design.revision !== input.revision) throw new DomainError('conflict', `${design.partNo} changed after you opened it. Refresh the list.`)
   if (pendingRevisionOf(state, design.id)) throw new DomainError('conflict', `A revision of ${design.partNo} is already waiting for the Director.`)
   if (!design.drawing || !revisionRows(state, design).some((row) => row.stage)) throw new DomainError('conflict', `The drawing of ${design.partNo} is not locked, so replace it directly.`)
+  // Every revised file is named after the part, as on the sheet.
+  for (const file of [input.files.drawing, input.files.step, input.files.dxf]) {
+    const issue = file && partFileNameIssue(file.type, design.partNo, file.name)
+    if (issue) throw new DomainError('invalid', issue)
+  }
   const request: DrawingRevision = {
     id: randomUUID(), designId: design.id, modelCode: design.modelCode, partNo: design.partNo, partName: design.partName, rev: revOf(design) + 1,
     base: { drawing: design.drawing, ...(design.step ? { step: design.step } : {}), ...(design.dxf ? { dxf: design.dxf } : {}) },
