@@ -21,6 +21,7 @@ import { PartCell } from '../../shared/ui/PartCell'
 import { Select } from '../../shared/ui/Select'
 import { SheetPage } from '../../shared/ui/SheetPage'
 import { GroupRow, SheetState, SheetTable, useFolds } from '../../shared/ui/SheetTable'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
 import { useDetailsBeside, useSideButton } from '../../shared/ui/SidePanel'
 import { Mark, Note, type Signal } from '../../shared/ui/Status'
 import { Window } from '../../shared/ui/Window'
@@ -280,11 +281,17 @@ export function OperationPlanningPage() {
   const base = filters.apply(searched)
   const stageOf = (part: Part) => routeStage(part, state.machineJobs)
   const counts = Object.fromEntries(OPS_TABS.map((key) => [key, key === 'all' ? base.length : base.filter((part) => stageOf(part) === key).length])) as Record<OpsTab, number>
-  const visible = tab === 'all' ? base : base.filter((part) => stageOf(part) === tab)
-  const paging = usePagination(visible, `${order}:${tab}:${search}:${JSON.stringify(filters.selected)}`)
-  const folds = useFolds()
+  // Part sorts by part number, an OP column by its operation and machine. Sorted, the sheet is one list.
+  const sort = useSheetSort<Part>({
+    part: { value: (part) => part.partNo },
+    ...Object.fromEntries(Array.from({ length: columns }, (_, index) => [`op${index + 1}`, { value: (part: Part) => { const step = routeFor(part)[index]; return step ? `${step.type} · ${machineCode(plan, step.machineId) ?? 'Unassigned'}` : undefined } }])),
+  })
+  const sorted = !!sort.by
+  const visible = sort.apply(tab === 'all' ? base : base.filter((part) => stageOf(part) === tab))
+  const paging = usePagination(visible, `${order}:${tab}:${search}:${JSON.stringify(filters.selected)}:${JSON.stringify(sort.by)}`)
+  const folds = useFolds(sorted)
   useOnChange([order], () => { filters.clear(); setOpenPart(null) })
-  const groups = groupPartsByAssembly(paging.rows)
+  const groups = sorted ? [{ key: '', code: '', name: '', parts: paging.rows }] : groupPartsByAssembly(paging.rows)
   const sizeOf = new Map(groupPartsByAssembly(visible).map((group) => [group.key, group.parts.length]))
   const showAll = () => { setSearch(''); filters.clear(); setTab('all') }
 
@@ -402,12 +409,12 @@ export function OperationPlanningPage() {
           </SheetState>}>
           <colgroup><col />{Array.from({ length: columns }, (_, index) => <col key={index} style={{ width: 212 }} />)}</colgroup>
           <thead><tr>
-            <th className="ui-part-col">Part</th>
-            {Array.from({ length: columns }, (_, index) => <th key={index} className="ui-op-cell">OP{index + 1}</th>)}
+            <SortHead sort={sort} name="part" label="Part" className="ui-part-col" />
+            {Array.from({ length: columns }, (_, index) => <SortHead key={index} sort={sort} name={`op${index + 1}`} label={`OP${index + 1}`} title="By operation, then machine" className="ui-op-cell" />)}
           </tr></thead>
           <tbody>{groups.flatMap((group) => [
-            <GroupRow key={`assembly-${group.key}`} columns={columns + 1} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
-              note={`${assemblyLabel(order, group.code)}, ${sizeOf.get(group.key)} ${sizeOf.get(group.key) === 1 ? 'part' : 'parts'}`} />,
+            ...sorted ? [] : [<GroupRow key={`assembly-${group.key}`} columns={columns + 1} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
+              note={`${assemblyLabel(order, group.code)}, ${sizeOf.get(group.key)} ${sizeOf.get(group.key) === 1 ? 'part' : 'parts'}`} />],
             ...(folds.isOpen(group.key) ? group.parts : []).map((part) => {
               const steps = routeFor(part), saved = savedRoute(part, plan), isDraft = !!patches[part.id], worked = hasWorkHistory(part, state.machineJobs)
               const pieces = part.quantity * (part.units ?? 1)
@@ -416,7 +423,7 @@ export function OperationPlanningPage() {
               const open = part.id === openPart || (!openPart && part.id === focusId)
               return <tr key={part.id} className={tw(`part-row ${open ? 'selected-row' : ''}`)} data-selected={open ? 'true' : 'false'} data-part-row={part.id} onClick={() => follow(part.id)}>
                 <td className="ui-part-col">
-                  <PartCell part={part} onOpen={() => setOpenPart(part.id)} />
+                  <PartCell part={part} assembly={sorted} onOpen={() => setOpenPart(part.id)} />
                   <span className="ui-ops-facts">{pieces} pcs · {steps.length} {steps.length === 1 ? 'OP' : 'OPs'}{total > 0 && <span title="Batch time of the operations with a time"> · {formatDuration(total)}</span>}{missing > 0 && <> · <b>{missing} without time</b></>}</span>
                   {worked && <span className="ui-ops-lock"><I.lock size={12} aria-hidden="true" />Sequence locked by work history; waiting OPs can change machine or a next OP be added</span>}
                   {isDraft && <span className="ui-ops-draft">Unsaved changes</span>}

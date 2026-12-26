@@ -1,0 +1,85 @@
+/* Direct order: the one button made to stand out (shared/ui/DirectButton.tsx). Design: artifacts/redesign/components.html, section Direct order. */
+/* Its own indigo to lavender palette, the same in every colour theme. Looping motion moves only transform and opacity. */
+.dx { --dx-1: #3730a3; --dx-2: #4f46e5; --dx-3: #6a5cf0; --dx-4: #a48cf8; --dx-icon: #5145e0; --dx-glow: #6a5cf0; --dx-soft: #f0edff; --dx-line: #d5cdfb; --dx-ink: #4035c4; --dx-ring: #7c6cf2;
+  position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 16px 0 12px; border: 0; border-radius: var(--r-control); background: none; color: #fff;
+  font-size: var(--t-body); font-weight: 600; line-height: 1.2; white-space: nowrap; text-shadow: 0 1px 1px #1e1a6a59; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  box-shadow: 0 1px 2px #1e1a6a26, 0 3px 10px -5px color-mix(in srgb, var(--dx-glow) 40%, transparent);
+  transition: transform var(--med) var(--ease), box-shadow var(--med) var(--ease), color var(--med) var(--ease); }
+:root[data-theme='dark'] .dx { --dx-1: #3f35c2; --dx-2: #5549e6; --dx-3: #6b5eee; --dx-4: #b09ffb; --dx-icon: #b7a8fd; --dx-glow: #8b7cf6; --dx-soft: #252050; --dx-line: #4a4292; --dx-ink: #cdc4ff; --dx-ring: #b09ffb;
+  box-shadow: 0 1px 2px #00000066, 0 3px 12px -5px color-mix(in srgb, var(--dx-glow) 45%, transparent); }
+.dx-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; background: var(--dx-soft); }
+.dx-grad { position: absolute; inset: 0; background: radial-gradient(70% 190% at 100% 0%, color-mix(in srgb, #ddd2ff 50%, transparent), transparent 60%), radial-gradient(60% 120% at 0% 100%, #1e1a6a59, transparent 70%), linear-gradient(115deg, var(--dx-1) 0%, var(--dx-2) 36%, var(--dx-3) 70%, var(--dx-4) 104%); box-shadow: inset 0 1px 0 #ffffff4d, inset 0 -1px 0 #1a12703d; transition: opacity var(--med) var(--ease), box-shadow var(--fast); }
+.dx-bg::after { content: ''; position: absolute; top: -40%; bottom: -40%; left: 0; width: 36%; background: linear-gradient(100deg, transparent 15%, #ffffff40 50%, transparent 85%); transform: translateX(-140%) skewX(-20deg); animation: dx-sweep 6s var(--ease) 1.4s infinite; }
+.dx-sky { position: absolute; inset: 0; opacity: .8; transition: opacity var(--med), translate var(--med) var(--ease), scale var(--fast); }
+.dx-sky i { position: absolute; left: var(--x); top: var(--y); width: var(--z); height: var(--z); margin: calc(var(--z) / -2) 0 0 calc(var(--z) / -2); background: #fff; clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%); animation: dx-tw 3.2s ease-in-out var(--w) infinite both; }
+.dx-sky i:nth-child(3n) { background: #ddd3ff; } .dx-sky i:nth-child(4n) { clip-path: circle(28%); }
+.dx-ic { position: relative; display: grid; place-items: center; width: 18px; height: 18px; flex: none; }
+.dx-ic::before { content: ''; position: absolute; inset: -7px; border-radius: 50%; background: radial-gradient(circle, #f4f0ff 0%, color-mix(in srgb, var(--dx-4) 65%, transparent) 36%, transparent 70%); opacity: .35; animation: dx-halo 3.2s ease-in-out infinite; transition: opacity var(--med); }
+.dx-ic svg { position: relative; width: 16px; height: 16px; fill: currentColor; stroke: currentColor; stroke-width: .9; stroke-linejoin: round; filter: drop-shadow(0 0 2px #e4dcff); animation: dx-flick 5.5s linear 2.2s infinite; transition: scale var(--fast) var(--ease); }
+.dx-t { position: relative; }
+.dx .cnt { position: relative; min-width: 20px; padding: 1px 6px; border-radius: 10px; background: #1b136e47; box-shadow: inset 0 0 0 1px #ffffff33; font-size: var(--t-small); text-align: center; text-shadow: none; }
+@keyframes dx-sweep { 0% { transform: translateX(-140%) skewX(-20deg); } 16%, 100% { transform: translateX(340%) skewX(-20deg); } }
+@keyframes dx-sweep-once { from { transform: translateX(-140%) skewX(-20deg); } to { transform: translateX(340%) skewX(-20deg); } }
+@keyframes dx-tw { 0%, 100% { opacity: .4; transform: scale(.55) rotate(0deg); } 50% { opacity: 1; transform: scale(1) rotate(90deg); } }
+@keyframes dx-halo { 0%, 100% { opacity: .18; transform: scale(.8); } 50% { opacity: .42; transform: scale(1.04); } }
+@keyframes dx-flick { 0%, 86%, 93%, 100% { opacity: 1; } 88% { opacity: .35; } 90% { opacity: .95; } 91.5% { opacity: .5; } }
+@keyframes dx-zap { 0% { transform: none; } 30% { transform: rotate(-14deg) scale(1.24); } 58% { transform: rotate(6deg) scale(.95); } 100% { transform: none; } }
+@keyframes dx-zap-loop { 0% { transform: none; } 8% { transform: rotate(-14deg) scale(1.24); } 15% { transform: rotate(6deg) scale(.95); } 24%, 100% { transform: none; } }
+
+/* Hover: it lifts, the glow grows, the stars rise and the bolt strikes. */
+.dx:not([aria-disabled='true'], [aria-busy='true']):hover { transform: translateY(-1px); box-shadow: 0 2px 4px #1e1a6a26, 0 6px 16px -7px color-mix(in srgb, var(--dx-glow) 55%, transparent), 0 0 0 1px color-mix(in srgb, var(--dx-4) 30%, transparent); }
+.dx:not([aria-disabled='true'], [aria-busy='true']):hover .dx-sky { opacity: 1; translate: 0 -2px; }
+.dx:not([aria-disabled='true'], [aria-busy='true']):hover .dx-bg::after { animation: dx-sweep-once .9s var(--ease) both; }
+.dx:not([aria-disabled='true'], [aria-busy='true']):hover .dx-ic svg { animation: dx-zap .6s var(--ease) both; }
+.dx:not([aria-disabled='true'], [aria-busy='true']):hover .dx-ic::before { animation: none; opacity: .6; transform: scale(1.1); }
+/* Pressed: it sinks, the light goes inward. Sparks fly when it is let go. */
+.dx:not([aria-disabled='true'], [aria-busy='true']):active { transform: translateY(0) scale(.965); transition-duration: 70ms; box-shadow: 0 0 0 1px color-mix(in srgb, var(--dx-4) 30%, transparent), 0 2px 6px -4px color-mix(in srgb, var(--dx-glow) 50%, transparent); }
+.dx:not([aria-disabled='true'], [aria-busy='true']):active .dx-grad { box-shadow: inset 0 2px 7px #120b5a80, inset 0 0 0 1px #ffffff1f; }
+.dx:not([aria-disabled='true'], [aria-busy='true']):active .dx-ic svg { scale: .86; }
+.dx:not([aria-disabled='true'], [aria-busy='true']):active .dx-sky { opacity: 1; scale: 1.05; }
+.dx:focus-visible { outline: 2px solid var(--dx-ring); outline-offset: 3px; }
+/* Working: a charge line runs under the label while the window opens. */
+.dx[aria-busy='true'] { cursor: progress; }
+.dx[aria-busy='true'] .dx-ic svg { animation: dx-charge .9s ease-in-out infinite; } .dx[aria-busy='true'] .dx-sky i { animation-duration: 1.3s; }
+.dx-bar { position: absolute; left: 12px; right: 12px; bottom: 4px; height: 2px; border-radius: 1px; overflow: hidden; background: #ffffff38; } .dx-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: #fff; animation: dx-run 1.1s var(--ease) infinite; }
+.dx.s .dx-bar { bottom: 3px; left: 9px; right: 9px; } .dx.only .dx-bar { left: 7px; right: 7px; }
+@keyframes dx-charge { 50% { opacity: .45; transform: scale(.84); } }
+@keyframes dx-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+/* Not allowed: flat grey, the bolt struck through, a short shake and the reason when pressed. */
+.dx.dx[aria-disabled='true'], .dx.dx.soft[aria-disabled='true'] { cursor: not-allowed; color: var(--muted); text-shadow: none; box-shadow: none; }
+.dx.dx[aria-disabled='true'] .dx-bg { background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); }
+.dx.dx[aria-disabled='true'] :is(.dx-grad, .dx-sky), .dx.dx[aria-disabled='true'] .dx-bg::after, .dx.dx[aria-disabled='true'] .dx-ic::before { display: none; }
+.dx.dx[aria-disabled='true'] .dx-ic svg { opacity: .7; filter: none; animation: none; }
+.dx.dx[aria-disabled='true'] .dx-ic::after { content: ''; position: absolute; width: 1.8px; height: 20px; border-radius: 1px; background: currentColor; rotate: -45deg; box-shadow: 0 0 0 2px var(--sunken); }
+.dx.dx[aria-disabled='true'] .cnt { background: var(--line); box-shadow: none; }
+.dx.dx[aria-disabled='true'] .dx-ic { color: inherit; }
+.dx.dx-no { animation: dx-no .34s var(--ease); }
+@keyframes dx-no { 20% { transform: translateX(-3px); } 45% { transform: translateX(3px); } 70% { transform: translateX(-2px); } }
+/* Soft, for rows: a lavender tint at rest; the full gradient and stars come in on hover. */
+.dx.dx.soft { color: var(--dx-ink); text-shadow: none; box-shadow: none; }
+.dx.soft .dx-bg { box-shadow: inset 0 0 0 1px var(--dx-line); }
+.dx.soft :is(.dx-grad, .dx-sky) { opacity: 0; } .dx.soft .dx-bg::after { animation: none; opacity: 0; } .dx.soft .dx-ic { color: var(--dx-icon); transition: color var(--med); } .dx.soft .dx-ic::before { opacity: 0; animation: none; } .dx.soft .dx-ic svg { filter: none; }
+.dx.soft:not([aria-disabled='true']):is(:hover, :active, [aria-busy='true']) { color: #fff; text-shadow: 0 1px 1px #1e1a6a59; box-shadow: 0 2px 4px #1e1a6a26, 0 5px 14px -7px color-mix(in srgb, var(--dx-glow) 50%, transparent); }
+.dx.soft:not([aria-disabled='true']):is(:hover, :active, [aria-busy='true']) :is(.dx-grad, .dx-sky, .dx-ic) { opacity: 1; color: #fff; }
+.dx.soft:not([aria-disabled='true']):is(:hover, :active, [aria-busy='true']) .dx-ic svg { filter: drop-shadow(0 0 2px #e4dcff); }
+.dx.soft:not([aria-disabled='true']):hover .dx-bg::after { opacity: 1; }
+.dx.soft .cnt { background: color-mix(in srgb, var(--dx-2) 14%, transparent); box-shadow: none; } .dx.soft:hover .cnt { background: #1b136e47; }
+/* Sizes */
+.dx.s { min-height: 30px; padding: 0 12px 0 9px; gap: 6px; } .dx.s .dx-ic { width: 16px; height: 16px; } .dx.s .dx-ic svg { width: 14px; height: 14px; }
+.dx.l { min-height: 44px; padding: 0 20px 0 15px; gap: 10px; font-size: var(--t-read); } .dx.l .dx-ic { width: 20px; height: 20px; } .dx.l .dx-ic svg { width: 18px; height: 18px; }
+.dx.only { width: 36px; padding: 0; } .dx.s.only { width: 30px; } .dx.l.only { width: 44px; }
+@media (pointer: coarse) { .dx:not(.s) { min-height: 44px; } .dx.only:not(.s) { width: 44px; } }
+/* The press: a ring and sparks leave the bolt, a soft wave spreads from the finger. DirectButton adds them for 700 ms. */
+.dx-fx { position: absolute; inset: 0; pointer-events: none; } .dx-spark { position: absolute; inset: 0; pointer-events: none; }
+.dx-burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 2; pointer-events: none; }
+.dx-burst i { position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px var(--dx-4); animation: dx-spark .62s var(--ease) both; }
+.dx-burst i:nth-child(odd) { left: -1px; top: -1px; width: 2px; height: 2px; background: #d9cfff; }
+.dx-burst b { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid #ece6ff; animation: dx-ring .55s var(--ease) both; }
+.dx.soft .dx-burst i, .dx.soft .dx-burst b { border-color: var(--dx-4); }
+.dx-wave { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #ffffff59; pointer-events: none; animation: dx-wave .6s var(--ease) both; }
+.dx.dx-hit .dx-ic svg { animation: dx-strike .5s var(--ease) both !important; }
+@keyframes dx-spark { from { opacity: 1; transform: rotate(var(--a)) translateY(-5px) scale(1); } to { opacity: 0; transform: rotate(var(--a)) translateY(calc(-1 * var(--r))) scale(.4); } }
+@keyframes dx-ring { from { opacity: .9; transform: scale(.3); } to { opacity: 0; transform: scale(2.3); } }
+@keyframes dx-wave { from { opacity: 1; transform: scale(0); } to { opacity: 0; transform: scale(var(--k)); } }
+@keyframes dx-strike { 0% { transform: scale(.86); } 35% { transform: scale(1.38) rotate(-8deg); opacity: .7; } 60% { opacity: 1; } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dx-sky i, .dx-ic svg, .dx-ic::before { animation: none !important; } .dx-sky i { opacity: .7; } .dx-bg::after, .dx-burst, .dx-wave { display: none; } }

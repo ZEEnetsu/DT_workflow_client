@@ -286,3 +286,27 @@ it('uploads the STD list from the ⋯ menu', async () => {
   await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
   expect(onUpload).toHaveBeenCalledWith(file)
 })
+
+it('sorts by a heading in one list, and selects an editable column from its heading menu', async () => {
+  const lines = [
+    { ...data.lines[0], orderQty: 5 },
+    // Sorted by the quantity the cell shows: 1 per machine × 2 machines − 1 in stock = 1, before 3 × 2 − 1 = 5.
+    { ...data.lines[0], id: 'line-2', reqQtyPerMachine: 1, orderQty: 9, part: { ...data.lines[0].part, id: 'catalog-2', partNo: '5069-001-002', assemblyName: 'Panel' } },
+  ]
+  await act(async () => root.render(<MemoryRouter><AuthProvider initialProfile={profile}><StdOrderProvider><StdSheet data={{ ...data, lines }} accounts={[]} onUpload={() => {}} busy={false} onAction={async () => true} /></StdOrderProvider></AuthProvider></MemoryRouter>))
+  const groups = () => [...document.querySelectorAll('tbody tr')].filter((row) => row.querySelectorAll('td').length === 1).length
+  const head = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('thead button.ui-sort')].find((item) => item.textContent === label)!
+  expect(groups()).toBe(2)
+  expect(partRows()).toEqual(['5069-001-001', '5069-001-002'])
+  // A press on a heading sorts, and the assembly groups give way to one list.
+  await act(async () => head('ORDER QTY').click())
+  expect(partRows()).toEqual(['5069-001-002', '5069-001-001'])
+  expect(groups()).toBe(0)
+  expect(page()).not.toContain('selected')
+  // The ▾ beside an editable heading selects the whole column.
+  const menu = document.querySelector<HTMLButtonElement>('button[aria-label="IN STOCK: sort or select the column"]')!
+  for (const type of ['mousedown', 'mouseup', 'click']) await act(async () => { menu.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 })) })
+  const select = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === 'Select the whole column')!
+  for (const type of ['mousedown', 'mouseup', 'click']) await act(async () => { select.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 })) })
+  expect(page()).toContain('2 cells selected')
+})

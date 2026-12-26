@@ -32,6 +32,7 @@ const historyValue = (field: string, value: unknown) => {
   if (value === null || value === undefined || value === '') return ''
   if ((field === 'qualityRating' || field === 'deliveryRating') && Number(value)) return ratingLabel(Number(value))
   if (field === 'preferenceRank') return `#${value}`
+  if (field === 'transitDays') return `${value} ${Number(value) === 1 ? 'day' : 'days'}`
   if (field === 'machines') return String(value).replace(/([A-Za-z ]+?) (\d+)/g, '$1 × $2')
   return String(value)
 }
@@ -116,6 +117,7 @@ export function VendorProfile({ code, mode, backTo, onChanged, vendors }: { code
     { icon: I.phone, label: 'Alternate phone', value: vendor.alternatePhone, href: vendor.alternatePhone ? `tel:${vendor.alternatePhone.replace(/\s/g, '')}` : undefined, copy: true },
     { icon: I.pin, label: 'Address', value: [vendor.address, vendor.city].filter(Boolean).join(', ') },
     { icon: I.file, label: 'GST number', value: vendor.gstNumber, copy: true },
+    { icon: I.truck, label: 'Transit days to our plant', value: typeof vendor.transitDays === 'number' ? `${vendor.transitDays} ${vendor.transitDays === 1 ? 'day' : 'days'}` : undefined },
   ]
   const kpiCards = [
     { icon: I.send, label: 'Parts asked', value: totals.asked, sub: 'RFQs received', tone: 'vp-kpi-purple' },

@@ -19,6 +19,8 @@ export function correction(field: string, before: unknown, after: unknown): bool
   if (field === 'route' && before === 'Unassigned') return false
   // Choosing RFQ or direct ordering is a planning choice; a dropped price is still its own correction.
   if (field === 'vendor.sourcing') return false
+  // How much of the part the next purchase order asks for is a planning choice too (partial ordering).
+  if (field === 'vendor.poQty') return false
   // PPC's cancellation request is the server's to keep; receiving the parts simply ends it.
   if (field === 'vendor.cancelRequest' || field === 'vendor.rfqCancelRequests') return false
   if (field === 'material.status') {

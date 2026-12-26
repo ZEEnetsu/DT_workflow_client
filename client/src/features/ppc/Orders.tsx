@@ -6,15 +6,17 @@ import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel } from '../../domain/orders'
 import { batchFileLabel } from '../../domain/batches'
 import { dayIssue, emailIssue, moneyIssue } from '../../domain/input-rules'
-import { isDirect, orderBlocker, orderLock, partPriority, requiredPieces, winningQuote } from '../../domain/model'
+import { flowQty, isDirect, nextPoQty, orderBlocker, orderLock, orderProgress, orderQuantity, partPriority, portionsOf, requiredPieces, sentFlowsOf, winningQuote } from '../../domain/model'
 import { deliveryStage, effectiveDue } from '../../domain/receiving'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BusyIcon, DirectOrderBadge, money, PriorityBadge, shortDate } from '../../shared/components/ui'
 import { useOnChange } from '../../shared/hooks/useOnChange'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
 import { tw } from '../../shared/styles/classes'
 import { Button } from '../../shared/ui/Button'
+import { DirectButton } from '../../shared/ui/DirectButton'
 import { CountTabs } from '../../shared/ui/CountTabs'
 import { DrawingCell } from '../../shared/ui/DrawingCell'
 import { Message } from '../../shared/ui/Message'
@@ -29,21 +31,25 @@ import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { cancelRequestFlag } from './CancelRequest'
 import { dueDisplay } from './columns'
 import { DirectOrderDialog } from './DirectOrderDialog'
+import { partSorts } from './part-sorts'
 import { PartDrawer } from './PartDrawer'
 import { reorderFlag } from './ReorderBadge'
 import { VendorSendReview, sendGroups } from './VendorSendReview'
 import { VendorInfoButton } from './VendorDetails'
 
-type OrderState = 'Not ordered' | 'Delivery date needed' | 'Ready to order' | 'Ordered' | 'Partially received' | 'Delayed' | 'Received'
-const ORDER_STATES: OrderState[] = ['Not ordered', 'Delivery date needed', 'Ready to order', 'Ordered', 'Partially received', 'Delayed', 'Received']
-/** Sent orders follow receiving (Delayed past the due day); before that a part is ready (vendor and price chosen) or not ordered yet. */
+type OrderState = 'Not ordered' | 'Partly ordered' | 'Delivery date needed' | 'Ready to order' | 'Ordered' | 'Partially received' | 'Delayed' | 'Received'
+const ORDER_STATES: OrderState[] = ['Not ordered', 'Partly ordered', 'Delivery date needed', 'Ready to order', 'Ordered', 'Partially received', 'Delayed', 'Received']
+/**
+ * Sent orders follow receiving (Delayed past the due day); before that a part is ready (vendor and price chosen) or not
+ * ordered yet. Partly ordered: earlier purchase orders cover part of it and no vendor is chosen for the rest yet.
+ */
 export function orderState(part: Part): OrderState {
   const flow = part.ppc.vendor
   if (flow?.orderSentAt) { const stage = deliveryStage(flow); return stage === 'Not ordered' ? 'Ordered' : stage }
-  if (!flow?.winningVendorCode) return 'Not ordered'
+  if (!flow?.winningVendorCode) return portionsOf(part).length ? 'Partly ordered' : 'Not ordered'
   return winningQuote(flow)?.expectedDate ? 'Ready to order' : 'Delivery date needed'
 }
-const stateSignal = (value: OrderState): Signal => TONE_SIGNAL[value === 'Received' ? 'green' : value === 'Delayed' ? 'red' : value === 'Not ordered' || value === 'Delivery date needed' ? 'amber' : 'blue']
+const stateSignal = (value: OrderState): Signal => TONE_SIGNAL[value === 'Received' ? 'green' : value === 'Delayed' ? 'red' : value === 'Not ordered' || value === 'Partly ordered' || value === 'Delivery date needed' ? 'amber' : 'blue']
 /** No vendor and price chosen yet, and not ordered: these can be ordered directly. */
 export const canOrderDirectly = (part: Part) => !part.ppc.vendor?.orderSentAt && !part.ppc.vendor?.winningVendorCode
 
@@ -74,11 +80,14 @@ const orderFilterFields = (vendors: Vendor[]): FilterField<Part>[] => [
   { key: 'vendor', label: 'Vendor', values: (part) => part.ppc.vendor?.winningVendorCode, format: (code) => vendors.find((vendor) => vendor.code === code)?.name ?? code },
 ]
 
-/** To send: the purchase order has not gone out. Sent: it has, and receiving follows it. */
+/**
+ * To send: the purchase order has not gone out. Sent: it has, and receiving follows it. A part ordered in portions is on
+ * both while the rest of it is still to order.
+ */
 type OrderTab = 'send' | 'sent' | 'all'
 const ORDER_TABS: readonly OrderTab[] = ['send', 'sent', 'all']
 const TAB_LABEL: Record<OrderTab, string> = { send: 'To send', sent: 'Sent', all: 'All' }
-const inTab = (part: Part, tab: OrderTab) => tab === 'all' || (tab === 'sent') === !!part.ppc.vendor?.orderSentAt
+const inTab = (part: Part, tab: OrderTab) => tab === 'all' || (tab === 'sent' ? sentFlowsOf(part).length > 0 : !part.ppc.vendor?.orderSentAt)
 const flagsOf = (part: Part) => [reorderFlag(part), cancelRequestFlag(part)].filter((flag): flag is PartFlag => !!flag)
 
 /**
@@ -112,12 +121,22 @@ export function OrderPage() {
   const filters = useListFilters(filterFields, searched)
   const base = filters.apply(searched)
   const counts = Object.fromEntries(ORDER_TABS.map((key) => [key, base.filter((part) => inTab(part, key)).length])) as Record<OrderTab, number>
-  const visible = base.filter((part) => inTab(part, tab))
-  const paging = usePagination(visible, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}`)
-  const folds = useFolds(paging.exporting)
+  // Every column sorts. Sorted, the sheet is one list without assembly headings; the Part cell names the assembly.
+  const sort = useSheetSort<Part>({
+    ...partSorts(),
+    order: { value: orderState, order: ORDER_STATES },
+    vendor: { value: (part) => { const code = part.ppc.vendor?.winningVendorCode; return code ? state.vendors.find((vendor) => vendor.code === code)?.name ?? code : undefined } },
+    orderQty: { value: (part) => part.ppc.vendor?.orderSentAt ? flowQty(part, part.ppc.vendor) : nextPoQty(part) },
+    price: { value: (part) => { const price = Number(winningQuote(part.ppc.vendor!)?.price); return price > 0 ? price : undefined } },
+    due: { value: (part) => effectiveDue(part.ppc.vendor!) || undefined },
+  })
+  const sorted = !!sort.by
+  const visible = sort.apply(base.filter((part) => inTab(part, tab)))
+  const paging = usePagination(visible, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}|${JSON.stringify(sort.by)}`)
+  const folds = useFolds(paging.exporting || sorted)
   const notice = mailNotice(mail)
   useOnChange([machineCode], () => { filters.clear(); setSelected(new Set()); setOpenPart(null); setTab(firstTab()) })
-  const groups = groupPartsByAssembly(paging.rows)
+  const groups = sorted ? [{ key: '', code: '', name: '', parts: paging.rows }] : groupPartsByAssembly(paging.rows)
   const sizeOf = new Map(groupPartsByAssembly(visible).map((group) => [group.key, group.parts.length]))
   const pending = vendorParts.filter((part) => part.ppc.vendor?.winningVendorCode && !part.ppc.vendor.orderSentAt)
   const issue = (part: Part) => orderSendIssue(part, state.vendors, Object.values(drafts).some((draft) => !!draft.patches[part.id]))
@@ -150,14 +169,14 @@ export function OrderPage() {
     const flow = part.ppc.vendor!
     if (flow.orderSentAt) return <span className="inline-flex items-center gap-1 text-muted">{justSent[part.id] && <I.okCircle size={14} aria-hidden="true" className={`text-positive-ink ${tw('success-pop')}`} />}Sent {shortDate(flow.orderSentAt)}{flow.poNumber ? ` · ${flow.poNumber}` : ''}</span>
     if (closed) return <span className="text-muted">{lock?.label}</span>
-    if (canOrderDirectly(part)) return <button className="ui-link" type="button" data-export="skip" disabled={mailBusy} aria-label={`Direct order for ${part.partNo}`} title="Order from one vendor without quotations" onClick={(event) => { event.stopPropagation(); setOrdering([part]) }}><I.zap size={14} aria-hidden="true" /> Direct order</button>
+    if (canOrderDirectly(part)) return <DirectButton look="soft" size="s" data-export="skip" disabled={mailBusy} aria-label={`Direct order for ${part.partNo}`} title={mailBusy ? 'Sending emails…' : 'Order from one vendor without quotations'} onClick={(event) => { event.stopPropagation(); setOrdering([part]) }} />
     const blocker = issue(part)
     const busy = sending[part.id] === 'order'
     const rowBlocker = sendBlocker(mail, [!!blocker, blocker ?? ''], [busy || mailBusy, 'Sending emails…'])
     return <button className="ui-link" type="button" disabled={!!rowBlocker} aria-label={`Send order for ${part.partNo}`} title={rowBlocker ?? `Email purchase order to ${vendorOf(flow.winningVendorCode)?.name}`} onClick={(event) => { event.stopPropagation(); setReview({ parts: [part], single: part.id }) }}><BusyIcon busy={busy} icon={failed.has(part.id) ? I.back : I.send} size={14} /> {busy ? 'Sending…' : failed.has(part.id) ? 'Retry' : 'Send order'}</button>
   }
 
-  const columns = 10 + (ticks ? 1 : 0)
+  const columns = 11 + (ticks ? 1 : 0)
   return <>
     <SheetPage
       title="Purchase orders"
@@ -172,7 +191,7 @@ export function OrderPage() {
         <BatchMailSummary kind="order" />
       </>}
       tabs={<CountTabs label="Purchase order lists" value={tab} onChange={setTab} tabs={ORDER_TABS.map((key) => ({ key, label: TAB_LABEL[key], count: counts[key], signal: key === 'send' && !closed ? 'todo' as const : undefined }))} />}
-      picked={{ count: picked.length, onClear: () => setSelected(new Set()), actions: <Button icon={I.zap} disabled={mailBusy} title="Order the ticked parts from one vendor, without quotations" onClick={() => setOrdering(picked)}>Direct order ({picked.length})</Button> }}
+      picked={{ count: picked.length, onClear: () => setSelected(new Set()), actions: <DirectButton size="s" count={picked.length} disabled={mailBusy} title={mailBusy ? 'Sending emails…' : 'Order the ticked parts from one vendor, without quotations'} onClick={() => setOrdering(picked)} /> }}
       search={{ value: search, onChange: setSearch, placeholder: 'Search part or assembly' }}
       filters={filters}
       download={{ name: `Purchase orders ${batchFileLabel(state.machines, machineCode)}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
@@ -180,28 +199,29 @@ export function OrderPage() {
       actions={!closed && <Button kind="main" icon={I.send} busy={batchSending === 'order'} busyLabel="Sending orders…" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined purchase order per vendor for all ready pending parts on this machine'} onClick={() => setReview({ parts: ready })}>Send all pending orders ({ready.length})</Button>}
       loadedAt={loadedAt}
     >
-      <SheetTable width={1500} state={!visible.length && <SheetState noun="parts" filtered={vendorParts.length > 0} onShowAll={showAll} title="No vendor-route parts yet">
+      <SheetTable width={1620} state={!visible.length && <SheetState noun="parts" filtered={vendorParts.length > 0} onShowAll={showAll} title="No vendor-route parts yet">
         Route parts to Vendor on <Link className="ui-link" to="/ppc">Production planning</Link>.
       </SheetState>}>
         <thead><tr>
           {ticks && <th className="ui-tick-col" data-export="skip"><input type="checkbox" aria-label="Tick every part without an order" title="Tick every part without an order" disabled={!eligible.length} checked={allPicked}
             ref={(box) => { if (box) box.indeterminate = picked.length > 0 && !allPicked }}
             onChange={() => setSelected(allPicked ? new Set() : new Set(eligible.map((part) => part.id)))} /></th>}
-          <th className="ui-part-col" data-export-columns="Part no.|Preview|Part name">Part</th>
-          <th data-export-columns="Order status|Order">Order</th>
-          <th>Vendor</th>
-          <th className="ui-num">Unit price</th>
-          <th>Delivery date</th>
-          <th>Priority</th>
-          <th className="ui-num">Qty</th>
-          <th className="ui-num">Batch qty</th>
-          <th>Assembly</th>
-          <th>Drawing</th>
+          <SortHead sort={sort} name="part" label="Part" className="ui-part-col" columns={['Part no.', 'Preview', 'Part name']} />
+          <SortHead sort={sort} name="order" label="Order" columns={['Order status', 'Order']} />
+          <SortHead sort={sort} name="vendor" label="Vendor" />
+          <SortHead sort={sort} name="orderQty" label="Order qty" className="ui-num" />
+          <SortHead sort={sort} name="price" label="Unit price" className="ui-num" />
+          <SortHead sort={sort} name="due" label="Delivery date" />
+          <SortHead sort={sort} name="priority" label="Priority" />
+          <SortHead sort={sort} name="quantity" label="Qty" className="ui-num" />
+          <SortHead sort={sort} name="batch" label="Batch qty" className="ui-num" />
+          <SortHead sort={sort} name="assembly" label="Assembly" />
+          <SortHead sort={sort} name="drawing" label="Drawing" />
         </tr></thead>
         <tbody>{groups.flatMap((group) => [
-          <GroupRow key={`assembly-${group.key}`} columns={columns} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
+          ...sorted ? [] : [<GroupRow key={`assembly-${group.key}`} columns={columns} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
             note={`${assemblyLabel(machineCode, group.code)}, ${sizeOf.get(group.key)} ${sizeOf.get(group.key) === 1 ? 'part' : 'parts'}`}
-            exportAs={`${assemblyLabel(machineCode, group.code)} · ${group.name} · ${group.parts.length} ${group.parts.length === 1 ? 'part' : 'parts'}`} />,
+            exportAs={`${assemblyLabel(machineCode, group.code)} · ${group.name} · ${group.parts.length} ${group.parts.length === 1 ? 'part' : 'parts'}`} />],
           ...(folds.isOpen(group.key) ? group.parts : []).map((part) => {
             const flow = part.ppc.vendor!
             const quote = winningQuote(flow)
@@ -212,7 +232,7 @@ export function OrderPage() {
             const open = part.id === openPart
             return <tr className={tw(`part-row ${open ? 'selected-row' : ''}`)} data-selected={open ? 'true' : 'false'} data-part-row={part.id} key={part.id} onClick={() => follow(part.id)}>
               {ticks && <td className="ui-tick-col">{canOrderDirectly(part) && <input type="checkbox" data-export="skip" aria-label={`Tick ${part.partNo} for a direct order`} checked={selected.has(part.id)} onClick={(event) => event.stopPropagation()} onChange={() => toggle(part.id)} />}</td>}
-              <td className="ui-part-col"><PartCell part={part} flags={flags} onOpen={() => setOpenPart(part.id)} /></td>
+              <td className="ui-part-col"><PartCell part={part} flags={flags} assembly={sorted} onOpen={() => setOpenPart(part.id)} /></td>
               <td className="ui-order">
                 <span data-export-part="Order status"><span className="ui-order-status" data-export-value={[isDirect(flow) && 'Direct order', status].filter(Boolean).join(' · ')}>
                   <Status signal={closed && status === 'Not ordered' ? 'idle' : stateSignal(status)}>{status}</Status>
@@ -227,6 +247,7 @@ export function OrderPage() {
                   <small title={vendor?.email || undefined}>{vendor?.email || 'No email — add it in Vendors'}</small>
                 </span>
                 : <span className="text-muted">{flow.rfqSentAt ? 'Quotation in progress' : 'Not chosen'}</span>}</td>
+              <td className="ui-num"><OrderQty part={part} /></td>
               <td className="ui-num">{quote?.price ? money(quote.price) : flow.winningVendorCode && !flow.orderSentAt && !closed ? <Link className="ui-link" to={`/ppc/quotations?part=${encodeURIComponent(part.id)}`} onClick={(event) => event.stopPropagation()}>Add unit price</Link> : <Nil />}</td>
               <td>{effectiveDue(flow) ? dueDisplay(flow) : flow.winningVendorCode && !closed ? <Link className="ui-link" to={`/ppc/quotations?part=${encodeURIComponent(part.id)}`} onClick={(event) => event.stopPropagation()}>Add delivery date</Link> : flow.winningVendorCode ? <span className="text-muted">Add on Get quotation</span> : <Nil />}</td>
               <td><PriorityBadge priority={partPriority(part)} /></td>
@@ -247,4 +268,26 @@ export function OrderPage() {
     }} />}
     {review && <VendorSendReview kind="order" groups={sendGroups('order', review.parts)} vendors={state.vendors} onClose={() => setReview(null)} onConfirm={async (terms) => { if (review.single) { const sent = await sendOrderForPart(review.single, demoUsers.ppc, terms); if (!sent) throw new Error('Purchase order was not sent. Review the result on this sheet.') } else await sendAllPending('order', undefined, terms) }} />}
   </>
+}
+
+/**
+ * The pieces this row's purchase order asks for (sent or next), and for a part ordered in portions what its earlier
+ * POs cover, what stays to order and any spare.
+ */
+function OrderQty({ part }: { part: Part }) {
+  const flow = part.ppc.vendor!
+  const progress = orderProgress(part)
+  const earlier = portionsOf(part).filter((item) => !!item.orderSentAt)
+  const qty = flow.orderSentAt ? flowQty(part, flow) : nextPoQty(part)
+  const rest = flow.orderSentAt ? 0 : orderQuantity(part) - qty
+  const notes = [
+    !flow.orderSentAt && flow.poQty !== undefined && `of ${orderQuantity(part)}${rest > 0 ? ` · ${rest} stay to order` : ''}`,
+    earlier.length > 0 && `${earlier.reduce((total, item) => total + flowQty(part, item), 0)} on ${earlier.map((item) => item.poNumber ?? 'an earlier PO').join(', ')}`,
+    progress.spare > 0 && `${progress.spare} spare`,
+  ].filter((note): note is string => !!note)
+  // Inside the right-aligned number cell: the quantity, with its notes on their own line beneath.
+  return <span data-export-value={[qty, ...notes].join(' · ')}>
+    <span className="tabular-nums">{qty}</span>
+    {notes.length > 0 && <small className="block text-small text-muted">{notes.join(' · ')}</small>}
+  </span>
 }

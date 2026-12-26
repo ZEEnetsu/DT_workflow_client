@@ -5,13 +5,14 @@ import { demoUsers } from '../../data/demo'
 import { groupPartsByAssembly } from '../../domain/grouping'
 import { assemblyLabel } from '../../domain/orders'
 import { batchFileLabel } from '../../domain/batches'
-import { isDirect, orderBlocker, orderLock, partPriority, requiredPieces, unsentVendors } from '../../domain/model'
+import { isDirect, nextPoQty, orderBlocker, orderLock, partPriority, requiredPieces, unsentVendors } from '../../domain/model'
 import { mailNotice, sendBlocker, useMailStatus } from '../../lib/api'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { BusyIcon, money, PriorityBadge, shortDate } from '../../shared/components/ui'
 import { useOnChange } from '../../shared/hooks/useOnChange'
-import { SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
+import { columnSort, SheetCell, SheetHeader } from '../../shared/sheet/SheetParts'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
 import { SheetSaveActions } from '../../shared/sheet/SheetSave'
 import { SheetHistoryPanel } from '../../shared/sheet/SheetHistory'
 import { splitKey, useSheet } from '../../shared/sheet/useSheet'
@@ -29,7 +30,8 @@ import type { Part, Vendor } from '../../domain/types'
 import { BatchMailProgress, BatchMailSummary } from './BatchMailSummary'
 import { lockedColumns } from './columns'
 import { PartDrawer } from './PartDrawer'
-import { isQuoteField, isQuotePrice, quoteColumns, quoteSummary } from './quoteColumns'
+import { isQuoteField, isQuotePrice, lowestPrice, quoteColumns, quoteSummary } from './quoteColumns'
+import { isoDay, partSorts } from './part-sorts'
 import { reorderFlag } from './ReorderBadge'
 import { VendorSendReview, sendGroups } from './VendorSendReview'
 
@@ -46,7 +48,7 @@ const TAB_STAGES: Record<QuoteTab, readonly Stage[]> = {
   all: stages, send: ['Needs vendors', 'Ready for RFQ'], prices: ['Awaiting prices'], winner: ['Choose winner', 'Direct order'], order: ['Winner locked', 'Ready to order'], ordered: ['Ordered'],
 }
 const TAB_SIGNAL: Partial<Record<QuoteTab, Signal>> = { send: 'todo', winner: 'todo' }
-const COLUMNS = 13
+const COLUMNS = 14
 
 const pricedCount = (part: Part) => {
   const flow = part.ppc.vendor
@@ -112,10 +114,23 @@ export function QuotationPage() {
   const base = filters.apply(searched)
   const inTab = (part: Part, key: QuoteTab) => TAB_STAGES[key].includes(stageOf(part))
   const counts = Object.fromEntries(QUOTE_TABS.map((key) => [key, base.filter((part) => inTab(part, key)).length])) as Record<QuoteTab, number>
-  const visible = base.filter((part) => inTab(part, tab))
-  const paging = usePagination(visible, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}`)
-  const folds = useFolds(paging.exporting)
-  const groups = groupPartsByAssembly(paging.rows)
+  // Every column sorts. Sorted, the sheet is one list without assembly headings; the Part cell names the assembly.
+  const sort = useSheetSort<Part>({
+    ...partSorts(),
+    status: { value: (part) => stageOf(part), order: Object.keys(STAGE_SIGNAL) },
+    winner: columnSort(column('winner')),
+    'winner.date': columnSort(column('winner.date')),
+    poQty: { value: (part) => nextPoQty(part) },
+    email: { value: (part) => isoDay(part.ppc.vendor?.orderSentAt) ?? isoDay(lastSent(part)) },
+    sourcing: columnSort(column('sourcing')),
+    vendors: columnSort(column('vendors')),
+    quotes: { value: (part) => lowestPrice(part) },
+  })
+  const sorted = !!sort.by
+  const visible = sort.apply(base.filter((part) => inTab(part, tab)))
+  const paging = usePagination(visible, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}|${JSON.stringify(sort.by)}`)
+  const folds = useFolds(paging.exporting || sorted)
+  const groups = sorted ? [{ key: '', code: '', name: '', parts: paging.rows }] : groupPartsByAssembly(paging.rows)
   // The heading counts the whole assembly, also the parts on the next page.
   const sizeOf = new Map(groupPartsByAssembly(visible).map((group) => [group.key, group.parts.length]))
   const sheet = useSheet({ sheet: 'Quotation', user: demoUsers.ppc, rows: groups.flatMap((group) => folds.isOpen(group.key) ? group.parts : []), columns })
@@ -186,7 +201,7 @@ export function QuotationPage() {
     return flow.rfqSentAt ? sentAt(`Sent to all · ${shortDate(lastSent(part))}`) : <span className="text-muted">Choose vendors</span>
   }
 
-  const winner = column('winner'), due = column('winner.date'), sourcing = column('sourcing')
+  const winner = column('winner'), due = column('winner.date'), sourcing = column('sourcing'), poQty = column('poQty')
   return <>
     <SheetPage
       title="Get quotation"
@@ -208,35 +223,36 @@ export function QuotationPage() {
       actions={!closed && <Button kind="main" icon={I.send} busy={batchSending === 'rfq'} busyLabel="Sending RFQs…" disabled={!!sendAllBlocker} title={sendAllBlocker ?? 'One combined email per vendor for all ready pending parts on this machine'} onClick={() => setReview({ kind: 'rfq', parts: waiting })}>Send all pending RFQs ({waiting.length})</Button>}
       loadedAt={loadedAt}
     >
-      <SheetTable width={1760} {...sheet.tableProps} state={!visible.length && <SheetState noun="parts" filtered={vendorParts.length > 0} onShowAll={showAll} title="No vendor-route parts yet">
+      <SheetTable width={1880} {...sheet.tableProps} state={!visible.length && <SheetState noun="parts" filtered={vendorParts.length > 0} onShowAll={showAll} title="No vendor-route parts yet">
         Route parts to Vendor on <Link className="ui-link" to="/ppc">Production planning</Link>.
       </SheetState>}>
         <thead><tr>
-          <th className="ui-part-col" data-export-columns="Part no.|Preview|Part name">Part</th>
-          <th><span data-export-value="Quote status">Status</span></th>
-          <SheetHeader sheet={sheet} column={winner} label="Winner" exportAs="Winning quotation · Winner" className="quote-slot" />
-          <SheetHeader sheet={sheet} column={due} label="Delivery date" exportAs="Winning quotation · Delivery date" />
-          <th>Email</th>
-          <SheetHeader sheet={sheet} column={sourcing} className="quote-slot" />
-          <SheetHeader sheet={sheet} column={column('vendors')} className="quote-slot" />
-          <th>Quotes</th>
-          <th className={tw('quote-slot')}>Priority</th>
-          <th className="ui-num">Qty</th>
-          <th className="ui-num">Batch qty</th>
-          <th>Assembly</th>
-          <th>Drawing</th>
+          <SortHead sort={sort} name="part" label="Part" className="ui-part-col" columns={['Part no.', 'Preview', 'Part name']} />
+          <SortHead sort={sort} name="status" label={<span data-export-value="Quote status">Status</span>} />
+          <SheetHeader sheet={sheet} column={winner} label="Winner" exportAs="Winning quotation · Winner" className="quote-slot" sort={sort} />
+          <SheetHeader sheet={sheet} column={due} label="Delivery date" exportAs="Winning quotation · Delivery date" sort={sort} />
+          <SheetHeader sheet={sheet} column={poQty} exportAs="Order now (pieces)" sort={sort} />
+          <SortHead sort={sort} name="email" label="Email" title="By the day the RFQ or PO went" />
+          <SheetHeader sheet={sheet} column={sourcing} className="quote-slot" sort={sort} />
+          <SheetHeader sheet={sheet} column={column('vendors')} className="quote-slot" sort={sort} />
+          <SortHead sort={sort} name="quotes" label="Quotes" title="By the lowest quoted price" />
+          <SortHead sort={sort} name="priority" label="Priority" className={tw('quote-slot')} />
+          <SortHead sort={sort} name="quantity" label="Qty" className="ui-num" />
+          <SortHead sort={sort} name="batch" label="Batch qty" className="ui-num" />
+          <SortHead sort={sort} name="assembly" label="Assembly" />
+          <SortHead sort={sort} name="drawing" label="Drawing" />
         </tr></thead>
         <tbody>{groups.flatMap((group) => [
-          <GroupRow key={`assembly-${group.key}`} columns={COLUMNS} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
+          ...sorted ? [] : [<GroupRow key={`assembly-${group.key}`} columns={COLUMNS} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
             note={`${assemblyLabel(machineCode, group.code)}, ${sizeOf.get(group.key)} ${sizeOf.get(group.key) === 1 ? 'part' : 'parts'}`}
-            exportAs={`${assemblyLabel(machineCode, group.code)} · ${group.name} · ${group.parts.length} ${group.parts.length === 1 ? 'part' : 'parts'}`} />,
+            exportAs={`${assemblyLabel(machineCode, group.code)} · ${group.name} · ${group.parts.length} ${group.parts.length === 1 ? 'part' : 'parts'}`} />],
           ...(folds.isOpen(group.key) ? group.parts : []).map((part) => {
             const flow = part.ppc.vendor!
             const current = stageOf(part)
             const flags = flagsOf(part)
             const marked = part.id === focusId || part.id === openPart
             return <tr className={tw(`part-row ${marked ? 'selected-row' : ''}`)} data-selected={marked ? 'true' : 'false'} data-part-row={part.id} key={part.id} onClick={() => follow(part.id)}>
-              <td className="ui-part-col"><PartCell part={part} flags={flags} onOpen={() => openDetails(part.id)} /></td>
+              <td className="ui-part-col"><PartCell part={part} flags={flags} assembly={sorted} onOpen={() => openDetails(part.id)} /></td>
               <td>
                 {closed && current !== 'Ordered'
                   ? <Status signal="idle">Not ordered</Status>
@@ -245,6 +261,7 @@ export function QuotationPage() {
               </td>
               <SheetCell sheet={sheet} part={part} column={winner} />
               <SheetCell sheet={sheet} part={part} column={due} />
+              <SheetCell sheet={sheet} part={part} column={poQty} />
               <td>{emailCell(part)}</td>
               <SheetCell sheet={sheet} part={part} column={sourcing} className="quote-slot" />
               <SheetCell sheet={sheet} part={part} column={column('vendors')} className="quote-slot" />

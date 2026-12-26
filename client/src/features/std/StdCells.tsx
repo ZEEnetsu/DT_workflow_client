@@ -4,6 +4,9 @@ import { DateInput } from '../../shared/ui/DateInput'
 import { Affix } from '../../shared/ui/Field'
 import { I } from '../../shared/ui/icons'
 import { Nil } from '../../shared/ui/Status'
+import type { StdLine, StdQuote } from './std-api'
+import { leadLine, leadSummary } from './std-lead'
+import { poQtyRest, stdPoQty, stdSplitNote } from './std-quotes'
 
 /**
  * The cells Purchase Major edits in its sheets, all alike: a list opens from a ▾ button, a date from its calendar,
@@ -62,4 +65,53 @@ export function TextCell({ label, value, onChange, pending, issue, placeholder, 
     <input className={`${tw('field-control')} ui-cell-input`} autoComplete="off" maxLength={maxLength} placeholder={placeholder} aria-label={label} aria-invalid={!!issue} value={value} onChange={(event) => onChange(event.target.value)} />
     <Problem issue={issue} />
   </td>
+}
+
+/**
+ * A lead time typed in the cell: the vendor's dispatch days after the PO and our transit days, whole numbers. The
+ * total sits under them, or `note` while there is none yet.
+ */
+export function LeadCell({ label, dispatch, transit, onChange, pending, issue, note }: {
+  label: string; dispatch: string; transit: string; onChange: (dispatch: string, transit: string) => void; pending: boolean; issue?: string; note?: ReactNode
+}) {
+  const total = dispatch.trim() ? Number(dispatch) + (transit.trim() ? Number(transit) : 0) : undefined
+  const typed = (text: string) => /^\d{0,3}$/.test(text)
+  return <td className={state(pending, issue)} onClick={(event) => event.stopPropagation()}>
+    <span className="ui-lead">
+      <Affix after="d"><input className={`${tw('field-control')} ui-cell-input`} inputMode="numeric" autoComplete="off" placeholder="Dispatch" title="Dispatch days after the PO, as the vendor quoted" aria-label={`Dispatch days for ${label}`} aria-invalid={!!issue} value={dispatch}
+        onChange={(event) => { if (typed(event.target.value)) onChange(event.target.value, transit) }} /></Affix>
+      <span aria-hidden="true">+</span>
+      <Affix after="d"><input className={`${tw('field-control')} ui-cell-input`} inputMode="numeric" autoComplete="off" placeholder="Transit" title="Our transit days from the vendor to the plant" aria-label={`Transit days for ${label}`} aria-invalid={!!issue} value={transit} disabled={!dispatch.trim()}
+        onChange={(event) => { if (typed(event.target.value)) onChange(dispatch, event.target.value) }} /></Affix>
+    </span>
+    {issue ? <Problem issue={issue} /> : total !== undefined ? <small className="block text-muted" data-export="skip">{total} {total === 1 ? 'day' : 'days'} after the PO</small> : note}
+  </td>
+}
+
+/** A lead time to read: "8 days" with "4 dispatch + 4 transit" under it, or an older quote's delivery day. */
+export function LeadText({ quote, empty }: { quote?: Pick<StdQuote, 'dispatchDays' | 'transitDays' | 'expectedAt'>; empty?: ReactNode }) {
+  const lead = leadSummary(quote)
+  if (!lead) return <>{empty ?? <Nil />}</>
+  return <span className="grid leading-tight" data-export-value={leadLine(quote)}><span>{lead.main}</span>{lead.note && <small className="text-muted">{lead.note}</small>}</span>
+}
+
+/** Pieces typed in the cell: a whole number, blank for `placeholder`. `note` sits under it while there is no problem. */
+export function QtyCell({ label, value, onChange, pending, issue, placeholder, note }: {
+  label: string; value: string; onChange: (value: string) => void; pending: boolean; issue?: string; placeholder?: string; note?: ReactNode
+}) {
+  return <td className={`ui-num ${state(pending, issue)}`} onClick={(event) => event.stopPropagation()}>
+    <Affix after="pcs"><input className={`${tw('field-control')} ui-cell-input`} inputMode="numeric" autoComplete="off" placeholder={placeholder} aria-label={label} aria-invalid={!!issue} value={value}
+      onChange={(event) => { if (/^\d{0,7}$/.test(event.target.value)) onChange(event.target.value) }} /></Affix>
+    {issue ? <Problem issue={issue} /> : note}
+  </td>
+}
+
+/**
+ * A line's quantity: the pieces on its PO, or the next PO's while it waits, with what a part ordered in portions has
+ * elsewhere, such as "of 5 · 2 stay to order" or "3 on PO-26-00040 · 2 still to order".
+ */
+export function StdOrderQty({ line, lines }: { line: StdLine; lines: readonly StdLine[] }) {
+  const rest = !line.poSentAt && line.poQty !== undefined ? poQtyRest(line.orderQty, String(line.poQty)) : ''
+  const notes = [rest && `of ${line.orderQty} · ${rest}`, stdSplitNote(line, lines)].filter(Boolean) as string[]
+  return <>{line.poSentAt ? line.orderQty : stdPoQty(line)}{notes.map((note) => <small key={note} className="block text-small text-muted">{note}</small>)}</>
 }

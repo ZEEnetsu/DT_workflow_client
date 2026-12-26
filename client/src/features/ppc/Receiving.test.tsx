@@ -92,6 +92,39 @@ describe('Receiving', () => {
     expect(JSON.parse(String(call[1]!.body))).toMatchObject({ quantity: 3, revision: expect.any(Number), requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) })
   })
 
+  it('lists each PO of a part ordered in portions under its own PO, with arrivals and due date for that PO', async () => {
+    const state = seed()
+    const earlier = { ...defaultVendorFlow(), sourcing: 'Direct' as const, selectedVendorCodes: ['VEN-001'], quotes: [{ vendorCode: 'VEN-001', price: '5000', expectedDate: '2099-02-01' }], winningVendorCode: 'VEN-001', orderSentAt: '2026-09-20T05:00:00.000Z', poNumber: 'PO-26-00020', orderDate: '2026-09-20', deliveryStatus: 'Ordered' as const, orderQty: 5 }
+    const parts = state.parts.map((part) => part.id === 'mfg-05' ? { ...part, ppc: { ...part.ppc, portions: [earlier], vendor: { ...part.ppc.vendor!, orderQty: 3 } } } : part)
+    await render(<ReceivingPage />, '/ppc/receiving', { ...state, parts })
+    const portion = host.querySelector<HTMLTableRowElement>('[data-order-row="mfg-05:PO-26-00020"]')!
+    const live = host.querySelector<HTMLTableRowElement>('[data-order-row="mfg-05"]')!
+    expect(portion.textContent).toContain('0 of 5')
+    expect(portion.textContent).toContain('Earlier PO of this part')
+    expect(live.textContent).toContain('0 of 3')
+    // Each PO has its own heading.
+    expect(host.textContent).toContain('PO-26-00020, 0 of 5 pcs received')
+    // The earlier PO's arrival names it.
+    await act(async () => [...portion.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Add arrival')!.click())
+    const arrival = host.querySelector<HTMLDialogElement>('dialog[aria-labelledby="arrival-title"]')!
+    const input = arrival.querySelector<HTMLInputElement>('#arrival-quantity')!
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    expect(arrival.textContent).toContain('2 received · 3 pending')
+    await act(async () => dialogButton(arrival, 'Record arrival').click())
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/parts/mfg-05/arrivals')!
+    expect(JSON.parse(String(call[1]!.body))).toMatchObject({ quantity: 2, poRef: 'PO-26-00020' })
+    // Its due day is revised in its own window, not on the sheet.
+    expect(portion.querySelector('[data-cell]')).toBeNull()
+    await act(async () => [...host.querySelector('[data-order-row="mfg-05:PO-26-00020"]')!.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Revise')!.click())
+    const window = host.querySelector<HTMLDialogElement>('dialog[aria-labelledby="order-date-title"]')!
+    const day = window.querySelector<HTMLInputElement>('#order-date-day')!
+    const soon = new Date(Date.parse(`${todayIst()}T00:00:00Z`) + 40 * 86_400_000).toISOString().slice(0, 10)
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(day, soon); day.dispatchEvent(new Event('input', { bubbles: true })) })
+    await act(async () => dialogButton(window, 'Save date').click())
+    const revise = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/parts/mfg-05/orders/revised-date')!
+    expect(JSON.parse(String(revise[1]!.body))).toMatchObject({ poRef: 'PO-26-00020', revisedDate: soon, reason: '' })
+  })
+
   it('completes a Denso Tech PO with no actual leftover return when its expected return is zero', async () => {
     const state = seed()
     const parts = state.parts.map((part) => part.id === 'mfg-05' ? { ...part, ppc: { ...part.ppc, vendor: { ...part.ppc.vendor!, poTerms: { instruction: 'Return leftovers', material: { source: 'house' as const, specification: 'EN8', quantity: 10, unit: 'kg' as const, expectedReturn: 0 } } } } } : part)

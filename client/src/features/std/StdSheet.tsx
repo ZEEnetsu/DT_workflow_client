@@ -16,6 +16,7 @@ import { Message } from '../../shared/ui/Message'
 import { Select } from '../../shared/ui/Select'
 import { SheetPage } from '../../shared/ui/SheetPage'
 import { GroupRow, SheetState, SheetTable, useFolds } from '../../shared/ui/SheetTable'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
 import { PanelHead, SidePanel, useDetailsBeside, useSideButton } from '../../shared/ui/SidePanel'
 import { Nil, Note, Status, TONE_SIGNAL, type Signal } from '../../shared/ui/Status'
 import { Changes, Group, Window } from '../../shared/ui/Window'
@@ -23,6 +24,7 @@ import { stdAction, showDateTime, type StdLine, type StdView } from './std-api'
 import { useStdOrder, useStdDirty } from './StdOrderScope'
 import { StdDelayBadge } from './StdDelayBadge'
 import { stdDelay, stdPending, stdStatus } from './std-flow'
+import { STD_CATEGORIES, STD_STATUSES } from './StdPartCell'
 
 type Account = { id: string; name: string; loginId: string; purchaseRoute: 'major' | 'minor' }
 const accountValue = (account: Pick<Account, 'id' | 'purchaseRoute'>) => `${account.purchaseRoute}:${account.id}`
@@ -105,9 +107,33 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
   const filters = useListFilters(fields, searched)
   const base = filters.apply(searched)
   const counts = Object.fromEntries(TABS.map((key) => [key, base.filter((line) => inTab(line, key)).length])) as Record<Tab, number>
-  const visible = base.filter((line) => inTab(line, tab))
-  const paging = usePagination(visible, `${code}|${tab}|${search}|${JSON.stringify(filters.selected)}`)
-  const folds = useFolds(paging.exporting)
+  // Every column sorts by what is saved. Sorted, the sheet is one list: the assembly headings come back unsorted.
+  const sort = useSheetSort<StdLine>({
+    partNo: { value: (line) => line.part.partNo },
+    shortForm: { value: (line) => line.part.shortForm?.trim() },
+    description: { value: (line) => line.part.description?.trim() },
+    modelNo: { value: (line) => line.part.modelNo?.trim() },
+    reqQtyPerMachine: { value: (line) => line.reqQtyPerMachine },
+    make: { value: (line) => line.part.make?.trim() },
+    inStock: { value: (line) => line.inStock },
+    // The cell shows the whole need (per machine × machines − in stock), which a split line shares with its siblings.
+    orderQty: { value: (line) => Math.max(line.reqQtyPerMachine * data.order.machineCount - line.inStock, 0) },
+    assembly: { value: (line) => line.part.assemblyName },
+    remarks: { value: (line) => line.part.remarks?.trim() },
+    category: { value: (line) => line.part.category, order: STD_CATEGORIES },
+    purchaseUserId: { value: (line) => line.assigneeName },
+    approvedBy: { value: (line) => line.approvedBy },
+    status: { value: (line) => stdStatus(line), order: STD_STATUSES },
+    orderDate: { value: (line) => line.poSentAt },
+    expected: { value: (line) => line.revisedExpectedAt ?? line.expectedAt },
+    received: { value: (line) => line.orderQty === 0 ? line.approvedAt : line.receivedQty >= line.orderQty ? (line.receipts ?? []).map((receipt) => receipt.receivedAt).sort().at(-1) : undefined },
+    delay: { value: (line) => stdDelay(line) },
+    price: { value: (line) => { const value = Number(line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)?.price); return value > 0 ? value : undefined } },
+  })
+  const sorted = !!sort.by
+  const visible = sort.apply(base.filter((line) => inTab(line, tab)))
+  const paging = usePagination(visible, `${code}|${tab}|${search}|${JSON.stringify(filters.selected)}|${JSON.stringify(sort.by)}`)
+  const folds = useFolds(paging.exporting || sorted)
   // Rows of a folded assembly are not on screen, so a selection never reaches them.
   const shown = paging.rows.filter((line) => folds.isOpen(line.part.assemblyName))
   const pageIds = shown.map((line) => line.id)
@@ -225,7 +251,8 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
   }
   const purchaseLabel = (value: string) => { const account = accounts.find((item) => accountValue(item) === value); return account && `${account.name} · ${account.purchaseRoute === 'major' ? 'Major' : 'Minor'}` }
   const displayed = (line: StdLine, key: EditKey) => key === 'purchaseUserId' ? (() => { const label = purchaseLabel(fieldValue(line, key, drafts)); return label ? label : line.assigneeName ? `${line.assigneeName} · ${line.purchaseRoute === 'minor' ? 'Minor' : 'Major'}` : '' })() : fieldValue(line, key, drafts)
-  const head = (key: EditKey, label: string) => <th className={`${tw('sheet-head')}${isCount(key) ? ' ui-num' : ''}`} title={`Select this page's ${label} cells`} onClick={() => selectColumn(key)}>{label}</th>
+  // An editable column's heading sorts on a press; its menu also selects the page's cells of the column.
+  const head = (key: EditKey, label: string) => <SortHead sort={sort} name={key} label={label} className={isCount(key) ? 'ui-num' : ''} onSelectColumn={() => selectColumn(key)} />
 
   // What can be done with a part, here and in its details: each says why when it can't be done now.
   const blocked = !active ? 'This order is not active.' : cells ? 'Save or discard sheet changes first.' : undefined
@@ -272,30 +299,30 @@ export function StdSheet({ data, accounts, accountsLoaded = true, onUpload, busy
     >
       <SheetTable aria-label="STD main sheet" className="std-sheet" state={!visible.length && <SheetState noun="parts" filtered={data.lines.length > 0} onShowAll={showAll} title="No STD parts on this order yet">Upload the STD list from ⋯, or add a part.</SheetState>}>
         <thead><tr>
-          <th className="ui-name-col">Part no.</th>
+          <SortHead sort={sort} name="partNo" label="Part no." className="ui-name-col" />
           {head('shortForm', 'Label No.')}
           {head('description', 'Description')}
           {head('modelNo', 'Model no.')}
           {head('reqQtyPerMachine', 'REQ QTY/MC')}
           {head('make', 'Make')}
           {head('inStock', 'IN STOCK')}
-          <th className="ui-num">ORDER QTY</th>
-          <th>Assembly name</th>
+          <SortHead sort={sort} name="orderQty" label="ORDER QTY" className="ui-num" />
+          <SortHead sort={sort} name="assembly" label="Assembly name" />
           {head('remarks', 'Remarks')}
           {head('category', 'Category')}
           {head('purchaseUserId', 'Purchase Person')}
-          <th><span data-export-value="APPROVED BY">Approved by</span></th>
-          <th><span data-export-value="ORDER">Order status</span></th>
-          <th><span data-export-value="ORDER DATE">Order date</span></th>
-          <th><span data-export-value="EXPECTED DATE">Expected date</span></th>
-          <th><span data-export-value="RECEIVED DATE / INSTOCK CHECK DATE">Received / stock checked</span></th>
-          <th><span data-export-value="DELAY DAYS">Delay</span></th>
-          <th className="ui-num"><span data-export-value="PRICE PER UNIT(RS.)">Price / unit ₹</span></th>
+          <SortHead sort={sort} name="approvedBy" label={<span data-export-value="APPROVED BY">Approved by</span>} />
+          <SortHead sort={sort} name="status" label={<span data-export-value="ORDER">Order status</span>} />
+          <SortHead sort={sort} name="orderDate" label={<span data-export-value="ORDER DATE">Order date</span>} />
+          <SortHead sort={sort} name="expected" label={<span data-export-value="EXPECTED DATE">Expected date</span>} />
+          <SortHead sort={sort} name="received" label={<span data-export-value="RECEIVED DATE / INSTOCK CHECK DATE">Received / stock checked</span>} />
+          <SortHead sort={sort} name="delay" label={<span data-export-value="DELAY DAYS">Delay</span>} />
+          <SortHead sort={sort} name="price" label={<span data-export-value="PRICE PER UNIT(RS.)">Price / unit ₹</span>} className="ui-num" />
           <th className="ui-go" data-export="skip"><span className="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>{paging.rows.map((line, index) => {
           const assembly = line.part.assemblyName
-          const starts = index === 0 || paging.rows[index - 1].part.assemblyName !== assembly
+          const starts = !sorted && (index === 0 || paging.rows[index - 1].part.assemblyName !== assembly)
           const count = starts ? paging.rows.filter((item) => item.part.assemblyName === assembly).length : 0
           const completed = line.orderQty > 0 && line.receivedQty >= line.orderQty ? [...line.receipts ?? []].map((receipt) => receipt.receivedAt).sort().at(-1) : undefined
           const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)

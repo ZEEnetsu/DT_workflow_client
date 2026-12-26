@@ -125,7 +125,7 @@ describe('Quality returns domain', () => {
     expect(returnsBadge(parts)).toBe(2)
   })
 
-  it('words the outcome after the current order: a received order starts a new cycle, an unsent replacement grows, otherwise the pieces wait', () => {
+  it('words the outcome after the current order: a received or still-coming order starts a new cycle, an unsent replacement or what is still to order grows, otherwise the pieces wait', () => {
     const name = (code?: string) => code === 'VEN-001' ? 'Apex Precision Works' : String(code)
     const p1 = scenario().parts[0]
     expect(confirmOutcome(p1, p1.quality!.lots[0], name).map((line) => line.text)).toEqual([
@@ -135,14 +135,22 @@ describe('Quality returns domain', () => {
     const unsent: Part = { ...p1, ppc: { route: 'Vendor', vendor: { ...defaultVendorFlow(), orderQty: 2, reorder: { lotIds: [], startedAt: at, startedBy: 'Rahul Mehta' } } } }
     expect(confirmOutcome(unsent, p1.quality!.lots[0], name)[1].text).toBe('1 piece is added to the open re-order, which then covers 3 pieces.')
     const open: Part = { ...p1, ppc: { route: 'Vendor', vendor: ordered('VEN-001', 'PO-26-00002', { deliveryStatus: 'Ordered' }) } }
-    expect(confirmOutcome(open, p1.quality!.lots[0], name)[1].text).toBe('1 piece waits to be re-ordered until the current order PO-26-00002 is received.')
+    // Partial ordering: an order still on its way keeps coming on its own PO while the rejects start a new cycle.
+    expect(confirmOutcome(open, p1.quality!.lots[0], name)[1].text).toBe('1 piece is re-ordered on a new order cycle; PO-26-00002 keeps coming on its own PO.')
+    const rest: Part = { ...p1, ppc: { route: 'Vendor', portions: [ordered('VEN-001', 'PO-26-00002', { deliveryStatus: 'Ordered', orderQty: 2 })], vendor: { ...defaultVendorFlow(), orderQty: 1 } } }
+    expect(confirmOutcome(rest, p1.quality!.lots[0], name)[1].text).toBe('1 piece is added to what is still to order, which then covers 2 pieces.')
+    const placing: Part = { ...p1, ppc: { route: 'Vendor', vendor: { ...defaultVendorFlow(), selectedVendorCodes: ['VEN-001'], rfqSentAt: at, rfqSentTo: { 'VEN-001': at } } } }
+    expect(confirmOutcome(placing, p1.quality!.lots[0], name)[1].text).toBe('1 piece waits to be re-ordered until the current order is placed.')
   })
 
-  it('offers Start re-order only where the server accepts it: once received, or into a replacement nothing was sent for', () => {
+  it('offers Start re-order only where the server accepts it: once an order went out, or into a replacement nothing was sent for', () => {
     const p4 = scenario().parts[3]
     const withFlow = (vendor: VendorFlow): Part => ({ ...p4, ppc: { route: 'Vendor', vendor } })
     expect(startableReorder(p4)).toBe(2)
-    expect(startableReorder(withFlow(ordered('VEN-001', 'PO-26-00008', { deliveryStatus: 'Ordered' })))).toBe(0)
+    // A sent order still on its way keeps coming on its own PO; the re-order starts a new cycle beside it.
+    expect(startableReorder(withFlow(ordered('VEN-001', 'PO-26-00008', { deliveryStatus: 'Ordered' })))).toBe(2)
+    // An RFQ out for the whole part, nothing ordered yet: it covers the part already.
+    expect(startableReorder(withFlow({ ...defaultVendorFlow(), selectedVendorCodes: ['VEN-001'], rfqSentAt: at, rfqSentTo: { 'VEN-001': at } }))).toBe(0)
     // An original order that was never placed already covers the part, so there is nothing to re-order into.
     expect(startableReorder(withFlow(defaultVendorFlow()))).toBe(0)
     expect(startableReorder(withFlow({ ...defaultVendorFlow(), orderQty: 1, reorder: { lotIds: [], startedAt: at, startedBy: 'Rahul Mehta' } }))).toBe(2)

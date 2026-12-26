@@ -100,3 +100,28 @@ describe('quotation sheet: a chosen vendor is locked', () => {
     expect(cell.match(/Cancelled earlier: ([^<]*)/)![1].split(', ')).toHaveLength(1)
   })
 })
+
+describe('quotation sheet: partial ordering', () => {
+  it('orders part of the quantity: blank is all, a number leaves the rest to order or adds spare, final once sent', () => {
+    const qty = column('poQty')
+    const text = (part: Part) => renderToStaticMarkup(<>{qty.display!(part)}</>)
+    // mfg-03 needs 2 pieces.
+    expect(qty.get(quoted)).toBe('')
+    expect(text(quoted)).toContain('All 2')
+    const part = qty.set(quoted, '1')
+    expect(part.ppc.vendor!.poQty).toBe(1)
+    expect(text(part)).toContain('1 stay to order')
+    expect(text(qty.set(quoted, '3'))).toContain('1 spare')
+    expect(qty.set(part, '').ppc.vendor!.poQty).toBeUndefined()
+    const sentPart = direct({ ...sent, quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] })
+    expect(qty.lockReason!(sentPart, sentPart)).toMatch(/final/)
+  })
+
+  it('shows what earlier purchase orders of the part cover', () => {
+    const earlier = { ...defaultVendorFlow(), ...sent, sourcing: 'Direct' as const, selectedVendorCodes: ['VEN-002'], winningVendorCode: 'VEN-002', orderQty: 1 }
+    const rest: Part = { ...quoted, ppc: { ...quoted.ppc, portions: [earlier], vendor: { ...quoted.ppc.vendor!, orderQty: 1 } } }
+    const html = renderToStaticMarkup(<>{column('poQty').display!(rest)}</>)
+    expect(html).toContain('All 1')
+    expect(html).toContain('1 on order earlier')
+  })
+})

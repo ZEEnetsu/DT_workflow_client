@@ -1,7 +1,7 @@
 import { daysBetween, validDay } from './days'
 import { partStatus } from './model'
 import { returnProgress, returnsBadge, type QualityTone, type ReturnTab } from './quality'
-import { effectiveDue, pendingPieces } from './receiving'
+import { effectiveDue, orderPieces, orderRowsOf, pendingPieces } from './receiving'
 import type { AppState, ArchivedOrder, Cancellation, Part } from './types'
 
 // PPC by lifecycle stage: Plan → Source → Receive → Quality. This file holds the Receive stage's rules
@@ -40,8 +40,10 @@ export function deliveryState(part: Part, today: string): DeliveryState {
   }
 }
 
-/** Vendor parts whose purchase order went out, re-orders included: the Receiving sheet. */
-export const isDeliveryRow = (part: Part) => part.ppc.route === 'Vendor' && !!part.ppc.vendor?.orderSentAt
+/** Vendor parts with a purchase order out, re-orders and split-off orders (partial ordering) included: the Receiving sheet. */
+export const isDeliveryRow = (part: Part) => orderRowsOf(part).length > 0
+/** The Receiving sheet's rows: one per sent purchase order, so a part ordered in portions has a row under each PO. */
+export const deliveryRows = (parts: readonly Part[]) => parts.flatMap(orderRowsOf)
 
 export type DeliveryTab = 'open' | 'late' | 'soon' | 'received' | 'all'
 export const DELIVERY_TABS: readonly DeliveryTab[] = ['open', 'late', 'soon', 'received', 'all']
@@ -85,8 +87,8 @@ export function poGroups(parts: readonly Part[], today: string): PoGroup[] {
       key, poNumber: flow.poNumber, vendorCode: flow.winningVendorCode, sentAt: flow.orderSentAt,
       due: states.find((state) => state.days === days)?.due, days,
       late: states.some((state) => state.late), received: states.filter((state) => state.received).length,
-      receivedPieces: members.reduce((total, part) => total + (part.ppc.vendor?.orderQty ?? part.quantity * (part.units ?? 1)) - pendingPieces(part), 0),
-      orderedPieces: members.reduce((total, part) => total + (part.ppc.vendor?.orderQty ?? part.quantity * (part.units ?? 1)), 0),
+      receivedPieces: members.reduce((total, part) => total + orderPieces(part) - pendingPieces(part), 0),
+      orderedPieces: members.reduce((total, part) => total + orderPieces(part), 0),
       parts: [...members].sort((a, b) => a.partNo.localeCompare(b.partNo)),
     }
   }).sort((a, b) => Number(b.late) - Number(a.late)
@@ -190,7 +192,7 @@ export function ppcNavCounts(state: Pick<AppState, 'parts' | 'machines' | 'selec
     quotations: vendorParts.filter(({ ppc: { vendor: flow } }) => !flow!.winningVendorCode && flow!.sourcing !== 'Direct'
       && (!flow!.selectedVendorCodes.length || flow!.selectedVendorCodes.some((code) => !flow!.rfqSentTo?.[code]))).length,
     orders: vendorParts.filter((part) => part.ppc.vendor!.winningVendorCode && !part.ppc.vendor!.orderSentAt).length,
-    receiving: parts.filter((part) => isDeliveryRow(part) && deliveryState(part, today).late).length,
+    receiving: deliveryRows(parts).filter((row) => deliveryState(row, today).late).length,
     machining: parts.filter((part) => isMachiningRow(part) && needsMachiningAction(machiningState(part, today))).length,
     returns: returnsBadge(state.parts.filter((part) => active.has(part.machineCode))),
   }

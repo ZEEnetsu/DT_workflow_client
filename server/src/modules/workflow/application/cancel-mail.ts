@@ -11,7 +11,7 @@ import type { MailThread } from '../../procurement/application/ports.js'
 import { getPrivate } from '../infrastructure/private-files.js'
 import { knownRejection, threadRoot, withDispatchLock } from './batch-mail.js'
 import { cancellableFlow, withEmailStatus, type CancelKind } from './cancellation.js'
-import { orderQuantity, orderRefOf, pendingPieces, vendorFlowOf } from './quality.js'
+import { orderQuantity, orderRefOf, pendingPieces, sentFlowsOf } from './quality.js'
 import type { OpenVendorWork, RevisionFiles } from './drawing-revision.js'
 import { withLockedState, withWorkflowLock, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
 
@@ -57,27 +57,25 @@ const resultOf = (dispatch: NoticeDispatch): NoticeResult => ({ dispatchId: disp
  * so the Director's preview is exactly what the vendor gets. A purchase order is cancelled one PO at a time; its
  * other open lines stay on order and the email says so.
  */
-export function prepareNotice(state: WorkflowState, machineCode: string, input: { kind: CancelKind; vendorCode: string; partIds: string[]; note?: string }, sender: string) {
+export function prepareNotice(state: WorkflowState, machineCode: string, input: { kind: CancelKind; vendorCode: string; poNumber?: string; partIds: string[]; note?: string }, sender: string) {
   const kind = noticeKindOf(input.kind)
   if (!kind) throw new DomainError('invalid', 'Cancelling a chosen vendor before the order went out sends no email.')
   if (!input.partIds.length || new Set(input.partIds).size !== input.partIds.length) throw new DomainError('invalid', 'Choose the parts to cancel.')
-  const parts = input.partIds.map((id) => {
+  const picked = input.partIds.map((id) => {
     const part = state.parts.find((item) => item.id === id && item.machineCode === machineCode)
     if (!part) throw new DomainError('not_found', 'Part not found on this order.')
-    cancellableFlow(part, input.kind, input.vendorCode)
-    return part
+    return { part, flow: cancellableFlow(part, input.kind, input.vendorCode, input.poNumber) }
   })
-  const refs = new Set(parts.map((part) => orderRefOf(vendorFlowOf(part)!)))
+  const refs = new Set(picked.map(({ flow }) => orderRefOf(flow)))
   if (kind === 'CANCEL' && refs.size !== 1) throw new DomainError('invalid', 'Cancel one purchase order at a time.')
-  const poNumber = kind === 'CANCEL' ? vendorFlowOf(parts[0])!.poNumber : undefined
+  const poNumber = kind === 'CANCEL' ? picked[0].flow.poNumber : undefined
   const ref = [...refs][0]
-  const remaining = kind === 'CANCEL' ? state.parts.filter((part) => {
-    const flow = part.machineCode === machineCode && !input.partIds.includes(part.id) ? vendorFlowOf(part) : undefined
-    return !!flow?.orderSentAt && flow.winningVendorCode === input.vendorCode && orderRefOf(flow) === ref && flow.deliveryStatus !== 'Received'
-  }).length : 0
+  // Other lines of the same purchase order, the split-off ones (partial ordering) included, stay on order.
+  const remaining = kind === 'CANCEL' ? state.parts.filter((part) => part.machineCode === machineCode && !input.partIds.includes(part.id)
+    && sentFlowsOf(part).some((flow) => flow.winningVendorCode === input.vendorCode && orderRefOf(flow) === ref && flow.deliveryStatus !== 'Received')).length : 0
   const vendor = state.vendors.find((item) => item.code === input.vendorCode)
   const recipient = { vendorCode: input.vendorCode, name: String(vendor?.name ?? input.vendorCode), email: String(vendor?.email ?? '') }
-  const lines: NoticeLine[] = parts.map((part) => ({ partId: part.id, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: input.kind === 'PO' ? pendingPieces(part) : orderQuantity(part) }))
+  const lines: NoticeLine[] = picked.map(({ part, flow }) => ({ partId: part.id, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: input.kind === 'PO' ? pendingPieces(part, flow) : orderQuantity(part) }))
   const note = input.note?.trim() || undefined
   const content = vendorNoticeEmail({ kind, machineCode, vendorName: recipient.name, lines, sender: { name: sender, role: 'Director' }, poNumber, note, remaining })
   return { kind, content, lines, recipient, ...(poNumber ? { poNumber } : {}) }
@@ -106,7 +104,7 @@ export function prepareRevisionNotice(state: WorkflowState, part: PartRecord, wo
     files: order ? files : { drawing: files.drawing },
     ...(original ? { original, thread: { root: threadRoot(original.id), reply: true, ...(gmailThreadId ? { gmailThreadId } : {}) } } : {}),
   }
-  const lines: NoticeLine[] = [{ partId: part.id, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: orderQuantity(part) }]
+  const lines: NoticeLine[] = [{ partId: part.id, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: work.quantity ?? orderQuantity(part) }]
   // The file links exist only once the files are shared, at sending; the preview shows where they go.
   const shown: FileLink[] = filesOf(revision.files).map(({ label, file }) => ({ label, name: file.name, url: '#' }))
   const content = revisionContent(part.machineCode, recipient.name, lines, sender, work.poNumber, { ...revision, links: shown })

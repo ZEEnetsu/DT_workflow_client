@@ -18,8 +18,8 @@ import { notify, resolveNotices } from '../../notifications/application/notify.j
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dispatchReminder } from '../../notifications/domain/reminders.js'
 import { istDay } from '../../notifications/domain/time.js'
-import { allocatePoNumber, allocateRfqNumber, assertOrderActive, readState, withLockedState, withWorkflowTransaction, type AttachmentRecord, type PartRecord, type WorkflowState } from './state.js'
-import { orderQuantity } from './quality.js'
+import { allocatePoNumber, allocateRfqNumber, assertOrderActive, readState, withLockedState, withWorkflowTransaction, type AttachmentRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
+import { nextPoQty, orderQuantity, orderSent } from './quality.js'
 import { blockedReason } from './order-status.js'
 
 type Kind = 'RFQ' | 'ORDER'
@@ -77,8 +77,12 @@ export function emailFacts(kind: Kind, machineCode: string, vendorName: string, 
   return { machineCode, vendorName, lines: items, ...(total !== undefined ? { orderTotal: total } : {}), ...(redirectedTo ? { redirectedTo } : {}) }
 }
 
-/** A re-order asks the vendor only for the replaced pieces (orderQuantity), not the part's full quantity. */
-const details = (part: PartRecord): PartDetails => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: orderQuantity(part), material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
+/**
+ * A re-order asks the vendor only for the replaced pieces (orderQuantity), not the part's full quantity; a purchase
+ * order for part of what is still to order asks for PPC's quantity (nextPoQty). An RFQ always asks for everything
+ * still to order, so vendors quote the whole and PPC may split it.
+ */
+const details = (part: PartRecord, kind: Kind = 'RFQ'): PartDetails => ({ machineCode: part.machineCode, partNo: part.partNo, partName: part.partName, assemblyName: part.assemblyName, quantity: kind === 'ORDER' ? nextPoQty(part) : orderQuantity(part), material: part.material, hardening: part.hardening, surfaceTreatment: part.surfaceTreatment })
 // JSONB changes object-key order on reads; fingerprints must be independent of that order.
 // The fingerprint covers each line's part details, order quantity included, so a re-order that grows makes old snapshots stale.
 const signature = (recipient: Snapshot['recipient'], lines: Line[], deps: MailDeps, instruction?: string) => createHash('sha256').update(JSON.stringify({ recipient, mode: deps.mode, redirectTo: deps.redirectTo, instruction, lines: lines.map((line) => ({ partId: line.partId, part: line.part, drawing: { id: line.drawing.id, name: line.drawing.name }, step: line.step && { id: line.step.id, name: line.step.name }, dxf: line.dxf && { id: line.dxf.id, name: line.dxf.name }, price: line.price, expectedDate: line.expectedDate, quotationRef: line.quotationRef, materialTerms: line.materialTerms })) }, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value)).digest('hex')
@@ -131,7 +135,7 @@ function candidates(state: WorkflowState, kind: Kind, input: BatchInput) {
         if (!quote.expectedDate || dayIssue(quote.expectedDate)) { skipped.set(part.id, 'Add a valid delivery date on Get quotation.'); continue }
       }
       // Both the RFQ and the purchase order carry every file of the part: PDF drawing, STEP and DXF.
-      const line: Line = { partId: part.id, part: details(part), drawing: part.drawing, ...(part.step ? { step: part.step } : {}), ...(part.dxf ? { dxf: part.dxf } : {}), ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { ...(quote!.price ? { price: quote!.price } : {}), expectedDate: quote!.expectedDate, ...(quote!.reference?.trim() ? { quotationRef: quote!.reference.trim() } : {}) } : {}) }
+      const line: Line = { partId: part.id, part: details(part, kind), drawing: part.drawing, ...(part.step ? { step: part.step } : {}), ...(part.dxf ? { dxf: part.dxf } : {}), ...(part.preview ? { preview: part.preview } : {}), ...(kind === 'ORDER' ? { ...(quote!.price ? { price: quote!.price } : {}), expectedDate: quote!.expectedDate, ...(quote!.reference?.trim() ? { quotationRef: quote!.reference.trim() } : {}) } : {}) }
       groups.set(code, [...groups.get(code) ?? [], line])
     }
   }
@@ -302,7 +306,7 @@ function sortedKeys(_: string, value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value
 }
 /** The part's design moved on while its email was on the way, so the vendor got the earlier version. */
-const designMoved = (line: Line, part: PartRecord) => !sameJson(details(part), line.part) || part.drawing?.id !== line.drawing.id || (part.step?.id ?? null) !== (line.step?.id ?? null) || (part.dxf?.id ?? null) !== (line.dxf?.id ?? null)
+const designMoved = (line: Line, part: PartRecord, kind: Kind) => !sameJson(details(part, kind), line.part) || part.drawing?.id !== line.drawing.id || (part.step?.id ?? null) !== (line.step?.id ?? null) || (part.dxf?.id ?? null) !== (line.dxf?.id ?? null)
 
 /** `verify` runs first inside the transaction, against the state the success is recorded on. */
 async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dispatch, outcome: BatchResult, reconciliation?: AuthContext, verify?: (state: WorkflowState) => void) {
@@ -316,12 +320,13 @@ async function recordSuccess(pool: pg.Pool, client: pg.PoolClient, dispatch: Dis
       const index = parts.findIndex((part) => part.id === line.partId)
       if (index < 0) throw new DomainError('conflict', 'A dispatched part no longer exists.')
       const current = parts[index]
-      if (designMoved(line, current)) moved.push(current)
+      if (designMoved(line, current, dispatch.kind)) moved.push(current)
       const flow = current.ppc.vendor as Flow
       // A purchase order keeps the quantity it asked for, so a later change to the part's quantity does not rewrite the order.
       // Its order date is the India day it went out.
       const nextFlow = dispatch.kind === 'RFQ' ? { ...flow, rfqSentAt: flow.rfqSentAt ?? outcome.sentAt, rfqSentTo: { ...flow.rfqSentTo, [dispatch.vendor_code]: outcome.sentAt }, ...(line.materialTerms && dispatch.data.instruction ? { rfqTermsByVendor: { ...flow.rfqTermsByVendor, [dispatch.vendor_code]: { instruction: dispatch.data.instruction, material: line.materialTerms } } } : {}) } : { ...flow, poNumber: dispatch.po_number, orderSentAt: outcome.sentAt, orderDate: istDay(new Date(outcome.sentAt)), deliveryStatus: 'Ordered', orderQty: line.part.quantity, ...(line.materialTerms && dispatch.data.instruction ? { poTerms: { instruction: dispatch.data.instruction, material: line.materialTerms } } : {}) }
-      parts[index] = { ...current, ppc: { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
+      // A purchase order for part of what is still to order splits off; the rest stays to order (partial ordering).
+      parts[index] = { ...current, ppc: dispatch.kind === 'ORDER' ? orderSent(current, nextFlow as VendorFlow, line.part.quantity) : { ...current.ppc, vendor: nextFlow }, revision: (current.revision ?? 0) + 1 }
       // Readable in the sheet history: the vendor's name, and the PO number for orders.
       const vendor = dispatch.data.recipient.name || dispatch.vendor_code
       const changes = [{ field: dispatch.kind === 'RFQ' ? 'RFQ sent to' : 'Order sent', before: null, after: dispatch.kind === 'RFQ' ? vendor : `${dispatch.po_number} · ${vendor}` }]

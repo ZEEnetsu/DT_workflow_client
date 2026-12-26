@@ -73,9 +73,9 @@ describe('role routes and visible controls', () => {
     const page = renderRoute('/ppc/operations')
     expect(page).toContain('Operation planning')
     expect(page).toContain('Operation route sheet')
-    expect(page).toContain('>Part</th>')
-    expect(page).toContain('>OP1</th>')
-    expect(page).toContain('>OP5</th>')
+    expect(page).toContain('>Part</button>')
+    expect(page).toContain('>OP1</button>')
+    expect(page).toContain('>OP5</button>')
     expect(page).toContain('Add operation')
     expect(renderRoute('/ppc/operations', { ...profile, permissions: ['parts:read'] })).toContain('Access denied')
   })
@@ -176,10 +176,10 @@ describe('role routes and visible controls', () => {
     // Planning routes parts; receiving vendor orders is on Receiving.
     expect(ppc).toContain('>Next step</button>')
     expect(ppc).not.toContain('Vendor unit price')
-    expect(renderRoute('/ppc/receiving')).toContain('>Receiving date</th>')
+    expect(renderRoute('/ppc/receiving')).toContain('>Receiving date</button>')
     expect(ppc).not.toContain('Upload MFG list')
-    expect(ppc).not.toContain('STEP file</th>')
-    expect(ppc).not.toContain('Hardening</th>')
+    expect(ppc).not.toMatch(/STEP file<\/(th|button)>/)
+    expect(ppc).not.toMatch(/Hardening<\/(th|button)>/)
   })
 
   it('shows a Preview column right after Part no. on every part sheet', () => {
@@ -281,7 +281,7 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('0 of 10 pcs received')
     expect(page).toMatch(/d late</)
     // Status, Due Date, quantity progress, Receiving Date and Order Date are visible on the sheet.
-    expect(page).toMatch(/>Status<\/th>.*>Due date<\/th>.*>Received \/ PO<\/th>.*>Receiving date<\/th>.*>Order date<\/th>/)
+    expect(page).toMatch(/>Status<\/button>.*>Due date<\/button>.*>Received \/ PO<\/button>.*>Receiving date<\/button>.*>Order date<\/button>/)
     expect(page).toContain('1 Oct')
     expect(page).not.toContain('data-cell="mfg-05::vendor.orderDate"')
     expect(page).toContain('data-cell="mfg-05::vendor.revisedDate"')
@@ -301,8 +301,8 @@ describe('role routes and visible controls', () => {
     expect(page).toContain('href="/ppc/vendors"')
     expect(page).toContain('Get quotation')
     expect(page).not.toContain('Vendor 1')
-    expect(page).toContain('>Vendors</th>')
-    expect(page).toContain('<th>Quotes</th>')
+    expect(page).toContain('>Vendors</button>')
+    expect(page).toContain('>Quotes</button>')
     // Seeded vendor-route parts: 5069-003-001 has vendors chosen, 5069-002-002 already has an RFQ out.
     expect(page).toContain('data-cell="mfg-03::vendors"')
     // 5069-003-001 has two chosen vendors with no RFQ yet; 5069-002-002 already emailed both of its vendors.

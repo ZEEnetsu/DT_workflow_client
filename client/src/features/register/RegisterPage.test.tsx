@@ -103,8 +103,28 @@ describe('PO and RFQ registers', () => {
     expect(send.disabled).toBe(false)
     await click(send)
     const call = fetcher.mock.calls.find(([url]) => url === '/api/cancel-requests')!
-    expect(bodyOf(call[1])).toEqual({ machineCode: '5069', kind: 'PO', vendorCode: 'V1', lines: [{ partId: 'p1', revision: 2 }], reason: 'Vendor cannot hold the date' })
+    expect(bodyOf(call[1])).toEqual({ machineCode: '5069', kind: 'PO', vendorCode: 'V1', poNumber: 'PO-26-00007', lines: [{ partId: 'p1', revision: 2 }], reason: 'Vendor cannot hold the date' })
     expect(said()).toContain('Request sent to the Director for 1 part.')
+  })
+
+  it('sorts by any column heading: up, down, then back to the urgency order', async () => {
+    const fetcher = vi.fn(async (url: string) => url === '/api/vendor-register' ? response(mfg) : response({ error: 'unexpected' }, 404))
+    await render('/ppc/po-register', ['parts.planning:write', 'parts:read'], fetcher)
+    await click(button('All3'))
+    const urgency = rows()
+    expect(urgency[0]).toBe('po:5069:V2:PO-26-00008')
+    const head = (label: string) => [...host.querySelectorAll('thead button.ui-sort')].find((item) => item.textContent === label)
+    await click(head('Vendor'))
+    expect(rows()).toEqual(['po:5069:V1:PO-26-00007', 'po:5069:V2:PO-26-00008', 'cancel:c1'])
+    expect(head('Vendor')?.closest('th')?.getAttribute('aria-sort')).toBe('ascending')
+    await click(head('Vendor'))
+    expect(rows()).toEqual(['cancel:c1', 'po:5069:V2:PO-26-00008', 'po:5069:V1:PO-26-00007'])
+    expect(head('Vendor')?.closest('th')?.getAttribute('aria-sort')).toBe('descending')
+    await click(head('Vendor'))
+    expect(rows()).toEqual(urgency)
+    // Status follows the PO's own order, not the alphabet.
+    await click(head('Status'))
+    expect(rows()).toEqual(['po:5069:V2:PO-26-00008', 'po:5069:V1:PO-26-00007', 'cancel:c1'])
   })
 
   it('opens a document from ?doc, and the Director declines or approves PPC\'s request', async () => {
@@ -124,7 +144,7 @@ describe('PO and RFQ registers', () => {
     await click(button('Decline request', dialog()))
     const decline = fetcher.mock.calls.find(([url]) => String(url).endsWith('/requests/dismiss'))!
     expect(decline[0]).toBe('/api/projects/5069/vendor-orders/requests/dismiss')
-    expect(bodyOf(decline[1])).toEqual({ kind: 'PO', vendorCode: 'V2', partIds: ['p4'] })
+    expect(bodyOf(decline[1])).toEqual({ kind: 'PO', vendorCode: 'V2', poNumber: 'PO-26-00008', partIds: ['p4'] })
     expect(said()).toContain('Request declined for 1 part.')
 
     await click(button('Approve cancellation'))
@@ -135,7 +155,7 @@ describe('PO and RFQ registers', () => {
     expect(window.textContent).toContain('Cancellation of PO-26-00008')
     await click(button('Cancel PO', window))
     const cancel = fetcher.mock.calls.find(([url]) => String(url).endsWith('/vendor-orders/cancel'))!
-    expect(bodyOf(cancel[1])).toEqual({ kind: 'PO', vendorCode: 'V2', lines: [{ partId: 'p4', revision: 2 }] })
+    expect(bodyOf(cancel[1])).toEqual({ kind: 'PO', vendorCode: 'V2', poNumber: 'PO-26-00008', lines: [{ partId: 'p4', revision: 2 }] })
     expect(said()).toContain('PO PO-26-00008 cancelled for 1 part. Bharat was emailed.')
   })
 

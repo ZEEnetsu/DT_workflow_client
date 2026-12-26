@@ -41,8 +41,11 @@ export function useSheetSort<T>(columns: Record<string, SortColumn<T>>): SheetSo
   }
 }
 
-/** A column heading: a press sorts. `onSelectColumn` adds the small menu of a column that can be edited. */
-export function SortHead({ sort, name, label, className = '', onSelectColumn, columns, rowSpan, colSpan }: {
+/**
+ * A column heading: a press sorts. `onSelectColumn` adds the small menu of a column that can be edited. `title`
+ * explains the column; `exportSkip` leaves it out of the Excel download.
+ */
+export function SortHead({ sort, name, label, className = '', onSelectColumn, columns, rowSpan, colSpan, title, exportSkip }: {
   sort: HeadSort
   name: string
   label: ReactNode
@@ -52,6 +55,8 @@ export function SortHead({ sort, name, label, className = '', onSelectColumn, co
   columns?: readonly string[]
   rowSpan?: number
   colSpan?: number
+  title?: string
+  exportSkip?: boolean
 }) {
   const on = sort.by?.key === name ? sort.by : null
   const Arrow = on?.down ? I.sortDown : I.sort
@@ -62,9 +67,9 @@ export function SortHead({ sort, name, label, className = '', onSelectColumn, co
     ...(on ? [{ label: 'Back to the normal order', icon: I.back, onSelect: () => sort.set(name, null) }] : []),
     ...(onSelectColumn ? [{ label: 'Select the whole column', icon: I.columns, onSelect: onSelectColumn }] : []),
   ]
-  return <th rowSpan={rowSpan} colSpan={colSpan} className={className} aria-sort={on ? on.down ? 'descending' : 'ascending' : undefined} data-export-columns={columns?.join('|')}>
+  return <th rowSpan={rowSpan} colSpan={colSpan} className={className} aria-sort={on ? on.down ? 'descending' : 'ascending' : undefined} data-export-columns={columns?.join('|')} data-export={exportSkip ? 'skip' : undefined}>
     <span className="ui-head">
-      <button type="button" className="ui-sort" data-on={on ? '' : undefined} onClick={() => sort.cycle(name)}>{label}{on && <Arrow size={14} aria-hidden="true" />}</button>
+      <button type="button" className="ui-sort" data-on={on ? '' : undefined} title={title} onClick={() => sort.cycle(name)}>{label}{on && <Arrow size={14} aria-hidden="true" />}</button>
       {onSelectColumn && <ActionMenu label={`${text}: sort or select the column`} items={items} icon={I.down} look="head-menu" />}
     </span>
   </th>

@@ -2,7 +2,7 @@ import type { Part, Vendor, VendorFlow } from '../../domain/types'
 import { DirectOrderBadge, money, shortDate } from '../../shared/components/ui'
 import { joinChoices, splitChoices, type SheetColumn } from '../../shared/sheet/useSheet'
 import { vendorPickerOrder } from '../../domain/vendor-fields'
-import { cancelledEarlier, CHOSEN_VENDOR_LOCK, chosenVendor, isDirect, tidyDirect } from '../../domain/model'
+import { cancelledEarlier, CHOSEN_VENDOR_LOCK, chosenVendor, isDirect, orderProgress, orderQuantity, tidyDirect } from '../../domain/model'
 import { VendorInfoButton } from './VendorDetails'
 
 /** The picker's second line: code, city, register types and ratings, skipping what is not recorded. */
@@ -49,7 +49,7 @@ export function quoteSummary(part: Part, vendors: Vendor[]) {
 export const isQuotePrice = (field: string) => /^Quote .+ price$/.test(field)
 
 /** Fields this page edits, for its sheet history view. */
-export const isQuoteField = (field: string) => ['Sourcing', 'RFQ vendors', 'RFQ sent', 'RFQ sent to', 'Winning vendor', 'Order sent'].includes(field) || field.startsWith('Quote ')
+export const isQuoteField = (field: string) => ['Sourcing', 'RFQ vendors', 'RFQ sent', 'RFQ sent to', 'Winning vendor', 'PO quantity', 'Order sent'].includes(field) || field.startsWith('Quote ')
 
 /**
  * Quotation sheet columns, in apply order: each slot's vendor before its price, then the winner
@@ -173,5 +173,36 @@ export function quoteColumns(vendors: Vendor[]): SheetColumn[] {
     },
   }
 
-  return [sourcingColumn, vendorsColumn, winnerColumn, deliveryColumn]
+  // Partial ordering: the next purchase order may ask for part of what is still to order (the rest stays to order,
+  // for this vendor or another) or more (spare). Blank orders all of it.
+  const poQtyColumn: SheetColumn = {
+    key: 'poQty', field: 'PO quantity', label: 'Order now', kind: 'number', className: 'number-col', editorInputMode: 'numeric', editorPlaceholder: 'All',
+    applies: onVendorRoute,
+    lockReason: orderLock,
+    get: (part) => part.ppc.vendor?.poQty === undefined ? '' : String(part.ppc.vendor.poQty),
+    set: (part, value) => {
+      const text = String(value ?? '').trim()
+      return withVendor(part, { poQty: text === '' ? undefined : Number(text) })
+    },
+    display: (part) => poQtyDisplay(part),
+  }
+
+  return [sourcingColumn, vendorsColumn, winnerColumn, poQtyColumn, deliveryColumn]
+}
+
+/** "All 100", or "60 of 100" with what stays to order or comes spare; earlier orders of the part under it. */
+export function poQtyDisplay(part: Part) {
+  const flow = part.ppc.vendor
+  if (!flow) return null
+  const progress = orderProgress(part)
+  const ordered = progress.split && progress.ordered ? <small>{progress.ordered} on order earlier</small> : null
+  if (flow.orderSentAt) return <span className="ui-vendor"><span>{orderQuantity(part)}</span>{ordered}</span>
+  const toOrder = orderQuantity(part), qty = flow.poQty
+  if (qty === undefined) return <span className="ui-vendor" data-export-value={String(toOrder)}><span>All {toOrder}</span>{ordered}</span>
+  const rest = toOrder - qty
+  return <span className="ui-vendor" data-export-value={String(qty)}>
+    <span><strong>{qty}</strong> of {toOrder}</span>
+    <small>{rest > 0 ? `${rest} stay to order` : rest < 0 ? `${-rest} spare` : 'All of it'}</small>
+    {ordered}
+  </span>
 }

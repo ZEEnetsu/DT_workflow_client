@@ -1,6 +1,6 @@
 import { addDays, dayLabel, dayOf, daysBetween, istDay } from '../../notifications/domain/time.js'
 import { planOf, planTotal, type PhasePlan, type PlanPhase } from './phase-plan.js'
-import { assemblyCodeOf, assemblyCodesOf, assemblySummary, buildsOf, deliveryStage, effectiveDue, hasLiveLots, liveLots, orderRefOf, requiredPieces, serialsOf, vendorFlowOf } from './quality.js'
+import { assemblyCodeOf, assemblyCodesOf, assemblySummary, buildsOf, deliveryStage, effectiveDue, flowQty, hasLiveLots, liveLots, orderRefOf, portionsOf, receivedPieces, requiredPieces, sentFlowsOf, serialsOf, vendorFlowOf } from './quality.js'
 import { attachmentRef, viewLedger, type AttachmentRef } from './quality-views.js'
 import type { MachineRecord, PartRecord, VendorFlow, WorkflowState } from './state.js'
 import { pausedDays } from './order-status.js'
@@ -104,6 +104,8 @@ function rawSteps(state: WorkflowState, part: PartRecord, order: MachineRecord, 
   const firstDrawing = part.designId ? state.designParts?.find((design) => design.id === part.designId)?.revisions?.[0]?.drawing.attachedAt : undefined
   const inHouse = part.ppc.route === 'In-house'
   const flow = vendorFlowOf(part)
+  const portions = portionsOf(part)
+  const sent = sentFlowsOf(part)
   const vendorStep = (make: (flow: VendorFlow) => JourneyStep) => inHouse ? step('skip', 'In-house') : flow ? make(flow) : step('todo', 'Route to plan')
   const sentTo = (flow: VendorFlow) => Object.keys(flow.rfqSentTo ?? {}).length
   return [
@@ -117,8 +119,22 @@ function rawSteps(state: WorkflowState, part: PartRecord, order: MachineRecord, 
     vendorStep((flow) => flow.winningVendorCode ? done(flow.winnerChosenAt, vendorName(state, flow.winningVendorCode))
       : flow.rfqSentAt ? step('todo', `${flow.quotes.filter((quote) => String(quote.price ?? '').trim()).length} of ${sentTo(flow)} quoted`)
         : step('todo', 'Vendor to choose')),
-    vendorStep((flow) => flow.orderSentAt ? done(flow.orderSentAt, flow.poNumber) : step('todo', flow.winningVendorCode ? 'PO to send' : 'Not ordered')),
+    // Partial ordering: a step is done once the whole quantity reached it; until then it says how far it got.
     vendorStep((flow) => {
+      if (!portions.length) return flow.orderSentAt ? done(flow.orderSentAt, flow.poNumber) : step('todo', flow.winningVendorCode ? 'PO to send' : 'Not ordered')
+      const ordered = sent.reduce((total, item) => total + flowQty(part, item), 0)
+      return flow.orderSentAt ? done(flow.orderSentAt, `${sent.length} POs`) : step('todo', `${ordered} of ${ordered + flowQty(part, flow)} ordered`)
+    }),
+    vendorStep((flow) => {
+      if (portions.length) {
+        const open = sent.filter((item) => item.deliveryStatus !== 'Received')
+        if (flow.orderSentAt && !open.length) return done(latest(sent.map((item) => receivedAt(part, item))))
+        if (!open.length) return step('todo', `${sent.reduce((total, item) => total + receivedPieces(part, item), 0)} pcs received · rest not ordered`)
+        const due = open.map((item) => effectiveDue(item)).filter((day): day is string => !!day).sort()[0]
+        const got = `${sent.reduce((total, item) => total + receivedPieces(part, item), 0)} of ${sent.reduce((total, item) => total + flowQty(part, item), 0)} received`
+        if (due && open.some((item) => deliveryStage(item, today) === 'Delayed')) return planned ? step('now', `${got} · vendor late`) : step('late', `${got} · delayed`)
+        return step('now', due ? `${got} · due ${dayLabel(due)}` : got)
+      }
       if (flow.deliveryStatus === 'Received') return done(receivedAt(part, flow))
       if (flow.deliveryStatus !== 'Ordered') return step('todo', 'Not ordered')
       const due = effectiveDue(flow)

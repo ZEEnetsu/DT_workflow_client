@@ -18,6 +18,7 @@ import { Message } from '../../shared/ui/Message'
 import { CountTabs } from '../../shared/ui/CountTabs'
 import { SheetPage } from '../../shared/ui/SheetPage'
 import { SheetState, SheetTable } from '../../shared/ui/SheetTable'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
 import { DetailsDrawer } from '../../shared/ui/SidePanel'
 import { Nil, Status, type Signal } from '../../shared/ui/Status'
 
@@ -85,7 +86,15 @@ export function MachinistsPage() {
   const query = search.trim().toLowerCase()
   const inView = data.machinists.filter((person) => (view === 'inactive') === !!person.removedAt && (!query || [person.code, person.name, person.phone, person.email].join(' ').toLowerCase().includes(query)))
   const filters = useListFilters(filterFields, inView)
-  const visible = filters.apply(inView).sort((a, b) => a.name.localeCompare(b.name))
+  // Every column sorts; the normal order is by name.
+  const sort = useSheetSort<Machinist>({
+    name: { value: (person) => person.name },
+    machines: { value: (person) => machinesOf(state, person.id).join(', ') },
+    phone: { value: (person) => person.phone?.trim() },
+    email: { value: (person) => person.email?.trim() },
+    status: { value: (person) => machinistStatus(person) },
+  })
+  const visible = sort.apply(filters.apply(inView).sort((a, b) => a.name.localeCompare(b.name)))
   const outside = data.machinists.filter((person) => !person.removedAt && notInDirectory(person)).length
   const nameOf = (id: string) => { const person = data.machinists.find((item) => item.id === id); return person ? `${person.name} (${person.code})` : 'Machinist' }
   const history = data.history.map((event) => ({ ...event, reason: `${event.reason} · ${nameOf(event.machinistId)}` }))
@@ -111,11 +120,11 @@ export function MachinistsPage() {
       <SheetTable list width={980} state={!visible.length && <SheetState noun="machinists" loading={loading} error={loading ? null : loadError} onRetry={retry}
         filtered={!!query || !!filters.active} onShowAll={() => { setSearch(''); filters.clear() }} title={empty.title}>{empty.text}</SheetState>}>
         <thead><tr>
-          <th className="ui-name-col" data-export-columns="Machinist ID|Name|Skills">Machinist</th>
-          <th>Machines</th>
-          <th>Phone</th>
-          <th>Email</th>
-          <th>Status</th>
+          <SortHead sort={sort} name="name" label="Machinist" className="ui-name-col" columns={['Machinist ID', 'Name', 'Skills']} />
+          <SortHead sort={sort} name="machines" label="Machines" />
+          <SortHead sort={sort} name="phone" label="Phone" />
+          <SortHead sort={sort} name="email" label="Email" />
+          <SortHead sort={sort} name="status" label="Status" />
           <th className="ui-go" data-export="skip"><span className="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>{visible.map((person) => {

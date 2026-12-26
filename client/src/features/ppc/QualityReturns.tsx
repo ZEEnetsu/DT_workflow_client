@@ -19,6 +19,7 @@ import { CountTabs } from '../../shared/ui/CountTabs'
 import { PartCell } from '../../shared/ui/PartCell'
 import { SheetPage } from '../../shared/ui/SheetPage'
 import { SheetState, SheetTable } from '../../shared/ui/SheetTable'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
 import { useSideButton } from '../../shared/ui/SidePanel'
 import { Nil, Status, type Signal } from '../../shared/ui/Status'
 
@@ -64,54 +65,54 @@ const verdictWords = (lot: InspectionLot) => lot.verdict ? VERDICT_KEYS.filter((
 const lines = (top: ReactNode, below?: ReactNode) => <>{top || <Nil />}{below && <small>{below}</small>}</>
 
 /** The columns of a tab after Part and Order: what the row says about this kind of return. */
-interface Column { head: string; num?: boolean; wrap?: boolean; cell: (item: ReturnItem) => ReactNode }
+interface Column { head: string; num?: boolean; wrap?: boolean; cell: (item: ReturnItem) => ReactNode; /** What the column sorts by. */ sort: (item: ReturnItem) => string | number | undefined }
 const columnsFor = (tab: ReturnTab, vendorName: (code?: string) => string, today: string): Column[] => {
   const vendor = (code: string | undefined, po: string | undefined, none = 'Not chosen yet') => lines(code ? vendorName(code) : <span className="text-muted">{none}</span>, po)
   if (tab === 'confirm') {
     const of = (item: ReturnItem) => item as ConfirmItem
     return [
-      { head: 'Vendor', cell: (item) => vendor(of(item).lot.vendorCode, of(item).lot.poNumber) },
-      { head: 'Round', cell: (item) => lines(`Round ${of(item).lot.round}`, of(item).lot.source) },
-      { head: 'Pieces', num: true, cell: (item) => of(item).lot.qty },
-      { head: 'Quality found', cell: (item) => lines(verdictWords(of(item).lot), of(item).lot.verdict && `by ${of(item).lot.verdict!.by}, ${shortDate(of(item).lot.verdict!.at)}`) },
-      { head: 'Defects', wrap: true, cell: (item) => defectsOf(item).join(', ') || <Nil /> },
-      { head: 'Received', cell: (item) => <span className="tabular-nums">{shortDate(of(item).lot.deliveredAt)}</span> },
+      { head: 'Vendor', cell: (item) => vendor(of(item).lot.vendorCode, of(item).lot.poNumber), sort: (item) => of(item).lot.vendorCode && vendorName(of(item).lot.vendorCode) },
+      { head: 'Round', cell: (item) => lines(`Round ${of(item).lot.round}`, of(item).lot.source), sort: (item) => of(item).lot.round },
+      { head: 'Pieces', num: true, cell: (item) => of(item).lot.qty, sort: (item) => of(item).lot.qty },
+      { head: 'Quality found', cell: (item) => lines(verdictWords(of(item).lot), of(item).lot.verdict && `by ${of(item).lot.verdict!.by}, ${shortDate(of(item).lot.verdict!.at)}`), sort: (item) => verdictWords(of(item).lot) },
+      { head: 'Defects', wrap: true, cell: (item) => defectsOf(item).join(', ') || <Nil />, sort: (item) => defectsOf(item).join(', ') },
+      { head: 'Received', cell: (item) => <span className="tabular-nums">{shortDate(of(item).lot.deliveredAt)}</span>, sort: (item) => of(item).lot.deliveredAt },
     ]
   }
   if (tab === 'rework') {
     const of = (item: ReturnItem) => item as ReworkItem
     return [
-      { head: 'Vendor', cell: (item) => of(item).batch.inHouse ? lines('In-house', of(item).batch.remake ? 'Machine again' : 'Shop floor') : vendor(of(item).batch.vendorCode, of(item).batch.poNumber) },
-      { head: 'Return', cell: (item) => lines(of(item).batch.remake ? 'Remake' : 'Rework', of(item).lot && `from round ${of(item).lot!.round}`) },
-      { head: 'Pieces', num: true, cell: (item) => of(item).batch.qty },
-      { head: 'Status', cell: (item) => { const { batch, returnLot } = of(item); const state = reworkState(batch, today); return <Status signal={state.signal} note={batch.status === 'Received' && returnLot ? `With Quality as round ${returnLot.round}` : undefined}>{state.label}</Status> } },
-      { head: 'Expected back', cell: (item) => {
+      { head: 'Vendor', cell: (item) => of(item).batch.inHouse ? lines('In-house', of(item).batch.remake ? 'Machine again' : 'Shop floor') : vendor(of(item).batch.vendorCode, of(item).batch.poNumber), sort: (item) => of(item).batch.inHouse ? 'In-house' : of(item).batch.vendorCode && vendorName(of(item).batch.vendorCode) },
+      { head: 'Return', cell: (item) => lines(of(item).batch.remake ? 'Remake' : 'Rework', of(item).lot && `from round ${of(item).lot!.round}`), sort: (item) => of(item).batch.remake ? 'Remake' : 'Rework' },
+      { head: 'Pieces', num: true, cell: (item) => of(item).batch.qty, sort: (item) => of(item).batch.qty },
+      { head: 'Status', sort: (item) => reworkState(of(item).batch, today).label, cell: (item) => { const { batch, returnLot } = of(item); const state = reworkState(batch, today); return <Status signal={state.signal} note={batch.status === 'Received' && returnLot ? `With Quality as round ${returnLot.round}` : undefined}>{state.label}</Status> } },
+      { head: 'Expected back', sort: (item) => validDay(of(item).batch.revisedDate) ?? validDay(of(item).batch.expectedDate), cell: (item) => {
         const { batch } = of(item)
         const expected = validDay(batch.expectedDate), revised = validDay(batch.revisedDate), due = reworkDue(batch)
         if (!expected) return batch.status === 'Received' ? <Nil /> : <span className="ui-ask">Not set</span>
         return <span className="inline-flex flex-wrap items-center gap-x-2"><span className="tabular-nums">{dayLabel(revised ?? expected)}</span>{due && batch.status !== 'Received' && <DueChip days={daysBetween(today, due)} />}{revised && <small>was {dayLabel(expected)}</small>}</span>
       } },
-      { head: 'Since', cell: (item) => lines(<span className="tabular-nums">{shortDate(of(item).batch.statusAt)}</span>, `by ${of(item).batch.confirmedBy}`) },
+      { head: 'Since', cell: (item) => lines(<span className="tabular-nums">{shortDate(of(item).batch.statusAt)}</span>, `by ${of(item).batch.confirmedBy}`), sort: (item) => of(item).batch.statusAt },
     ]
   }
   if (tab === 'reorder') {
     const of = (item: ReturnItem) => item as ReorderItem
     return [
-      { head: 'Vendor', cell: (item) => vendor(of(item).flow?.winningVendorCode, of(item).flow?.poNumber) },
-      { head: 'Status', cell: (item) => { const state = reorderState(of(item), today); return <Status signal={state.signal}>{state.label}</Status> } },
-      { head: 'Pieces', num: true, cell: (item) => of(item).qty },
-      { head: 'Waiting', cell: (item) => { const { backlog, startable } = of(item); const short = startable - backlog; return [backlog > 0 && `${pieces(backlog)} to re-order`, short > 0 && `${pieces(short)} short`].filter(Boolean).join(', ') || <Nil /> } },
-      { head: 'Rejected', wrap: true, cell: (item) => of(item).lots.map((lot) => `Round ${lot.round}${lot.poNumber ? ` on ${lot.poNumber}` : ''}`).join(', ') || <Nil /> },
+      { head: 'Vendor', cell: (item) => vendor(of(item).flow?.winningVendorCode, of(item).flow?.poNumber), sort: (item) => of(item).flow?.winningVendorCode && vendorName(of(item).flow?.winningVendorCode) },
+      { head: 'Status', cell: (item) => { const state = reorderState(of(item), today); return <Status signal={state.signal}>{state.label}</Status> }, sort: (item) => reorderState(of(item), today).label },
+      { head: 'Pieces', num: true, cell: (item) => of(item).qty, sort: (item) => of(item).qty },
+      { head: 'Waiting', sort: (item) => of(item).startable || undefined, cell: (item) => { const { backlog, startable } = of(item); const short = startable - backlog; return [backlog > 0 && `${pieces(backlog)} to re-order`, short > 0 && `${pieces(short)} short`].filter(Boolean).join(', ') || <Nil /> } },
+      { head: 'Rejected', wrap: true, cell: (item) => of(item).lots.map((lot) => `Round ${lot.round}${lot.poNumber ? ` on ${lot.poNumber}` : ''}`).join(', ') || <Nil />, sort: (item) => of(item).lots.length || undefined },
     ]
   }
   const of = (item: ReturnItem) => item as ClosedItem
   return [
-    { head: 'Vendor', cell: (item) => vendor(of(item).lot.vendorCode, of(item).lot.poNumber) },
-    { head: 'Round', cell: (item) => lines(`Round ${of(item).lot.round}`, of(item).lot.source) },
-    { head: 'Pieces', num: true, cell: (item) => of(item).lot.qty },
-    { head: 'Quality found', cell: (item) => verdictWords(of(item).lot) || <Nil /> },
-    { head: 'Follow-up', wrap: true, cell: (item) => followUp(of(item), vendorName).map((line) => line.text).join('; ') || <Nil /> },
-    { head: 'Confirmed', cell: (item) => lines(<span className="tabular-nums">{shortDate(of(item).lot.finalizedAt)}</span>, `by ${of(item).lot.finalizedBy ?? 'PPC'}`) },
+    { head: 'Vendor', cell: (item) => vendor(of(item).lot.vendorCode, of(item).lot.poNumber), sort: (item) => of(item).lot.vendorCode && vendorName(of(item).lot.vendorCode) },
+    { head: 'Round', cell: (item) => lines(`Round ${of(item).lot.round}`, of(item).lot.source), sort: (item) => of(item).lot.round },
+    { head: 'Pieces', num: true, cell: (item) => of(item).lot.qty, sort: (item) => of(item).lot.qty },
+    { head: 'Quality found', cell: (item) => verdictWords(of(item).lot) || <Nil />, sort: (item) => verdictWords(of(item).lot) },
+    { head: 'Follow-up', wrap: true, cell: (item) => followUp(of(item), vendorName).map((line) => line.text).join('; ') || <Nil />, sort: (item) => followUp(of(item), vendorName).map((line) => line.text).join('; ') },
+    { head: 'Confirmed', cell: (item) => lines(<span className="tabular-nums">{shortDate(of(item).lot.finalizedAt)}</span>, `by ${of(item).lot.finalizedBy ?? 'PPC'}`), sort: (item) => of(item).lot.finalizedAt },
   ]
 }
 
@@ -157,9 +158,16 @@ export function QualityReturnsPage() {
   const searched = useMemo(() => items.filter((item) => !query || `${item.part.partNo} ${item.part.partName} ${item.part.machineCode} ${orderLabel(item.part.machineCode)} ${item.part.assemblyName} ${vendorOf(item) ? vendorName(vendorOf(item)) : ''} ${posOf(item).filter(Boolean).join(' ')}`.toLowerCase().includes(query)), [items, query, state.vendors])
   const fields = useMemo(() => returnFilterFields(tab, machines, vendorName, today), [tab, machines, state.vendors, today])
   const filters = useListFilters(fields, searched)
-  const visible = filters.apply(searched)
-  const shownMachines = new Set(visible.map((item) => item.part.machineCode)).size
   const columns = columnsFor(tab, vendorName, today)
+  // Every column sorts; a tab's columns differ, so the order goes back to normal on another tab.
+  const sort = useSheetSort<ReturnItem>({
+    part: { value: (item) => item.part.partNo },
+    order: { value: (item) => orderLabel(item.part.machineCode) },
+    ...Object.fromEntries(columns.map((column) => [column.head, { value: column.sort }])),
+  })
+  useOnChange([tab], () => sort.set('', null))
+  const visible = sort.apply(filters.apply(searched))
+  const shownMachines = new Set(visible.map((item) => item.part.machineCode)).size
   // The details follow the board, so they show the return as it is now; one that left this tab closes them.
   const openItem = items.find((item) => item.key === opened)
   const lastOpen = useRef(opened)
@@ -223,9 +231,9 @@ export function QualityReturnsPage() {
     >
       <SheetTable list width={1180} aria-label={RETURN_TAB_LABEL[tab]} state={!visible.length && <SheetState noun="returns" filtered={items.length > 0} onShowAll={() => { setSearch(''); filters.clear() }} title={EMPTY[tab]}>{EMPTY_TEXT[tab]}</SheetState>}>
         <thead><tr>
-          <th className="ui-part-col" data-export-columns="Part no.|Preview|Part name">Part</th>
-          <th data-export-columns="Order|Assembly">Order</th>
-          {columns.map((column) => <th key={column.head} className={column.num ? 'ui-num' : undefined}>{column.head}</th>)}
+          <SortHead sort={sort} name="part" label="Part" className="ui-part-col" columns={['Part no.', 'Preview', 'Part name']} />
+          <SortHead sort={sort} name="order" label="Order" columns={['Order', 'Assembly']} />
+          {columns.map((column) => <SortHead key={column.head} sort={sort} name={column.head} label={column.head} className={column.num ? 'ui-num' : undefined} />)}
           <th className="ui-go" data-export="skip"><span className="sr-only">Action</span></th>
         </tr></thead>
         <tbody>{visible.map((item) => <tr key={item.key} data-open="" data-selected={opened === item.key || undefined} onClick={() => setOpened(item.key)}>

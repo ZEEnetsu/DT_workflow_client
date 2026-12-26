@@ -13,8 +13,13 @@ export async function workflowState(): Promise<AppState> {
 export async function saveServerParts(sheet: 'Designer' | 'PPC' | 'Quotation', parts: Part[], reason: string) {
   return checked(await fetch('/api/parts/batch', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheet, parts, reason }) })).then((response) => response.json())
 }
-export async function addArrival(partId: string, revision: number, quantity: number, requestId: string, returnedMaterialQty?: number): Promise<{ part: Part }> {
-  return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/arrivals`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, quantity, requestId, ...(returnedMaterialQty !== undefined ? { returnedMaterialQty } : {}) }) })).then((response) => response.json())
+/** `poRef` (PO number or send time) names the purchase order when the part has several (partial ordering). */
+export async function addArrival(partId: string, revision: number, quantity: number, requestId: string, returnedMaterialQty?: number, poRef?: string): Promise<{ part: Part }> {
+  return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/arrivals`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, quantity, requestId, ...(returnedMaterialQty !== undefined ? { returnedMaterialQty } : {}), ...(poRef ? { poRef } : {}) }) })).then((response) => response.json())
+}
+/** A revised due day for one sent purchase order of the part; blank goes back to the agreed day. */
+export async function reviseOrderDate(partId: string, revision: number, poRef: string, revisedDate: string, reason: string): Promise<{ part: Part }> {
+  return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/orders/revised-date`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, poRef, revisedDate, reason }) })).then((response) => response.json())
 }
 export async function voidArrival(partId: string, lotId: string, revision: number, reason: string): Promise<{ part: Part }> {
   return checked(await fetch(`/api/parts/${encodeURIComponent(partId)}/arrivals/${encodeURIComponent(lotId)}/void`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, reason }) })).then((response) => response.json())

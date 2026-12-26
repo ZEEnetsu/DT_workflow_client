@@ -1,5 +1,6 @@
 import { dayLabel, daysBetween, istToday, validDay } from './days'
 import { deliveryStage, reworkStage } from './receiving'
+import { orderFlowsOf, portionsOf } from './model'
 import type { DefectCategory, IncomingStage, InspectionLot, Part, PieceLedger, QualityBoard, QualityBoardLot, QualityBoardPart, QualityIncoming, QualityLock, QualityPartStatus, QualityVerdictView, ReturnStatus, ReworkBatch, VendorFlow } from './types'
 import type { Batch } from './types'
 
@@ -246,14 +247,26 @@ const replacementOpen = (part: Part, flow?: VendorFlow): flow is VendorFlow => {
 }
 
 /**
- * Pieces PPC can re-order now: the backlog plus any shortfall, once the current order is received or
- * is a replacement nothing was sent for yet (the server refuses anything else).
+ * Where re-ordered pieces go now, as the server decides: a new order cycle once the order is received, or while a sent
+ * one is still coming (it keeps coming on its own PO, partial ordering); into an unsent replacement, or into what is
+ * still to order on a part ordered in portions. Otherwise they wait for the current order to be placed.
+ */
+function reorderPath(part: Part, flow: VendorFlow): 'cycle' | 'split' | 'grow' | 'rest' | 'wait' {
+  if (flow.deliveryStatus === 'Received') return 'cycle'
+  if (flow.reorder && nothingSent(flow)) return 'grow'
+  if (!flow.orderSentAt && flow.orderQty !== undefined && portionsOf(part).length) return 'rest'
+  return flow.orderSentAt ? 'split' : 'wait'
+}
+
+/**
+ * Pieces PPC can re-order now: the backlog plus any shortfall, unless the current order is still being placed (the
+ * server refuses then).
  */
 export function startableReorder(part: Part): number {
   const flow = vendorFlow(part)
   if (!flow || !part.quality) return 0
   const qty = (part.quality.reorderBacklog?.qty ?? 0) + Math.max(0, part.quality.ledger?.shortfall ?? 0)
-  return qty > 0 && (flow.deliveryStatus === 'Received' || (!!flow.reorder && nothingSent(flow))) ? qty : 0
+  return qty > 0 && reorderPath(part, flow) !== 'wait' ? qty : 0
 }
 
 /** Where a replacement order stands on the ladder Needs vendor, RFQ sent, PO sent, Received, and the page that moves it on. */
@@ -295,7 +308,10 @@ export function returnBoard(parts: readonly Part[], today = istToday()): { confi
     if (!quality) continue
     const lots = liveLots(part)
     const flow = vendorFlow(part)
-    const open = replacementOpen(part, flow) ? flow : undefined
+    // Replacements still open: the live one, and any a later re-order moved aside while it was coming (partial ordering).
+    const replacements = orderFlowsOf(part).filter((item): item is VendorFlow => replacementOpen(part, item))
+    const open = replacementOpen(part, flow) ? flow : replacements.at(-1)
+    const replacing = new Set(replacements.flatMap((item) => item.reorder?.lotIds ?? []))
     const backlogIds = quality.reorderBacklog?.lotIds ?? []
     for (const lot of lots) if (awaitsConfirm(lot)) confirm.push({ kind: 'confirm', key: `${part.id}:${lot.id}`, part, lot })
     for (const batch of quality.reworks) {
@@ -304,17 +320,17 @@ export function returnBoard(parts: readonly Part[], today = istToday()): { confi
     const backlog = quality.reorderBacklog?.qty ?? 0
     const startable = startableReorder(part)
     if (open || backlog > 0 || startable > 0) {
-      const ids = new Set([...open?.reorder?.lotIds ?? [], ...backlogIds])
+      const ids = new Set([...replacing, ...backlogIds])
       reorder.push({
         kind: 'reorder', key: `${part.id}:reorder`, part, flow: open, backlog, startable,
-        qty: (open?.orderQty ?? 0) + backlog + Math.max(0, quality.ledger?.shortfall ?? 0),
+        qty: replacements.reduce((total, item) => total + (item.orderQty ?? 0), 0) + backlog + Math.max(0, quality.ledger?.shortfall ?? 0),
         lots: lots.filter((lot) => ids.has(lot.id)),
       })
     }
     for (const lot of lots) {
       if (!lot.finalizedAt || !returnedPieces(lot)) continue
       const batches = quality.reworks.filter((batch) => batch.lotId === lot.id)
-      const pending = batches.some((batch) => reworkOpen(part, batch)) || backlogIds.includes(lot.id) || !!open?.reorder?.lotIds.includes(lot.id)
+      const pending = batches.some((batch) => reworkOpen(part, batch)) || backlogIds.includes(lot.id) || replacing.has(lot.id)
       if (!pending) closed.push({ kind: 'closed', key: `${part.id}:${lot.id}`, part, lot, reworks: batches })
     }
   }
@@ -387,11 +403,16 @@ export function confirmOutcome(part: Part, lot: InspectionLot, vendorName: (code
     const flow = vendorFlow(part)
     const backlog = part.quality?.reorderBacklog?.qty ?? 0
     const waiting = backlog ? `, together with ${pieces(backlog)} already waiting` : ''
-    const text = flow?.deliveryStatus === 'Received'
+    const path = flow ? reorderPath(part, flow) : 'wait'
+    const text = path === 'cycle'
       ? `${pieces(reject)} ${verb(reject, 'is', 'are')} re-ordered${waiting}: the part returns to Get quotation for a new RFQ or direct order with a new PO.`
-      : flow?.reorder && nothingSent(flow)
-        ? `${pieces(reject)} ${verb(reject, 'is', 'are')} added to the open re-order, which then covers ${pieces((flow.orderQty ?? 0) + reject + backlog)}.`
-        : `${pieces(reject)} ${verb(reject, 'waits', 'wait')} to be re-ordered until the current order${flow?.poNumber ? ` ${flow.poNumber}` : ''} is received.`
+      : path === 'split'
+        ? `${pieces(reject)} ${verb(reject, 'is', 'are')} re-ordered${waiting} on a new order cycle; ${flow?.poNumber ?? 'the current order'} keeps coming on its own PO.`
+      : path === 'grow'
+        ? `${pieces(reject)} ${verb(reject, 'is', 'are')} added to the open re-order, which then covers ${pieces((flow!.orderQty ?? 0) + reject + backlog)}.`
+      : path === 'rest'
+        ? `${pieces(reject)} ${verb(reject, 'is', 'are')} added to what is still to order, which then covers ${pieces((flow!.orderQty ?? 0) + reject + backlog)}.`
+        : `${pieces(reject)} ${verb(reject, 'waits', 'wait')} to be re-ordered until the current order${flow?.poNumber ? ` ${flow.poNumber}` : ''} is placed.`
     lines.push({ kind: 'reject', text })
   }
   return lines

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import * as XLSX from 'xlsx'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { stdSplit } from './std-split.js'
 import { dispatchHasLine } from './std-dispatch.js'
 import { cleanLine } from '../../../shared/domain/input-rules.js'
 import { modelCodeOf } from '../../../shared/domain/orders.js'
@@ -215,7 +216,10 @@ export function prepareStdImport(state: WorkflowState, orderCode: string, input:
     usedNumbers.set(partNo, item.row)
     const existing = match && lines.find((line) => line.orderCode === orderCode && line.catalogId === match.id)
     const orderQty = Math.max(item.reqQtyPerMachine * (order.serials?.length ?? 1) - item.inStock, 0)
-    if ((existing?.poSentAt || existing?.purchaseRoute === 'minor' && existing.receipts?.length) && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock || existing.orderQty !== orderQty)) { flag(item, 'inStock', 'Locked: a PO was sent or a Minor receipt exists'); continue }
+    // A part ordered in portions (partial ordering) keeps its quantities: its lines together cover the order.
+    if (existing && stdSplit(lines, existing) && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock)) { flag(item, 'inStock', 'Locked: part of the quantity is already on order'); continue }
+    const split = !!existing && stdSplit(lines, existing)
+    if (!split && (existing?.poSentAt || existing?.purchaseRoute === 'minor' && existing.receipts?.length) && (existing.reqQtyPerMachine !== item.reqQtyPerMachine || existing.inStock !== item.inStock || existing.orderQty !== orderQty)) { flag(item, 'inStock', 'Locked: a PO was sent or a Minor receipt exists'); continue }
     if ((existing?.poSentAt || existing?.purchaseRoute === 'minor' && existing.receipts?.length) && (match?.description !== description || match?.category !== item.category || match?.modelNo !== item.modelNo || match?.make !== make)) { flag(item, 'description', 'Locked: a PO was sent or a Minor receipt exists'); continue }
     if (match && (match.description !== description || match.category !== item.category || match.modelNo !== item.modelNo || match.make !== make) && lines.some((line) => line.catalogId === match.id && (line.poSentAt || line.purchaseRoute === 'minor' && line.receipts?.length))) {
       flag(item, 'description', 'Locked: another order has a PO or Minor receipt for this part'); continue
@@ -250,6 +254,12 @@ export function commitStdImport(state: WorkflowState, orderCode: string, rows: P
     else catalog[ci] = part
     const li = lines.findIndex((item) => item.id === row.lineId)
     const before = lines[li]
+    // A part ordered in portions keeps its lines' quantities; only its shared details above may change.
+    if (before && stdSplit(lines, before)) {
+      if (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine) throw new DomainError('conflict', 'Part of the quantity is already on order, so its stock and quantity are locked.')
+      lines[li] = { ...before, archivedAt: undefined, archivedBy: undefined }
+      continue
+    }
     if ((before?.poSentAt || before?.purchaseRoute === 'minor' && before.receipts?.length) && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine || before.orderQty !== row.orderQty)) throw new DomainError('conflict', 'A sent PO or Minor receipt locks its stock and quantity.')
     const changed = before && (before.inStock !== row.inStock || before.reqQtyPerMachine !== row.reqQtyPerMachine)
     const next: StdOrderLine = before ? { ...before, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: before.revision + 1, archivedAt: undefined, archivedBy: undefined } : { id: row.lineId, catalogId: row.catalogId, orderCode, reqQtyPerMachine: row.reqQtyPerMachine, inStock: row.inStock, orderQty: row.orderQty, revision: 1 }

@@ -22,6 +22,9 @@ const KIND_LOOK: Record<CancelKind, { icon: IconType; tone: string; button: stri
 const SECTIONS = [['orders', 'Purchase orders'], ['chosen', 'Chosen, not ordered'], ['rfqs', 'Open RFQs']] as const
 const failure =(error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 
+/** A purchase order names its PO number, so a part ordered in portions loses only this one (partial ordering). */
+const poOf = (group: VendorOrderGroup) => group.kind === 'PO' && group.poNumber ? { poNumber: group.poNumber } : {}
+
 /** How the vendor's email went, in one line for the Director. */
 function emailMessage(group: VendorOrderGroup, email?: NoticeResult) {
   if (!email) return `${group.vendorName} is no longer chosen. PPC, Quality and Assembly have been notified.`
@@ -39,11 +42,11 @@ function CancelDialog({ code, group, only, onClose, onDone }: { code: string; gr
   return <CancelWindow id="vo-cancel" title={look.title} line={[group.vendorName, group.poNumber].filter(Boolean).join(' · ')} only={only} confirm={look.confirm} busyLabel="Cancelling…"
     lines={group.lines.map((line) => ({ id: line.partId, title: line.partNo, line: `${line.partName} · ${pcs(line.quantity)}`, stage: line.stage, open: !!line.action }))}
     reason={{ required: false, hint: 'Kept internal. The vendor does not see it.' }}
-    email={group.kind === 'Winner' ? undefined : { vendorName: group.vendorName, preview: (partIds, note) => previewCancellation(code, { kind: group.kind, vendorCode: group.vendorCode, partIds, ...(note ? { note } : {}) }) }}
+    email={group.kind === 'Winner' ? undefined : { vendorName: group.vendorName, preview: (partIds, note) => previewCancellation(code, { kind: group.kind, vendorCode: group.vendorCode, ...poOf(group), partIds, ...(note ? { note } : {}) }) }}
     onSubmit={async ({ ids, reason, note }) => {
       const picked = new Set(ids)
       const lines = group.lines.filter((line) => picked.has(line.partId)).map((line) => ({ partId: line.partId, revision: line.revision }))
-      onDone(await cancelVendorOrder(code, { kind: group.kind, vendorCode: group.vendorCode, lines, ...(reason ? { reason } : {}), ...(note ? { note } : {}) }))
+      onDone(await cancelVendorOrder(code, { kind: group.kind, vendorCode: group.vendorCode, ...poOf(group), lines, ...(reason ? { reason } : {}), ...(note ? { note } : {}) }))
     }}
     onClose={onClose} />
 }
@@ -94,7 +97,7 @@ export function VendorOrders({ code, onChanged }: { code: string; onChanged?: ()
     try {
       const next = group.kind === 'RFQ'
         ? await declineCancelRequests(code, { kind: 'RFQ', vendorCode: group.vendorCode, partIds: [partId] })
-        : await dismissCancelRequest(code, partId)
+        : await dismissCancelRequest(code, partId, group.kind === 'PO' ? group.poNumber : undefined)
       orders.replace(() => next); setMessage({ tone: 'ok', text: 'Request declined. PPC has been told the order stays.' }); onChanged?.() }
     catch (reason) { setMessage({ tone: 'error', text: failure(reason, 'Could not decline the request.') }) }
     finally { setBusy(false) }

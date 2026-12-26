@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { reasonIssue } from '../../domain/input-rules'
 import { arrivalLots, orderPieces, pendingPieces, receivedPieces } from '../../domain/receiving'
+import { orderRefOf } from '../../domain/model'
 import type { InspectionLot, Part } from '../../domain/types'
 import { addArrival, voidArrival } from '../../lib/workflow-api'
 import { tw } from '../../shared/styles/classes'
@@ -11,7 +12,10 @@ import { Field, Quantity } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
 import { Section, Figures } from '../../shared/ui/Details'
 
-/** Each arrival goes to Quality at once; the confirmation shows the balance that will remain on this PO. */
+/**
+ * Each arrival goes to Quality at once; the confirmation shows the balance that will remain on this PO. `part` may be
+ * the view of one of its split-off purchase orders (partial ordering): the arrival then names that PO.
+ */
 export function ArrivalDialog({ part, onClose }: { part: Part; onClose: () => void }) {
   const { refresh, notify } = useDemo()
   const [quantity, setQuantity] = useState('')
@@ -40,7 +44,7 @@ export function ArrivalDialog({ part, onClose }: { part: Part; onClose: () => vo
     setBusy(true)
     try {
       if (voiding) await voidArrival(part.id, voiding.id, part.revision ?? 0, reason.trim())
-      else await addArrival(part.id, part.revision ?? 0, qty, requestId.current, house ? returnedQty : undefined)
+      else await addArrival(part.id, part.revision ?? 0, qty, requestId.current, house ? returnedQty : undefined, part.ppc.portions?.length ? orderRefOf(flow) : undefined)
       await refresh()
       notify('success', voiding ? 'Arrival removed.' : `${qty} pieces recorded and sent to Quality.`)
       onClose()

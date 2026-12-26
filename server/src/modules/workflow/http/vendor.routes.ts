@@ -7,7 +7,7 @@ import type { AuthContext } from '../../identity/application/identity-service.js
 import { requireAuth, requirePermission } from '../../identity/http/auth-plugin.js'
 import { readState, vendorActive, withLockedState, type PartRecord, type VendorFlow, type WorkflowState } from '../application/state.js'
 import { isPublished } from '../application/order-status.js'
-import { deliveryStage, effectiveDue, orderQuantity, requiredPieces, type ArchivedOrder, vendorHistoryOf } from '../application/quality.js'
+import { deliveryStage, effectiveDue, flowQty, orderQuantity, portionsOf, requiredPieces, type ArchivedOrder, vendorHistoryOf } from '../application/quality.js'
 import { istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from '../application/pdf-access.js'
 import { partPriority } from '../application/models.js'
@@ -121,7 +121,9 @@ export function vendorProfile(state: WorkflowState, code: string, today = istDay
     if (!machine) return []
     // Archived orders stay on the vendor's record whatever route the part took after them (In-house after a cancel).
     const earlier = vendorHistoryOf(part).flatMap((order) => activity(code, part, machine.name, order.flow, order.flow.orderQty ?? requiredPieces(part), today, order))
-    return [...earlier, ...(flow ? activity(code, part, machine.name, flow, orderQuantity(part), today) : [])]
+    // Purchase orders split off the live flow (partial ordering) are rows of their own.
+    const portions = portionsOf(part).flatMap((order) => activity(code, part, machine.name, order, flowQty(part, order), today))
+    return [...earlier, ...portions, ...(flow ? activity(code, part, machine.name, flow, orderQuantity(part), today) : [])]
   }).sort((a, b) => String(b.orderSentAt ?? b.rfqSentAt ?? '').localeCompare(String(a.orderSentAt ?? a.rfqSentAt ?? '')))
   // The rendered HTML is for the vendor's inbox; the page shows the structured record.
   const emails = state.emails.filter((email) => email.vendorCode === code).map(({ html: _html, ...email }) => email)

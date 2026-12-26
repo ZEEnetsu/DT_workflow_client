@@ -13,7 +13,9 @@ import { useListFilters, type FilterField } from "../../shared/components/Filter
 import { Pagination, usePagination } from "../../shared/components/Pagination";
 import { PriorityBadge } from "../../shared/components/ui";
 import { useOnChange } from "../../shared/hooks/useOnChange";
-import { SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
+import { columnSort, SheetCell, SheetHeader } from "../../shared/sheet/SheetParts";
+import { SortHead, useSheetSort } from "../../shared/sheet/sort";
+import { qualityStates, QUALITY_STATES } from "../../domain/quality";
 import { SheetSaveActions } from "../../shared/sheet/SheetSave";
 import { SheetHistoryPanel } from "../../shared/sheet/SheetHistory";
 import { splitKey, useSheet } from "../../shared/sheet/useSheet";
@@ -22,6 +24,7 @@ import { useDemo } from "../../state/store";
 import { lockedColumns, ppcColumns } from "./columns";
 import { PartDrawer } from "./PartDrawer";
 import { QualityCell } from "./QualityCell";
+import { partSorts } from "./part-sorts";
 import { DueChip } from "./stage-ui";
 import { CountTabs } from "../../shared/ui/CountTabs";
 import { DrawingCell } from "../../shared/ui/DrawingCell";
@@ -67,8 +70,21 @@ export function MachiningPage() {
   const filters = useListFilters(fields, searched);
   const base = filters.apply(searched);
   const counts = Object.fromEntries(MACHINING_TABS.map((key) => [key, base.filter((part) => inMachiningTab(stateOf(part), key)).length])) as Record<MachiningTab, number>;
-  const shown = base.filter((part) => inMachiningTab(stateOf(part), tab));
-  const paging = usePagination(shown, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}`);
+  // A completed order's machining is read-only.
+  const lock = orderLock(state.machines, machineCode);
+  const closed = lock?.reason ?? null;
+  const columns = useMemo(() => lockedColumns(ppcColumns(), closed), [closed]);
+  const materialColumns = useMemo(() => MATERIAL_COLUMNS.map((key) => columns.find((column) => column.key === key)!), [columns]);
+  // Every column sorts. Sorted, the sheet is one list without assembly headings; the Part cell names the assembly.
+  const sort = useSheetSort<Part>({
+    ...partSorts(),
+    status: { value: (part) => stateOf(part).late ? "Material late" : partStatus(part) },
+    ...Object.fromEntries(materialColumns.map((column) => [column.key, columnSort(column, column.key === "material.status" ? ["Needed", "Ordered", "Received"] : undefined)])),
+    quality: { value: (part) => qualityStates(part)[0], order: QUALITY_STATES },
+  });
+  const sorted = !!sort.by;
+  const shown = sort.apply(base.filter((part) => inMachiningTab(stateOf(part), tab)));
+  const paging = usePagination(shown, `${machineCode}|${tab}|${search}|${JSON.stringify(filters.selected)}|${JSON.stringify(sort.by)}`);
   useEffect(() => {
     if (!focusId || focusedPage.current === `${machineCode}:${focusId}`) return;
     const index = shown.findIndex((part) => part.id === focusId);
@@ -76,16 +92,11 @@ export function MachiningPage() {
     focusedPage.current = `${machineCode}:${focusId}`;
     paging.setPage(Math.floor(index / paging.size) + 1);
   }, [focusId, machineCode, shown, paging.size]);
-  const folds = useFolds(paging.exporting);
-  const groups = groupPartsByAssembly(paging.rows);
+  const folds = useFolds(paging.exporting || sorted);
+  const groups = sorted ? [{ key: "", code: "", name: "", parts: paging.rows }] : groupPartsByAssembly(paging.rows);
   // The heading counts the whole assembly, also the parts on the next page.
   const sizeOf = useMemo(() => new Map(groupPartsByAssembly(shown).map((group) => [group.key, group.parts.length])), [shown]);
 
-  // A completed order's machining is read-only.
-  const lock = orderLock(state.machines, machineCode);
-  const closed = lock?.reason ?? null;
-  const columns = useMemo(() => lockedColumns(ppcColumns(), closed), [closed]);
-  const materialColumns = useMemo(() => MATERIAL_COLUMNS.map((key) => columns.find((column) => column.key === key)!), [columns]);
   const sheet = useSheet({ sheet: "PPC", user: demoUsers.ppc, rows: groups.flatMap((group) => folds.isOpen(group.key) ? group.parts : []), columns: materialColumns, allColumns: columns });
   useEffect(() => {
     if (!jump) return;
@@ -131,27 +142,27 @@ export function MachiningPage() {
         Route parts in-house on <Link className="ui-link" to="/ppc">Production planning</Link>.
       </SheetState>}>
         <thead><tr>
-          <th className="ui-part-col" data-export-columns="Part no.|Preview|Part name">Part</th>
-          <th>Status</th>
-          {materialColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} />)}
-          <th>Material</th>
-          <th>Quality</th>
-          <th>Priority</th>
-          <th className="ui-num">Qty</th>
-          <th className="ui-num">Batch qty</th>
-          <th>Drawing</th>
+          <SortHead sort={sort} name="part" label="Part" className="ui-part-col" columns={["Part no.", "Preview", "Part name"]} />
+          <SortHead sort={sort} name="status" label="Status" />
+          {materialColumns.map((column) => <SheetHeader key={column.key} sheet={sheet} column={column} sort={sort} />)}
+          <SortHead sort={sort} name="material" label="Material" />
+          <SortHead sort={sort} name="quality" label="Quality" />
+          <SortHead sort={sort} name="priority" label="Priority" />
+          <SortHead sort={sort} name="quantity" label="Qty" className="ui-num" />
+          <SortHead sort={sort} name="batch" label="Batch qty" className="ui-num" />
+          <SortHead sort={sort} name="drawing" label="Drawing" />
         </tr></thead>
         <tbody>{groups.flatMap((group) => [
-          <GroupRow key={`assembly-${group.key}`} columns={COLUMNS} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
+          ...sorted ? [] : [<GroupRow key={`assembly-${group.key}`} columns={COLUMNS} name={group.name} open={folds.isOpen(group.key)} onToggle={() => folds.toggle(group.key)}
             note={`${assemblyLabel(machineCode, group.code)}, ${sizeOf.get(group.key)} ${sizeOf.get(group.key) === 1 ? "part" : "parts"}`}
-            exportAs={`${assemblyLabel(machineCode, group.code)} · ${group.name} · ${group.parts.length} ${group.parts.length === 1 ? "part" : "parts"}`} />,
+            exportAs={`${assemblyLabel(machineCode, group.code)} · ${group.name} · ${group.parts.length} ${group.parts.length === 1 ? "part" : "parts"}`} />],
           ...(folds.isOpen(group.key) ? group.parts : []).map((part) => {
             const material = stateOf(part);
             const focused = part.id === focusId;
             const open = part.id === openPart;
             const status = material.late ? "Material late" : partStatus(part);
             return <tr className={tw(`part-row ${focused || open ? "selected-row" : ""}`)} data-selected={focused || open ? "true" : "false"} data-part-row={part.id} key={part.id} onClick={() => follow(part.id)}>
-              <td className="ui-part-col"><PartCell part={part} onOpen={() => openDetails(part.id)} /></td>
+              <td className="ui-part-col"><PartCell part={part} assembly={sorted} onOpen={() => openDetails(part.id)} /></td>
               <td><Status signal={statusSignal(status, material.late ? "red" : material.received ? "green" : material.toOrder ? "amber" : "blue")}>{status}</Status></td>
               {/* Expected material day: while it is ordered, a chip says how it stands. */}
               {materialColumns.map((column) => <SheetCell key={column.key} sheet={sheet} part={part} column={column}

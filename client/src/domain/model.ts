@@ -49,6 +49,7 @@ function trackedFields(part: Part): Record<string, unknown> {
     'RFQ sent to': Object.keys(vendor?.rfqSentTo ?? {}),
     ...quotes,
     'Winning vendor': vendor?.winningVendorCode,
+    'PO quantity': vendor?.poQty,
     'Order sent': vendor?.orderSentAt,
     'Order date': vendor?.orderDate,
     'Revised date': vendor?.revisedDate,
@@ -111,6 +112,8 @@ export function requiresReason({ field, before, after, beforeEmpty, planned }: C
   if (field === 'RFQ message' && before === 'Please quote for this part.') return false
   // Choosing RFQ or a direct order is a planning choice; a dropped price is still its own correction.
   if (field === 'Sourcing') return false
+  // So is how much of the part the next purchase order asks for (partial ordering).
+  if (field === 'PO quantity') return false
   // Adding vendors (or RFQ recipients) is a first entry for the new ones; removing needs a reason.
   if (field === 'RFQ vendors' || field === 'RFQ sent to') {
     const selected = after.split(', ')
@@ -150,6 +153,7 @@ export const chosenVendor = (part: Part) => part.ppc.route === 'Vendor' ? part.p
 export function routeLockReason(part: Part): string | null {
   if (part.quality?.lots.some((lot) => !lot.voidedAt && !lot.supersededAt)) return 'Quality has inspection records for this part, so the route can no longer change.'
   if (part.ppc.vendorHistory?.some((order) => order.reason !== 'Cancelled' && order.closedByRev === undefined)) return 'An earlier order of this part was re-ordered, so the route can no longer change.'
+  if (portionsOf(part).length) return 'Part of the quantity is already on order, so the route can no longer change.'
   return chosenVendor(part) || (part.ppc.route === 'Vendor' && part.ppc.vendor?.orderSentAt) ? CHOSEN_VENDOR_LOCK : null
 }
 
@@ -228,6 +232,11 @@ export function validatePart(state: AppState, candidate: Part): FieldIssue[] {
         const reference = quote.reference?.trim() ?? ''
         const referenceProblem = reference && reference !== (stored?.reference ?? '').trim() ? quotationRefIssue(reference) : undefined
         if (referenceProblem) issues.push({ field: `Quote ${quote.vendorCode} ref`, message: referenceProblem })
+      }
+      // Partial ordering: the next purchase order asks for a whole number of pieces, fixed once it went out.
+      if (vendor.poQty !== undefined && vendor.poQty !== before?.ppc.vendor?.poQty) {
+        if (ordered) issues.push({ field: 'PO quantity', message: 'The sent purchase order is final.' })
+        else if (!Number.isInteger(vendor.poQty) || vendor.poQty < 1 || vendor.poQty > MAX_PO_QTY) issues.push({ field: 'PO quantity', message: `Order a whole number of pieces, 1 to ${MAX_PO_QTY.toLocaleString('en-IN')}.` })
       }
       const revised = vendor.revisedDate?.trim()
       if (revised && revised !== before?.ppc.vendor?.revisedDate) {
@@ -308,14 +317,43 @@ export const requiredPieces = (part: Pick<Part, 'quantity' | 'units'>) => part.q
 /** Pieces the current vendor order asks for: a re-order covers only the replaced pieces, as on the server. */
 export const orderQuantity = (part: Part) => (part.ppc.route === 'Vendor' ? part.ppc.vendor?.orderQty : undefined) ?? requiredPieces(part)
 
+// ---- partial ordering: one part, several purchase orders ----
+
+/** The most pieces one purchase order line may ask for, as on the server. */
+export const MAX_PO_QTY = 1_000_000
+/** Purchase orders split off the live flow, oldest first; each is sent and received on its own. */
+export const portionsOf = (part: Part): VendorFlow[] => part.ppc.route === 'Vendor' ? part.ppc.portions ?? [] : []
+/** Every current order of the part: the split-off purchase orders, then the live flow. */
+export const orderFlowsOf = (part: Part): VendorFlow[] => [...portionsOf(part), ...(part.ppc.route === 'Vendor' && part.ppc.vendor ? [part.ppc.vendor] : [])]
+/** The part's purchase orders that went out, oldest first. */
+export const sentFlowsOf = (part: Part) => orderFlowsOf(part).filter((flow) => !!flow.orderSentAt)
+/** Pieces one order asks for: its own quantity, else every piece the part needs. */
+export const flowQty = (part: Part, flow: VendorFlow) => flow.orderQty ?? requiredPieces(part)
+/** What PPC's next purchase order asks for: its chosen quantity, else everything still to order. */
+export const nextPoQty = (part: Part) => part.ppc.vendor?.poQty ?? orderQuantity(part)
+/** A sent order's reference: its PO number, else the time it went out (as the server keys arrivals). */
+export const orderRefOf = (flow: VendorFlow) => flow.poNumber ?? flow.orderSentAt ?? ''
+
 /**
- * Pieces the original purchase order did not ask for while it is still on its way (the order now builds
- * more machines, or the parts list grew). They are re-ordered once it is received.
+ * How much of the part is on order: pieces already on sent purchase orders, what is still to order (the live flow
+ * before its order goes out), and spare beyond the need. `split` once more than one order is involved.
+ */
+export function orderProgress(part: Part) {
+  const required = requiredPieces(part)
+  const live = part.ppc.route === 'Vendor' ? part.ppc.vendor : undefined
+  const ordered = sentFlowsOf(part).filter((flow) => !flow.reorder).reduce((total, flow) => total + flowQty(part, flow), 0)
+  const toOrder = live && !live.orderSentAt && !live.reorder ? flowQty(part, live) : 0
+  return { required, ordered, toOrder, spare: Math.max(0, ordered - required), split: portionsOf(part).length > 0 }
+}
+
+/**
+ * Pieces the original purchase orders do not cover while one is still on its way (the order now builds
+ * more machines, or the parts list grew). The server adds them to what is still to order at once.
  */
 export function orderShort(part: Part) {
   const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor : undefined
   if (!flow?.orderSentAt || flow.reorder || flow.deliveryStatus === 'Received') return 0
-  return Math.max(0, requiredPieces(part) - orderQuantity(part))
+  return Math.max(0, requiredPieces(part) - orderProgress(part).ordered)
 }
 
 /** The flow for ordering `vendor` directly at `price` (blank: quantities only), deliverable by `date`; RFQ history is kept. */

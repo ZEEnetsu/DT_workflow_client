@@ -114,7 +114,7 @@ describe('Director vendor orders', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)) })
     await flush()
     const [, previewInit] = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/preview')).at(-1)!
-    expect(JSON.parse(String(previewInit!.body))).toEqual({ kind: 'PO', vendorCode: 'V1', partIds: ['p1'], note: 'Please hold the material' })
+    expect(JSON.parse(String(previewInit!.body))).toEqual({ kind: 'PO', vendorCode: 'V1', poNumber: 'PO-26-00007', partIds: ['p1'], note: 'Please hold the material' })
     const frame = dialog.querySelector('iframe')!
     expect(frame.getAttribute('sandbox')).toBe('')
     expect(frame.getAttribute('srcdoc')).toBe('<p>Stop all work</p>')
@@ -122,7 +122,7 @@ describe('Director vendor orders', () => {
     expect(confirm.disabled).toBe(false)
     await click(confirm)
     const [, cancelInit] = fetcher.mock.calls.find(([url]) => String(url).endsWith('/cancel'))!
-    expect(JSON.parse(String(cancelInit!.body))).toEqual({ kind: 'PO', vendorCode: 'V1', lines: [{ partId: 'p1', revision: 3 }], reason: 'Client changed the design', note: 'Please hold the material' })
+    expect(JSON.parse(String(cancelInit!.body))).toEqual({ kind: 'PO', vendorCode: 'V1', poNumber: 'PO-26-00007', lines: [{ partId: 'p1', revision: 3 }], reason: 'Client changed the design', note: 'Please hold the material' })
     expect(document.querySelector('dialog[open]')).toBeNull()
     expect(said()).toContain('Order cancelled. Apex was emailed at apex@supplier.test')
   })
@@ -172,7 +172,7 @@ describe('Director vendor orders', () => {
     expect([...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((box) => box.checked)).toEqual([true, false, false])
     await click(button('Cancel order & email vendor', dialog))
     const [, cancelInit] = fetcher.mock.calls.find(([url]) => String(url).endsWith('/cancel'))!
-    expect(JSON.parse(String(cancelInit!.body))).toEqual({ kind: 'PO', vendorCode: 'V1', lines: [{ partId: 'p1', revision: 3 }] })
+    expect(JSON.parse(String(cancelInit!.body))).toEqual({ kind: 'PO', vendorCode: 'V1', poNumber: 'PO-26-00007', lines: [{ partId: 'p1', revision: 3 }] })
   })
 
   it('shows "No reason given" for a cancellation made without one', async () => {

@@ -88,8 +88,10 @@ export interface VendorFlow {
   receivedDate?: string
   /** PPC's revised expected day after the vendor warned of a delay; the winning quote keeps the agreed day. */
   revisedDate?: string
-  /** Server-owned: pieces this order covers when it is not the full required quantity (a re-order). */
+  /** Server-owned: pieces this order covers when it is not the full required quantity (a re-order, a split-off order, what is still to order). */
   orderQty?: number
+  /** PPC's quantity for the next purchase order when it orders only part of what is still to order, or more (spare). Cleared when sent. */
+  poQty?: number
   /** Server-owned: set on a fresh order for pieces Quality rejected. */
   reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
   /** Server-owned: PPC asked the Director to cancel this chosen vendor or open PO; cleared on cancel or dismiss, dropped once Received. */
@@ -113,6 +115,11 @@ export interface MaterialFlow {
 export interface PpcFlow {
   route: Route
   vendor?: VendorFlow
+  /**
+   * Server-owned (partial ordering): purchase orders split off the live `vendor` flow, oldest first. Each was sent
+   * for its own `orderQty` and is received on its own; `vendor` sources what is still to order, or is the latest order.
+   */
+  portions?: VendorFlow[]
   material?: MaterialFlow
   /** Order-specific in-house sequence. Blank types exist only in an unsaved sheet draft. */
   operations?: OperationStep[]
@@ -335,6 +342,8 @@ export interface Vendor {
   qualityRating?: number | null
   /** On-time delivery, 1–10, higher is better. */
   deliveryRating?: number | null
+  /** Our transit days from the vendor to the plant (e.g. 4 from Pune); pre-fills its STD quotes. */
+  transitDays?: number | null
   areaOfWork?: string
   remarks?: string
   /** Deleted vendors stay listed so names and history still resolve; they cannot be chosen again. */

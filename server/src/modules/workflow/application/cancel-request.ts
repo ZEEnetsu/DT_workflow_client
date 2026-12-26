@@ -7,6 +7,7 @@ import { notify, resolveNotices } from '../../notifications/application/notify.j
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import type { Notice } from '../../notifications/domain/notice.js'
 import { cancelKindOf, type CancelKind } from './cancellation.js'
+import { portionsOf, sentFlowOf, withOrderFlow } from './quality.js'
 import { ppcPartView } from './quality-views.js'
 import { openRfqRequests, readState, withLockedState, type CancelRequest, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
 import { poId } from './vendor-register.js'
@@ -29,10 +30,17 @@ function openRequestsOf(part: PartRecord): OpenRequest[] {
   const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
   if (!flow) return []
   const found: OpenRequest[] = []
+  // Purchase orders split off the live flow (partial ordering) carry their own request.
+  for (const portion of portionsOf(part)) if (portion.cancelRequest && portion.winningVendorCode && portion.deliveryStatus !== 'Received') found.push({ part, flow: portion, kind: 'PO', vendorCode: portion.winningVendorCode, request: portion.cancelRequest })
   const chosen = cancellableFlow(part)
   if (chosen?.cancelRequest) found.push({ part, flow, kind: flow.orderSentAt ? 'PO' : 'Winner', vendorCode: flow.winningVendorCode!, request: chosen.cancelRequest })
   for (const [vendorCode, request] of Object.entries(openRfqRequests(flow, flow.rfqCancelRequests) ?? {})) found.push({ part, flow, kind: 'RFQ', vendorCode, request })
   return found
+}
+
+/** The part's open request about a PO or chosen vendor (not an RFQ): the named PO's, else the first one open. */
+export function openOrderRequestOf(part: PartRecord, poNumber?: string) {
+  return openRequestsOf(part).find((item) => item.kind !== 'RFQ' && (!poNumber || item.flow.poNumber === poNumber))
 }
 
 /** Parts asked about together share one notice; an older request without an id has its own per part. */
@@ -72,7 +80,8 @@ export async function syncRequestNotices(db: Queryable, before: WorkflowState, a
   }
 }
 
-export interface RequestInput { machineCode: string; kind: CancelKind; vendorCode: string; lines: { partId: string; revision: number }[]; reason: string }
+/** `poNumber` names the purchase order when a part has several with the vendor (partial ordering). */
+export interface RequestInput { machineCode: string; kind: CancelKind; vendorCode: string; poNumber?: string; lines: { partId: string; revision: number }[]; reason: string }
 
 /**
  * PPC can't cancel vendor work itself, so it asks the Director: to cancel a purchase order or a chosen vendor, or to
@@ -99,8 +108,9 @@ export async function requestCancellations(pool: pg.Pool, auth: AuthContext, inp
       const before = parts[index]
       if (!before) throw new DomainError('not_found', 'Part not found on this order.')
       if ((before.revision ?? 0) !== line.revision) throw new DomainError('conflict', `${before.partNo} changed after you opened it. Refresh the list.`)
-      const flow = before.ppc.route === 'Vendor' ? before.ppc.vendor as VendorFlow | undefined : undefined
-      if (!flow || cancelKindOf(flow, input.vendorCode) !== input.kind || (input.kind !== 'RFQ' && !cancellableFlow(before))) {
+      const live = before.ppc.route === 'Vendor' ? before.ppc.vendor as VendorFlow | undefined : undefined
+      const flow = input.kind === 'PO' ? sentFlowOf(before, input.vendorCode, input.poNumber) : live
+      if (!flow || cancelKindOf(flow, input.vendorCode) !== input.kind || (input.kind === 'Winner' && !cancellableFlow(before))) {
         throw new DomainError('conflict', input.kind === 'RFQ' ? `${before.partNo}: the RFQ to ${vendorNameOf(state, input.vendorCode)} is no longer open.` : `${before.partNo} has no chosen vendor or open purchase order to cancel.`)
       }
       const asked = input.kind === 'RFQ' ? openRfqRequests(flow, flow.rfqCancelRequests)?.[input.vendorCode] : flow.cancelRequest
@@ -109,7 +119,7 @@ export async function requestCancellations(pool: pg.Pool, auth: AuthContext, inp
       const vendor: VendorFlow = input.kind === 'RFQ'
         ? { ...flow, rfqCancelRequests: { ...openRfqRequests(flow, flow.rfqCancelRequests), [input.vendorCode]: request } }
         : { ...flow, cancelRequest: request }
-      const after: PartRecord = { ...before, revision: (before.revision ?? 0) + 1, ppc: { ...before.ppc, vendor } }
+      const after: PartRecord = { ...withOrderFlow(before, flow, vendor), revision: (before.revision ?? 0) + 1 }
       parts[index] = after
       changed.push(after)
       const what = input.kind === 'RFQ' ? 'RFQ withdrawal request' : 'Cancellation request'
@@ -141,7 +151,7 @@ export async function requestCancellation(pool: pg.Pool, auth: AuthContext, part
  * The Director declines PPC's request for these parts: the vendor work stays. A PO or chosen vendor's request
  * comes off the part; an RFQ request, off that vendor only. Pure; the caller persists and notifies.
  */
-export function declineRequests(state: WorkflowState, machineCode: string, input: { kind: CancelKind; vendorCode: string; partIds: string[] }) {
+export function declineRequests(state: WorkflowState, machineCode: string, input: { kind: CancelKind; vendorCode: string; poNumber?: string; partIds: string[] }) {
   const parts = [...state.parts]
   const declined: { part: PartRecord; request: CancelRequest }[] = []
   for (const partId of input.partIds) {
@@ -149,7 +159,7 @@ export function declineRequests(state: WorkflowState, machineCode: string, input
     const part = parts[index]
     if (!part) throw new DomainError('not_found', 'Part not found on this order.')
     const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
-    const open = flow ? openRequestsOf(part).find((item) => item.vendorCode === input.vendorCode && (input.kind === 'RFQ' ? item.kind === 'RFQ' : item.kind !== 'RFQ')) : undefined
+    const open = flow ? openRequestsOf(part).find((item) => item.vendorCode === input.vendorCode && (input.kind === 'RFQ' ? item.kind === 'RFQ' : item.kind !== 'RFQ') && (!input.poNumber || input.kind === 'RFQ' || item.flow.poNumber === input.poNumber)) : undefined
     if (!flow || !open) throw new DomainError('conflict', `There is no open cancellation request on ${part.partNo}.`)
     let vendor: VendorFlow
     if (input.kind === 'RFQ') {
@@ -157,10 +167,10 @@ export function declineRequests(state: WorkflowState, machineCode: string, input
       const left = Object.fromEntries(Object.entries(rfqCancelRequests ?? {}).filter(([code]) => code !== input.vendorCode))
       vendor = Object.keys(left).length ? { ...rest, rfqCancelRequests: left } : rest
     } else {
-      const { cancelRequest: _request, ...rest } = flow
+      const { cancelRequest: _request, ...rest } = open.flow
       vendor = rest
     }
-    parts[index] = { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor } }
+    parts[index] = { ...withOrderFlow(part, input.kind === 'RFQ' ? flow : open.flow, vendor), revision: (part.revision ?? 0) + 1 }
     declined.push({ part, request: open.request })
   }
   return { state: { ...state, parts }, declined }

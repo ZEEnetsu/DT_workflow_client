@@ -9,7 +9,7 @@ import { assemblyConflicts, priorityOf } from '../../../shared/domain/design-rul
 import { issuesText } from '../../../shared/domain/input-schemas.js'
 import { DomainError } from '../../../shared/domain/errors.js'
 import { FILE_EXTENSIONS, partFileNameIssue } from '../../../shared/domain/file-checks.js'
-import { fileNameIssue, reasonIssue } from '../../../shared/domain/input-rules.js'
+import { dayIssue, dueDayIssue, fileNameIssue, reasonIssue } from '../../../shared/domain/input-rules.js'
 import { isOrderKey, modelCodeOf, ORDER_KEY } from '../../../shared/domain/orders.js'
 import { MAX_CAD_BYTES, MAX_DRAWING_BYTES, prepareAttachment, readAttachment } from '../../../shared/http/attachment-upload.js'
 import { storageExtension } from '../../../shared/storage/ports.js'
@@ -17,7 +17,7 @@ import { requireAny, requireAuth, requirePermission } from '../../identity/http/
 import { HEADERS, MAX_PICTURE_BYTES, MAX_WORKBOOK_BYTES, PREVIEW_HEADER, parseWorkbook, type Kind } from '../application/import-workbook.js'
 import { sampleWorkbook } from '../application/sample-workbooks.js'
 import { readState, saveParts, syncDeliveredNotice, validatePart, withLockedState, type AttachmentRecord, type DesignPart, type PartRecord, type WorkflowState } from '../application/state.js'
-import { addArrival, arrivalLots, vendorFlowOf, voidArrival } from '../application/quality.js'
+import { addArrival, arrivalLots, orderRefOf, receivingFlowOf, sentFlowsOf, voidArrival, withOrderFlow } from '../application/quality.js'
 import { isPublished, onBoard } from '../application/order-status.js'
 import { imageType } from '../application/workbook-pictures.js'
 import { attachmentFor } from '../application/attachment-access.js'
@@ -197,7 +197,7 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
   const receiptPart = (state: WorkflowState, id: string) => {
     const index = state.parts.findIndex((part) => part.id === id)
     const part = state.parts[index]
-    if (!part || part.kind !== 'MFG' || !part.drawing || !vendorFlowOf(part)?.orderSentAt) throw new DomainError('not_found', 'Sent MFG purchase order not found.')
+    if (!part || part.kind !== 'MFG' || !part.drawing || !sentFlowsOf(part).length) throw new DomainError('not_found', 'Sent MFG purchase order not found.')
     const machine = state.machines.find((item) => item.code === part.machineCode)
     if (!machine || !['Active', 'On hold'].includes(machine.status)) throw new DomainError('conflict', 'This order no longer accepts deliveries.')
     return { part, index }
@@ -205,7 +205,8 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
   app.post('/parts/:id/arrivals', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
     const auth = requireAuth(request)
     const { id } = z.object({ id: z.string().min(1).max(120) }).parse(request.params)
-    const body = z.object({ revision: z.number().int().nonnegative(), requestId: z.uuid(), quantity: z.number().int().positive(), returnedMaterialQty: z.number().finite().nonnegative().optional() }).strict().parse(request.body)
+    // `poRef` (PO number or send time) names the purchase order when the part has several (partial ordering).
+    const body = z.object({ revision: z.number().int().nonnegative(), requestId: z.uuid(), quantity: z.number().int().positive(), returnedMaterialQty: z.number().finite().nonnegative().optional(), poRef: z.string().min(1).max(60).optional() }).strict().parse(request.body)
     const saved = await withLockedState(pool, async (state, _, client) => {
       const { part, index } = receiptPart(state, id)
       const prior = part.quality?.lots.find((lot) => lot.requestId === body.requestId)
@@ -215,9 +216,11 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
       }
       if ((part.revision ?? 0) !== body.revision) throw new DomainError('conflict', `${part.partNo} changed after you opened it. Refresh and try again.`)
       const at = new Date().toISOString()
-      const after = addArrival(part, body.quantity, body.requestId, { id: auth.userId, name: auth.displayName }, at, body.returnedMaterialQty)
+      const target = receivingFlowOf(part, body.poRef)
+      const after = addArrival(part, body.quantity, body.requestId, { id: auth.userId, name: auth.displayName }, at, body.returnedMaterialQty, body.poRef)
       const parts = [...state.parts]; parts[index] = after
-      const changes = [{ field: 'Arrival', before: '', after: `${body.quantity} pcs received · ${vendorFlowOf(after)?.deliveryStatus}` }]
+      const status = target ? receivingFlowOf(after, orderRefOf(target))?.deliveryStatus : undefined
+      const changes = [{ field: 'Arrival', before: '', after: [`${body.quantity} pcs received`, sentFlowsOf(part).length > 1 ? target?.poNumber : undefined, status].filter(Boolean).join(' · ') }]
       const event = { id: randomUUID(), partId: id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at, reason: '', changes }
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, '', JSON.stringify(changes), at])
       await syncDeliveredNotice(client, { ...state, parts }, part.machineCode)
@@ -234,14 +237,45 @@ export const workflowRoutes: FastifyPluginAsync<{ pool: pg.Pool; pdfPages: PdfPa
     const saved = await withLockedState(pool, async (state, _, client) => {
       const { part, index } = receiptPart(state, id)
       if ((part.revision ?? 0) !== body.revision) throw new DomainError('conflict', `${part.partNo} changed after you opened it. Refresh and try again.`)
-      const lot = arrivalLots(part).find((item) => item.id === lotId)
+      const target = sentFlowsOf(part).find((flow) => arrivalLots(part, flow).some((item) => item.id === lotId))
+      const lot = target ? arrivalLots(part, target).find((item) => item.id === lotId) : undefined
       const at = new Date().toISOString()
       const after = voidArrival(part, lotId, { id: auth.userId, name: auth.displayName }, at, body.reason)
       const parts = [...state.parts]; parts[index] = after
-      const changes = [{ field: 'Arrival', before: `${lot?.qty ?? 0} pcs received`, after: `Voided · ${vendorFlowOf(after)?.deliveryStatus}` }]
+      const status = target ? receivingFlowOf(after, orderRefOf(target))?.deliveryStatus : undefined
+      const changes = [{ field: 'Arrival', before: `${lot?.qty ?? 0} pcs received`, after: ['Voided', sentFlowsOf(part).length > 1 ? target?.poNumber : undefined, status].filter(Boolean).join(' · ') }]
       const event = { id: randomUUID(), partId: id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at, reason: body.reason, changes }
       await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, body.reason, JSON.stringify(changes), at])
       await syncDeliveredNotice(client, { ...state, parts }, part.machineCode)
+      return { state: { ...state, parts, audit: [event, ...state.audit] }, result: after }
+    })
+    return { part: withLedger(saved) }
+  })
+
+  // A purchase order split off the live flow (partial ordering) takes its revised day here; the live one is on the sheet.
+  app.post('/parts/:id/orders/revised-date', { preHandler: requirePermission('parts.planning:write') }, async (request) => {
+    const auth = requireAuth(request)
+    const { id } = z.object({ id: z.string().min(1).max(120) }).parse(request.params)
+    const body = z.object({ revision: z.number().int().nonnegative(), poRef: z.string().min(1).max(60), revisedDate: z.string().max(10), reason: z.string().trim().max(1000).default('') }).strict().parse(request.body)
+    const saved = await withLockedState(pool, async (state, _, client) => {
+      const { part, index } = receiptPart(state, id)
+      if ((part.revision ?? 0) !== body.revision) throw new DomainError('conflict', `${part.partNo} changed after you opened it. Refresh and try again.`)
+      const flow = receivingFlowOf(part, body.poRef)
+      if (!flow) throw new DomainError('not_found', 'This purchase order is not on the part any more. Refresh and try again.')
+      if (flow.deliveryStatus === 'Received') throw new DomainError('forbidden', 'The parts were received, so the date is final.')
+      const revisedDate = body.revisedDate.trim() || undefined
+      if (revisedDate) {
+        const issue = dayIssue(revisedDate, 'Revised date') ?? dueDayIssue(revisedDate, 'Revised date')
+        if (issue) throw new DomainError('invalid', issue)
+        if (flow.orderDate && revisedDate < flow.orderDate) throw new DomainError('invalid', `Revised date cannot be before the order date (${flow.orderDate}).`)
+      }
+      if (revisedDate === (flow.revisedDate || undefined)) return { state, result: part }
+      const { revisedDate: _old, ...rest } = flow
+      const after = { ...withOrderFlow(part, flow, { ...rest, ...(revisedDate ? { revisedDate } : {}) }), revision: (part.revision ?? 0) + 1 }
+      const parts = [...state.parts]; parts[index] = after
+      const changes = [{ field: `Revised date · ${flow.poNumber ?? 'Order'}`, before: flow.revisedDate ?? '', after: revisedDate ?? '' }]
+      const event = { id: randomUUID(), partId: id, actor: auth.displayName, actorId: auth.userId, role: 'PPC', at: new Date().toISOString(), reason: body.reason, changes }
+      await client.query('insert into workflow_events(id, part_id, actor_id, actor_name, role, reason, changes, created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, id, auth.userId, auth.displayName, event.role, body.reason, JSON.stringify(changes), event.at])
       return { state: { ...state, parts, audit: [event, ...state.audit] }, result: after }
     })
     return { part: withLedger(saved) }

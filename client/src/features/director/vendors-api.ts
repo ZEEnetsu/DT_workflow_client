@@ -12,6 +12,8 @@ export interface NewVendor {
   categories: VendorCategory[]; contactPerson: string; alternatePhone: string
   preferenceRank: number | null; machines: Partial<Record<VendorMachine, number>>
   qualityRating: number | null; deliveryRating: number | null; areaOfWork: string; remarks: string
+  /** Our days from the vendor to the plant: pre-fills its STD quotes; null when not set. */
+  transitDays: number | null
 }
 async function request(path = '', method = 'GET', body?: unknown) {
   const response = await fetch(`/api/vendors${path}`, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })

@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
+import { stdPoQty, withPlacedLines } from '../application/std-split.js'
 import { LIMITS, moneyIssue, reasonIssue } from '../../../shared/domain/input-rules.js'
 import { text } from '../../../shared/domain/input-schemas.js'
 import type { AuthContext } from '../../identity/application/identity-service.js'
@@ -17,6 +18,8 @@ import { logMailFailure, type PurchaseMailDeps } from '../../procurement/applica
 import { assertOrderActive, nextPoNumber, nextRfqNumber, readState, withLockedState, type StdCatalogPart, type StdDispatch, type StdOrderLine, type WorkflowState } from '../application/state.js'
 import { dispatchHasLine, dispatchLineIds } from '../application/std-dispatch.js'
 import { applyStdCancel, cancellableStdLines, remainingOnPo, stdRegister } from '../application/std-cancel.js'
+import { poDates, quoteHasLead } from '../application/std-lead.js'
+import { istDay } from '../../notifications/domain/time.js'
 
 const poTerm = z.string().trim().refine((value) => !value || value.split(/\s+/u).length <= 50, 'Use 50 words or fewer.').optional()
 const poTermsSchema = z.object({ paymentTerms: poTerm, freight: poTerm, delivery: poTerm, warranty: poTerm, packingAndForwarding: poTerm }).strict()
@@ -74,7 +77,10 @@ const applyNotice = (line: StdOrderLine, dispatch: StdDispatch, at: string, auth
 /** An STD part as its vendor email shows it: by Model No., description and make; the assembly is not mentioned. */
 const stdMailLine = (kind: 'RFQ' | 'ORDER', line: StdOrderLine, part: StdCatalogPart, vendorCode: string): StdLine => {
   const quote = (line.quotes ?? []).find((item) => item.vendorCode === vendorCode)
-  return { partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, modelNo: part.modelNo, description: part.description, make: part.make, quantity: line.orderQty, ...(kind === 'ORDER' ? { price: quote?.price || undefined, expectedDate: quote?.expectedAt } : {}) }
+  // The PO asks the vendor for its own commitment, the dispatch day; our transit to the plant stays internal.
+  const dates = kind === 'ORDER' && quote ? poDates(quote, istDay(new Date())) : undefined
+  // A PO may ask for part of the line (partial ordering); an RFQ asks for all of it.
+  return { partNo: part.partNo, partName: part.description || part.modelNo || part.partNo, modelNo: part.modelNo, description: part.description, make: part.make, quantity: kind === 'ORDER' ? stdPoQty(line) : line.orderQty, ...(kind === 'ORDER' ? { price: quote?.price || undefined, ...(dates?.dispatchDueAt ? { dispatchDate: dates.dispatchDueAt } : { expectedDate: dates?.expectedAt }) } : {}) }
 }
 /** The RFQ or purchase order for one vendor's STD parts, signed by the Purchase account that sends it. */
 const contentFor = (kind: 'RFQ' | 'ORDER', entries: { line: StdOrderLine; part: StdCatalogPart }[], vendor: DocVendor, senderName: string, dispatch: StdDispatch, fromAddress?: string) => {
@@ -105,7 +111,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
       if (kind === 'RFQ' && (line.sourcing !== 'RFQ' || !line.rfqVendorCodes?.includes(code))) throw new DomainError('invalid', 'Save this RFQ vendor before sending.')
       if (kind === 'ORDER') {
         const quote = (line.quotes ?? []).find((item) => item.vendorCode === code)
-        if (!quote?.expectedAt || line.sourcing !== 'Direct' && (!quote.price || !line.rfqSentTo?.[code])) throw new DomainError('invalid', 'Choose a vendor with an agreed delivery date and, for RFQ, a price.')
+        if (!quote || !quoteHasLead(quote) || line.sourcing !== 'Direct' && (!quote.price || !line.rfqSentTo?.[code])) throw new DomainError('invalid', 'Choose a vendor with a quoted lead time and, for RFQ, a price.')
         if (line.poSentAt) return { state, result: { kind: 'prior', prior: (state.stdDispatches ?? []).find((item) => item.lineId === id && item.kind === kind && item.status === 'sent') } }
         assertPriced(quote.price)
       }
@@ -147,8 +153,9 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
       if (!saved || saved.status !== 'sending') throw new DomainError('conflict', 'Email was sent but its record needs mailbox review.')
       const next: StdOrderLine = kind === 'RFQ'
         ? { ...actual, revision: actual.revision + 1, rfqSentTo: { ...actual.rfqSentTo, [dispatch.vendorCode]: sentAt } }
-        : { ...actual, revision: actual.revision + 1, poNumber: dispatch.poNumber, poSentAt: sentAt, expectedAt: (actual.quotes ?? []).find((item) => item.vendorCode === actual.chosenVendorCode)!.expectedAt, sentUnitPrice: (actual.quotes ?? []).find((item) => item.vendorCode === actual.chosenVendorCode)?.price ?? '', cancelledAt: undefined, cancelledBy: undefined }
-      const changed = { ...state, stdLines: state.stdLines!.map((item) => item.id === id ? next : item), stdDispatches: state.stdDispatches!.map((item) => item.id === dispatch.id ? { ...item, status: 'sent' as const, sentAt } : item) }
+        : { ...actual, revision: actual.revision + 1, poNumber: dispatch.poNumber, poSentAt: sentAt, ...poDates((actual.quotes ?? []).find((item) => item.vendorCode === actual.chosenVendorCode)!, istDay(new Date(sentAt))), sentUnitPrice: (actual.quotes ?? []).find((item) => item.vendorCode === actual.chosenVendorCode)?.price ?? '', cancelledAt: undefined, cancelledBy: undefined }
+      // A PO for part of the line leaves the rest on a new line of the part (partial ordering).
+      const changed = { ...state, stdLines: withPlacedLines(state.stdLines!, new Map([[id, next]])), stdDispatches: state.stdDispatches!.map((item) => item.id === dispatch.id ? { ...item, status: 'sent' as const, sentAt } : item) }
       const recorded = await record(client, changed, auth, next, kind === 'RFQ' ? 'RFQ sent' : 'ORDER sent', kind === 'ORDER' ? `${dispatch.poNumber} · ${vendor.name}` : vendor.name)
       return { state: recorded, result: { status: 'sent', poNumber: dispatch.poNumber, sentAt, messageId, mode: deps.mode, redirectedTo: deps.redirectTo ?? null } }
     })
@@ -177,7 +184,7 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
         for (const code of codes) {
           if (input.kind === 'ORDER') {
             const quote = line.quotes?.find((item) => item.vendorCode === code)
-            if (!quote?.expectedAt || line.sourcing !== 'Direct' && (!quote.price || !line.rfqSentTo?.[code])) throw new DomainError('invalid', 'Choose a delivery date and, for RFQ, a priced winning quote before sending a PO.')
+            if (!quote || !quoteHasLead(quote) || line.sourcing !== 'Direct' && (!quote.price || !line.rfqSentTo?.[code])) throw new DomainError('invalid', 'Choose a lead time and, for RFQ, a priced winning quote before sending a PO.')
             assertPriced(quote.price)
           }
           const current = groups.get(code) ?? []
@@ -235,10 +242,10 @@ export const stdMailRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: PurchaseMa
           const quote = actual.quotes?.find((item) => item.vendorCode === vendor.code)
           const next: StdOrderLine = input.kind === 'RFQ'
             ? { ...actual, revision: actual.revision + 1, rfqSentTo: { ...actual.rfqSentTo, [vendor.code]: sentAt } }
-            : { ...actual, revision: actual.revision + 1, poNumber: dispatch.poNumber, poSentAt: sentAt, expectedAt: quote?.expectedAt, sentUnitPrice: quote?.price ?? '', cancelledAt: undefined, cancelledBy: undefined }
+            : { ...actual, revision: actual.revision + 1, poNumber: dispatch.poNumber, poSentAt: sentAt, ...(quote ? poDates(quote, istDay(new Date(sentAt))) : {}), sentUnitPrice: quote?.price ?? '', cancelledAt: undefined, cancelledBy: undefined }
           return [line.id, next] as const
         }))
-        let changed: WorkflowState = { ...state, stdLines: state.stdLines!.map((line) => updates.get(line.id) ?? line), stdDispatches: state.stdDispatches!.map((item) => item.id === dispatch.id ? { ...item, status: 'sent' as const, sentAt } : item) }
+        let changed: WorkflowState = { ...state, stdLines: withPlacedLines(state.stdLines!, updates), stdDispatches: state.stdDispatches!.map((item) => item.id === dispatch.id ? { ...item, status: 'sent' as const, sentAt } : item) }
         for (const { line } of entries) changed = await record(client, changed, auth, line, input.kind === 'RFQ' ? 'RFQ sent' : 'ORDER sent', `${dispatch.poNumber ?? ''} · ${vendor.name}`)
         return { state: changed, result: undefined }
       })

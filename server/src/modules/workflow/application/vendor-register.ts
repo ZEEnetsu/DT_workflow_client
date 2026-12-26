@@ -1,6 +1,6 @@
 import { istDay } from '../../notifications/domain/time.js'
 import { cancelKindOf } from './cancellation.js'
-import { deliveryStage, effectiveDue, orderQuantity, receivedPieces, requiredPieces, vendorFlowOf, vendorHistoryOf, type Cancellation } from './quality.js'
+import { deliveryStage, effectiveDue, flowQty, orderQuantity, portionsOf, receivedPieces, requiredPieces, vendorFlowOf, vendorHistoryOf, type Cancellation } from './quality.js'
 import { batchSummary } from './batches.js'
 import { isPublished, onBoard } from './order-status.js'
 import { openRfqRequests, type CancelRequest, type MachineRecord, type VendorFlow, type WorkflowState } from './state.js'
@@ -143,6 +143,16 @@ export function vendorRegister(state: WorkflowState, now = new Date()): Register
       }
     }
 
+    // Purchase orders split off the live flow (partial ordering): each is a line of its own PO; the RFQ stays with the live flow.
+    for (const portion of portionsOf(part)) {
+      if (!portion.orderSentAt || !portion.winningVendorCode) continue
+      const stage = deliveryStage(portion, today)
+      const due = effectiveDue(portion)
+      add(pos, poId(order.code, portion), poDoc(portion), {
+        ...base, quantity: flowQty(part, portion), received: receivedPieces(part, portion), stage, ...(due ? { due } : {}), ...(priceOf(portion, portion.winningVendorCode) ? { price: priceOf(portion, portion.winningVendorCode) } : {}),
+        open: open && cancelKindOf(portion, portion.winningVendorCode) === 'PO', ...(portion.cancelRequest ? { request: request(portion.cancelRequest) } : {}),
+      })
+    }
     const flow = vendorFlowOf(part)
     if (!flow) continue
     const quantity = orderQuantity(part)

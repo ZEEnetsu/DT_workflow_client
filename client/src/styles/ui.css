@@ -213,6 +213,9 @@ th.ui-name-col { z-index: 4 !important; }
 .ui-date > input.ui-cell-date { width: 156px; height: 32px; min-height: 32px; }
 /* A price or a reference typed in a sheet cell, the height of a date in a cell */
 input.ui-cell-input { width: 140px; height: 32px; min-height: 32px; }
+/* A lead time in a cell: dispatch days + transit days */
+.ui-lead { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.ui-lead input.ui-cell-input { width: 96px; }
 td.ui-num .ui-affix { display: inline-block; text-align: left; }
 /* The best of several values, such as the lowest price */
 .ui-best { display: inline-flex; align-items: center; gap: 5px; color: var(--s-ink); font-weight: 600; }

@@ -39,6 +39,7 @@ export function PurchaseVendorProfile({ code, backTo, vendors, hardwareOnly = fa
         <Detail label="Contact person" value={vendor.contactPerson} /><Detail label="Email" value={vendor.email} />
         <Detail label="Phone" value={vendor.phone} /><Detail label="Alternate phone" value={vendor.alternatePhone} />
         <Detail label="GST number" value={vendor.gstNumber} /><Detail label="City" value={vendor.city} />
+        <Detail label="Transit days to our plant" value={typeof vendor.transitDays === 'number' ? `${vendor.transitDays} ${vendor.transitDays === 1 ? 'day' : 'days'}` : undefined} />
         <div className="sm:col-span-2"><Detail label="Address" value={vendor.address} /></div>
       </dl></section>
       <section className={`${tw('surface')} p-5`} aria-label="Work and ratings"><h2 className="mb-4 font-bold">Work and ratings</h2><dl className="grid gap-4 sm:grid-cols-2">

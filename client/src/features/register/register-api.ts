@@ -43,19 +43,22 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   return value as T
 }
 
+/** An MFG purchase order names its PO number, so a part ordered in portions cancels only this one (partial ordering). */
+const poOf = (doc: RegisterDoc) => doc.scope === 'mfg' && doc.kind === 'PO' && doc.poNumber ? { poNumber: doc.poNumber } : {}
+
 export const loadRegister = (scope: RegisterScope) => request<Register>(scope === 'std' ? '/std/register' : '/vendor-register')
 
 /** PPC asks the Director to cancel the PO, or withdraw the RFQ, for these parts. */
 export const requestCancel = (doc: RegisterDoc, lines: RegisterLine[], reason: string) =>
-  request<Register>('/cancel-requests', { machineCode: doc.batch.code, kind: doc.kind, vendorCode: doc.vendorCode, lines: lines.map((line) => ({ partId: line.id, revision: line.revision })), reason })
+  request<Register>('/cancel-requests', { machineCode: doc.batch.code, kind: doc.kind, vendorCode: doc.vendorCode, ...poOf(doc), lines: lines.map((line) => ({ partId: line.id, revision: line.revision })), reason })
 
 /** The Director keeps the vendor work PPC asked about for these parts. */
-export const declineCancel = (doc: RegisterDoc, lines: RegisterLine[]) => declineCancelRequests(doc.batch.code, { kind: doc.kind, vendorCode: doc.vendorCode, partIds: lines.map((line) => line.id) })
+export const declineCancel = (doc: RegisterDoc, lines: RegisterLine[]) => declineCancelRequests(doc.batch.code, { kind: doc.kind, vendorCode: doc.vendorCode, ...poOf(doc), partIds: lines.map((line) => line.id) })
 
 /** The vendor's email for cancelling (or withdrawing) these lines, exactly as it would be sent. */
 export function previewCancel(doc: RegisterDoc, lines: RegisterLine[], note?: string): Promise<EmailPreview> {
   if (doc.scope === 'std') return request(`/std/orders/${encodeURIComponent(doc.batch.code)}/cancel-preview`, { kind: doc.kind, vendorCode: doc.vendorCode, lines: lines.map((line) => ({ id: line.id, revision: line.revision })), ...(note ? { note } : {}) })
-  return request(`/projects/${encodeURIComponent(doc.batch.code)}/vendor-orders/preview`, { kind: doc.kind, vendorCode: doc.vendorCode, partIds: lines.map((line) => line.id), ...(note ? { note } : {}) })
+  return request(`/projects/${encodeURIComponent(doc.batch.code)}/vendor-orders/preview`, { kind: doc.kind, vendorCode: doc.vendorCode, ...poOf(doc), partIds: lines.map((line) => line.id), ...(note ? { note } : {}) })
 }
 
 /**
@@ -70,7 +73,7 @@ export async function cancelDoc(doc: RegisterDoc, lines: RegisterLine[], input: 
     })
   }
   const result = await request<{ email?: NoticeOutcome }>(`/projects/${encodeURIComponent(doc.batch.code)}/vendor-orders/cancel`, {
-    kind: doc.kind, vendorCode: doc.vendorCode, lines: lines.map((line) => ({ partId: line.id, revision: line.revision })),
+    kind: doc.kind, vendorCode: doc.vendorCode, ...poOf(doc), lines: lines.map((line) => ({ partId: line.id, revision: line.revision })),
     ...(input.reason ? { reason: input.reason } : {}), ...(input.note ? { note: input.note } : {}),
   })
   return result.email ?? { status: 'sent' }

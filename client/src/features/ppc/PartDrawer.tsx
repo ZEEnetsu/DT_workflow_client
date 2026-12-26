@@ -3,13 +3,13 @@ import { Link, useNavigate } from "react-router";
 import { I, type IconType } from '../../shared/ui/icons'
 import { dayLabel, istToday } from "../../domain/days";
 import { emailPartIds } from "../../domain/mail";
-import { isDirect, partPriority, requiredPieces, winningQuote } from "../../domain/model";
+import { flowQty, isDirect, nextPoQty, orderProgress, orderQuantity, partPriority, portionsOf, requiredPieces, sentFlowsOf, winningQuote } from "../../domain/model";
 import { isQuickType, operationTotals } from "../../domain/operations";
 import { orderLabel } from "../../domain/orders";
 import { partTimeline, type TimelineState } from "../../domain/part-timeline";
 import { ppcStatus } from "../../domain/ppc-stages";
 import { pcs, RETURN_TABS, returnBoard, sumSegments } from "../../domain/quality";
-import { agreedDue, effectiveDue } from "../../domain/receiving";
+import { agreedDue, deliveryStage, effectiveDue, pendingPieces } from "../../domain/receiving";
 import type { ArchivedOrder, Part, PieceLedger, VendorFlow } from "../../domain/types";
 import { ActionMenu } from "../../shared/components/ActionMenu";
 import { EmailHistory } from "../../shared/components/EmailRecordCard";
@@ -135,6 +135,7 @@ export function PartDrawer({ part, onClose, quotes, start }: {
               {step.day && <time dateTime={step.day}>{dayLabel(step.day)}</time>}
             </li>)}</ol>
           </section>}
+          {flow && portionsOf(part).length > 0 && <OrderPortions part={part} vendorName={vendorName} />}
           {flow && <VendorOrder part={part} flow={flow} vendorName={vendorName} edit={quotes === "edit"} start={start === "quotes"} />}
           {part.ppc.route === "In-house" && <InHouse part={part} />}
           {part.quality?.ledger ? <Quality part={part} ledger={part.quality.ledger} />
@@ -186,6 +187,42 @@ function VendorOrder({ part, flow, vendorName, edit, start }: { part: Part; flow
     </ul>}
     {cancelRequest.button && <div>{cancelRequest.button}</div>}
     {cancelRequest.dialog}
+  </section>;
+}
+
+const STAGE_SIGNAL: Record<string, Signal> = { Ordered: "active", "Partially received": "active", Delayed: "problem", Received: "done" };
+
+/**
+ * A part ordered in portions (partial ordering): each purchase order that went out, with its vendor, pieces and where it
+ * stands, then what is still to order. The vendor order below is the live one: the next PO, or the latest.
+ */
+function OrderPortions({ part, vendorName }: { part: Part; vendorName: (code: string) => string }) {
+  const live = part.ppc.vendor!;
+  const progress = orderProgress(part);
+  const sent = sentFlowsOf(part);
+  const toOrder = live.orderSentAt ? 0 : orderQuantity(part);
+  return <section className="pn-sec" aria-label="Purchase orders of this part">
+    <h3>Purchase orders</h3>
+    <p className="text-muted">{progress.ordered} of {progress.required} pieces on {sent.length} {sent.length === 1 ? "order" : "orders"}{progress.spare ? `, ${progress.spare} spare` : ""}{toOrder ? `; ${toOrder} still to order` : ""}.</p>
+    <ul className="pn-rows">
+      {sent.map((item) => {
+        const stage = deliveryStage(item);
+        const due = effectiveDue(item);
+        const pending = pendingPieces(part, item);
+        return <li key={item.poNumber ?? item.orderSentAt}>
+          <div>
+            <b>{item.winningVendorCode ? vendorName(item.winningVendorCode) : "No vendor"}</b>
+            <small>{item.poNumber ?? "No PO number"} · sent {shortDate(item.orderSentAt!)}</small>
+            <small>{stage === "Received" ? "All received" : `${pending} pending${due ? ` · due ${dayLabel(due)}` : ""}`}</small>
+          </div>
+          <span>{pcs(flowQty(part, item))}<small><Status signal={STAGE_SIGNAL[stage] ?? "idle"}>{stage}</Status></small></span>
+        </li>;
+      })}
+      {toOrder > 0 && <li>
+        <div><b>Still to order</b><small>{live.winningVendorCode ? `${vendorName(live.winningVendorCode)} chosen · next PO ${pcs(nextPoQty(part))}` : "Choose a vendor on Get quotation"}</small></div>
+        <span>{pcs(toOrder)}</span>
+      </li>}
+    </ul>
   </section>;
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeState } from '../../src/modules/workflow/application/models.js'
 import {
+  addArrival, portionsOf,
   applyDelivery, applyReorder, assemblyCodeOf, assemblySummary, backfillDelivery, changeBuild, checkVerdict, confirmReturn, deliveryStage, effectiveDue, pieceLedger, qualityIncoming, qualityLock,
   qualityStatus, raiseIssue, recordVerdict, reworkDue, reworkStage, setReworkDates, setReworkStatus, settledReturnKeys, settleIssues, startReorder, verdictNotices, type PieceLedger, type VerdictCounts,
 } from '../../src/modules/workflow/application/quality.js'
@@ -295,7 +296,7 @@ describe('re-orders', () => {
     expect(pieceLedger(queued.part).reordered).toBe(3)
   })
 
-  it('re-orders the backlog once the replacement is received, end to end', () => {
+  it('starts a new order cycle for rejects while the replacement is still coming (partial ordering), end to end', () => {
     const delivered = deliver(part())
     const lot1 = delivered.created!.id
     let current = inspect(delivered.part, lot1, { ok: 2, rework: 1, reject: 1 }).part
@@ -303,29 +304,26 @@ describe('re-orders', () => {
     current = confirmed.part
     // The replacement (1 pc) is ordered from V2 and is on its way.
     current = withFlow(current, { selectedVendorCodes: ['V2'], rfqSentTo: { V2: at(11) }, rfqSentAt: at(11), quotes: [{ vendorCode: 'V2', price: '80', expectedDate: '' }], winningVendorCode: 'V2', orderSentAt: at(12), poNumber: 'PO-26-00009', deliveryStatus: 'Ordered' })
-    // Meanwhile the rework comes back and is rejected: it waits in the backlog.
+    // Meanwhile the rework comes back and is rejected: the replacement keeps coming as its own order,
+    // and a fresh order cycle starts for the new reject at once.
     const back = setReworkStatus(current, confirmed.rework!.id, { qualityRevision: current.quality!.revision, status: 'Received' }, PPC, at(13))
     current = inspect(back.part, back.created!.id, { ok: 0, rework: 0, reject: 1 }).part
     const queued = confirmReturn(current, back.created!.id, { qualityRevision: current.quality!.revision, expectedDate: DUE }, PPC, at(14))
-    expect(queued.reorder).toBe('backlog')
+    expect(queued.reorder).toBe('split')
     current = queued.part
-    expect(current.quality?.reorderBacklog).toEqual({ qty: 1, lotIds: [back.created!.id] })
+    expect(current.quality?.reorderBacklog).toBeUndefined()
+    expect(portionsOf(current)).toMatchObject([{ poNumber: 'PO-26-00009', orderQty: 1, deliveryStatus: 'Ordered' }])
+    expect(flowOf(current)).toMatchObject({ orderQty: 1, deliveryStatus: 'Not ordered', reorder: { lotIds: [back.created!.id] } })
     expect(balanced(current)).toMatchObject({ ok: 2, reordered: 2 })
-    expect(() => startReorder(current, { qualityRevision: current.quality!.revision, revision: current.revision! }, PPC, at(15))).toThrow(/Wait until the current order is received/)
-    // The replacement arrives and passes; the backlog is all that is left.
-    const replacement = deliver(current)
-    current = inspect(replacement.part, replacement.created!.id, { ok: 1, rework: 0, reject: 0 }).part
+    // The replacement arrives on its own purchase order and passes.
+    const arrived = addArrival(current, 1, 'req-1', PPC, at(15), undefined, 'PO-26-00009')
+    expect(portionsOf(arrived)[0]).toMatchObject({ deliveryStatus: 'Received' })
+    expect(flowOf(arrived)).toMatchObject({ orderQty: 1, deliveryStatus: 'Not ordered' })
+    const lot = arrived.quality!.lots.at(-1)!
+    expect(lot).toMatchObject({ source: 'Replacement', poNumber: 'PO-26-00009', qty: 1 })
+    current = inspect(arrived, lot.id, { ok: 1, rework: 0, reject: 0 }).part
     expect(balanced(current)).toMatchObject({ ok: 3, reordered: 1 })
     expect(qualityStatus(current)).toBe('Re-ordered')
-    expect(() => startReorder(current, { qualityRevision: current.quality!.revision, revision: current.revision! - 1 }, PPC, at(16))).toThrow(/changed after you opened it/)
-    const started = startReorder(current, { qualityRevision: current.quality!.revision, revision: current.revision! }, PPC, at(16))
-    expect(started.outcome).toBe('archived')
-    expect(flowOf(started.part)).toMatchObject({ orderQty: 1, deliveryStatus: 'Not ordered', reorder: { lotIds: [back.created!.id] } })
-    expect(started.part.ppc.vendorHistory).toMatchObject([{ reason: 'Quality reject', flow: { poNumber: 'PO-26-00001' } }, { reason: 'Quality reject', flow: { poNumber: 'PO-26-00009' } }])
-    expect(started.part.quality?.reorderBacklog).toBeUndefined()
-    expect(started.part.quality?.revision).toBe(current.quality!.revision + 1)
-    expect(started.part.revision).toBe(current.revision! + 1)
-    expect(balanced(started.part)).toMatchObject({ ok: 3, reordered: 1 })
   })
 
   it('re-orders the shortfall after the Designer raises the quantity', () => {

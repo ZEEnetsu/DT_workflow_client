@@ -21,6 +21,8 @@ export const vendorAttributes = {
     .transform((counts) => Object.fromEntries(VENDOR_MACHINES.filter((machine) => (counts[machine] ?? 0) > 0).map((machine) => [machine, counts[machine]!]))),
   qualityRating: score('Quality rating'),
   deliveryRating: score('On-time delivery rating'),
+  /** Our allowance from the vendor's dispatch to arrival at our plant (e.g. Pune 4); it pre-fills STD quotes. Blank is unknown. */
+  transitDays: z.number().int('Transit days must be a whole number.').min(0, 'Transit days cannot be negative.').max(90, 'Transit days can be at most 90.').nullable().default(null),
   areaOfWork: text('Area of work').default(''),
   remarks: text('Remarks').default(''),
 }

@@ -17,9 +17,13 @@ export interface StdLine {
   quantity: number
   /** Unit price in rupees (purchase orders). */
   price?: string
-  /** YYYY-MM-DD (purchase orders). */
+  /** YYYY-MM-DD (purchase orders): the day the vendor dispatches, from its quoted days after our PO. */
+  dispatchDate?: string
+  /** YYYY-MM-DD (purchase orders quoted before dispatch days): the delivery day. */
   expectedDate?: string
 }
+/** What a PO asks of the vendor for one item: dispatch by a day, or (older quotes) deliver by one. */
+const dueOf = (line: StdLine) => line.dispatchDate ? { day: line.dispatchDate, word: 'Dispatch' } : line.expectedDate ? { day: line.expectedDate, word: 'Deliver' } : undefined
 
 /** Optional written terms Purchase enters for a purchase order. */
 export interface PoTextTerms { paymentTerms?: string; freight?: string; delivery?: string; warranty?: string; packingAndForwarding?: string }
@@ -129,12 +133,15 @@ export function stdPoEmail(doc: StdDoc & { terms?: PoTextTerms; quotationRefs?: 
   const subtotal = priced ? sum(amounts, (amount) => amount!) : undefined
   const gst = subtotal === undefined ? undefined : Math.round(subtotal * GST_PERCENT / 100)
   const grand = subtotal === undefined ? undefined : subtotal + gst!
-  const days = [...new Set(lines.map((line) => line.expectedDate ?? '').filter(Boolean))].sort()
-  const perLine = days.length > 1
+  const dues = lines.map(dueOf)
+  const days = [...new Set(dues.map((due) => due?.day ?? '').filter(Boolean))].sort()
+  const words = [...new Set(dues.flatMap((due) => due ? [due.word] : []))]
+  const perLine = days.length > 1 || words.length > 1
+  const dueLabel = words.length === 1 ? `${words[0]} on or before` : 'Dispatch or delivery'
   const refs = [...new Set((doc.quotationRefs ?? []).map((ref) => ref.trim()).filter(Boolean))]
   const details: [string, string][] = [
     ...(refs.length ? [['Your quotation', refs.join(', ')] as [string, string]] : []),
-    ['Deliver on or before', perLine ? 'See each item' : days[0] ? dayText(days[0]) : '—'],
+    [dueLabel, perLine ? 'See each item' : days[0] ? dayText(days[0]) : '—'],
     ['Deliver to', COMPANY.deliverTo],
     ['Our GSTIN', COMPANY.gstin],
     ['Contact', contactOf(doc.sender)],
@@ -152,8 +159,8 @@ export function stdPoEmail(doc: StdDoc & { terms?: PoTextTerms; quotationRefs?: 
     const { main, description } = stdIdentity(line)
     const unit = toPaise(line.price)
     return td(`<div class="t-ink" style="font-size:13px;font-weight:600;color:${C.ink};">${esc(main)}</div>${description ? `
-<div class="t-soft" style="color:${C.soft};">${esc(description)}</div>` : ''}${perLine && line.expectedDate ? `
-<div class="t-muted" style="color:${C.muted};${NUM}">Deliver on or before ${esc(dayText(line.expectedDate, true))}</div>` : ''}
+<div class="t-soft" style="color:${C.soft};">${esc(description)}</div>` : ''}${perLine && dueOf(line) ? `
+<div class="t-muted" style="color:${C.muted};${NUM}">${dueOf(line)!.word} on or before ${esc(dayText(dueOf(line)!.day, true))}</div>` : ''}
 ${makeOf(line) ? phoneOnly(`Make: ${esc(makeOf(line))}`) : ''}${unit !== undefined ? phoneOnly(`${line.quantity} × ${money(unit)}`, true) : ''}`)
   }
   const html = page({
@@ -191,7 +198,7 @@ ${makeOf(line) ? phoneOnly(`Make: ${esc(makeOf(line))}`) : ''}${unit !== undefin
       return [
         `${index + 1}. ${[main, description].filter(Boolean).join(' · ')}`,
         `   ${[makeOf(line) ? `Make: ${makeOf(line)}` : '', `Qty: ${line.quantity}`, `Unit price: ${unit === undefined ? '—' : money(unit)}`, `Amount: ${amounts[index] === undefined ? '—' : money(amounts[index]!)}`].filter(Boolean).join(' · ')}`,
-        ...(perLine && line.expectedDate ? [`   Deliver on or before: ${dayText(line.expectedDate)}`] : []),
+        ...(perLine && dueOf(line) ? [`   ${dueOf(line)!.word} on or before: ${dayText(dueOf(line)!.day)}`] : []),
       ]
     }),
     ...(subtotal === undefined ? [] : ['', `Subtotal: ${money(subtotal)}`, `GST ${GST_PERCENT}%: ${money(gst!)}`, `Grand total: ${money(grand!)}`, `Amount in words: ${inWords(grand!)}`]),

@@ -6,9 +6,27 @@ import { acceptsFile } from '../../lib/storage'
 import { useDemo } from '../../state/store'
 import type { Part } from '../../domain/types'
 import { Checklist, DropdownMenu } from '../components/Dropdown'
-import { SortHead, type HeadSort } from './sort'
+import { SortHead, type HeadSort, type SortColumn } from './sort'
 import { Nil } from '../ui/Status'
 import { canEdit, cellKey, joinChoices, maxChoices, splitChoices, type SheetColumn, type SheetController } from './useSheet'
+
+/**
+ * How an editable column sorts, by the saved value its cells show: a number as a number, a list choice by its label,
+ * several choices by their labels in turn. A row the column does not apply to has no value and comes last.
+ */
+export function columnSort(column: SheetColumn, order?: readonly string[]): SortColumn<Part> {
+  return {
+    order,
+    value: (part) => {
+      if (column.applies && !column.applies(part)) return undefined
+      const raw = column.get(part)
+      if (!raw || raw === column.ask?.value) return undefined
+      if (column.kind === 'number') return Number.isFinite(Number(raw)) ? Number(raw) : raw
+      const label = column.optionLabel ?? ((value: string) => value)
+      return column.multiple ? splitChoices(raw).map(label).join(', ') : label(raw)
+    },
+  }
+}
 
 const DROP_NAME = { PDF: 'PDF', STEP: 'STEP', DXF: 'DXF', IMAGE: 'picture' } as const
 const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes('Files')

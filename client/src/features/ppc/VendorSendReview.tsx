@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { MATERIAL_UNITS, instructionWords, type MaterialTerms, type MaterialUnit, type VendorMailTerms } from '../../domain/vendor-terms'
 import type { Part, Vendor } from '../../domain/types'
+import { orderQuantity } from '../../domain/model'
 import { Select } from '../../shared/ui/Select'
 import { Window, Group } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
@@ -151,10 +152,17 @@ export function VendorSendReview({ kind, groups, vendors, onClose, onConfirm }: 
     const flow = part.ppc.vendor
     return !flow?.quotes.find((quote) => quote.vendorCode === flow.winningVendorCode)?.price?.trim()
   }) : []
+  // Partial ordering: a PO for part of what is still to order (or more, as spare) is named before it goes.
+  const partial = kind === 'order' ? groups.flatMap((group) => group.parts).flatMap((part) => {
+    const qty = part.ppc.vendor?.poQty, toOrder = orderQuantity(part)
+    if (qty === undefined || qty === toOrder) return []
+    return [`${part.partNo}: ${qty} of ${toOrder} pcs${qty < toOrder ? `, ${toOrder - qty} stay to order` : `, ${qty - toOrder} spare`}`]
+  }) : []
   return <Window id="vendor-send" size="l" title={`${reviewing ? 'Review' : 'Prepare'} ${kind === 'rfq' ? 'RFQ' : 'purchase order'}`} line={`${groups.length} vendor ${groups.length === 1 ? 'email' : 'emails'}. Nothing is sent before you have reviewed it.`} busy={busy} onClose={onClose} onSubmit={(event) => void submit(event)}
     actions={<><Button disabled={busy} onClick={reviewing ? () => setReviewing(false) : onClose}>{reviewing ? 'Back' : 'Cancel'}</Button><Button type="submit" kind="main" busy={busy} busyLabel="Sending…">{reviewing ? `Send ${kind === 'rfq' ? 'RFQ' : 'PO'}` : 'Review email'}</Button></>}>
     {reviewing && <Message signal="todo" live={false} title="Check before sending">The instruction and each part's material terms below go into every applicable vendor email. Each email carries its parts' drawings, STEP and DXF files as attachments; anyone who receives it can keep and forward them.</Message>}
     {reviewing && unpriced.length > 0 && <Message signal="todo" live={false} title={unpriced.length === 1 ? 'One part has no unit price' : `${unpriced.length} parts have no unit price`}>{unpriced.map((part) => part.partNo).join(', ')}: the PO shows “—” for {unpriced.length === 1 ? 'its price' : 'their prices'} and no order total. You can record a price later in the part’s details; it is not emailed.</Message>}
+    {reviewing && partial.length > 0 && <Message signal="todo" live={false} title={partial.length === 1 ? 'Part of the quantity' : `${partial.length} parts ordered in part`}>{partial.join('; ')}.{partial.some((line) => line.endsWith('stay to order')) ? ' What stays to order remains on Get quotation for its next purchase order.' : ''}</Message>}
     <fieldset disabled={busy || reviewing}><VendorTermsFields groups={groups} vendors={vendors} values={values} onChange={(next) => { setValues(next); setReviewing(false) }} showErrors={attempted} sharedRfqTerms={kind === 'rfq'} /></fieldset>
     {attempted && issues.length > 0 && <Message>{issues[0]}</Message>}
     {error && <Message>{error}</Message>}

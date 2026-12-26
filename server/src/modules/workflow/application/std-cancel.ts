@@ -29,6 +29,7 @@ export function stdCancelIssue(line: StdOrderLine, kind: StdCancelKind, vendorCo
     if (!line.poSentAt || line.chosenVendorCode !== vendorCode) return 'Only a placed purchase order can be cancelled.'
     if ((line.poSource === 'manual') !== offSystem) return offSystem ? 'This purchase order was emailed; cancel it with the email.' : 'This purchase order was placed off-system.'
     if ((line.receipts ?? []).length) return 'Parts were already received on this purchase order, so it can no longer be cancelled.'
+    if ((line.shipments ?? []).length) return 'The vendor has dispatched parts on this purchase order. Remove the dispatch entries on Receiving first if they were noted by mistake.'
     return undefined
   }
   if (line.poSentAt) return 'The purchase order is placed; its RFQs are closed.'
@@ -55,7 +56,7 @@ export function applyStdCancel(line: StdOrderLine, record: StdCancelRecord): Std
   }
   const cancellations = [...line.cancellations ?? [], entry]
   if (record.kind === 'PO') {
-    return { ...line, revision: line.revision + 1, poNumber: undefined, poSentAt: undefined, poSource: undefined, manualPoId: undefined, expectedAt: undefined, revisedExpectedAt: undefined, approvedAt: undefined, approvedBy: undefined, approvedById: undefined, approvalSource: undefined, cancelledAt: record.at, cancelledBy: record.by, cancellations }
+    return { ...line, revision: line.revision + 1, poNumber: undefined, poSentAt: undefined, poSource: undefined, manualPoId: undefined, dispatchDueAt: undefined, transitDays: undefined, expectedAt: undefined, revisedExpectedAt: undefined, shipments: undefined, approvedAt: undefined, approvedBy: undefined, approvedById: undefined, approvalSource: undefined, cancelledAt: record.at, cancelledBy: record.by, cancellations }
   }
   const code = record.vendorCode
   const without = <T>(map?: Record<string, T>) => {

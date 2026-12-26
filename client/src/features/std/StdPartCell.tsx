@@ -19,6 +19,20 @@ export const stdPartTitle = (part: Identity) => stdPartLines(part).main
 
 /** The Part column sorts by Model no.; parts without one come last. */
 export const STD_MODEL_SORT: SortColumn<{ part: Identity }> = { value: (line) => line.part.modelNo?.trim() }
+export const STD_CATEGORIES = ['MECH', 'ELEC', 'PNEU'] as const
+/** Where a line stands, in the order it moves. */
+export const STD_STATUSES = ['Awaiting approval', 'Awaiting routing', 'Assigned', 'Ready for PO', 'Ordered', 'Delayed', 'Received', 'In stock'] as const
+/** How the part's own columns sort, alike on every STD sheet: Part, Label No., Make, Category, Assembly, Remarks. */
+export const stdPartSorts = <T extends { part: StdPart }>(): Record<string, SortColumn<T>> => ({
+  part: STD_MODEL_SORT,
+  label: { value: (line) => line.part.shortForm?.trim() },
+  make: { value: (line) => line.part.make?.trim() },
+  category: { value: (line) => line.part.category, order: STD_CATEGORIES },
+  assembly: { value: (line) => line.part.assemblyName },
+  remarks: { value: (line) => line.part.remarks?.trim() },
+})
+/** A day column sorts by its ISO day (yyyy-mm-dd), so text order is date order. */
+export const dayOf = (value?: string) => value?.slice(0, 10) || undefined
 /** The order every Purchase Major sheet starts in: Model no. A–Z, equal ones by part number, parts without one last. */
 export const byModelNo = <T extends { part: Identity }>(lines: readonly T[]): T[] =>
   sortRows(sortRows(lines, { value: (line) => line.part.partNo }, false), STD_MODEL_SORT, false)

@@ -9,6 +9,8 @@ import { byPreference, vendorFilterFields } from '../../domain/vendor-fields'
 import { StatusLine } from '../../shared/frame/page-frame'
 import { SheetPage } from '../../shared/ui/SheetPage'
 import { SheetState, SheetTable } from '../../shared/ui/SheetTable'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
+import type { Vendor } from '../../domain/types'
 import { Nil } from '../../shared/ui/Status'
 import { VendorDetailsDialog } from './VendorDetails'
 
@@ -25,10 +27,22 @@ export function VendorListPage() {
   const searched = vendors.filter((vendor) => [vendor.code, vendor.name, vendor.city, vendor.contactPerson, vendor.areaOfWork, ...(vendor.categories ?? [])].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const filterFields = useMemo(() => vendorFilterFields(false), [])
   const filters = useListFilters(filterFields, searched)
-  const visible = filters.apply(searched).sort(byPreference)
   const machinePartIds = new Set(state.parts.filter((part) => part.machineCode === state.selectedMachineCode).map((part) => part.id))
   const rfqs = state.emails.filter((email) => email.kind === 'RFQ' && emailPartIds(email).some((id) => machinePartIds.has(id)))
   const orders = state.emails.filter((email) => email.kind === 'ORDER' && emailPartIds(email).some((id) => machinePartIds.has(id)))
+  const partsIn = (emails: typeof rfqs, code: string) => new Set(emails.filter((email) => email.vendorCode === code).flatMap(emailPartIds).filter((id) => machinePartIds.has(id))).size
+  // Every column sorts; the normal order is by preference.
+  const sort = useSheetSort<Vendor>({
+    vendor: { value: (vendor) => vendor.name },
+    type: { value: (vendor) => (vendor.categories ?? []).join(', ') },
+    rank: { value: (vendor) => vendor.preferenceRank },
+    city: { value: (vendor) => vendor.city?.trim() },
+    email: { value: (vendor) => vendor.email?.trim() },
+    phone: { value: (vendor) => vendor.phone?.trim() },
+    rfqs: { value: (vendor) => partsIn(rfqs, vendor.code) },
+    orders: { value: (vendor) => partsIn(orders, vendor.code) },
+  })
+  const visible = sort.apply(filters.apply(searched).sort(byPreference))
   const showAll = () => { setSearch(''); filters.clear() }
 
   return <>
@@ -42,19 +56,19 @@ export function VendorListPage() {
     >
       <SheetTable list width={1080} state={!visible.length && <SheetState noun="vendors" filtered={vendors.length > 0} onShowAll={showAll} title="No vendors yet">The Director adds vendors.</SheetState>}>
         <thead><tr>
-          <th className="ui-name-col" data-export-columns="Vendor code|Vendor name">Vendor</th>
-          <th>Type</th>
-          <th className="ui-num">Rank</th>
-          <th>City</th>
-          <th>Email</th>
-          <th>Phone</th>
-          <th className="ui-num">RFQ parts</th>
-          <th className="ui-num">Orders</th>
+          <SortHead sort={sort} name="vendor" label="Vendor" className="ui-name-col" columns={['Vendor code', 'Vendor name']} />
+          <SortHead sort={sort} name="type" label="Type" />
+          <SortHead sort={sort} name="rank" label="Rank" className="ui-num" />
+          <SortHead sort={sort} name="city" label="City" />
+          <SortHead sort={sort} name="email" label="Email" />
+          <SortHead sort={sort} name="phone" label="Phone" />
+          <SortHead sort={sort} name="rfqs" label="RFQ parts" className="ui-num" />
+          <SortHead sort={sort} name="orders" label="Orders" className="ui-num" />
           <th className="ui-go" data-export="skip"><span className="sr-only">Open</span></th>
         </tr></thead>
         <tbody>{visible.map((vendor) => {
-          const vendorRfqs = new Set(rfqs.filter((email) => email.vendorCode === vendor.code).flatMap(emailPartIds).filter((id) => machinePartIds.has(id))).size
-          const vendorOrders = new Set(orders.filter((email) => email.vendorCode === vendor.code).flatMap(emailPartIds).filter((id) => machinePartIds.has(id))).size
+          const vendorRfqs = partsIn(rfqs, vendor.code)
+          const vendorOrders = partsIn(orders, vendor.code)
           // A press on the row shows the vendor's details; the name is the keyboard way in, Open goes to the full page.
           return <tr key={vendor.code} data-open="" data-selected={opened === vendor.code || undefined} onClick={() => setOpened(vendor.code)}>
             <td className="ui-name-col">

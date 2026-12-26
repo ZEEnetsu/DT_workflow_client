@@ -15,11 +15,14 @@ import { PanelHead, SidePanel, useDetailsBeside, useSideButton } from '../../sha
 import { Note, Status, TONE_SIGNAL, type Signal } from '../../shared/ui/Status'
 import { getStdMajorOverview, type StdMajorOverview, type StdOverviewLine } from './std-api'
 import { StdDelayBadge } from './StdDelayBadge'
-import { byModelNo, STD_MODEL_SORT, StdPartCell, StdPartHead, stdPartLines } from './StdPartCell'
+import { byModelNo, STD_STATUSES, StdPartCell, StdPartHead, stdPartLines, stdPartSorts } from './StdPartCell'
 import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
+import { DISPATCH_SIGNAL, dispatchDueDay, dispatchState, shippedQty } from './std-lead'
+import { poQtyRest, stdSplitNote } from './std-quotes'
+import { todayIndia } from './StdOfflineEdit'
 
 const routeOf = (line: StdOverviewLine) => !line.assigneeId ? 'Unrouted' : line.purchaseRoute === 'minor' ? 'Purchase Minor' : 'Purchase Major'
-const statusOf = (line: StdOverviewLine) => line.purchaseRoute === 'minor' && line.assigneeId && !stdComplete(line) ? 'Awaiting Minor receipt' : line.chosenVendorCode && !line.readyForPo && !line.poSentAt ? line.needs === 'price' ? 'Unit price needed' : 'Delivery date needed' : stdStatus(line)
+const statusOf = (line: StdOverviewLine) => line.purchaseRoute === 'minor' && line.assigneeId && !stdComplete(line) ? 'Awaiting Minor receipt' : line.chosenVendorCode && !line.readyForPo && !line.poSentAt ? line.needs === 'price' ? 'Unit price needed' : 'Lead time needed' : stdStatus(line)
 const nextOf = (line: StdOverviewLine): { label: string; path?: string } => {
   if (line.orderQty === 0) return { label: 'In stock' }
   if (!line.approvedAt) return { label: 'Awaiting approval' }
@@ -27,7 +30,7 @@ const nextOf = (line: StdOverviewLine): { label: string; path?: string } => {
   if (line.purchaseRoute === 'minor') return { label: stdComplete(line) ? 'Received by Minor' : 'Purchase Minor receipt' }
   if (stdComplete(line)) return { label: 'Received', path: '/purchase/receiving' }
   if (line.poSentAt) return { label: 'Track receipt', path: '/purchase/receiving' }
-  if (line.chosenVendorCode) return line.readyForPo ? { label: 'Purchase orders', path: '/purchase/orders' } : { label: line.needs === 'price' ? 'Add unit price' : 'Add delivery date', path: '/purchase/quotations' }
+  if (line.chosenVendorCode) return line.readyForPo ? { label: 'Purchase orders', path: '/purchase/orders' } : { label: line.needs === 'price' ? 'Add unit price' : 'Add lead time', path: '/purchase/quotations' }
   return { label: 'Get quotation', path: '/purchase/quotations' }
 }
 const toneOf = (line: StdOverviewLine) => {
@@ -36,6 +39,13 @@ const toneOf = (line: StdOverviewLine) => {
 }
 const dateOfLastReceipt = (line: StdOverviewLine) => (line.receipts ?? []).map((receipt) => stdDay(receipt.receivedAt)).filter((day): day is string => !!day).sort().at(-1)
 const quantity = (value: number) => value.toLocaleString('en-IN')
+/** A part ordered in portions sits on one line per PO, and one for what is still to order. */
+const splitLines = (lines: readonly StdOverviewLine[]) => lines.map((line) => ({ ...line, catalogId: line.part.id, orderCode: '' }))
+/** While the next PO orders part of a line, "3 now · 2 stay to order"; then where the rest of a split part is. */
+function qtyNotes(line: StdOverviewLine, lines: readonly StdOverviewLine[]) {
+  const rest = !line.poSentAt && line.poQty !== undefined ? poQtyRest(line.orderQty, String(line.poQty)) : ''
+  return { now: rest ? `${quantity(line.poQty!)} now · ${rest}` : undefined, elsewhere: stdSplitNote({ id: line.id, catalogId: line.part.id, orderCode: '' }, splitLines(lines)) }
+}
 
 /** Where a part stands for Purchase Major: what to do next, or what it waits on. Minor and unrouted parts show only under All. */
 type Tab = 'all' | 'quote' | 'order' | 'ordered' | 'late' | 'received'
@@ -68,6 +78,7 @@ export function StdMajorMain({ code }: { code: string }) {
   const [openLine, setOpenLine] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const beside = useDetailsBeside()
+  const today = todayIndia()
   useOnChange([code], () => { setData(null); setError(''); setSearch(''); setTab('all'); setOpenLine(null) })
   useEffect(() => {
     let current = true
@@ -83,7 +94,23 @@ export function StdMajorMain({ code }: { code: string }) {
     { key: 'vendor', label: 'Vendor', values: (line) => line.vendorName },
     { key: 'person', label: 'Purchase Person', values: (line) => line.assigneeName },
   ], [])
-  const sort = useSheetSort<StdOverviewLine>({ part: STD_MODEL_SORT, category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
+  const sort = useSheetSort<StdOverviewLine>({
+    ...stdPartSorts<StdOverviewLine>(),
+    req: { value: (line) => line.reqQtyPerMachine },
+    stock: { value: (line) => line.inStock },
+    orderQty: { value: (line) => line.orderQty },
+    approvedBy: { value: (line) => line.approvedBy },
+    person: { value: (line) => line.assigneeName },
+    route: { value: routeOf, order: ['Purchase Major', 'Purchase Minor', 'Unrouted'] },
+    vendor: { value: (line) => line.vendorName },
+    next: { value: (line) => nextOf(line).label },
+    status: { value: statusOf, order: [...STD_STATUSES.slice(0, 3), 'Lead time needed', 'Unit price needed', ...STD_STATUSES.slice(3), 'Awaiting Minor receipt'] },
+    dispatch: { value: (line) => line.poSentAt ? dispatchDueDay(line) : undefined },
+    due: { value: (line) => line.poSentAt ? stdDueDay(line) : undefined },
+    receivedOn: { value: dateOfLastReceipt },
+    received: { value: (line) => line.receivedQty || undefined },
+    delay: { value: (line) => stdDelay(line) },
+  })
   const query = search.trim().toLowerCase()
   const searched = lines.filter((line) => `${line.part.partNo} ${line.part.shortForm ?? ''} ${line.part.description} ${line.part.modelNo} ${line.part.make} ${line.part.assemblyName} ${line.assigneeName ?? ''} ${line.vendorName ?? ''}`.toLowerCase().includes(query))
   const filters = useListFilters(fields, searched)
@@ -110,33 +137,34 @@ export function StdMajorMain({ code }: { code: string }) {
       download={{ name: `STD Purchase main ${code}`, prepareDownload: paging.prepareDownload, finishDownload: paging.finishDownload }}
       downloadIn="more"
     >
-      <SheetTable aria-label="Purchase Major main sheet" width={2400} state={(error || !data || !visible.length) && <SheetState loading={!data && !error} error={error || null} onRetry={() => { setError(''); setAttempt((value) => value + 1) }} noun="parts" filtered={lines.length > 0} onShowAll={showAll} title="No STD parts on this machine order yet">
+      <SheetTable aria-label="Purchase Major main sheet" width={2550} state={(error || !data || !visible.length) && <SheetState loading={!data && !error} error={error || null} onRetry={() => { setError(''); setAttempt((value) => value + 1) }} noun="parts" filtered={lines.length > 0} onShowAll={showAll} title="No STD parts on this machine order yet">
         Approved STD parts appear here once the Electrical Head publishes them.
       </SheetState>}>
         <thead><tr>
           <StdPartHead sort={sort} />
-          <th>Label No.</th>
-          <th>Make</th>
+          <SortHead sort={sort} name="label" label="Label No." />
+          <SortHead sort={sort} name="make" label="Make" />
           <SortHead sort={sort} name="category" label="Category" />
-          <th>Assembly</th>
-          <th>Remarks</th>
-          <th className="ui-num">REQ QTY/MC</th>
-          <th className="ui-num">IN STOCK</th>
-          <th className="ui-num">ORDER QTY</th>
-          <th>Approved by</th>
-          <th>Purchase Person</th>
-          <th>Route</th>
-          <th>Vendor</th>
-          <th>Next step</th>
-          <th className="min-w-[180px]">Current status</th>
-          <th>Delivery due</th>
-          <th>Received on</th>
-          <th className="ui-num">Received qty</th>
-          <th>Delay</th>
+          <SortHead sort={sort} name="assembly" label="Assembly" />
+          <SortHead sort={sort} name="remarks" label="Remarks" />
+          <SortHead sort={sort} name="req" label="REQ QTY/MC" className="ui-num" />
+          <SortHead sort={sort} name="stock" label="IN STOCK" className="ui-num" />
+          <SortHead sort={sort} name="orderQty" label="ORDER QTY" className="ui-num" />
+          <SortHead sort={sort} name="approvedBy" label="Approved by" />
+          <SortHead sort={sort} name="person" label="Purchase Person" />
+          <SortHead sort={sort} name="route" label="Route" />
+          <SortHead sort={sort} name="vendor" label="Vendor" />
+          <SortHead sort={sort} name="next" label="Next step" />
+          <SortHead sort={sort} name="status" label="Current status" className="min-w-[180px]" />
+          <SortHead sort={sort} name="dispatch" label="Vendor dispatch" className="min-w-[150px]" />
+          <SortHead sort={sort} name="due" label="Delivery due" />
+          <SortHead sort={sort} name="receivedOn" label="Received on" />
+          <SortHead sort={sort} name="received" label="Received qty" className="ui-num" />
+          <SortHead sort={sort} name="delay" label="Delay" />
         </tr></thead>
         <tbody>{paging.rows.map((line) => {
           const next = nextOf(line)
-          const received = dateOfLastReceipt(line)
+          const received = dateOfLastReceipt(line), shipState = dispatchState(line, today), shipped = shippedQty(line)
           const marked = line.id === openLine
           return <tr key={line.id} className={tw(`part-row ${marked ? 'selected-row' : ''}`)} data-selected={marked ? 'true' : 'false'} onClick={() => follow(line.id)}>
             <StdPartCell part={line.part} onOpen={() => setOpenLine(line.id)} />
@@ -147,13 +175,16 @@ export function StdMajorMain({ code }: { code: string }) {
             <td className="max-w-[260px] truncate" title={line.part.remarks || undefined}>{line.part.remarks || '—'}</td>
             <td className="ui-num">{quantity(line.reqQtyPerMachine)}</td>
             <td className="ui-num">{quantity(line.inStock)}</td>
-            <td className="ui-num">{quantity(line.orderQty)}</td>
+            <td className="ui-num">{quantity(line.orderQty)}{Object.values(qtyNotes(line, lines)).filter(Boolean).map((note) => <small key={note} className="block text-small text-muted">{note}</small>)}</td>
             <td>{line.approvedBy || '—'}</td>
             <td>{line.assigneeName || '—'}</td>
             <td>{routeOf(line)}</td>
             <td>{line.vendorName || '—'}</td>
             <td>{line.canAct && next.path ? <Link className="ui-link" to={next.path} onClick={(event) => event.stopPropagation()}>{next.label}</Link> : <span className="text-muted">{next.label}</span>}</td>
             <td><Status signal={TONE_SIGNAL[toneOf(line)]}>{statusOf(line)}</Status></td>
+            <td className="tabular-nums">{line.poSentAt ? dispatchDueDay(line) ?? '—' : '—'}
+              {shipState ? <small className="block"><Status signal={DISPATCH_SIGNAL[shipState]}>{shipState === 'In transit' ? `${shipped} of ${line.orderQty} dispatched` : shipState}</Status></small>
+                : shipped > 0 && !stdComplete(line) && <small className="block text-muted">{shipped} of {line.orderQty} dispatched</small>}</td>
             <td className="tabular-nums">{line.poSentAt ? stdDueDay(line) ?? '—' : '—'}</td>
             <td className="tabular-nums">{received ?? '—'}</td>
             <td className="ui-num">{line.receivedQty ? `${quantity(line.receivedQty)} / ${quantity(line.orderQty)}` : '—'}</td>
@@ -173,6 +204,8 @@ export function StdMajorMain({ code }: { code: string }) {
             ['Route', routeOf(selected)],
             ['Purchase Person', selected.assigneeName],
             ['Vendor', selected.vendorName],
+            ['Vendor dispatch', selected.poSentAt ? [dispatchDueDay(selected), dispatchState(selected, today)].filter(Boolean).join(' · ') || undefined : undefined],
+            ['Dispatched', shippedQty(selected) ? `${quantity(shippedQty(selected))} of ${quantity(selected.orderQty)}` : undefined],
             ['Delivery due', selected.poSentAt ? stdDueDay(selected) : undefined],
             ['Delay', stdDelay(selected) ? <StdDelayBadge days={stdDelay(selected)} /> : undefined],
           ]} />
@@ -182,6 +215,8 @@ export function StdMajorMain({ code }: { code: string }) {
             ['Required / machine', quantity(selected.reqQtyPerMachine)],
             ['In stock', quantity(selected.inStock)],
             ['Order qty', quantity(selected.orderQty)],
+            !!qtyNotes(selected, lines).now && ['Order now', qtyNotes(selected, lines).now],
+            !!qtyNotes(selected, lines).elsewhere && ['Rest of this part', qtyNotes(selected, lines).elsewhere],
             ['Received', selected.receivedQty ? `${quantity(selected.receivedQty)} of ${quantity(selected.orderQty)}${dateOfLastReceipt(selected) ? ` · last on ${dateOfLastReceipt(selected)}` : ''}` : undefined],
           ]} />
         </Section>

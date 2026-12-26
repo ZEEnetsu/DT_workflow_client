@@ -9,7 +9,7 @@ import { missingCadTypes } from './late-cad-upload.js'
 import { openOrdersOf } from './models.js'
 import { onBoard } from './order-status.js'
 import { stopPartWork } from './part-work.js'
-import { assemblyCodeOf, buildsOf, deliveryStage, hasLiveLots, liveLots, orderedQuantity, orderQuantity, receivedPieces, requiredPieces, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type ChangeRow } from './quality.js'
+import { assemblyCodeOf, buildsOf, deliveryStage, flowQty, hasLiveLots, liveLots, openSentFlowsOf, orderedQuantity, orderQuantity, orderRefOf, receivedPieces, requiredPieces, sentFlowOf, sentFlowsOf, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type ChangeRow } from './quality.js'
 import type { AttachmentRecord, DesignPart, DrawingVersion, MachineRecord, PartRecord, VendorFlow, WorkflowState } from './state.js'
 
 /**
@@ -54,7 +54,12 @@ const rfqVendors = (flow: VendorFlow) => Object.keys(flow.rfqSentTo ?? {})
 /** How far this order's copy went, or undefined while nothing was sent or made, so its drawing may still change freely. */
 export function stageOf(state: WorkflowState, part: PartRecord): RevisionStage | undefined {
   const flow = vendorFlowOf(part)
-  if (flow?.orderSentAt) return flow.deliveryStatus === 'Received' ? 'Received' : flow.deliveryStatus === 'Partially received' ? 'Partially received' : 'PO sent'
+  // Every purchase order of the part counts, the split-off ones (partial ordering) too.
+  const sent = sentFlowsOf(part)
+  if (sent.length) {
+    if (sent.every((item) => item.deliveryStatus === 'Received')) return 'Received'
+    return sent.some((item) => item.deliveryStatus !== 'Ordered') ? 'Partially received' : 'PO sent'
+  }
   if (flow && (flow.rfqSentAt || rfqVendors(flow).length)) return flow.winningVendorCode ? 'Vendor chosen' : 'RFQ sent'
   if (hasLiveLots(part)) return part.ppc.route === 'In-house' ? 'Machined' : 'Pieces received'
   return machiningStarted(state, part) ? 'In machining' : undefined
@@ -62,24 +67,26 @@ export function stageOf(state: WorkflowState, part: PartRecord): RevisionStage |
 
 const vendorName = (state: WorkflowState, code: string) => String(state.vendors.find((vendor) => vendor.code === code)?.name ?? code)
 
-/** A vendor still working to the old drawing: the open purchase order, or an open RFQ. */
-export interface OpenVendorWork { kind: 'ORDER' | 'RFQ'; vendorCode: string; vendorName: string; poNumber?: string }
+/** A vendor still working to the old drawing: an open purchase order (`quantity` its pieces), or an open RFQ. */
+export interface OpenVendorWork { kind: 'ORDER' | 'RFQ'; vendorCode: string; vendorName: string; poNumber?: string; quantity?: number }
 export function openVendorWork(state: WorkflowState, part: PartRecord): OpenVendorWork[] {
   const flow = vendorFlowOf(part)
   if (!flow) return []
-  const of = (kind: OpenVendorWork['kind'], code: string): OpenVendorWork => ({ kind, vendorCode: code, vendorName: vendorName(state, code), ...(kind === 'ORDER' && flow.poNumber ? { poNumber: flow.poNumber } : {}) })
-  if (flow.orderSentAt) return flow.winningVendorCode && flow.deliveryStatus !== 'Received' ? [of('ORDER', flow.winningVendorCode)] : []
+  // Every open purchase order of the part: those split off the live flow (partial ordering), then the live one.
+  const orders = openSentFlowsOf(part).filter((item) => item.winningVendorCode).map((item): OpenVendorWork => ({ kind: 'ORDER', vendorCode: item.winningVendorCode!, vendorName: vendorName(state, item.winningVendorCode!), ...(item.poNumber ? { poNumber: item.poNumber } : {}), quantity: flowQty(part, item) }))
+  if (flow.orderSentAt) return orders
   // Once a vendor is chosen, only its quotation still matters.
-  return rfqVendors(flow).filter((code) => !flow.winningVendorCode || code === flow.winningVendorCode).map((code) => of('RFQ', code))
+  return [...orders, ...rfqVendors(flow).filter((code) => !flow.winningVendorCode || code === flow.winningVendorCode).map((code): OpenVendorWork => ({ kind: 'RFQ', vendorCode: code, vendorName: vendorName(state, code) }))]
 }
 
 /** What a Reorder cancels with vendors, in order; a chosen vendor whose PO never went out gets no email, as in Vendor orders. */
-export function cancellationsFor(part: PartRecord): { kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string }[] {
+export function cancellationsFor(part: PartRecord): { kind: 'PO' | 'Winner' | 'RFQ'; vendorCode: string; poRef?: string }[] {
   const flow = vendorFlowOf(part)
   if (!flow) return []
   const winner = flow.winningVendorCode
-  if (flow.orderSentAt) return winner && flow.deliveryStatus !== 'Received' ? [{ kind: 'PO', vendorCode: winner }] : []
-  return [...rfqVendors(flow).filter((code) => code !== winner).map((vendorCode) => ({ kind: 'RFQ' as const, vendorCode })), ...(winner ? [{ kind: 'Winner' as const, vendorCode: winner }] : [])]
+  const orders = openSentFlowsOf(part).filter((item) => item.winningVendorCode).map((item) => ({ kind: 'PO' as const, vendorCode: item.winningVendorCode!, poRef: orderRefOf(item) }))
+  if (flow.orderSentAt) return orders
+  return [...orders, ...rfqVendors(flow).filter((code) => code !== winner).map((vendorCode) => ({ kind: 'RFQ' as const, vendorCode })), ...(winner ? [{ kind: 'Winner' as const, vendorCode: winner }] : [])]
 }
 
 export interface RevisionRow {
@@ -93,7 +100,13 @@ export interface RevisionRow {
 }
 
 function detailOf(state: WorkflowState, part: PartRecord, stage: RevisionStage | undefined): string {
-  const flow = vendorFlowOf(part)
+  const sent = sentFlowsOf(part)
+  // Several purchase orders (partial ordering): one short line each.
+  if (sent.length > 1 && (stage === 'PO sent' || stage === 'Received' || stage === 'Partially received')) {
+    const today = istDay(new Date())
+    return sent.map((item) => [item.deliveryStatus === 'Partially received' ? `${receivedPieces(part, item)} of ${pcs(flowQty(part, item))}` : pcs(flowQty(part, item)), item.winningVendorCode ? vendorName(state, item.winningVendorCode) : undefined, item.poNumber, item.deliveryStatus === 'Received' ? 'received' : deliveryStage(item, today) === 'Delayed' ? 'delayed' : undefined].filter(Boolean).join(' · ')).join('; ')
+  }
+  const flow = sent[0] ?? vendorFlowOf(part)
   const vendor = flow?.winningVendorCode ? vendorName(state, flow.winningVendorCode) : undefined
   const made = liveLots(part).reduce((total, lot) => total + lot.qty, 0)
   switch (stage) {
@@ -102,9 +115,9 @@ function detailOf(state: WorkflowState, part: PartRecord, stage: RevisionStage |
     case 'Vendor chosen': return `${vendor} · purchase order not sent`
     case 'PO sent': case 'Received': {
       const late = deliveryStage(flow!, istDay(new Date())) === 'Delayed' ? 'delayed' : undefined
-      return [pcs(orderQuantity(part)), vendor, flow!.poNumber, late].filter(Boolean).join(' · ')
+      return [pcs(flow!.orderSentAt ? flowQty(part, flow!) : orderQuantity(part)), vendor, flow!.poNumber, late].filter(Boolean).join(' · ')
     }
-    case 'Partially received': return [`${receivedPieces(part, flow)} of ${pcs(orderQuantity(part))}`, vendor, flow!.poNumber].filter(Boolean).join(' · ')
+    case 'Partially received': return [`${receivedPieces(part, flow)} of ${pcs(flowQty(part, flow!))}`, vendor, flow!.poNumber].filter(Boolean).join(' · ')
     case 'Pieces received': return `${pcs(made)} received earlier`
     case 'Machined': return `${pcs(made)} made in-house`
     case 'In machining': return 'In-house work has started'
@@ -185,21 +198,21 @@ export function checkDecisions(state: WorkflowState, request: DrawingRevision, d
 }
 
 /** The ids one cancellation of a Reorder takes; `dispatchId` ties the vendor's email to the archived order. */
-export type CancelIds = (orderCode: string, kind: 'PO' | 'Winner' | 'RFQ', vendorCode: string) => { id: string; dispatchId?: string }
+export type CancelIds = (orderCode: string, kind: 'PO' | 'Winner' | 'RFQ', vendorCode: string, poRef?: string) => { id: string; dispatchId?: string }
 
 /** Sends one order's part back to PPC: vendor work ended, pieces obsolete, route open. Its full quantity is needed again. */
 function reorderPart(part: PartRecord, rev: number, reason: string, ids: CancelIds, note: string | undefined, actor: Actor, at: string): { part: PartRecord; changes: ChangeRow[] } {
   let next = part
   const changes: ChangeRow[] = []
-  for (const { kind, vendorCode } of cancellationsFor(part)) {
-    const { id, dispatchId } = ids(part.machineCode, kind, vendorCode)
-    const poNumber = vendorFlowOf(next)?.poNumber
-    next = applyCancellation(next, { kind, vendorCode, reason, note, id, dispatchId }, actor, at).part
+  for (const { kind, vendorCode, poRef } of cancellationsFor(part)) {
+    const { id, dispatchId } = ids(part.machineCode, kind, vendorCode, poRef)
+    const poNumber = kind === 'PO' ? sentFlowOf(next, vendorCode, poRef)?.poNumber : undefined
+    next = applyCancellation(next, { kind, vendorCode, poRef, reason, note, id, dispatchId }, actor, at).part
     changes.push(kind === 'PO' ? { field: 'Purchase order', before: poNumber ?? 'Order', after: 'Cancelled' } : kind === 'RFQ' ? { field: 'RFQ', before: vendorCode, after: 'Withdrawn' } : { field: 'Chosen vendor', before: vendorCode, after: 'Cleared' })
   }
-  const flow = vendorFlowOf(next)
   let history: ArchivedOrder[] = vendorHistoryOf(next)
-  if (flow?.orderSentAt) {
+  // Every received purchase order of the part, split-off ones included, is archived with the old drawing.
+  for (const flow of sentFlowsOf(next)) {
     history = [...history, { flow: { ...flow, orderQty: orderedQuantity(next, flow) }, archivedAt: at, archivedBy: actor.name, reason: 'Drawing revision' }]
     changes.push({ field: 'Purchase order', before: `${flow.poNumber ?? 'Order'} · Received`, after: 'Archived (Drawing revision)' })
   }

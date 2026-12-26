@@ -1,6 +1,6 @@
 import { DomainError } from '../../../shared/domain/errors.js'
 import { istDay } from '../../notifications/domain/time.js'
-import { deliveryStage, effectiveDue, orderQuantity, pendingPieces, requiredPieces, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type Cancellation } from './quality.js'
+import { addToOrder, deliveryStage, effectiveDue, flowQty, orderQuantity, pendingPieces, portionsOf, requiredPieces, sentFlowOf, vendorFlowOf, vendorHistoryOf, type Actor, type ArchivedOrder, type Cancellation } from './quality.js'
 import { defaultVendor, openRfqRequests, type MachineRecord, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
 import { onBoard } from './order-status.js'
 
@@ -12,7 +12,8 @@ import { onBoard } from './order-status.js'
 
 export const CANCEL_KINDS = ['PO', 'Winner', 'RFQ'] as const
 export type CancelKind = Cancellation['kind']
-export interface CancelInput { kind: CancelKind; vendorCode: string; reason?: string; note?: string; id: string; dispatchId?: string }
+/** `poRef` (a PO number or send time) names the purchase order when the part has several with the vendor. */
+export interface CancelInput { kind: CancelKind; vendorCode: string; poRef?: string; reason?: string; note?: string; id: string; dispatchId?: string }
 /** Where one vendor's work on a part stands, as the Director sees it. */
 export type VendorOrderStage = 'RFQ sent' | 'Winner chosen' | 'Ordered' | 'Partially received' | 'Delayed' | 'Received'
 
@@ -65,9 +66,12 @@ function withoutRfqRequest(flow: VendorFlow, code: string): VendorFlow {
   return Object.keys(left).length ? { ...rest, rfqCancelRequests: left } : rest
 }
 
-/** The part's vendor flow when `kind` with this vendor is still open; a received order is final. */
-export function cancellableFlow(part: PartRecord, kind: CancelKind, vendorCode: string): VendorFlow {
-  const flow = vendorFlowOf(part)
+/**
+ * The part's vendor flow when `kind` with this vendor is still open; a received order is final. A purchase order
+ * may be one split off the live flow (partial ordering): `poRef` picks it among the vendor's orders.
+ */
+export function cancellableFlow(part: PartRecord, kind: CancelKind, vendorCode: string, poRef?: string): VendorFlow {
+  const flow = kind === 'PO' ? sentFlowOf(part, vendorCode, poRef) ?? vendorFlowOf(part) : vendorFlowOf(part)
   if (!flow) throw new DomainError('conflict', `${part.partNo} has no vendor order to cancel.`)
   if (flow.orderSentAt && flow.deliveryStatus === 'Received' && flow.winningVendorCode === vendorCode) throw new DomainError('conflict', `${part.partNo} was received, so its order can no longer be cancelled.`)
   if (cancelKindOf(flow, vendorCode) !== kind) throw new DomainError('conflict', `${part.partNo} changed: ${CANCEL_TEXT[kind]} is no longer open. Reload the vendor orders.`)
@@ -82,16 +86,26 @@ export function cancellableFlow(part: PartRecord, kind: CancelKind, vendorCode: 
  * (c) only the request to withdraw that vendor's RFQ.
  */
 export function applyCancellation(part: PartRecord, input: CancelInput, actor: Actor, at: string): { part: PartRecord; archived: ArchivedOrder } {
-  const flow = cancellableFlow(part, input.kind, input.vendorCode)
+  const flow = cancellableFlow(part, input.kind, input.vendorCode, input.poRef)
+  const portions = portionsOf(part)
   // The internal reason is optional: none is kept as ''.
   const reason = input.reason?.trim() ?? ''
   const note = input.kind === 'Winner' ? undefined : input.note?.trim()
   const cancellation: Cancellation = {
     id: input.id, kind: input.kind, vendorCode: input.vendorCode, reason, ...(note ? { note } : {}), by: actor.name, byId: actor.id,
-    ...(input.kind === 'PO' && pendingPieces(part, flow) < orderQuantity(part) ? { pendingQty: pendingPieces(part, flow) } : {}),
+    ...(input.kind === 'PO' && pendingPieces(part, flow) < flowQty(part, flow) ? { pendingQty: pendingPieces(part, flow) } : {}),
     ...(input.dispatchId ? { email: { dispatchId: input.dispatchId, status: 'pending' } } : {}),
   }
   const live = input.kind === 'RFQ' ? withoutRfqRequest(flow, input.vendorCode) : withoutRequest(flow)
+  // A split-off purchase order: it alone is archived, and its pieces not yet received go back on the list to order.
+  if (portions.includes(flow)) {
+    const archived: ArchivedOrder = { flow: { ...live, orderQty: flowQty(part, flow) }, archivedAt: at, archivedBy: actor.name, reason: 'Cancelled', cancellation }
+    const left = portions.filter((item) => item !== flow)
+    const { portions: _portions, ...ppc } = part.ppc
+    const without: PartRecord = { ...part, ppc: { ...ppc, ...(left.length ? { portions: left } : {}), vendorHistory: [...vendorHistoryOf(part), archived] } }
+    const back = pendingPieces(part, flow)
+    return { part: { ...addToOrder(without, back), revision: (part.revision ?? 0) + 1 }, archived }
+  }
   let archivedFlow: VendorFlow
   let next: VendorFlow
   if (input.kind === 'RFQ') {
@@ -108,7 +122,9 @@ export function applyCancellation(part: PartRecord, input: CancelInput, actor: A
   } else {
     // A cancelled purchase order keeps the quantity it asked the vendor for.
     archivedFlow = input.kind === 'PO' ? { ...live, orderQty: orderQuantity(part) } : live
-    next = { ...defaultVendor(), ...(flow.reorder ? { reorder: flow.reorder, ...(flow.orderQty !== undefined ? { orderQty: input.kind === 'PO' ? pendingPieces(part, flow) : flow.orderQty } : {}) } : input.kind === 'PO' && pendingPieces(part, flow) < orderQuantity(part) ? { orderQty: pendingPieces(part, flow) } : {}) }
+    // With other orders of the part out (partial ordering), the fresh flow keeps exactly what is left to order.
+    const kept = input.kind === 'PO' ? pendingPieces(part, flow) : flowQty(part, flow)
+    next = { ...defaultVendor(), ...(flow.reorder ? { reorder: flow.reorder, ...(flow.orderQty !== undefined ? { orderQty: kept } : {}) } : portions.length || (input.kind === 'PO' && pendingPieces(part, flow) < orderQuantity(part)) ? { orderQty: kept } : {}) }
   }
   const archived: ArchivedOrder = { flow: archivedFlow, archivedAt: at, archivedBy: actor.name, reason: 'Cancelled', cancellation }
   return { part: { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor: next, vendorHistory: [...vendorHistoryOf(part), archived] } }, archived }
@@ -153,6 +169,14 @@ export function vendorOrdersView(state: WorkflowState, machineCode: string, now 
       }
       entry.lines.push({ partId: part.id, partNo: part.partNo, partName: part.partName, quantity: cancellation.pendingQty ?? archived.flow.orderQty ?? requiredPieces(part) })
       cancelled.set(cancellation.id, entry)
+    }
+    // Purchase orders split off the live flow (partial ordering) are orders of their own.
+    for (const portion of portionsOf(part)) {
+      if (!portion.winningVendorCode) continue
+      const stage = deliveryStage(portion, today) as VendorOrderStage
+      const due = effectiveDue(portion)
+      add('orders', `${portion.winningVendorCode}:${portion.poNumber ?? portion.orderSentAt}`, { kind: 'PO', vendorCode: portion.winningVendorCode, ...(portion.poNumber ? { poNumber: portion.poNumber } : {}), ...(portion.orderDate ? { orderDate: portion.orderDate } : {}) },
+        { ...base, quantity: flowQty(part, portion), stage, ...(due ? { due } : {}), ...(open && stage !== 'Received' ? { action: 'PO' as const } : {}), ...(portion.cancelRequest ? { cancelRequest: portion.cancelRequest } : {}) })
     }
     const flow = vendorFlowOf(part)
     if (!flow) continue

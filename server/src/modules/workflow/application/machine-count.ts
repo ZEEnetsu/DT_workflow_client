@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { followStdNeed, stdGroupOf } from './std-split.js'
 import type pg from 'pg'
 import { z } from 'zod'
 import { DomainError } from '../../../shared/domain/errors.js'
@@ -8,7 +9,7 @@ import type { AuthContext } from '../../identity/application/identity-service.js
 import { notify } from '../../notifications/application/notify.js'
 import { handoffs } from '../../notifications/domain/handoffs.js'
 import { modelOf, serialLabel } from './models.js'
-import { assemblyCodesOf, buildsOf, serialProgress, vendorFlowOf } from './quality.js'
+import { assemblyCodesOf, buildsOf, followRequired, sentFlowsOf, serialProgress, vendorFlowOf } from './quality.js'
 import { withLockedState, type MachineRecord, type WorkflowState } from './state.js'
 
 export const MAX_MACHINES = 99
@@ -66,17 +67,23 @@ export function machineCountImpact(state: WorkflowState, key: string, count: num
     : undefined
   const parts = state.parts.filter((part) => part.machineCode === key && part.kind === 'MFG').flatMap((part) => {
     const flow = vendorFlowOf(part)
-    if (!flow?.orderSentAt) return []
+    const sent = sentFlowsOf(part)
+    if (!flow || !sent.length) return []
     const before = part.quantity * serials.length, after = part.quantity * count
-    const ordered = flow.orderQty ?? before
+    // Every purchase order of the part counts, the split-off ones (partial ordering) too.
+    const ordered = sent.reduce((total, item) => total + (item.orderQty ?? before), 0)
     return before === after ? [] : [{ partNo: part.partNo, partName: part.partName, before, after, ordered, short: Math.max(0, after - ordered), spare: Math.max(0, ordered - after) }]
   })
-  for (const line of (state.stdLines ?? []).filter((item) => item.orderCode === key && item.poSentAt)) {
+  // An STD part counts once, over all its POs on the order (partial ordering).
+  const counted = new Set<string>()
+  for (const line of (state.stdLines ?? []).filter((item) => item.orderCode === key && item.poSentAt && !item.archivedAt)) {
     const catalog = (state.stdCatalog ?? []).find((item) => item.id === line.catalogId)
-    if (!catalog) continue
+    if (!catalog || counted.has(line.catalogId)) continue
+    counted.add(line.catalogId)
+    const ordered = stdGroupOf(state.stdLines ?? [], line).filter((item) => item.poSentAt).reduce((total, item) => total + item.orderQty, 0)
     const before = Math.max(0, line.reqQtyPerMachine * serials.length - line.inStock)
     const after = Math.max(0, line.reqQtyPerMachine * count - line.inStock)
-    if (before !== after) parts.push({ partNo: catalog.partNo, partName: catalog.description, before, after, ordered: line.orderQty, short: Math.max(0, after - line.orderQty), spare: Math.max(0, line.orderQty - after) })
+    if (before !== after) parts.push({ partNo: catalog.partNo, partName: catalog.description, before, after, ordered, short: Math.max(0, after - ordered), spare: Math.max(0, ordered - after) })
   }
   parts.sort((a, b) => a.partNo.localeCompare(b.partNo))
   return {
@@ -127,13 +134,12 @@ export async function changeMachineCount(pool: pg.Pool, auth: AuthContext, key: 
     const event = { id: randomUUID(), projectId: order.projectId, machineCode: key, actor: auth.displayName, role: 'Director', at, reason: why || 'Machines changed', changes }
     await client.query('insert into workflow_events(id,part_id,actor_id,actor_name,role,reason,changes,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)', [event.id, null, auth.userId, auth.displayName, 'Director', event.reason, JSON.stringify({ machineCode: key, changes }), at])
     if (order.status === 'Active') await notify(client, handoffs.machinesChanged(next, serials.length, nextSerials.length, impact.parts.filter((part) => part.short > 0).length, auth.displayName))
-    const stdLines = (state.stdLines ?? []).map((line) => {
-      if (line.orderCode !== key || line.poSentAt) return line
-      const orderQty = Math.max(0, line.reqQtyPerMachine * nextSerials.length - line.inStock)
-      if (orderQty === line.orderQty) return line
-      return { ...line, orderQty, revision: line.revision + 1, approvedBy: undefined, approvedById: undefined, approvedAt: undefined, approvalSource: undefined, rfqSentTo: undefined, chosenVendorCode: undefined, quotes: undefined }
-    })
-    const updated: WorkflowState = { ...state, models, machines: state.machines.map((item) => item.code === key ? next : item), stdLines, audit: [event, ...state.audit] }
+    // STD parts follow too: an unsent line takes the new quantity; sent POs never change, and pieces they no longer
+    // cover go on the part's line still to order (partial ordering).
+    const stdLines = followStdNeed(state.stdLines ?? [], key, nextSerials.length)
+    // MFG parts with pieces on order follow at once: more pieces go on the list to order; sent orders never change.
+    const parts = state.parts.map((part) => part.machineCode === key && part.kind === 'MFG' ? followRequired({ ...part, units: nextSerials.length }, part) : part)
+    const updated: WorkflowState = { ...state, models, machines: state.machines.map((item) => item.code === key ? next : item), parts, stdLines, audit: [event, ...state.audit] }
     return { state: updated, result: { order: next, impact } }
   })
 }

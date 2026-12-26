@@ -80,6 +80,7 @@ const sortColumns: Record<string, SortColumn<Part>> = {
   received: { value: (part) => receivedOn(vendorFlowOf(part)) },
   delay: { value: (part) => { const flow = vendorFlowOf(part); return flow && deliveryDelay(flow); } },
   material: { value: (part) => part.material },
+  drawing: { value: (part) => part.drawing?.name },
 };
 
 export function PpcPage() {
@@ -196,7 +197,7 @@ export function PpcPage() {
             <SortHead sort={sort} name="received" label="Received on" />
             <SortHead sort={sort} name="delay" label="Delay" />
             <SortHead sort={sort} name="material" label="Material" />
-            <th>Drawing</th>
+            <SortHead sort={sort} name="drawing" label="Drawing" />
           </tr></thead>
           <tbody>
             {groups.flatMap((group) => [

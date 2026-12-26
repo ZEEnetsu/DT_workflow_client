@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { useLocation } from 'react-router'
 import { modelCodeOf } from '../domain/orders'
 import { requestId } from '../lib/request-id'
-import { directOrderFlow, orderBlocker, unsentVendors, winningQuote } from '../domain/model'
+import { directOrderFlow, orderBlocker, orderQuantity, unsentVendors, winningQuote } from '../domain/model'
 import { dueDayIssue, emailIssue, moneyIssue } from '../domain/input-rules'
 import { deliveryNote, reconcileMail, sendBatchMail, sendOrderMail, sendRfqMail, type RowMailResponse } from '../lib/api'
 import { useAuth } from './auth'
@@ -29,7 +29,8 @@ const storedNotices = (raw: string): NoticeItem[] => {
   return items.reduce<NoticeItem[]>((list, item) => pushNotice(list, item), [])
 }
 /** A direct order: one vendor and delivery date for all parts, and each part's agreed unit price. */
-export interface DirectOrder { vendorCode: string; deliveryDate: string; prices: Record<string, string>; termsByVendor?: TermsByVendor }
+/** `quantities`: pieces per part for this PO (blank or missing: everything still to order). */
+export interface DirectOrder { vendorCode: string; deliveryDate: string; prices: Record<string, string>; quantities?: Record<string, string>; termsByVendor?: TermsByVendor }
 /** The direct order was saved, but its purchase order did not go out: it waits to be sent again. */
 export class OrderNotSent extends Error {}
 
@@ -383,7 +384,13 @@ export function DemoProvider({ children, initialState, initialReady = false }: {
       if (problem) throw new Error(`${part!.partNo}: ${problem}`)
     }
     if (parts.some((part) => Object.values(drafts).some((draft) => draft.patches[part!.id]))) throw new Error('Save or discard the open sheet edits on these parts first.')
-    const updated = parts.map((part) => ({ ...part!, ppc: { ...part!.ppc, vendor: directOrderFlow(part!.ppc.vendor!, vendor.code, order.prices[part!.id]?.trim() ?? '', order.deliveryDate) } }))
+    // Partial ordering: a quantity other than all still to order travels as the PO quantity.
+    const poQtyOf = (part: Part) => {
+      const text = order.quantities?.[part.id]?.trim()
+      const qty = text ? Number(text) : undefined
+      return qty === undefined || qty === orderQuantity(part) ? undefined : qty
+    }
+    const updated = parts.map((part) => ({ ...part!, ppc: { ...part!.ppc, vendor: { ...directOrderFlow(part!.ppc.vendor!, vendor.code, order.prices[part!.id]?.trim() ?? '', order.deliveryDate), poQty: poQtyOf(part!) } } }))
     // Saving again after a failed email changes nothing, so a retry only sends.
     await saveServerParts('Quotation', updated, '')
     await refresh()

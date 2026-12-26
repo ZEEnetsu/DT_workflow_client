@@ -280,6 +280,49 @@ describe('Order page', () => {
     expect(host.querySelector('output[aria-label="Notice"]')!.textContent).toContain('(preview: saved in server/outbox, not delivered)')
   })
 
+  it('orders part of the quantity directly: the rest stays to order, the review names it, and the PO quantity is saved', async () => {
+    const fetcher = await render()
+    await act(async () => button('Direct order for 5069-003-001', row('5069-003-001'))!.click())
+    const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
+    const qty = dialog.querySelector<HTMLInputElement>('input[aria-label="Quantity for 5069-003-001"]')!
+    // It starts at everything still to order; a wrong number says so beside the field at once.
+    expect(qty.value).toBe('2')
+    expect(dialog.textContent).toContain('All 2 still to order')
+    await setValue(qty, '0')
+    expect(dialog.textContent).toContain('Order a whole number of pieces, 1 to 10,00,000.')
+    expect(qty.getAttribute('aria-invalid')).toBe('true')
+    await setValue(qty, '1')
+    expect(dialog.textContent).toContain('1 stay to order')
+    await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
+    // The amount follows the quantity ordered now.
+    expect(dialog.querySelector('.ui-win-sum')!.textContent).toContain('₹450')
+    await setValue(dialog.querySelector('select')!, 'VEN-006')
+    await setValue(dialog.querySelector('input[type=date]')!, DELIVERY)
+    await fillTerms(dialog)
+    await submit(dialog)
+    const confirm = dialog.querySelector('[role="group"][aria-label="Confirm the purchase order"]')!
+    expect(confirm.textContent).toContain('5069-003-001: 1 of 2 pcs, 1 stay to order')
+    await act(async () => button('Send PO', dialog)!.click())
+    await flush(); await flush()
+    const save = JSON.parse(String(fetcher.mock.calls.find(([url]) => url === '/api/parts/batch')![1]!.body))
+    expect(save.parts[0].ppc.vendor).toMatchObject({ sourcing: 'Direct', winningVendorCode: 'VEN-006', poQty: 1 })
+  })
+
+  it('shows a part ordered in portions: its earlier PO under Sent, the rest Partly ordered under To send', async () => {
+    const earlier = { sourcing: 'Direct' as const, selectedVendorCodes: ['VEN-006'], winningVendorCode: 'VEN-006', quotes: [{ vendorCode: 'VEN-006', price: '450', expectedDate: DELIVERY }], orderQty: 5, orderSentAt: '2026-10-20T05:00:00.000Z', orderDate: '2026-10-20', deliveryStatus: 'Ordered' as const, poNumber: 'PO-26-00031' }
+    await render((state) => ({ ...state, parts: state.parts.map((part) => part.partNo === '5069-003-002' ? { ...part, ppc: { route: 'Vendor', portions: [{ ...part.ppc.vendor!, ...earlier }], vendor: { ...part.ppc.vendor!, winningVendorCode: undefined, orderQty: 3 } } } : part) }))
+    const line = row('5069-003-002')
+    expect(line.textContent).toContain('Partly ordered')
+    const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent)
+    const cell = line.querySelectorAll('td')[heads.indexOf('Order qty')]
+    expect(cell.textContent).toContain('3')
+    expect(cell.textContent).toContain('5 on PO-26-00031')
+    // The same part is on Sent, for its earlier PO.
+    const sent = [...host.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent?.startsWith('Sent'))!
+    await act(async () => (sent as HTMLElement).click())
+    expect(row('5069-003-002')).toBeTruthy()
+  })
+
   it('sends a direct order without an agreed price along with the others, and still offers to add one', async () => {
     // 5069-003-001 is a direct order to the same vendor as 5069-003-002's winning quotation, with no price.
     await render((state) => ({ ...state, parts: state.parts.map((part) => part.id === 'mfg-03' ? { ...part, ppc: { route: 'Vendor', vendor: { ...part.ppc.vendor!, sourcing: 'Direct', selectedVendorCodes: ['VEN-002'], winningVendorCode: 'VEN-002', quotes: [{ vendorCode: 'VEN-002', price: '', expectedDate: '2026-11-20' }] } } } : part) }))
@@ -316,7 +359,7 @@ describe('Order page', () => {
     const dialog = host.querySelector('dialog[aria-labelledby="direct-order-title"]')!
     expect(dialog.textContent).toContain('Re-order · 1 pc')
     await setValue(dialog.querySelector<HTMLInputElement>('input[aria-label="Unit price for 5069-003-001"]')!, '450')
-    expect(dialog.querySelector('tbody tr')!.querySelectorAll('td')[0].textContent).toBe('1')
+    expect(dialog.querySelector<HTMLInputElement>('input[aria-label="Quantity for 5069-003-001"]')!.value).toBe('1')
     expect(dialog.querySelector('.ui-win-sum')!.textContent).toContain('₹450')
   })
   it('shows what to fix next to each field before sending, and clears a message when its field changes', async () => {

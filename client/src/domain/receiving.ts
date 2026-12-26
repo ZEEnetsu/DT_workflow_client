@@ -7,21 +7,46 @@ import type { DeliveryStatus, InspectionLot, Part, ReturnStatus, ReworkBatch, Ve
 /** Where a vendor order stands: the stored status, with Delayed worked out from the due day. */
 export type DeliveryStage = DeliveryStatus | 'Delayed'
 
-export const arrivalLots = (part: Part): InspectionLot[] => {
-  const flow = part.ppc.vendor
+/** Arrivals on one sent order of the part (the live flow unless another is named), voided ones left out. */
+export const arrivalLots = (part: Part, flow = part.ppc.vendor): InspectionLot[] => {
   const ref = flow?.poNumber ?? flow?.orderSentAt
   return ref ? (part.quality?.lots ?? []).filter((lot) => !lot.voidedAt && !lot.supersededAt && (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === ref) : []
 }
-export const orderPieces = (part: Part) => part.ppc.vendor?.orderQty ?? part.quantity * (part.units ?? 1)
-export const receivedPieces = (part: Part) => {
-  const lots = arrivalLots(part)
+export const orderPieces = (part: Part, flow = part.ppc.vendor) => flow?.orderQty ?? part.quantity * (part.units ?? 1)
+export const receivedPieces = (part: Part, flow = part.ppc.vendor) => {
+  const lots = arrivalLots(part, flow)
   if (lots.length) return lots.reduce((total, lot) => total + lot.qty, 0)
-  const flow = part.ppc.vendor
   const ref = flow?.poNumber ?? flow?.orderSentAt
   const tracked = part.quality?.lots.some((lot) => (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === ref)
-  return flow?.deliveryStatus === 'Received' && !tracked ? orderPieces(part) : 0
+  return flow?.deliveryStatus === 'Received' && !tracked ? orderPieces(part, flow) : 0
 }
-export const pendingPieces = (part: Part) => part.ppc.vendor?.deliveryStatus === 'Received' ? 0 : Math.max(0, orderPieces(part) - receivedPieces(part))
+export const pendingPieces = (part: Part, flow = part.ppc.vendor) => flow?.deliveryStatus === 'Received' ? 0 : Math.max(0, orderPieces(part, flow) - receivedPieces(part, flow))
+
+// ---- partial ordering: one row per sent purchase order ----
+
+const views = new WeakMap<Part, Part>()
+/**
+ * The part as one of its split-off purchase orders sees it: the same part with that order as its vendor flow, so
+ * every receiving rule reads it as it reads the live order. Its sheet cells stay read-only (the sheet saves the live
+ * flow); `partOfView` gives the part itself back.
+ */
+export function orderView(part: Part, flow: VendorFlow): Part {
+  if (part.ppc.vendor === flow) return part
+  const view = { ...part, ppc: { ...part.ppc, vendor: flow } }
+  views.set(view, part)
+  return view
+}
+/** A split-off purchase order's row, not the part's live flow: edits go through its own actions. */
+export const isOrderView = (row: Part) => views.has(row)
+export const partOfView = (row: Part) => views.get(row) ?? row
+/** The receiving rows of a vendor part: each split-off purchase order (partial ordering), then the live order once sent. */
+export function orderRowsOf(part: Part): Part[] {
+  if (part.ppc.route !== 'Vendor') return []
+  const portions = (part.ppc.portions ?? []).filter((flow) => !!flow.orderSentAt).map((flow) => orderView(part, flow))
+  return part.ppc.vendor?.orderSentAt ? [...portions, part] : portions
+}
+/** The row's key: the part, and its PO once the part has several. */
+export const orderRowKey = (row: Part) => isOrderView(row) ? `${row.id}:${row.ppc.vendor?.poNumber ?? row.ppc.vendor?.orderSentAt}` : row.id
 
 type ReceiptFlow = Pick<VendorFlow, 'deliveryStatus' | 'revisedDate' | 'quotes' | 'winningVendorCode'>
 

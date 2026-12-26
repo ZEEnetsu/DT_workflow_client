@@ -16,21 +16,22 @@ import { PurchaseVendorProfile } from '../vendors/PurchaseVendorProfile'
 import { Select } from '../../shared/ui/Select'
 import { Window, Group } from '../../shared/ui/Window'
 import { Button } from '../../shared/ui/Button'
-import { Field, FieldError } from '../../shared/ui/Field'
+import { Affix, Field, FieldError } from '../../shared/ui/Field'
 import { Message } from '../../shared/ui/Message'
 import { Check } from '../../shared/ui/Choice'
 import { CountTabs } from '../../shared/ui/CountTabs'
+import { SortHead, useSheetSort } from '../../shared/sheet/sort'
 
-const emptyForm: NewVendor = { name: '', email: '', phone: '', gstNumber: '', city: '', address: '', categories: [], contactPerson: '', alternatePhone: '', preferenceRank: null, machines: {}, qualityRating: null, deliveryRating: null, areaOfWork: '', remarks: '' }
+const emptyForm: NewVendor = { name: '', email: '', phone: '', gstNumber: '', city: '', address: '', categories: [], contactPerson: '', alternatePhone: '', preferenceRank: null, machines: {}, qualityRating: null, deliveryRating: null, areaOfWork: '', remarks: '', transitDays: null }
 export const fieldLabels: Record<string, string> = {
   name: 'Company name', email: 'Email', phone: 'Phone', gstNumber: 'GST number', city: 'City', address: 'Address', status: 'Status',
   categories: 'Vendor type', contactPerson: 'Contact person', alternatePhone: 'Alternate phone', preferenceRank: 'Preference rank', machines: 'Machines',
-  qualityRating: 'Quality rating', deliveryRating: 'On-time delivery rating', areaOfWork: 'Area of work', remarks: 'Remarks',
+  qualityRating: 'Quality rating', deliveryRating: 'On-time delivery rating', areaOfWork: 'Area of work', remarks: 'Remarks', transitDays: 'Transit days',
 }
 const detailsOf = (vendor: Vendor): NewVendor => ({
   name: vendor.name, email: vendor.email, phone: vendor.phone ?? '', gstNumber: vendor.gstNumber ?? '', city: vendor.city ?? '', address: vendor.address ?? '',
   categories: vendor.categories ?? [], contactPerson: vendor.contactPerson ?? '', alternatePhone: vendor.alternatePhone ?? '', preferenceRank: vendor.preferenceRank ?? null,
-  machines: vendor.machines ?? {}, qualityRating: vendor.qualityRating ?? null, deliveryRating: vendor.deliveryRating ?? null, areaOfWork: vendor.areaOfWork ?? '', remarks: vendor.remarks ?? '',
+  machines: vendor.machines ?? {}, qualityRating: vendor.qualityRating ?? null, deliveryRating: vendor.deliveryRating ?? null, areaOfWork: vendor.areaOfWork ?? '', remarks: vendor.remarks ?? '', transitDays: vendor.transitDays ?? null,
 })
 // Compares forms independent of typing order: types and machines follow the register's order.
 const formKey = (fields: NewVendor) => {
@@ -78,6 +79,9 @@ function VendorFields({ fields, onChange, phoneRequired, issues, locked }: { fie
       {text('alternatePhone', 'Alternate phone', false, 'tel')}
       {text('gstNumber', 'GST')}
       {text('city', 'City')}
+      <Field label="Transit days to our plant" optional hint="e.g. 4 from Pune. Fills each new STD quote from this vendor; any quote can change it.">
+        <Affix after="days"><input type="number" inputMode="numeric" min={0} max={90} step={1} placeholder="e.g. 4" value={fields.transitDays ?? ''} onChange={(event) => onChange({ ...fields, transitDays: event.target.value === '' ? null : Math.max(0, Math.min(90, Math.trunc(Number(event.target.value)) || 0)) })} /></Affix>
+      </Field>
       {area('address', 'Address')}
     </Group>
     <Group title="Work">
@@ -183,7 +187,18 @@ export function DirectorVendorsPage({ mode = 'director' }: { mode?: 'director' |
     && [vendor.code, vendor.name, vendor.city, vendor.email, vendor.contactPerson, vendor.areaOfWork, ...(vendor.categories ?? [])].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const filterFields = useMemo(() => vendorFilterFields(true), [])
   const filters = useListFilters(filterFields, searched)
-  const visible = filters.apply(searched).sort(byPreference)
+  // Every column sorts; the normal order is by preference.
+  const sort = useSheetSort<Vendor>({
+    code: { value: (vendor) => vendor.code },
+    name: { value: (vendor) => vendor.name },
+    type: { value: (vendor) => (vendor.categories ?? []).join(', ') },
+    contact: { value: (vendor) => vendor.contactPerson?.trim() },
+    rank: { value: (vendor) => vendor.preferenceRank },
+    city: { value: (vendor) => vendor.city?.trim() },
+    email: { value: (vendor) => vendor.email?.trim() },
+    phone: { value: (vendor) => view === 'deleted' ? vendor.deletedAt : vendor.phone?.trim() },
+  })
+  const visible = sort.apply(filters.apply(searched).sort(byPreference))
   // One vendor opens the shared profile page; saving or deleting there keeps this list current.
   if (code) return purchase ? <PurchaseVendorProfile code={code} backTo={base} vendors={data.vendors} hardwareOnly /> : <VendorProfile code={code} mode="director" backTo={base} vendors={data.vendors} onChanged={(vendor) => setData((current) => ({ ...current, vendors: [...current.vendors.filter((item) => item.code !== vendor.code), vendor].sort((a, b) => a.code.localeCompare(b.code)) }))} />
   return <>
@@ -199,7 +214,7 @@ export function DirectorVendorsPage({ mode = 'director' }: { mode?: 'director' |
         filters={filters}
         meta={<span><b>{visible.length}</b> of {view === 'deleted' ? counts.deleted : counts.active} vendors</span>}
       />
-      <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><th className={tw('sticky-col sticky-head')}>Vendor code</th><th>Vendor name</th><th>Type</th><th>Contact person</th><th className={tw('number-col')}>Rank</th><th>City</th><th>Email</th><th>{view === 'deleted' ? 'Deleted' : 'Phone'}</th><th className={tw('action-col')} data-export="skip">Action</th></tr></thead><tbody>{visible.map((vendor) => <tr key={vendor.code}><td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{vendor.code}</span></td><td><strong>{vendor.name}</strong></td><td><VendorTypes vendor={vendor} /></td><td>{vendor.contactPerson || '—'}</td><td className={tw('number-col')}>{vendor.preferenceRank ?? '—'}</td><td>{vendor.city || '—'}</td><td>{vendor.email}</td><td>{vendor.deletedAt ? <StatusBadge tone="red">{shortDate(vendor.deletedAt)}</StatusBadge> : vendor.phone || '—'}</td><td className={tw('action-col')}><Link className={tw('table-action')} aria-label={`Open vendor ${vendor.name}`} to={`${base}/${encodeURIComponent(vendor.code)}`}><I.open size={15} /></Link></td></tr>)}</tbody></table></ScrollableTable>
+      <ScrollableTable><table className={tw('data-table vendor-table')}><thead><tr><SortHead sort={sort} name="code" label="Vendor code" className={tw('sticky-col sticky-head')} /><SortHead sort={sort} name="name" label="Vendor name" /><SortHead sort={sort} name="type" label="Type" /><SortHead sort={sort} name="contact" label="Contact person" /><SortHead sort={sort} name="rank" label="Rank" className={tw('number-col')} /><SortHead sort={sort} name="city" label="City" /><SortHead sort={sort} name="email" label="Email" /><SortHead sort={sort} name="phone" label={view === 'deleted' ? 'Deleted' : 'Phone'} /><th className={tw('action-col')} data-export="skip">Action</th></tr></thead><tbody>{visible.map((vendor) => <tr key={vendor.code}><td className={tw('sticky-col sticky-body')}><span className={tw('part-code')}>{vendor.code}</span></td><td><strong>{vendor.name}</strong></td><td><VendorTypes vendor={vendor} /></td><td>{vendor.contactPerson || '—'}</td><td className={tw('number-col')}>{vendor.preferenceRank ?? '—'}</td><td>{vendor.city || '—'}</td><td>{vendor.email}</td><td>{vendor.deletedAt ? <StatusBadge tone="red">{shortDate(vendor.deletedAt)}</StatusBadge> : vendor.phone || '—'}</td><td className={tw('action-col')}><Link className={tw('table-action')} aria-label={`Open vendor ${vendor.name}`} to={`${base}/${encodeURIComponent(vendor.code)}`}><I.open size={15} /></Link></td></tr>)}</tbody></table></ScrollableTable>
       {!visible.length && <p className="p-8 text-center text-body text-muted">{search || filters.active ? <>No matching vendors. <button type="button" className={tw('text-link')} onClick={() => { setSearch(''); filters.clear() }}>Clear filters</button></> : view === 'deleted' ? 'No deleted vendors.' : purchase ? 'No Hardware vendors yet. Add one, or ask the Director to mark a vendor\'s type as Hardware.' : 'No vendors yet.'}</p>}
     </section>}
     {creating && <VendorCreateDialog vendors={data.vendors} hardwareOnly={purchase} onClose={() => setCreating(false)} onCreated={(vendor) => saved(vendor)} />}

@@ -13,7 +13,7 @@ import { handoffs } from '../../notifications/domain/handoffs.js'
 import { dayOf, istDay } from '../../notifications/domain/time.js'
 import { withoutPdfDownloads } from './pdf-access.js'
 import { assertDesignInSync, normalizeState } from './models.js'
-import { applyDelivery, arrivalLots, assemblyCodeOf, buildsOf, hasLiveLots, liveLots, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
+import { applyDelivery, arrivalLots, assemblyCodeOf, buildsOf, hasLiveLots, liveLots, MAX_PO_QTY, portionsOf, vendorHistoryOf, type ArchivedOrder, type AssemblyBuild, type PartQuality } from './quality.js'
 import type { PhasePlan } from './phase-plan.js'
 import { partCorrections } from './reason-policy.js'
 import { validateOperations, type OperationStep } from './operation-plan.js'
@@ -201,10 +201,17 @@ export interface StdCatalogPart {
   id: string; modelCode: string; partNo: string; assemblyName: string; category: string
   description: string; modelNo: string; make: string; shortForm?: string; remarks?: string
 }
-/** `reference`: the vendor's own quotation number and date, printed on the purchase order as "Your quotation". */
-export interface StdQuote { vendorCode: string; price: string; expectedAt: string; reference?: string }
-export interface StdExternalVendor { code: string; orderCode: string; name: string; email?: string; phone?: string; note?: string; revision: number }
+/**
+ * `reference`: the vendor's own quotation number and date, printed on the purchase order as "Your quotation".
+ * The lead time: `dispatchDays` is what the vendor quotes, days from our PO to its dispatch; `transitDays` is our own
+ * allowance from its dispatch to arrival here (the vendor profile's, unless changed for this quote). `expectedAt` is
+ * an older quote's delivery day, kept only where no days were given ('' otherwise).
+ */
+export interface StdQuote { vendorCode: string; price: string; expectedAt: string; dispatchDays?: number; transitDays?: number; reference?: string }
+export interface StdExternalVendor { code: string; orderCode: string; name: string; email?: string; phone?: string; note?: string; transitDays?: number; revision: number }
 export interface StdReceipt { id: string; quantity: number; receivedAt: string; actorId: string; actor: string }
+/** Pieces the vendor dispatched, noted by Purchase while following up a PO: a day and an optional LR, docket or invoice no. */
+export interface StdShipment { id: string; quantity: number; dispatchedAt: string; reference?: string; actorId: string; actor: string; at: string }
 export interface StdDispatch {
   id: string; lineId: string; kind: 'RFQ' | 'ORDER' | 'CANCEL' | 'WITHDRAW'; vendorCode: string
   /** New combined vendor emails include every line; old single-line records use lineId. */
@@ -245,13 +252,25 @@ export interface StdOrderLine {
   sourcing?: 'RFQ' | 'Direct'; rfqVendorCodes?: string[]; rfqSentTo?: Record<string, string>
   rfqSource?: Record<string, 'manual'>
   quotes?: StdQuote[]; chosenVendorCode?: string
-  poNumber?: string; poSentAt?: string; expectedAt?: string; revisedExpectedAt?: string
+  /**
+   * Fixed when the PO is placed: `dispatchDueAt` the vendor's dispatch day (PO day + quoted days), `transitDays` our
+   * allowance, `expectedAt` the arrival day here (dispatch + transit). Older POs have only `expectedAt`.
+   * `revisedExpectedAt` is a revised arrival day; the dispatch day moves with it by the same transit.
+   */
+  poNumber?: string; poSentAt?: string; dispatchDueAt?: string; transitDays?: number; expectedAt?: string; revisedExpectedAt?: string
+  shipments?: StdShipment[]
   poSource?: 'manual'; manualPoId?: string
   /** The price actually present on the sent PO; later price entries do not change it. */
   sentUnitPrice?: string
   receipts?: StdReceipt[]; cancelledAt?: string; cancelledBy?: string
   /** Cancelled POs and withdrawn RFQs, oldest first. */
   cancellations?: StdCancellation[]
+  /**
+   * Partial ordering (std-split.ts): `poQty` is Purchase's quantity for the next PO (absent: all of `orderQty`);
+   * `splitOf` marks a line holding what was still to order when an earlier line's PO asked for less.
+   */
+  poQty?: number
+  splitOf?: string
 }
 export interface WorkflowState {
   version: 3; selectedMachineCode: string; machines: MachineRecord[]; vendors: Record<string, unknown>[]
@@ -468,8 +487,13 @@ export interface VendorFlow {
   winnerChosenAt?: string
   /** 'Direct' orders one vendor at an agreed price without RFQs; absent means the RFQ flow. */
   sourcing?: 'RFQ' | 'Direct'
-  /** Server-owned: pieces a re-order asks for; absent means part.quantity. */
+  /** Server-owned: pieces this order asks for (a re-order, a split-off portion or what is still to order); absent means the part's required pieces. */
   orderQty?: number
+  /**
+   * PPC's quantity for the purchase order about to go out, when it orders only part of what is still to order now
+   * (the rest stays to order) or more than needed (spare). Absent orders everything still to order. Cleared when sent.
+   */
+  poQty?: number
   /** Server-owned: set on a fresh order cycle that replaces rejected pieces. */
   reorder?: { lotIds: string[]; startedAt: string; startedBy: string }
   /** Server-owned: PPC asked the Director to cancel this chosen vendor or open PO; cleared on cancel or dismiss, dropped once Received. */
@@ -484,8 +508,12 @@ export interface VendorFlow {
   returnedMaterialQty?: number
 }
 export interface MaterialFlow { supplier: string; price: string; orderDate: string; expectedDate: string; status: string; assignedMachinist: string }
-/** Shape of PartRecord.ppc. `vendorHistory` is server-owned and survives every sheet save. */
-export interface PpcFlow { route: 'Unassigned' | 'In-house' | 'Vendor'; vendor?: VendorFlow; material?: MaterialFlow; operations?: OperationStep[]; vendorHistory?: ArchivedOrder[] }
+/**
+ * Shape of PartRecord.ppc. `vendorHistory` and `portions` are server-owned and survive every sheet save.
+ * `portions` are purchase orders split off the live `vendor` flow (partial ordering): each is sent, asks for its own
+ * `orderQty` and is received on its own, while `vendor` sources what is still to order or is the latest order.
+ */
+export interface PpcFlow { route: 'Unassigned' | 'In-house' | 'Vendor'; vendor?: VendorFlow; portions?: VendorFlow[]; material?: MaterialFlow; operations?: OperationStep[]; vendorHistory?: ArchivedOrder[] }
 /** Keys of the vendor flow only the server sets: mail actions, the receiving day, PPC's cancellation request, and Quality re-orders. */
 const SERVER_FLOW_KEYS = ['rfqSentAt', 'rfqSentTo', 'orderSentAt', 'orderDate', 'poNumber', 'receivedDate', 'cancelRequest', 'rfqCancelRequests'] as const
 const QUALITY_FLOW_KEYS = ['orderQty', 'reorder'] as const
@@ -508,24 +536,27 @@ export const CHOSEN_VENDOR_LOCK = 'Chosen vendor — only the Director can cance
 export function routeLockReason(part: PartRecord): string | null {
   if (hasLiveLots(part)) return 'Quality has inspection records for this part, so the route can no longer change.'
   if (vendorHistoryOf(part).some((order) => order.reason !== 'Cancelled' && order.closedByRev === undefined)) return 'An earlier order of this part was re-ordered, so the route can no longer change.'
+  if (portionsOf(part).length) return 'Part of the quantity is already on order, so the route can no longer change.'
   const flow = part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
   return flow?.winningVendorCode || flow?.orderSentAt ? CHOSEN_VENDOR_LOCK : null
 }
 
 /**
  * `machinists` is the roster; when given, a newly assigned Mechanist must be an active member.
- * Archived orders (`ppc.vendorHistory`) always come from `before`, never from the client.
+ * Archived orders (`ppc.vendorHistory`) and split-off orders (`ppc.portions`) always come from `before`, never from the client.
  */
 export function validatePlanning(before: PartRecord, proposed: PartRecord, vendors: Record<string, unknown>[], machinists?: MachinistRecord[], usedStepIds: readonly string[] = []): PartRecord {
   const result = planning(before, proposed, vendors, machinists, usedStepIds)
   const history = vendorHistoryOf(before)
-  return history.length ? { ...result, ppc: { ...result.ppc, vendorHistory: history } } : result
+  const portions = portionsOf(before)
+  if (!history.length && !portions.length) return result
+  return { ...result, ppc: { ...result.ppc, ...(history.length ? { vendorHistory: history } : {}), ...(portions.length && result.ppc.route === 'Vendor' ? { portions } : {}) } }
 }
 
 // What a sheet save may carry, so nothing unknown is stored. A key not listed is still accepted when it is
 // stored unchanged on the part, so records written by earlier versions stay saveable.
-const PPC_KEYS = ['route', 'vendor', 'material', 'operations', 'vendorHistory']
-const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'reorder', 'cancelRequest', 'rfqCancelRequests', 'rfqTermsByVendor', 'poTerms', 'returnedMaterialQty']
+const PPC_KEYS = ['route', 'vendor', 'portions', 'material', 'operations', 'vendorHistory']
+const VENDOR_KEYS = ['selectedVendorCodes', 'rfqSubject', 'rfqBody', 'rfqSentAt', 'rfqSentTo', 'quotes', 'winningVendorCode', 'winnerChosenAt', 'orderSentAt', 'orderDate', 'deliveryStatus', 'poNumber', 'receivedDate', 'revisedDate', 'sourcing', 'orderQty', 'poQty', 'reorder', 'cancelRequest', 'rfqCancelRequests', 'rfqTermsByVendor', 'poTerms', 'returnedMaterialQty']
 const QUOTE_KEYS = ['vendorCode', 'price', 'expectedDate', 'reference']
 const MATERIAL_KEYS = ['supplier', 'price', 'orderDate', 'expectedDate', 'status', 'assignedMachinist']
 const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -594,6 +625,12 @@ function planning(before: PartRecord, proposed: PartRecord, vendors: Record<stri
       if (typeof actual !== 'number' || !Number.isFinite(actual) || actual < 0 || actual > old.poTerms.material.quantity) throw new DomainError('invalid', 'Enter a returned material quantity between zero and the supplied quantity.')
     }
     for (const key of QUALITY_FLOW_KEYS) if (!same(flow[key], old?.[key])) throw new DomainError('forbidden', `${key} is set only by Quality returns.`)
+    // PPC's quantity for the next purchase order: a whole number of pieces, fixed once the order went out.
+    if (flow.poQty === null) delete flow.poQty
+    if (!same(flow.poQty, old?.poQty)) {
+      if (old?.orderSentAt) throw new DomainError('forbidden', 'The sent purchase order is final.')
+      if (flow.poQty !== undefined && (typeof flow.poQty !== 'number' || !Number.isInteger(flow.poQty) || flow.poQty < 1 || flow.poQty > MAX_PO_QTY)) throw new DomainError('invalid', `${before.partNo}: the quantity for this order must be a whole number from 1 to ${MAX_PO_QTY}.`)
+    }
     // Prices and dates are checked as the input standard says when they are new or changed; a value stored
     // earlier is kept as it is, so an old record never makes the part unsaveable.
     const quoted = new Set<string>()

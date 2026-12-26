@@ -21,11 +21,13 @@ export const THRESHOLDS = {
   designAfterPublish: 3,
   /** A received lot still without a Quality verdict. */
   inspectAfterDelivery: 1,
+  /** Part of the quantity ordered, the rest still not on any purchase order (working days since the latest order). */
+  stillToOrder: 2,
 }
 
 interface VendorFlow {
   sourcing?: 'RFQ' | 'Direct'; rfqSentTo?: Record<string, string>; quotes?: { vendorCode: string; price?: string; expectedDate?: string }[]
-  winningVendorCode?: string; winnerChosenAt?: string; orderSentAt?: string; deliveryStatus?: string; revisedDate?: string
+  winningVendorCode?: string; winnerChosenAt?: string; orderSentAt?: string; deliveryStatus?: string; revisedDate?: string; orderQty?: number
 }
 interface MaterialFlow { status?: string; expectedDate?: string }
 
@@ -142,14 +144,27 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
           render: (parts, day) => ({ title: 'Purchase orders waiting to be sent', body: `${label(machine)}: ${parts} have a chosen vendor since ${dayLabel(day)} but no order sent.` }),
         })
       }
-      // Due on PPC's revised day once the vendor warned of a delay, else the winning quote's day.
-      if (flow.orderSentAt && flow.winningVendorCode && flow.deliveryStatus !== 'Received') {
-        const expected = effectiveDue(flow)
+      // Due on PPC's revised day once the vendor warned of a delay, else the winning quote's day. Every purchase order
+      // of the part counts, those split off the live flow (partial ordering) too.
+      const portions = (Array.isArray(part.ppc.portions) ? part.ppc.portions : []) as VendorFlow[]
+      for (const order of [...portions, flow]) {
+        if (!order.orderSentAt || !order.winningVendorCode || order.deliveryStatus === 'Received') continue
+        const expected = effectiveDue(order)
         const late = age(expected)
-        const vendor = vendorName(flow.winningVendorCode)
-        if (late !== undefined && late >= THRESHOLDS.lateDelivery) add(`delivery-late:${machine.code}:${flow.winningVendorCode}`, part.partNo, expected!, {
+        const vendor = vendorName(order.winningVendorCode)
+        if (late !== undefined && late >= THRESHOLDS.lateDelivery) add(`delivery-late:${machine.code}:${order.winningVendorCode}`, part.partNo, expected!, {
           role: 'ppc', type: 'delivery-late', severity: 'danger', link: '/ppc/receiving', machine,
           render: (parts, day) => ({ title: `Delivery overdue from ${vendor}`, body: `${label(machine)}: ${parts} due ${dayLabel(day)} and not yet received.` }),
+        })
+      }
+      // Partial ordering: some pieces are on order and the rest still waits for a vendor.
+      if (portions.length && !flow.orderSentAt && !flow.winningVendorCode && (flow.orderQty ?? 0) > 0) {
+        const since = portions.map((order) => order.orderSentAt).filter((value): value is string => !!value).sort().pop()
+        const waited = workingAge(since, machine)
+        const ordered = portions.reduce((total, order) => total + (order.orderQty ?? 0), 0)
+        if (waited !== undefined && waited >= THRESHOLDS.stillToOrder) add(`still-to-order:${machine.code}`, `${part.partNo} (${flow.orderQty} of ${ordered + (flow.orderQty ?? 0)})`, dayOf(since)!, {
+          role: 'ppc', type: 'still-to-order', severity: 'warning', link: '/ppc/orders', machine,
+          render: (parts, day) => ({ title: 'Qty still to order', body: `${label(machine)}: ${parts} still to order. Part of the quantity was ordered ${dayLabel(day)}.` }),
         })
       }
     } else if (part.ppc.route === 'In-house') {
@@ -160,6 +175,24 @@ export function openReminders(saved: WorkflowState, dispatches: readonly Dispatc
         render: (parts, day) => ({ title: 'Raw material overdue', body: `${label(machine)}: material for ${parts} was expected ${dayLabel(day)} and is not yet received.` }),
       })
     }
+  }
+
+  // STD partial ordering: Purchase Major placed a PO for part of a part, and the rest still has no vendor.
+  const stdLines = (state.stdLines ?? []).filter((line) => !line.archivedAt && line.purchaseRoute !== 'minor')
+  const stdParts = new Map((state.stdCatalog ?? []).map((part) => [part.id, part]))
+  for (const line of stdLines) {
+    const machine = active.get(line.orderCode)
+    if (!machine || line.poSentAt || line.chosenVendorCode || !line.approvedAt || line.orderQty <= 0) continue
+    const placed = stdLines.filter((item) => item.orderCode === line.orderCode && item.catalogId === line.catalogId && item.poSentAt)
+    if (!placed.length) continue
+    const since = placed.map((item) => item.poSentAt!).sort().pop()
+    const waited = workingAge(since, machine)
+    const ordered = placed.reduce((total, item) => total + item.orderQty, 0)
+    const partNo = stdParts.get(line.catalogId)?.partNo ?? line.catalogId
+    if (waited !== undefined && waited >= THRESHOLDS.stillToOrder) add(`std-still-to-order:${machine.code}`, `${partNo} (${line.orderQty} of ${ordered + line.orderQty})`, dayOf(since)!, {
+      role: 'purchase', type: 'still-to-order', severity: 'warning', link: '/purchase/quotations', machine,
+      render: (parts, day) => ({ title: 'STD qty still to order', body: `${label(machine)}: ${parts} still to order. Part of the quantity was ordered ${dayLabel(day)}.` }),
+    })
   }
 
   const reminders: Notice[] = [...groups].map(([dedupeKey, group]) => ({

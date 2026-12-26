@@ -34,13 +34,14 @@ const orderPath = (code: string) => `/projects/${encodeURIComponent(code)}/vendo
 
 export const vendorOrders = (code: string) => request<VendorOrders>(orderPath(code))
 /** The exact email the vendor would get for cancelling these lines (PO and RFQ only). */
-export const previewCancellation = (code: string, body: { kind: CancelKind; vendorCode: string; partIds: string[]; note?: string }) => request<EmailPreview>(`${orderPath(code)}/preview`, body)
+export const previewCancellation = (code: string, body: { kind: CancelKind; vendorCode: string; poNumber?: string; partIds: string[]; note?: string }) => request<EmailPreview>(`${orderPath(code)}/preview`, body)
 /** Cancels at once; `email` is how the vendor's notice went (absent for a chosen vendor, who is not emailed). */
-export const cancelVendorOrder = (code: string, body: { kind: CancelKind; vendorCode: string; lines: { partId: string; revision: number }[]; reason?: string; note?: string }) =>
+export const cancelVendorOrder = (code: string, body: { kind: CancelKind; vendorCode: string; poNumber?: string; lines: { partId: string; revision: number }[]; reason?: string; note?: string }) =>
   request<VendorOrders & { email?: NoticeResult }>(`${orderPath(code)}/cancel`, body)
-export const dismissCancelRequest = (code: string, partId: string) => request<VendorOrders>(`${orderPath(code)}/requests/${encodeURIComponent(partId)}/dismiss`, {})
+/** `poNumber` names the purchase order when the part has several (partial ordering). */
+export const dismissCancelRequest = (code: string, partId: string, poNumber?: string) => request<VendorOrders>(`${orderPath(code)}/requests/${encodeURIComponent(partId)}/dismiss`, poNumber ? { poNumber } : {})
 /** Declines PPC's request for these parts: a PO or chosen vendor's comes off the part, an RFQ's off that vendor. */
-export const declineCancelRequests = (code: string, body: { kind: CancelKind; vendorCode: string; partIds: string[] }) => request<VendorOrders>(`${orderPath(code)}/requests/dismiss`, body)
+export const declineCancelRequests = (code: string, body: { kind: CancelKind; vendorCode: string; poNumber?: string; partIds: string[] }) => request<VendorOrders>(`${orderPath(code)}/requests/dismiss`, body)
 export const retryCancellationEmail = (dispatchId: string) => request<NoticeResult>(`/cancellations/dispatches/${encodeURIComponent(dispatchId)}/retry`, {})
 /** After checking the sending mailbox: the uncertain email went out, or it did not and may be retried. */
 export const reconcileCancellationEmail = (dispatchId: string, outcome: 'sent' | 'not-sent') => request<NoticeResult>(`/cancellations/dispatches/${encodeURIComponent(dispatchId)}/reconcile`, { outcome })

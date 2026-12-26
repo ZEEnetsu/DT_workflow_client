@@ -346,6 +346,12 @@ input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-o
   .ui-mini[data-stack] tbody tr:last-child { border-bottom: 0; }
   .ui-mini[data-stack] tbody :is(th, td) { width: auto; padding: 0; border: 0; }
   .ui-mini[data-stack] td[data-unit]::after { content: attr(data-unit); margin-left: 4px; color: var(--muted); font-size: var(--text-small); }
+  /* A row of inputs: the name across the top, then each field under its own label, two to a line */
+  .ui-mini[data-stack="form"] tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .ui-mini[data-stack="form"] tbody th { grid-column: 1 / -1; }
+  .ui-mini[data-stack="form"] tbody td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; color: var(--muted); font-size: var(--text-small); }
+  .ui-mini[data-stack="form"] tbody td.n { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; }
+  .ui-mini[data-stack="form"] tbody td.n::before { margin: 0; }
   .ui-viewer { width: 100vw; height: 100dvh; border-radius: 0; }
   .ui-viewer-bar { position: relative; padding-right: 56px; }
   .ui-viewer-bar > div { flex-basis: 100%; }

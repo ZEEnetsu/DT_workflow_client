@@ -107,6 +107,7 @@ describe('Director vendors', () => {
     await type(field('Area of work', host), 'Turning and milling')
     await type(field('Preference rank'), '1')
     await choose(field<HTMLSelectElement>('Quality rating'), '8')
+    await type(field('Transit days to our plant'), '4')
     await submit()
     expect(host.querySelector('.ui-msg')?.textContent).toContain('Could not create vendor')
     expect(field('Company name').value).toBe(vendor.name)
@@ -117,7 +118,7 @@ describe('Director vendors', () => {
     expect(payload).toEqual({
       name: vendor.name, email: vendor.email, phone: '+91 98765 43210', gstNumber: '', city: '', address: '',
       categories: ['Job work', 'Hardware'], contactPerson: 'Balwinder', alternatePhone: '9464952090', preferenceRank: 1,
-      machines: { VMC: 2 }, qualityRating: 8, deliveryRating: null, areaOfWork: 'Turning and milling', remarks: '',
+      machines: { VMC: 2 }, qualityRating: 8, deliveryRating: null, areaOfWork: 'Turning and milling', remarks: '', transitDays: 4,
     })
     expect(host.textContent).not.toContain('Reason')
     await act(async () => host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })))
@@ -201,6 +202,15 @@ describe('Director vendors', () => {
     const names = () => [...host.querySelectorAll('tbody tr td:nth-child(2)')].map((cell) => cell.textContent)
     expect(names()).toEqual(['Alfa Auto', 'Saini Plating', 'Unranked Works'])
     expect(host.querySelector('tbody tr')!.textContent).toContain('Balwinder')
+    // A heading sorts its column: up, down (vendors without a rank stay last), then back to the preference order.
+    const head = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('thead button.ui-sort')].find((item) => item.textContent === label)!
+    await act(async () => head('Vendor code').click())
+    expect(names()).toEqual(['Unranked Works', 'Alfa Auto', 'Saini Plating'])
+    await act(async () => head('Rank').click())
+    await act(async () => head('Rank').click())
+    expect(names()).toEqual(['Saini Plating', 'Alfa Auto', 'Unranked Works'])
+    await act(async () => head('Rank').click())
+    expect(names()).toEqual(['Alfa Auto', 'Saini Plating', 'Unranked Works'])
     // Filters: OR within a field, AND across fields, shown as removable chips.
     const button = (label: string, scope: ParentNode = document) => [...scope.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(label))!
     await act(async () => button('Filter').click())

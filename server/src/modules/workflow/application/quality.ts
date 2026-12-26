@@ -6,7 +6,7 @@ import type { Notice } from '../../notifications/domain/notice.js'
 import { dayLabel, dayOf, isDay, istDay } from '../../notifications/domain/time.js'
 import { dueDayIssue } from '../../../shared/domain/input-rules.js'
 import { modelOf, serialLabel } from './models.js'
-import { defaultVendor, type AttachmentRecord, type DeliveryStatus, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
+import { defaultVendor, openRfqRequests, type AttachmentRecord, type DeliveryStatus, type PartRecord, type VendorFlow, type WorkflowState } from './state.js'
 
 /**
  * Quality inspection and assembly readiness. Every function here is pure: it takes records and
@@ -135,6 +135,118 @@ export const vendorHistoryOf = (part: PartRecord) => Array.isArray(part.ppc.vend
 export const liveLots = (part: PartRecord) => qualityOf(part).lots.filter((lot) => !lot.voidedAt && !lot.supersededAt)
 export const hasLiveLots = (part: PartRecord) => liveLots(part).length > 0
 export const orderRefOf = (flow: VendorFlow) => flow.poNumber ?? flow.orderSentAt
+// ---- partial ordering: the part's orders ----
+
+/** The most pieces one purchase order line may ask for. */
+export const MAX_PO_QTY = 1_000_000
+/** Purchase orders split off the live flow (partial ordering), oldest first; each is sent and received on its own. */
+export const portionsOf = (part: PartRecord): VendorFlow[] => part.ppc.route === 'Vendor' && Array.isArray(part.ppc.portions) ? part.ppc.portions as VendorFlow[] : []
+/** Every current order of the part: the split-off purchase orders, then the live flow (sent, or sourcing what is still to order). */
+export const orderFlowsOf = (part: PartRecord): VendorFlow[] => { const live = vendorFlowOf(part); return [...portionsOf(part), ...(live ? [live] : [])] }
+/** The part's purchase orders that went out, oldest first. */
+export const sentFlowsOf = (part: PartRecord) => orderFlowsOf(part).filter((flow) => !!flow.orderSentAt)
+/** Sent purchase orders whose pieces have not all arrived. */
+export const openSentFlowsOf = (part: PartRecord) => sentFlowsOf(part).filter((flow) => flow.deliveryStatus !== 'Received')
+/** Pieces one order asks for: its own quantity, else (an original order) every piece the part needs. */
+export const flowQty = (part: PartRecord, flow: VendorFlow) => flow.orderQty ?? requiredPieces(part)
+/** The sent order with this vendor, the one numbered `poRef` when given (its PO number or send time); open orders first. */
+export function sentFlowOf(part: PartRecord, vendorCode: string, poRef?: string): VendorFlow | undefined {
+  const matches = sentFlowsOf(part).filter((flow) => flow.winningVendorCode === vendorCode && (!poRef || orderRefOf(flow) === poRef || flow.poNumber === poRef))
+  return matches.find((flow) => flow.deliveryStatus !== 'Received') ?? matches[0]
+}
+/** The part with one of its orders (the live flow or a portion, matched by identity) replaced. */
+export function withOrderFlow(part: PartRecord, target: VendorFlow, next: VendorFlow): PartRecord {
+  if (part.ppc.vendor === target) return { ...part, ppc: { ...part.ppc, vendor: next } }
+  const portions = portionsOf(part)
+  if (!portions.includes(target)) throw new DomainError('conflict', `${part.partNo}: this purchase order changed. Refresh and try again.`)
+  return { ...part, ppc: { ...part.ppc, portions: portions.map((flow) => flow === target ? next : flow) } }
+}
+/** The RFQ record an order keeps once it is split off: only its own vendor and quotation; the RFQ stays with the live flow. */
+export function asPortion(flow: VendorFlow): VendorFlow {
+  const { rfqSentAt: _sentAt, rfqSentTo: _sentTo, rfqTermsByVendor: _terms, rfqCancelRequests: _requests, poQty: _poQty, winnerChosenAt: _chosen, ...rest } = flow
+  const code = flow.winningVendorCode
+  return { ...rest, selectedVendorCodes: code ? [code] : [], quotes: flow.quotes.filter((quote) => quote.vendorCode === code), ...(code && flow.rfqSentTo?.[code] ? { rfqSentAt: flow.rfqSentTo[code], rfqSentTo: { [code]: flow.rfqSentTo[code] } } : {}) }
+}
+/**
+ * Pieces of the part still to order now: what the live flow sources while its order has not gone out, else what
+ * every order leaves short (the parts list or the batch grew). Re-ordering rejected pieces is Quality's own count.
+ */
+export function toOrderQty(part: PartRecord): number {
+  const live = vendorFlowOf(part)
+  if (!live) return 0
+  if (!live.orderSentAt) return flowQty(part, live)
+  return part.quality || portionsOf(part).length ? Math.max(0, pieceLedger(part).shortfall) : Math.max(0, requiredPieces(part) - sum(sentFlowsOf(part).map((flow) => flowQty(part, flow))))
+}
+/**
+ * Puts `qty` more pieces on the part's list to order: an unsent live flow grows; a sent one joins the portions
+ * (it keeps receiving) and a fresh flow starts for the pieces. Bumps part.revision.
+ */
+/** Pieces the next purchase order of the live flow asks for: PPC's quantity for it, else everything still to order. */
+export const nextPoQty = (part: PartRecord) => vendorFlowOf(part)?.poQty ?? orderQuantity(part)
+/**
+ * The live flow's purchase order went out (`sent`) for `qty` pieces. Ordering less than is still to order splits it
+ * off as a portion, and the rest stays to order on a fresh live flow that keeps the RFQ and its quotations (a winner is
+ * chosen again, the same vendor allowed). Ordering all of it, or more (spare), keeps it the live order.
+ */
+export function orderSent(part: PartRecord, sent: VendorFlow, qty: number): PartRecord['ppc'] {
+  const before = vendorFlowOf(part)
+  const toOrder = before ? flowQty(part, before) : qty
+  const { poQty: _poQty, ...flow } = { ...sent, orderQty: qty }
+  if (!before || qty >= toOrder) return { ...part.ppc, vendor: flow }
+  const asked = before.rfqSentTo ?? {}
+  const direct = before.sourcing === 'Direct'
+  // A direct order's own price leaves with it; quotations of vendors who had the RFQ stay for the rest.
+  const keep = (code: string) => !direct || !!asked[code]
+  const requests = openRfqRequests({ ...before, winningVendorCode: undefined, orderSentAt: undefined, sourcing: undefined }, before.rfqCancelRequests)
+  const rest: VendorFlow = {
+    ...defaultVendor(), rfqSubject: before.rfqSubject, rfqBody: before.rfqBody,
+    selectedVendorCodes: before.selectedVendorCodes.filter(keep), quotes: before.quotes.filter((quote) => keep(quote.vendorCode)),
+    ...(Object.keys(asked).length ? { rfqSentAt: before.rfqSentAt ?? Object.values(asked).sort()[0], rfqSentTo: asked } : {}),
+    ...(before.rfqTermsByVendor ? { rfqTermsByVendor: before.rfqTermsByVendor } : {}), ...(requests ? { rfqCancelRequests: requests } : {}),
+    orderQty: toOrder - qty, ...(before.reorder ? { reorder: before.reorder } : {}),
+  }
+  return { ...part.ppc, portions: [...portionsOf(part), asPortion(flow)], vendor: rest }
+}
+/**
+ * The part's latest split-off order becomes its live order again, taking back the RFQ record the live flow kept;
+ * used once nothing is left to order.
+ */
+function rejoinLatest(part: PartRecord): PartRecord {
+  const portions = portionsOf(part), live = vendorFlowOf(part)
+  const last = portions[portions.length - 1]
+  if (!last || !live) return part
+  const merged: VendorFlow = {
+    ...last, selectedVendorCodes: [...new Set([...live.selectedVendorCodes, ...last.selectedVendorCodes])],
+    quotes: [...live.quotes.filter((quote) => quote.vendorCode !== last.winningVendorCode), ...last.quotes],
+    ...(live.rfqSentTo || last.rfqSentTo ? { rfqSentAt: [live.rfqSentAt, last.rfqSentAt].filter(Boolean).sort()[0], rfqSentTo: { ...live.rfqSentTo, ...last.rfqSentTo } } : {}),
+    ...(live.rfqTermsByVendor ? { rfqTermsByVendor: { ...live.rfqTermsByVendor, ...last.rfqTermsByVendor } } : {}),
+  }
+  const { portions: _portions, ...ppc } = part.ppc
+  return { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...ppc, vendor: merged, ...(portions.length > 1 ? { portions: portions.slice(0, -1) } : {}) } }
+}
+/**
+ * After the part's required pieces changed (the batch's machine count), its orders follow: more pieces go on the list
+ * to order at once; fewer shrink only what is still to order with no vendor chosen. Sent orders never change; what they
+ * bring beyond the need is spare. An unsent original order follows the part by itself.
+ */
+export function followRequired(after: PartRecord, before: PartRecord): PartRecord {
+  const delta = requiredPieces(after) - requiredPieces(before)
+  const live = vendorFlowOf(after)
+  if (!delta || !live || (!portionsOf(after).length && !live.orderSentAt)) return after
+  if (live.orderSentAt) return delta > 0 ? addToOrder(after, toOrderQty(after)) : after
+  if (live.orderQty === undefined) return after
+  if (delta > 0) return { ...after, revision: (after.revision ?? 0) + 1, ppc: { ...after.ppc, vendor: { ...live, orderQty: live.orderQty + delta } } }
+  if (live.winningVendorCode) return after
+  const left = live.orderQty + delta
+  return left > 0 ? { ...after, revision: (after.revision ?? 0) + 1, ppc: { ...after.ppc, vendor: { ...live, orderQty: left } } } : rejoinLatest(after)
+}
+export function addToOrder(part: PartRecord, qty: number, fresh: Partial<VendorFlow> = {}): PartRecord {
+  const live = vendorFlowOf(part)
+  if (!live || qty <= 0) return part
+  if (!live.orderSentAt) return { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor: { ...live, orderQty: flowQty(part, live) + qty } } }
+  return { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, portions: [...portionsOf(part), { ...live, orderQty: flowQty(part, live) }], vendor: { ...defaultVendor(), ...fresh, orderQty: qty } } }
+}
+
 export const arrivalLots = (part: PartRecord, flow = vendorFlowOf(part)) => flow ? liveLots(part).filter((lot) =>
   (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === orderRefOf(flow)) : []
 export const receivedPieces = (part: PartRecord, flow = vendorFlowOf(part)) => {
@@ -142,10 +254,10 @@ export const receivedPieces = (part: PartRecord, flow = vendorFlowOf(part)) => {
   const lots = arrivalLots(part, flow)
   if (lots.length) return lots.reduce((total, lot) => total + lot.qty, 0)
   const tracked = part.quality?.lots.some((lot) => (lot.source === 'Delivery' || lot.source === 'Replacement') && lot.orderRef === orderRefOf(flow))
-  if (flow.deliveryStatus === 'Received' && !tracked) return orderQuantity(part)
+  if (flow.deliveryStatus === 'Received' && !tracked) return flowQty(part, flow)
   return 0
 }
-export const pendingPieces = (part: PartRecord, flow = vendorFlowOf(part)) => flow ? flow.deliveryStatus === 'Received' ? 0 : Math.max(0, orderQuantity(part) - receivedPieces(part, flow)) : 0
+export const pendingPieces = (part: PartRecord, flow = vendorFlowOf(part)) => flow ? flow.deliveryStatus === 'Received' ? 0 : Math.max(0, flowQty(part, flow) - receivedPieces(part, flow)) : 0
 /** Where a vendor order stands: the stored status, with Delayed worked out from the due day. */
 export type DeliveryStage = DeliveryStatus | 'Delayed'
 type ReceiptFlow = Pick<VendorFlow, 'deliveryStatus' | 'revisedDate' | 'quotes' | 'winningVendorCode'>
@@ -220,11 +332,12 @@ export function pieceLedger(part: PartRecord): PieceLedger {
   const rejectToConfirm = sum(open.map((lot) => lot.verdict!.counts.reject))
   const atVendor = sum(quality.reworks.filter((batch) => batch.status !== 'Received').map((batch) => batch.qty))
   const flow = vendorFlowOf(part)
-  const replacing = flow?.reorder ? pendingPieces(part, flow) : 0
+  const flows = orderFlowsOf(part)
+  const replacing = sum(flows.filter((item) => item.reorder).map((item) => pendingPieces(part, item)))
   const reordered = (quality.reorderBacklog?.qty ?? 0) + replacing
-  // The original order brings what it asked for: pieces beyond a sent purchase order are short, not pending.
+  // The original orders bring what they asked for: pieces beyond the sent purchase orders are short, not pending.
   const originalPending = flow
-    ? (!flow.reorder ? Math.min(pendingPieces(part, flow), required) : 0)
+    ? Math.min(sum(flows.filter((item) => !item.reorder).map((item) => pendingPieces(part, item))), required)
     : (live.length ? 0 : required)
   const shortfall = required - (ok + awaiting + reworkToConfirm + rejectToConfirm + atVendor + reordered + originalPending)
   return { required, ok, awaiting, reworkToConfirm, rejectToConfirm, atVendor, reordered, originalPending, shortfall }
@@ -245,8 +358,7 @@ export function qualityStatus(part: PartRecord, ledger = pieceLedger(part)): Qua
 /** Why a part without received pieces is locked; only meaningful when the status is 'Locked'. */
 export function qualityLock(part: PartRecord): QualityLock {
   if (part.ppc.route === 'In-house') return { kind: 'in-house', label: 'In-house · awaiting machining' }
-  const flow = vendorFlowOf(part)
-  if (flow && ['Ordered', 'Partially received', 'Received'].includes(flow.deliveryStatus)) return { kind: 'awaiting-delivery', label: 'Awaiting receipt' }
+  if (orderFlowsOf(part).some((flow) => ['Ordered', 'Partially received', 'Received'].includes(flow.deliveryStatus))) return { kind: 'awaiting-delivery', label: 'Awaiting receipt' }
   return { kind: 'not-ordered', label: 'Not ordered yet' }
 }
 
@@ -259,11 +371,13 @@ export function qualityIncoming(part: PartRecord, today = istDay(new Date())): Q
   if (part.ppc.route === 'In-house') return hasLiveLots(part) ? undefined : { stage: 'In-house' }
   const flow = vendorFlowOf(part)
   if (!flow) return hasLiveLots(part) ? undefined : { stage: 'Not planned' }
-  if (flow.deliveryStatus === 'Received') return undefined
-  if (flow.deliveryStatus === 'Ordered' || flow.deliveryStatus === 'Partially received') {
-    const due = effectiveDue(flow)
-    return { stage: deliveryStage(flow, today) === 'Delayed' ? 'Delayed' : 'Ordered', ...(due ? { due } : {}) }
+  // Any order still on its way comes first: the earliest due day, Delayed when one of them is late.
+  const open = openSentFlowsOf(part)
+  if (open.length) {
+    const due = open.map((item) => effectiveDue(item)).filter((day): day is string => !!day).sort()[0]
+    return { stage: open.some((item) => deliveryStage(item, today) === 'Delayed') ? 'Delayed' : 'Ordered', ...(due ? { due } : {}) }
   }
+  if (flow.orderSentAt) return undefined
   if (flow.winningVendorCode) return { stage: 'PO to send' }
   if (flow.rfqSentAt || Object.keys(flow.rfqSentTo ?? {}).length) return { stage: 'RFQ sent' }
   return { stage: 'Needs vendor' }
@@ -325,38 +439,48 @@ export function applyDelivery(before: PartRecord, after: PartRecord, actor: Acto
   return { part: withQuality(after, { ...quality, revision: quality.revision + 1, lots: replaceLot(quality, voided) }), voided }
 }
 
-/** Each PPC arrival creates one Quality lot; the PO status follows the sum of live arrivals. */
-export function addArrival(part: PartRecord, qty: number, requestId: string, actor: Actor, at: string, returnedMaterialQty?: number): PartRecord {
-  const flow = vendorFlowOf(part)
-  if (!flow?.orderSentAt) throw new DomainError('conflict', 'Send the purchase order before recording an arrival.')
+/**
+ * The sent purchase order an arrival or a date belongs to: the one with this PO reference (PO number or send time),
+ * else the live flow's. With several orders out, the client names the order.
+ */
+export function receivingFlowOf(part: PartRecord, poRef?: string): VendorFlow | undefined {
+  if (poRef) return sentFlowsOf(part).find((flow) => orderRefOf(flow) === poRef || flow.poNumber === poRef)
+  const live = vendorFlowOf(part)
+  if (live?.orderSentAt) return live
+  const open = openSentFlowsOf(part)
+  return open.length === 1 ? open[0] : undefined
+}
+
+/** Each PPC arrival creates one Quality lot; the PO status follows the sum of live arrivals. `poRef` picks the order. */
+export function addArrival(part: PartRecord, qty: number, requestId: string, actor: Actor, at: string, returnedMaterialQty?: number, poRef?: string): PartRecord {
+  const flow = receivingFlowOf(part, poRef)
+  if (!flow?.orderSentAt) throw new DomainError('conflict', poRef ? 'This purchase order is not on the part any more. Refresh and try again.' : 'Send the purchase order before recording an arrival.')
   if (!Number.isInteger(qty) || qty < 1 || qty > pendingPieces(part, flow)) throw new DomainError('invalid', `Enter 1 to ${pendingPieces(part, flow)} received pieces.`)
   const material = flow.poTerms?.material
   if (returnedMaterialQty !== undefined && (material?.source !== 'house' || !Number.isFinite(returnedMaterialQty) || returnedMaterialQty < 0 || returnedMaterialQty > material.quantity)) throw new DomainError('invalid', 'Enter a returned material quantity between zero and the supplied quantity.')
   const returned = returnedMaterialQty ?? flow.returnedMaterialQty
   const total = receivedPieces(part, flow) + qty
-  if (total === orderQuantity(part) && material?.source === 'house' && (returned ?? 0) < (material.expectedReturn ?? 0)) throw new DomainError('invalid', 'Record the expected leftover material return before marking the parts Received.')
-  const status = total === orderQuantity(part) ? 'Received' : 'Partially received'
+  if (total === flowQty(part, flow) && material?.source === 'house' && (returned ?? 0) < (material.expectedReturn ?? 0)) throw new DomainError('invalid', 'Record the expected leftover material return before marking the parts Received.')
+  const status = total === flowQty(part, flow) ? 'Received' : 'Partially received'
   const quality = qualityOf(part)
   const lot: InspectionLot = { id: randomUUID(), requestId, round: nextRound(quality), source: flow.reorder ? 'Replacement' : 'Delivery', qty,
     ...(flow.winningVendorCode ? { vendorCode: flow.winningVendorCode } : {}), ...(flow.poNumber ? { poNumber: flow.poNumber } : {}),
     orderRef: orderRefOf(flow), deliveredAt: at, deliveredBy: actor.name }
-  return { ...part, revision: (part.revision ?? 0) + 1,
-    ppc: { ...part.ppc, vendor: { ...flow, deliveryStatus: status, ...(status === 'Received' ? { receivedDate: istDay(new Date(at)), cancelRequest: undefined } : {}), ...(returnedMaterialQty !== undefined ? { returnedMaterialQty } : {}) } },
-    quality: { ...quality, revision: quality.revision + 1, lots: [...quality.lots, lot] } }
+  const next = withOrderFlow(part, flow, { ...flow, deliveryStatus: status, ...(status === 'Received' ? { receivedDate: istDay(new Date(at)), cancelRequest: undefined } : {}), ...(returnedMaterialQty !== undefined ? { returnedMaterialQty } : {}) })
+  return { ...next, revision: (part.revision ?? 0) + 1, quality: { ...quality, revision: quality.revision + 1, lots: [...quality.lots, lot] } }
 }
 
 /** PPC may correct one arrival while Quality has not inspected its lot. */
 export function voidArrival(part: PartRecord, lotId: string, actor: Actor, at: string, reason: string): PartRecord {
-  const flow = vendorFlowOf(part)
-  const lot = arrivalLots(part, flow).find((item) => item.id === lotId)
+  const flow = sentFlowsOf(part).find((item) => arrivalLots(part, item).some((lot) => lot.id === lotId))
+  const lot = flow ? arrivalLots(part, flow).find((item) => item.id === lotId) : undefined
   if (!flow?.orderSentAt || !lot) throw new DomainError('not_found', 'Arrival not found on the current purchase order.')
   if (lot.verdict) throw new DomainError('conflict', 'Quality already inspected these pieces, so the arrival cannot be removed.')
   const quality = qualityOf(part)
   const lots = quality.lots.map((item) => item.id === lotId ? { ...item, voidedAt: at, voidedBy: actor.name, voidReason: reason } : item)
   const received = receivedPieces({ ...part, quality: { ...quality, lots } }, flow)
-  return { ...part, revision: (part.revision ?? 0) + 1,
-    ppc: { ...part.ppc, vendor: { ...flow, deliveryStatus: received ? 'Partially received' : 'Ordered', receivedDate: undefined } },
-    quality: { ...quality, revision: quality.revision + 1, lots } }
+  const next = withOrderFlow(part, flow, { ...flow, deliveryStatus: received ? 'Partially received' : 'Ordered', receivedDate: undefined })
+  return { ...next, revision: (part.revision ?? 0) + 1, quality: { ...quality, revision: quality.revision + 1, lots } }
 }
 
 /** Parts marked Received before inspection tracking existed get their lot once, so Quality can inspect them. */
@@ -446,7 +570,7 @@ export function recordVerdict(part: PartRecord, lotId: string, input: VerdictInp
 
 // ---- PPC follow-up ----
 
-export type ReorderOutcome = 'archived' | 'merged' | 'backlog'
+export type ReorderOutcome = 'archived' | 'merged' | 'split' | 'backlog'
 
 /**
  * Orders `qty` rejected pieces again. A received order is archived and a fresh order cycle starts
@@ -483,6 +607,24 @@ export function applyReorder(part: PartRecord, qty: number, lotIds: string[], ac
       part: { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor: grown }, quality: withoutBacklog },
       outcome: 'merged',
       changes: [{ field: 'Order quantity', before: String(flow.orderQty ?? 0), after: String(grown.orderQty) }],
+    }
+  }
+  // Partial ordering: what is still to order takes the pieces too, before its order goes out.
+  if (flow && !flow.orderSentAt && flow.orderQty !== undefined && portionsOf(part).length && !options.mailPending) {
+    const grown: VendorFlow = { ...flow, orderQty: flow.orderQty + total }
+    return {
+      part: { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, vendor: grown }, quality: withoutBacklog },
+      outcome: 'merged',
+      changes: [{ field: 'Still to order', before: String(flow.orderQty), after: String(grown.orderQty) }],
+    }
+  }
+  // An order still on its way keeps coming as its own purchase order; a fresh order cycle starts for the pieces.
+  if (flow?.orderSentAt && !options.mailPending) {
+    const fresh: VendorFlow = { ...defaultVendor(), orderQty: total, reorder: { lotIds: sources, startedAt: at, startedBy: actor.name } }
+    return {
+      part: { ...part, revision: (part.revision ?? 0) + 1, ppc: { ...part.ppc, portions: [...portionsOf(part), { ...flow, orderQty: flowQty(part, flow) }], vendor: fresh }, quality: withoutBacklog },
+      outcome: 'split',
+      changes: [{ field: 'Purchase order', before: `${flow.poNumber ?? 'Order'} · ${flow.deliveryStatus}`, after: `Still coming · new order cycle for ${pcs(total)}` }],
     }
   }
   return {
@@ -634,7 +776,8 @@ export function startReorder(part: PartRecord, input: { qualityRevision: number;
   // loads), so the ledger's shortfall there is not missing pieces.
   const short = part.quality ? Math.max(0, pieceLedger(part).shortfall) : 0
   if (backlog + short <= 0) throw new DomainError('conflict', 'Nothing is waiting to be re-ordered.')
-  if (flow.deliveryStatus !== 'Received' && !nothingSent(flow)) throw new DomainError('conflict', 'Wait until the current order is received before starting the re-order.')
+  // Sourcing in progress for the whole part (an RFQ out, nothing ordered yet) already covers it.
+  if (!flow.orderSentAt && !nothingSent(flow) && !portionsOf(part).length && !flow.reorder) throw new DomainError('conflict', 'Place or finish the current order before starting the re-order.')
   if (flow.deliveryStatus !== 'Received' && options.mailPending) throw new DomainError('conflict', 'An email for the current order may already have reached the vendor. Check the sending mailbox and record that delivery before starting the re-order.')
   const result = applyReorder(part, short, [], actor, at, backlog > 0 ? 'Quality reject' : 'Shortfall')
   // Only an original order that was never placed lands here; it already covers the part.

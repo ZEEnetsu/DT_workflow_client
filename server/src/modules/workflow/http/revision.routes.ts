@@ -113,10 +113,11 @@ function plannedEmails(state: WorkflowState, request: DrawingRevision, decisions
   const { rows } = checkDecisions(state, request, decisions)
   const files: RevisionFiles = { drawing: request.drawing, ...(request.step ? { step: request.step } : {}), ...(request.dxf ? { dxf: request.dxf } : {}) }
   return rows.flatMap(({ part, orderCode, decision }) => {
-    if (decision?.outcome === 'reorder') return cancellationsFor(part).flatMap(({ kind, vendorCode }) => kind === 'Winner' ? [] : [{
-      orderCode, cancel: kind as 'PO' | 'RFQ' | undefined, notice: prepareNotice(state, orderCode, { kind, vendorCode, partIds: [part.id], note: decision.note }, sender) as ReturnType<typeof prepareNotice> | ReturnType<typeof prepareRevisionNotice>,
+    // One email per purchase order: a part may have several with one vendor (partial ordering).
+    if (decision?.outcome === 'reorder') return cancellationsFor(part).flatMap(({ kind, vendorCode, poRef }) => kind === 'Winner' ? [] : [{
+      orderCode, cancel: kind as 'PO' | 'RFQ' | undefined, poRef, notice: prepareNotice(state, orderCode, { kind, vendorCode, poNumber: poRef, partIds: [part.id], note: decision.note }, sender) as ReturnType<typeof prepareNotice> | ReturnType<typeof prepareRevisionNotice>,
     }])
-    if (decision?.emailVendors) return openVendorWork(state, part).map((work) => ({ orderCode, cancel: undefined, notice: prepareRevisionNotice(state, part, work, request.rev, files, decision.note, sender) }))
+    if (decision?.emailVendors) return openVendorWork(state, part).map((work) => ({ orderCode, cancel: undefined, poRef: undefined as string | undefined, notice: prepareRevisionNotice(state, part, work, request.rev, files, decision.note, sender) }))
     return []
   })
 }
@@ -214,8 +215,8 @@ export const revisionRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailDeps 
       return withLockedState(pool, async (state, _, transaction) => {
         const now = new Date(), at = now.toISOString()
         const planned = plannedEmails(state, pendingRequest(state, id), decisions, auth.displayName).map((email) => ({ ...email, dispatchId: randomUUID(), cancellationId: email.cancel ? randomUUID() : undefined }))
-        const approved = approveRevision(state, id, decisions, { id: auth.userId, name: auth.displayName }, now, (orderCode, kind, vendorCode) => {
-          const email = planned.find((item) => item.orderCode === orderCode && item.cancel === kind && item.notice.recipient.vendorCode === vendorCode)
+        const approved = approveRevision(state, id, decisions, { id: auth.userId, name: auth.displayName }, now, (orderCode, kind, vendorCode, poRef) => {
+          const email = planned.find((item) => item.orderCode === orderCode && item.cancel === kind && item.notice.recipient.vendorCode === vendorCode && (kind !== 'PO' || item.poRef === poRef))
           return email ? { id: email.cancellationId!, dispatchId: email.dispatchId } : { id: randomUUID() }
         })
         const { design, request: decided, openSlots } = approved

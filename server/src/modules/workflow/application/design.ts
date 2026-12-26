@@ -83,14 +83,14 @@ export function applyDesignChanges(state: WorkflowState, writes: readonly Design
 const vendorFlow = (part: PartRecord) => part.ppc.route === 'Vendor' ? part.ppc.vendor as VendorFlow | undefined : undefined
 const ordered = (part: PartRecord) => {
   const flow = vendorFlow(part)
-  return !!flow && (!!flow.orderSentAt || !!flow.rfqSentAt || Object.keys(flow.rfqSentTo ?? {}).length > 0)
+  return !!flow && (!!flow.orderSentAt || !!flow.rfqSentAt || Object.keys(flow.rfqSentTo ?? {}).length > 0 || (Array.isArray(part.ppc.portions) && part.ppc.portions.length > 0))
 }
 
 /** The first order milestone after which Designer may no longer change a model part's data. */
 export function copyDataLock(state: WorkflowState, copy: PartRecord): string | undefined {
     const orderCode = copy.machineCode
     const vendor = copy.ppc.route === 'Vendor' ? copy.ppc.vendor as VendorFlow | undefined : undefined
-    if (vendor && (vendor.rfqSentAt || Object.keys(vendor.rfqSentTo ?? {}).length || vendor.orderSentAt)
+    if (vendor && (vendor.rfqSentAt || Object.keys(vendor.rfqSentTo ?? {}).length || vendor.orderSentAt || (Array.isArray(copy.ppc.portions) && copy.ppc.portions.length))
       || (copy.ppc.vendorHistory as { flow?: VendorFlow }[] | undefined)?.some((entry) => entry.flow?.rfqSentAt || Object.keys(entry.flow?.rfqSentTo ?? {}).length || entry.flow?.orderSentAt))
       return `${orderLabel(orderCode)} has a vendor RFQ or PO. Its design data is locked.`
     const material = copy.ppc.route === 'In-house' ? copy.ppc.material as { status?: string; orderDate?: string } | undefined : undefined

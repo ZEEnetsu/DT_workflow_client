@@ -10,11 +10,11 @@ import { istDay } from '../../notifications/domain/time.js'
 import { parsePayload, type MailDeps } from '../../procurement/application/send-mail.js'
 import { hasUncertainDispatch } from '../application/batch-mail.js'
 import { insertNotice, noticeKindOf, prepareNotice, reconcileNoticeDispatch, sendNoticeDispatch, supersedeUnsent } from '../application/cancel-mail.js'
-import { activeOrder, applyCancellation, CANCEL_KINDS, vendorOrdersView, type CancelKind } from '../application/cancellation.js'
-import { declineRequests, requestCancellations, syncRequestNotices } from '../application/cancel-request.js'
+import { activeOrder, applyCancellation, cancellableFlow, CANCEL_KINDS, vendorOrdersView, type CancelKind } from '../application/cancellation.js'
+import { declineRequests, openOrderRequestOf, requestCancellations, syncRequestNotices } from '../application/cancel-request.js'
 import { vendorRegister } from '../application/vendor-register.js'
-import { deliveryStage, pendingPieces, vendorFlowOf, type ChangeRow } from '../application/quality.js'
-import { readState, withLockedState, withWorkflowLock, type VendorFlow } from '../application/state.js'
+import { deliveryStage, pendingPieces, type ChangeRow } from '../application/quality.js'
+import { readState, withLockedState, withWorkflowLock } from '../application/state.js'
 import { issuesText } from '../application/projects.js'
 import { LIMITS } from '../../../shared/domain/input-rules.js'
 import { optionalReason, text } from '../../../shared/domain/input-schemas.js'
@@ -23,9 +23,11 @@ const INSERT_EVENT = 'insert into workflow_events(id,part_id,actor_id,actor_name
 const codeParams = z.object({ code: z.string().min(1).max(20) })
 // The note goes into the vendor's email; the reason stays in the history.
 const note = text('Note to the vendor', { max: LIMITS.note }).optional()
-const previewPayload = z.object({ kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), partIds: z.array(z.string().min(1).max(120)).min(1).max(500), note }).strict()
+// A part may have several purchase orders with one vendor (partial ordering): `poNumber` names the one meant.
+const poNumber = z.string().min(1).max(60).optional()
+const previewPayload = z.object({ kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), poNumber, partIds: z.array(z.string().min(1).max(120)).min(1).max(500), note }).strict()
 const cancelPayload = z.object({
-  kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60),
+  kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), poNumber,
   lines: z.array(z.object({ partId: z.string().min(1).max(120), revision: z.number().int().nonnegative() }).strict()).min(1).max(500),
   // The Director may leave the internal reason out; one given is still checked.
   reason: optionalReason().optional(), note,
@@ -37,8 +39,8 @@ function bodyOf<T>(schema: z.ZodType<T, unknown>, raw: unknown): T {
   return parsed.data
 }
 const linesPayload = z.array(z.object({ partId: z.string().min(1).max(120), revision: z.number().int().nonnegative() }).strict()).min(1).max(500)
-const requestPayload = z.object({ machineCode: z.string().min(1).max(20), kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), lines: linesPayload, reason: z.string().max(2000) }).strict()
-const declinePayload = z.object({ kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), partIds: z.array(z.string().min(1).max(120)).min(1).max(500) }).strict()
+const requestPayload = z.object({ machineCode: z.string().min(1).max(20), kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), poNumber, lines: linesPayload, reason: z.string().max(2000) }).strict()
+const declinePayload = z.object({ kind: z.enum(CANCEL_KINDS), vendorCode: z.string().min(1).max(60), poNumber, partIds: z.array(z.string().min(1).max(120)).min(1).max(500) }).strict()
 const WHAT: Record<CancelKind, string> = { PO: 'Order cancelled', Winner: 'Selection cancelled', RFQ: 'RFQ withdrawn' }
 
 /**
@@ -86,7 +88,7 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
           if (!part) throw new DomainError('not_found', 'Part not found on this order.')
           if ((part.revision ?? 0) !== line.revision) throw new DomainError('conflict', `${part.partNo} changed after you opened it. Reload the vendor orders.`)
         }
-        const notice = noticeKindOf(body.kind) ? prepareNotice(state, code, { kind: body.kind, vendorCode: body.vendorCode, partIds, note: body.note }, auth.displayName) : undefined
+        const notice = noticeKindOf(body.kind) ? prepareNotice(state, code, { kind: body.kind, vendorCode: body.vendorCode, poNumber: body.poNumber, partIds, note: body.note }, auth.displayName) : undefined
         const cancellationId = randomUUID()
         const dispatchId = notice ? randomUUID() : undefined
         const at = new Date().toISOString()
@@ -97,14 +99,14 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
         for (const line of body.lines) {
           const index = parts.findIndex((item) => item.id === line.partId)
           const before = parts[index]
-          const flow = vendorFlowOf(before) as VendorFlow
-          const { part, archived } = applyCancellation(before, { kind: body.kind, vendorCode: body.vendorCode, reason: body.reason, note: body.note, id: cancellationId, dispatchId }, { id: auth.userId, name: auth.displayName }, at)
+          const flow = cancellableFlow(before, body.kind, body.vendorCode, body.poNumber)
+          const { part, archived } = applyCancellation(before, { kind: body.kind, vendorCode: body.vendorCode, poRef: body.poNumber, reason: body.reason, note: body.note, id: cancellationId, dispatchId }, { id: auth.userId, name: auth.displayName }, at)
           parts[index] = part
           poNumber ??= body.kind === 'PO' ? flow.poNumber : undefined
           const changes: ChangeRow[] = [
             ...(body.kind === 'PO' ? [{ field: 'Purchase order', before: `${flow.poNumber ?? 'Order'} · ${deliveryStage(flow, today)}`, after: 'Cancelled' }] : []),
             { field: 'Vendor', before: vendorName, after: WHAT[body.kind] },
-            { field: 'Cancelled parts', before: '', after: `${before.partNo} · ${before.partName} · ${body.kind === 'PO' ? pendingPieces(before) : archived.flow.orderQty ?? part.quantity * (part.units ?? 1)} pcs` },
+            { field: 'Cancelled parts', before: '', after: `${before.partNo} · ${before.partName} · ${body.kind === 'PO' ? pendingPieces(before, flow) : archived.flow.orderQty ?? part.quantity * (part.units ?? 1)} pcs` },
             { field: 'Email', before: '', after: notice ? `${body.kind === 'PO' ? 'Cancellation' : 'Withdrawal'} email to ${vendorName}` : 'None: the order had not gone out' },
           ]
           const event = { id: randomUUID(), batchId: cancellationId, partId: before.id, machineCode: code, actor: auth.displayName, actorId: auth.userId, role: 'Director', at, reason: body.reason ?? '', changes, cancellation: { id: cancellationId, kind: body.kind } }
@@ -129,7 +131,7 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
   })
 
   /** The Director keeps the vendor work PPC asked to cancel, for these parts; PPC hears it stays. */
-  const decline = async (auth: ReturnType<typeof requireAuth>, code: string, input: { kind: CancelKind; vendorCode: string; partIds: string[] }) => {
+  const decline = async (auth: ReturnType<typeof requireAuth>, code: string, input: { kind: CancelKind; vendorCode: string; poNumber?: string; partIds: string[] }) => {
     await withLockedState(pool, async (state, _, client) => {
       const order = state.machines.find((item) => item.code === code)
       if (!order) throw new DomainError('not_found', 'Project not found.')
@@ -157,12 +159,14 @@ export const cancellationRoutes: FastifyPluginAsync<{ pool: pg.Pool; deps: MailD
   // One part's request for its purchase order or chosen vendor (older clients).
   app.post('/projects/:code/vendor-orders/requests/:partId/dismiss', { preHandler: requirePermission('orders:cancel') }, async (request) => {
     const { code, partId } = parsePayload(codeParams.extend({ partId: z.string().min(1).max(120) }), request.params)
+    // `poNumber` names the purchase order when the part has several (partial ordering).
+    const body = parsePayload(z.object({ poNumber }).strict(), request.body ?? {})
     const { state } = await readState(pool)
     const part = state.parts.find((item) => item.id === partId && item.machineCode === code)
     if (!part) throw new DomainError('not_found', 'Part not found on this order.')
-    const flow = vendorFlowOf(part)
-    if (!flow?.cancelRequest || !flow.winningVendorCode) throw new DomainError('conflict', 'There is no open cancellation request on this part.')
-    await decline(requireAuth(request), code, { kind: flow.orderSentAt ? 'PO' : 'Winner', vendorCode: flow.winningVendorCode, partIds: [partId] })
+    const open = openOrderRequestOf(part, body.poNumber)
+    if (!open) throw new DomainError('conflict', 'There is no open cancellation request on this part.')
+    await decline(requireAuth(request), code, { kind: open.kind, vendorCode: open.vendorCode, ...(open.kind === 'PO' && open.flow.poNumber ? { poNumber: open.flow.poNumber } : {}), partIds: [partId] })
     return view(code)
   })
 

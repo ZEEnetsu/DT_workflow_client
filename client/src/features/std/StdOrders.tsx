@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { dayYearLabel } from '../../domain/days'
-import { dayIssue, LIMITS, moneyIssue } from '../../domain/input-rules'
+import { LIMITS, moneyIssue } from '../../domain/input-rules'
 import { DropdownMenu } from '../../shared/components/Dropdown'
 import { useListFilters, type FilterField } from '../../shared/components/Filters'
 import { Pagination, usePagination } from '../../shared/components/Pagination'
@@ -10,6 +10,7 @@ import { useOnChange } from '../../shared/hooks/useOnChange'
 import { SortHead, useSheetSort } from '../../shared/sheet/sort'
 import { tw } from '../../shared/styles/classes'
 import { Button } from '../../shared/ui/Button'
+import { DirectButton } from '../../shared/ui/DirectButton'
 import { CountTabs } from '../../shared/ui/CountTabs'
 import { Facts, Section } from '../../shared/ui/Details'
 import { Field } from '../../shared/ui/Field'
@@ -22,25 +23,26 @@ import { Note, Status, TONE_SIGNAL, type Signal } from '../../shared/ui/Status'
 import { Changes, Window } from '../../shared/ui/Window'
 import { stdAction, type StdLine } from './std-api'
 import { stdComplete, stdDay, stdDelay, stdDueDay, stdStatus } from './std-flow'
-import { NO_HARDWARE, hasHardware, stdPickable } from './std-quotes'
-import { DateCell, EditCell, PriceCell, TextCell } from './StdCells'
+import { NO_HARDWARE, hasHardware, stdPickable, stdPoQty } from './std-quotes'
+import { DateCell, EditCell, LeadCell, LeadText, PriceCell, StdOrderQty, TextCell } from './StdCells'
+import { DISPATCH_SIGNAL, daysIssue, dispatchDueDay, dispatchState, leadDays, leadLine, MAX_DISPATCH_DAYS, MAX_TRANSIT_DAYS, plusDays, profileTransit, quoteHasLead, shippedQty, typedDays } from './std-lead'
 import { StdDelayBadge } from './StdDelayBadge'
 import { StdDirectDialog } from './StdDirectDialog'
 import { actualDateIssue, todayIndia, type OfflinePoDraft } from './StdOfflineEdit'
 import { useStdDirty, useStdOrder } from './StdOrderScope'
-import { byModelNo, STD_MODEL_SORT, StdPartCell, StdPartHead, stdPartLines } from './StdPartCell'
+import { byModelNo, StdPartCell, StdPartHead, stdPartLines, stdPartSorts } from './StdPartCell'
 import type { PurchaseProps } from './StdPurchase'
 
 const canDirect = (line: StdLine) => line.orderQty > 0 && !!line.approvedAt && !line.cancelledAt && !line.poSentAt && !line.chosenVendorCode
 const ready = (line: StdLine) => {
   const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
   // Every PO carries its unit price, recorded on Get quotation or in the Direct order.
-  return line.orderQty > 0 && !!line.approvedAt && !line.cancelledAt && !line.poSentAt && !!line.chosenVendorCode && !!quote?.expectedAt && !!quote.price?.trim() && (line.sourcing === 'Direct' || !!line.rfqSentTo?.[line.chosenVendorCode])
+  return line.orderQty > 0 && !!line.approvedAt && !line.cancelledAt && !line.poSentAt && !!line.chosenVendorCode && quoteHasLead(quote) && !!quote?.price?.trim() && (line.sourcing === 'Direct' || !!line.rfqSentTo?.[line.chosenVendorCode])
 }
 /** Why a part with its vendor chosen waits for its PO. */
 const waitsFor = (line: StdLine) => {
   const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
-  return !quote?.price?.trim() ? 'Add unit price on Get quotation' : 'Add delivery date on Get quotation'
+  return !quote?.price?.trim() ? 'Add unit price on Get quotation' : 'Add lead time on Get quotation'
 }
 const orderTone = (line: StdLine) => stdStatus(line) === 'Received' ? 'green' : stdStatus(line) === 'Delayed' ? 'red' : line.poSentAt ? 'blue' : 'amber'
 /** A part whose PO can be recorded off-system now: no PO yet, or one recorded off-system that can be corrected. */
@@ -61,7 +63,8 @@ const inTab = (line: StdLine, tab: Tab) => tab === 'all'
   || tab === 'received' && stdComplete(line)
 
 /**
- * Purchase Major's purchase orders: the result first (status, vendor, price, delivery date and the action), then the
+ * Purchase Major's purchase orders: the result first (status, vendor, price, lead time, dispatch and arrival dates and
+ * the action), then the
  * PO's record and the part's details. A PO placed outside the app is recorded in the row's own cells, as on Get
  * quotation: a ▾ list for the vendor, the calendar for dates, the price typed in. All such rows are reviewed and
  * saved together from the foot of the sheet; no email is sent.
@@ -88,7 +91,23 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
     { key: 'vendor', label: 'Vendor', values: (line) => line.chosenVendorCode, format: vendorName },
   ], [data.vendors])
   const searched = lines.filter((line) => `${line.part.partNo} ${line.part.modelNo} ${line.part.description} ${line.part.shortForm ?? ''} ${line.part.make} ${line.part.assemblyName} ${line.poNumber ?? ''} ${vendorName(line.chosenVendorCode)}`.toLowerCase().includes(search.trim().toLowerCase()))
-  const sort = useSheetSort<StdLine>({ part: STD_MODEL_SORT, category: { value: (line) => line.part.category, order: ['MECH', 'ELEC', 'PNEU'] } })
+  const quoteOf = (line: StdLine) => line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
+  // Every column sorts by what is saved. Order: what can go out first, then what waits, then what is out.
+  const sort = useSheetSort<StdLine>({
+    ...stdPartSorts<StdLine>(),
+    status: { value: (line) => line.chosenVendorCode && !ready(line) && !line.poSentAt && !quoteHasLead(quoteOf(line)) ? 'Lead time needed' : stdStatus(line), order: ['Awaiting approval', 'Awaiting routing', 'Assigned', 'Lead time needed', 'Ready for PO', 'Ordered', 'Delayed', 'Received'] },
+    vendor: { value: (line) => line.chosenVendorCode ? vendorName(line.chosenVendorCode) : undefined },
+    price: { value: (line) => { const value = Number(quoteOf(line)?.price); return value > 0 ? value : undefined } },
+    lead: { value: (line) => leadDays(line.poSentAt && line.transitDays !== undefined && quoteOf(line) ? { ...quoteOf(line)!, transitDays: line.transitDays } : quoteOf(line)) },
+    dispatch: { value: (line) => dispatchDueDay(line) },
+    arrival: { value: (line) => line.poSentAt ? stdDueDay(line) : undefined },
+    action: { value: (line) => canDirect(line) ? 'Direct order' : ready(line) ? 'Send PO' : line.poSentAt ? 'Sent' : line.chosenVendorCode ? waitsFor(line) : 'Choose vendor on Get quotation', order: ['Send PO', 'Direct order'] },
+    po: { value: (line) => line.poNumber },
+    placed: { value: (line) => stdDay(line.poSentAt) },
+    delay: { value: (line) => stdDelay(line) },
+    sourcing: { value: (line) => line.sourcing === 'Direct' ? 'Direct order' : 'RFQ' },
+    orderQty: { value: (line) => line.poSentAt ? line.orderQty : stdPoQty(line) },
+  })
   const filters = useListFilters(fields, searched), base = filters.apply(searched)
   const counts = Object.fromEntries(TABS.map((key) => [key, base.filter((line) => inTab(line, key)).length])) as Record<Tab, number>
   const visible = sort.apply(byModelNo(base.filter((line) => inTab(line, tab))))
@@ -104,24 +123,46 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
 
   const active = data.order.status === 'Active'
   const editable = (line: StdLine) => active && recordable(line)
-  // An off-system record starts from what the part already has: the winner, its price and its delivery date.
+  // An off-system record starts from what the part already has: the winner, its price and its lead time.
   const fromLine = (line: StdLine): OfflinePoDraft => {
     const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
     const manual = line.poSource === 'manual'
-    return { vendorCode: line.chosenVendorCode, vendorName: line.chosenVendorCode ? vendorName(line.chosenVendorCode) : '', placedDate: manual ? stdDay(line.poSentAt) ?? '' : '', deliveryDate: manual ? stdDueDay(line) ?? '' : stdDay(quote?.expectedAt) ?? '', price: quote?.price ?? '', reference: manual ? line.poNumber ?? '' : '' }
+    const dispatch = quote?.dispatchDays, transit = manual && line.transitDays !== undefined ? line.transitDays : quote?.transitDays
+    return { vendorCode: line.chosenVendorCode, vendorName: line.chosenVendorCode ? vendorName(line.chosenVendorCode) : '', placedDate: manual ? stdDay(line.poSentAt) ?? '' : '', dispatchDays: dispatch === undefined ? '' : String(dispatch), transitDays: dispatch === undefined || transit === undefined ? '' : String(transit), price: quote?.price ?? '', reference: manual ? line.poNumber ?? '' : '' }
+  }
+  /** An older off-system PO kept by its delivery day, without dispatch days. */
+  const keptDay = (line: StdLine) => line.poSource === 'manual' && !!line.expectedAt && line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)?.dispatchDays === undefined
+  /** The dates a draft gives: placed day + dispatch days, + transit days. */
+  const draftDates = (draft: OfflinePoDraft) => {
+    const dispatch = typedDays(draft.dispatchDays)
+    if (!draft.placedDate || dispatch === undefined || daysIssue(draft.dispatchDays, 'Dispatch days', MAX_DISPATCH_DAYS) || daysIssue(draft.transitDays, 'Transit days', MAX_TRANSIT_DAYS)) return undefined
+    return { dispatch: plusDays(draft.placedDate, dispatch), arrival: plusDays(draft.placedDate, dispatch + (typedDays(draft.transitDays) ?? 0)) }
+  }
+  /** New dispatch days take the vendor profile's transit until it is typed. */
+  const setDraftDays = (line: StdLine, draft: OfflinePoDraft, dispatch: string, transit: string) => {
+    const fill = !draft.dispatchDays.trim() && dispatch && !transit ? profileTransit(data.vendors, draft.vendorCode) : undefined
+    patchOffline(line, { dispatchDays: dispatch, transitDays: fill !== undefined ? String(fill) : dispatch ? transit : '' })
   }
   const startOffline = (line: StdLine) => { if (editable(line)) setOffline((before) => before[line.id] ? before : { ...before, [line.id]: { ...fromLine(line), placedDate: fromLine(line).placedDate || todayIndia() } }) }
   const patchOffline = (line: StdLine, change: Partial<OfflinePoDraft>) => setOffline((before) => ({ ...before, [line.id]: { ...(before[line.id] ?? fromLine(line)), ...change } }))
   const dropOffline = (line: StdLine) => setOffline((before) => { const rest = { ...before }; delete rest[line.id]; return rest })
   // The checks the server makes, at each cell.
-  const issuesOf = (draft: OfflinePoDraft) => ({
+  const issuesOf = (draft: OfflinePoDraft & { legacy?: boolean }) => ({
     vendor: !draft.vendorName.trim() ? 'Choose the vendor.' : undefined,
     price: !draft.price.trim() ? 'Enter the unit price.' : moneyIssue(draft.price.trim(), { label: 'Unit price' }),
     placed: !draft.placedDate ? 'Choose the day it was placed.' : actualDateIssue(draft.placedDate, 'Placed date'),
-    delivery: !draft.deliveryDate ? 'Choose the delivery date.' : dayIssue(draft.deliveryDate, 'Delivery date') || (draft.placedDate && draft.deliveryDate < draft.placedDate ? 'Delivery date cannot be before the placed date.' : undefined),
+    lead: daysIssue(draft.dispatchDays, 'Dispatch days', MAX_DISPATCH_DAYS, !draft.legacy) || (draft.dispatchDays.trim() ? daysIssue(draft.transitDays, 'Transit days', MAX_TRANSIT_DAYS) : undefined),
   })
-  const invalidCount = offlineRows.filter((line) => Object.values(issuesOf(offline[line.id])).some(Boolean)).length
-  const dueCorrection = offlineRows.some((line) => line.poSource === 'manual' && offline[line.id].deliveryDate !== stdDueDay(line))
+  const issuesAt = (line: StdLine) => issuesOf({ ...offline[line.id], legacy: keptDay(line) })
+  const invalidCount = offlineRows.filter((line) => Object.values(issuesAt(line)).some(Boolean)).length
+  // A recorded PO whose placed day or days change gets new dates; a moved arrival asks why.
+  const dueCorrection = offlineRows.some((line) => {
+    const now = offline[line.id], was = fromLine(line)
+    if (line.poSource !== 'manual' || !now.dispatchDays.trim()) return false
+    const moved = now.placedDate !== was.placedDate || now.dispatchDays.trim() !== was.dispatchDays || now.transitDays.trim() !== was.transitDays
+    return moved && (!now.transitDays.trim() || draftDates(now)?.arrival !== stdDueDay(line))
+  })
+  const leadOf = (draft: OfflinePoDraft) => draft.dispatchDays.trim() ? leadLine({ expectedAt: '', dispatchDays: Number(draft.dispatchDays), transitDays: typedDays(draft.transitDays) }) : ''
   const changesOf = (line: StdLine) => {
     const now = offline[line.id], manual = line.poSource === 'manual', before = manual ? fromLine(line) : undefined
     const item = (label: string, after: string, was?: string) => manual && was === after ? [] : [{ name: label, before: manual ? was : undefined, after }]
@@ -129,12 +170,17 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
       ...item('Vendor', now.vendorName.trim(), before?.vendorName),
       ...item('Unit price', shownPrice(now.price.trim()), shownPrice(before?.price)),
       ...item('Placed date', shownDay(now.placedDate), shownDay(before?.placedDate)),
-      ...item('Delivery date', shownDay(now.deliveryDate), shownDay(before?.deliveryDate)),
+      ...item('Lead time', leadOf(now) || (keptDay(line) ? `Delivery ${shownDay(stdDueDay(line))}` : ''), before ? leadOf(before) || (keptDay(line) ? `Delivery ${shownDay(stdDueDay(line))}` : '') : undefined),
+      ...(draftDates(now) ? item('Dispatch by · arrival', `${shownDay(draftDates(now)!.dispatch)} · ${shownDay(draftDates(now)!.arrival)}`, manual && dispatchDueDay(line) ? `${shownDay(dispatchDueDay(line))} · ${shownDay(stdDueDay(line))}` : undefined) : []),
       ...item('PO no.', now.reference.trim(), before?.reference),
     ]
   }
   const saveOffline = async (reason: string) => {
-    const rows = offlineRows.map((line) => ({ id: line.id, revision: line.revision, ...offline[line.id], vendorName: offline[line.id].vendorName.trim(), price: offline[line.id].price.trim(), reference: offline[line.id].reference.trim() }))
+    const rows = offlineRows.map((line) => {
+      const { dispatchDays, transitDays, ...draft } = offline[line.id]
+      const dispatch = typedDays(dispatchDays), transit = typedDays(transitDays)
+      return { id: line.id, revision: line.revision, ...draft, vendorName: draft.vendorName.trim(), price: draft.price.trim(), reference: draft.reference.trim(), ...(dispatch !== undefined ? { dispatchDays: dispatch, ...(transit !== undefined ? { transitDays: transit } : {}) } : {}) }
+    })
     await act(() => stdAction(`orders/${encodeURIComponent(code)}/off-system/pos/save`, 'POST', { rows, reason }), `Saved ${rows.length} off-system PO record${rows.length === 1 ? '' : 's'}.`)
     setOffline({}); setReviewing(false); setSelected([])
   }
@@ -144,7 +190,7 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
   }
 
   const toSend = lines.filter(ready)
-  const sendBlocker = !active ? `This order is ${data.order.status.toLowerCase()}` : busy ? 'Working…' : offlineRows.length ? 'Save or discard off-system changes first' : !toSend.length ? 'No purchase order is ready: choose the winner, its unit price and delivery date on Get quotation' : undefined
+  const sendBlocker = !active ? `This order is ${data.order.status.toLowerCase()}` : busy ? 'Working…' : offlineRows.length ? 'Save or discard off-system changes first' : !toSend.length ? 'No purchase order is ready: choose the winner, its unit price and lead time on Get quotation' : undefined
   const showAll = () => { setSearch(''); filters.clear(); setTab('all') }
   const toggle = (id: string) => setSelected((before) => before.includes(id) ? before.filter((item) => item !== id) : [...before, id])
   const signals: Partial<Record<Tab, Signal>> = active ? { send: 'todo' } : {}
@@ -161,7 +207,7 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
     const blocked = busy || !active
     if (offline[line.id]) return { label: 'Undo', icon: I.back, run: () => dropOffline(line), title: 'Leave this row as it was' }
     if (line.poSource === 'manual') return editable(line) ? { label: 'Edit off-system PO', icon: I.edit, run: () => startOffline(line), disabled: blocked, title: 'Correct the off-system PO in its cells; no email is sent' } : { note: 'Recorded' }
-    if (canDirect(line)) return { label: 'Direct order', icon: I.zap, run: () => setDirect([line]), disabled: blocked || !!offlineRows.length, title: 'Order from one vendor without quotations' }
+    if (canDirect(line)) return { label: 'Direct order', icon: I.zap, run: () => setDirect([line]), disabled: blocked || !!offlineRows.length, title: !active ? 'This order is not active' : busy ? 'Wait for the current step to finish' : offlineRows.length ? 'Save or discard off-system changes first' : 'Order from one vendor without quotations' }
     if (ready(line)) return { label: 'Send PO', icon: I.send, run: () => void mail('ORDER', [line]).catch(() => undefined), disabled: blocked || !!offlineRows.length, title: 'Review and email the purchase order' }
     if (line.poSentAt) return { note: 'Sent' }
     return { note: line.chosenVendorCode ? waitsFor(line) : 'Choose vendor on Get quotation' }
@@ -192,7 +238,7 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
       </>}
       tabs={<CountTabs label="Purchase order lists" value={tab} onChange={setTab} tabs={TABS.map((key) => ({ key, label: TAB_LABEL[key], count: counts[key], signal: signals[key] }))} />}
       picked={{ count: manualPicked.length, onClear: () => setSelected([]), actions: <>
-        <Button icon={I.zap} disabled={!picked.length || busy || !!offlineRows.length || !active} title={picked.length < manualPicked.length ? 'Only parts without a winner can be ordered directly' : 'Order the ticked parts from one vendor, without quotations'} onClick={() => setDirect(picked)}>Direct order ({picked.length})</Button>
+        <DirectButton size="s" count={picked.length} disabled={!picked.length || busy || !!offlineRows.length || !active} title={!active ? 'This order is not active' : !picked.length ? 'Only parts without a winner can be ordered directly' : busy ? 'Wait for the current step to finish' : offlineRows.length ? 'Save or discard off-system changes first' : picked.length < manualPicked.length ? 'Only parts without a winner can be ordered directly' : 'Order the ticked parts from one vendor, without quotations'} onClick={() => setDirect(picked)} />
         <Button icon={I.clipboard} disabled={busy || !active} title="Record purchase orders placed outside the app; no email is sent" onClick={() => { manualPicked.forEach(startOffline); setSelected([]) }}>Record off-system PO ({manualPicked.length})</Button>
       </> }}
       search={{ value: search, onChange: setSearch, placeholder: 'Search model no., part, PO or vendor' }}
@@ -210,42 +256,51 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
             ref={(box) => { if (box) box.indeterminate = manualPicked.length > 0 && !allPicked }}
             onChange={() => setSelected(allPicked ? [] : manualEligible.map((line) => line.id))} /></th>
           <StdPartHead sort={sort} />
-          <th className="min-w-[160px]">Order status</th>
-          <th className="min-w-[180px]">Vendor</th>
-          <th className="ui-num min-w-[150px]">Unit price ₹</th>
-          <th className="min-w-[170px]">Delivery date</th>
-          <th className="ui-go" data-export="skip">Order</th>
-          <th className="min-w-[150px]">PO no.</th>
-          <th className="min-w-[170px]">Placed date</th>
-          <th>Delay days</th>
-          <th>Sourcing</th>
-          <th className="ui-num">Order qty</th>
-          <th>Label No.</th>
-          <th>Make</th>
+          <SortHead sort={sort} name="status" label="Order status" className="min-w-[160px]" />
+          <SortHead sort={sort} name="vendor" label="Vendor" className="min-w-[180px]" />
+          <SortHead sort={sort} name="price" label="Unit price ₹" className="ui-num min-w-[150px]" />
+          <SortHead sort={sort} name="lead" label="Lead time" title="The vendor's dispatch days after the PO + our transit days" className="min-w-[230px]" />
+          <SortHead sort={sort} name="dispatch" label="Dispatch by" className="min-w-[150px]" />
+          <SortHead sort={sort} name="arrival" label="Arrival" className="min-w-[130px]" />
+          <SortHead sort={sort} name="action" label="Order" title="What can go out first" className="ui-go" exportSkip />
+          <SortHead sort={sort} name="po" label="PO no." className="min-w-[150px]" />
+          <SortHead sort={sort} name="placed" label="Placed date" className="min-w-[170px]" />
+          <SortHead sort={sort} name="delay" label="Delay days" />
+          <SortHead sort={sort} name="sourcing" label="Sourcing" />
+          <SortHead sort={sort} name="orderQty" label="Order qty" className="ui-num" />
+          <SortHead sort={sort} name="label" label="Label No." />
+          <SortHead sort={sort} name="make" label="Make" />
           <SortHead sort={sort} name="category" label="Category" />
-          <th>Assembly</th>
+          <SortHead sort={sort} name="assembly" label="Assembly" />
         </tr></thead>
         <tbody>{paging.rows.map((line) => {
           const quote = line.quotes?.find((item) => item.vendorCode === line.chosenVendorCode)
           const needsPrice = !!line.poSentAt && line.sourcing === 'Direct' && !quote?.price
           const draft = offline[line.id], before = fromLine(line), manual = line.poSource === 'manual'
-          const issues = draft ? issuesOf(draft) : undefined
+          const issues = draft ? issuesAt(line) : undefined
+          const dates = draft ? draftDates(draft) : undefined, shipState = dispatchState(line, todayIndia()), shipped = shippedQty(line)
           const changedCell = (key: keyof OfflinePoDraft) => !manual || draft[key] !== before[key]
           const ticked = selected.includes(line.id), marked = line.id === openLine
           const action = actionOf(line)
           return <tr key={line.id} className={tw(`part-row ${ticked || marked ? 'selected-row' : ''}`)} data-selected={ticked || marked ? 'true' : 'false'} onClick={() => follow(line.id)}>
             <td className="ui-tick-col" onClick={(event) => event.stopPropagation()}>{manualEligible.includes(line) && <input type="checkbox" data-export="skip" aria-label={`Select PO ${line.part.partNo}`} checked={ticked} onChange={() => toggle(line.id)} />}</td>
             <StdPartCell part={line.part} onOpen={() => setOpenLine(line.id)} />
-            <td><Status signal={TONE_SIGNAL[orderTone(line)]}>{line.chosenVendorCode && !ready(line) && !line.poSentAt && !quote?.expectedAt ? 'Delivery date needed' : stdStatus(line)}</Status>{manual && <small className="block text-muted">Off-system</small>}</td>
+            <td><Status signal={TONE_SIGNAL[orderTone(line)]}>{line.chosenVendorCode && !ready(line) && !line.poSentAt && !quoteHasLead(quote) ? 'Lead time needed' : stdStatus(line)}</Status>{manual && <small className="block text-muted">Off-system</small>}</td>
             {vendorCell(line)}
             {draft ? <PriceCell label={`Unit price for ${line.part.partNo}`} value={draft.price} onChange={(value) => patchOffline(line, { price: value })} pending={changedCell('price')} issue={issues!.price} />
               : <td className="ui-num" onDoubleClick={() => startOffline(line)}>{pricing === line.id ? <span className="inline-flex items-center gap-2" onClick={(event) => event.stopPropagation()}><input className={`${tw('field-control')} w-24`} aria-label={`Price for ${line.part.partNo}`} inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} /><button type="button" className="ui-link" disabled={busy || !!moneyIssue(price, { label: 'Unit price' })} onClick={() => void recordPrice(line).catch(() => undefined)}>Save</button><button type="button" className="ui-link" onClick={() => setPricing(null)}>Cancel</button></span>
                 : quote?.price ? <span title={line.poSentAt && line.sentUnitPrice === '' && !manual ? 'Price recorded after a quantities-only PO; the sent email was unchanged.' : undefined}>₹{quote.price}{line.poSentAt && line.sentUnitPrice === '' && !manual && <small className="block text-muted">Recorded later</small>}</span>
                 : needsPrice ? <button type="button" className="ui-link" onClick={(event) => { event.stopPropagation(); setPricing(line.id); setPrice('') }}>Record price</button> : '—'}</td>}
-            {draft ? <DateCell label={`Delivery date for ${line.part.partNo}`} value={draft.deliveryDate} min={draft.placedDate || undefined} onChange={(value) => patchOffline(line, { deliveryDate: value })} pending={changedCell('deliveryDate')} issue={issues!.delivery} />
-              : <td className="tabular-nums" onDoubleClick={() => startOffline(line)}>{line.poSentAt ? stdDueDay(line) ?? '—' : stdDay(quote?.expectedAt) ?? '—'}</td>}
+            {draft ? <LeadCell label={line.part.partNo} dispatch={draft.dispatchDays} transit={draft.transitDays} onChange={(dispatch, transit) => setDraftDays(line, draft, dispatch, transit)} pending={changedCell('dispatchDays') || changedCell('transitDays')} issue={issues!.lead}
+                note={keptDay(line) ? <small className="block text-muted" data-export="skip">Older PO: delivery {stdDueDay(line)}</small> : <small className="ui-ask block" data-export="skip">As the vendor quoted</small>} />
+              : <td onDoubleClick={() => startOffline(line)}><LeadText quote={line.poSentAt && line.transitDays !== undefined && quote ? { ...quote, transitDays: line.transitDays } : quote} empty="—" /></td>}
+            <td className="tabular-nums" onDoubleClick={() => startOffline(line)}>{draft ? dates?.dispatch ?? '—' : dispatchDueDay(line) ?? '—'}
+              {!draft && shipState && <small className="block"><Status signal={DISPATCH_SIGNAL[shipState]}>{shipState === 'In transit' ? `${shipped} of ${line.orderQty} dispatched` : shipState}</Status></small>}
+              {!draft && !shipState && shipped > 0 && !stdComplete(line) && <small className="block text-muted">{shipped} of {line.orderQty} dispatched</small>}</td>
+            <td className="tabular-nums" onDoubleClick={() => startOffline(line)}>{draft ? dates?.arrival ?? (keptDay(line) ? stdDueDay(line) : undefined) ?? '—' : line.poSentAt ? stdDueDay(line) ?? '—' : '—'}</td>
             <td className="ui-go" data-export="skip" onClick={(event) => event.stopPropagation()}>{'run' in action
-              ? <button type="button" className="ui-link" disabled={action.disabled} title={action.title} onClick={action.run}><action.icon size={14} aria-hidden="true" /> {action.label}</button>
+              ? action.label === 'Direct order' ? <DirectButton look="soft" size="s" disabled={action.disabled} title={action.title} onClick={action.run} />
+              : <button type="button" className="ui-link" disabled={action.disabled} title={action.title} onClick={action.run}><action.icon size={14} aria-hidden="true" /> {action.label}</button>
               : <span className="text-muted">{action.note}</span>}</td>
             {draft ? <TextCell label={`PO reference for ${line.part.partNo}`} value={draft.reference} placeholder="Optional" onChange={(value) => patchOffline(line, { reference: value })} pending={!!draft.reference && changedCell('reference')} />
               : <td onDoubleClick={() => startOffline(line)}>{line.poNumber ?? (manual ? 'No external ref.' : '—')}</td>}
@@ -253,7 +308,7 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
               : <td className="tabular-nums" onDoubleClick={() => startOffline(line)}>{stdDay(line.poSentAt) ?? '—'}</td>}
             <td><StdDelayBadge days={stdDelay(line)} /></td>
             <td>{line.sourcing === 'Direct' ? <DirectOrderBadge /> : 'RFQ'}</td>
-            <td className="ui-num">{line.orderQty}</td>
+            <td className="ui-num"><StdOrderQty line={line} lines={data.lines} /></td>
             <td>{line.part.shortForm || '—'}</td>
             <td>{line.part.make || '—'}</td>
             <td>{line.part.category}</td>
@@ -279,11 +334,14 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
             return [
               ['Vendor', opened.chosenVendorCode ? vendorName(opened.chosenVendorCode) : ''],
               ['Unit price', quote?.price ? money(quote.price) : ''],
-              ['Delivery date', shownDay(opened.poSentAt ? stdDueDay(opened) : stdDay(quote?.expectedAt))],
+              ['Lead time', leadLine(opened.poSentAt && opened.transitDays !== undefined && quote ? { ...quote, transitDays: opened.transitDays } : quote)],
+              ['Dispatch by', shownDay(dispatchDueDay(opened))],
+              ['Arrival', shownDay(opened.poSentAt ? stdDueDay(opened) : undefined)],
+              ['Dispatched', shippedQty(opened) ? `${shippedQty(opened)} of ${opened.orderQty}` : undefined],
               ['PO no.', opened.poNumber],
               ['Placed', shownDay(stdDay(opened.poSentAt))],
               ['Sourcing', `${opened.sourcing === 'Direct' ? 'Direct order' : 'RFQ'}${opened.poSource === 'manual' ? ' · off-system PO' : ''}`],
-              ['Order qty', opened.orderQty],
+              ['Order qty', <StdOrderQty line={opened} lines={data.lines} />],
               ['Delay', stdDelay(opened) ? <StdDelayBadge days={stdDelay(opened)} /> : undefined],
             ] as const
           })()} />
@@ -298,7 +356,8 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
         if (!('run' in action) && !record) return null
         return <footer className="pn-foot">
           {record && <Button icon={I.clipboard} disabled={busy} onClick={() => startOffline(opened)}>Record off-system PO</Button>}
-          {'run' in action && <Button kind={action.label === 'Undo' ? undefined : 'main'} icon={action.icon} disabled={action.disabled} title={action.title} onClick={action.run}>{action.label === 'Undo' ? 'Undo off-system changes' : action.label}</Button>}
+          {'run' in action && action.label === 'Direct order' && <DirectButton disabled={action.disabled} title={action.title} onClick={action.run} />}
+          {'run' in action && action.label !== 'Direct order' && <Button kind={action.label === 'Undo' ? undefined : 'main'} icon={action.icon} disabled={action.disabled} title={action.title} onClick={action.run}>{action.label === 'Undo' ? 'Undo off-system changes' : action.label}</Button>}
         </footer>
       })()}
     </div></SidePanel>}
@@ -307,7 +366,7 @@ export function StdOrders({ data, busy, act, mail, addVendor }: PurchaseProps) {
   </>
 }
 
-/** The review of off-system PO records before they are saved; one reason when a recorded delivery date moves. */
+/** The review of off-system PO records before they are saved; one reason when a recorded arrival date moves. */
 function OfflineReview({ rows, requiresReason, busy, onClose, onConfirm }: {
   rows: { id: string; partNo: string; name: string; rest: string; correction: boolean; items: { name: string; before?: string; after: string }[] }[]
   requiresReason: boolean; busy: boolean; onClose: () => void; onConfirm: (reason: string) => Promise<void>
@@ -315,7 +374,7 @@ function OfflineReview({ rows, requiresReason, busy, onClose, onConfirm }: {
   const [reason, setReason] = useState('')
   const [tried, setTried] = useState(false)
   const [error, setError] = useState('')
-  const problem = requiresReason && !reason.trim() ? 'Write why the delivery date changes.' : undefined
+  const problem = requiresReason && !reason.trim() ? 'Write why the arrival date changes.' : undefined
   const save = async () => {
     setTried(true)
     if (problem) return
@@ -329,7 +388,7 @@ function OfflineReview({ rows, requiresReason, busy, onClose, onConfirm }: {
       <strong>{row.name}<small>{row.correction ? 'Correction' : 'New record'}{row.rest ? ` · ${row.rest}` : ''}</small></strong>
       <Changes label={`Changes to ${row.partNo}`} items={row.items} />
     </li>)}</ol>
-    {requiresReason && <Field label="Reason for the delivery-date correction" hint="One reason covers this save and is kept in each part's history." aside={`${reason.length} / ${LIMITS.reason}`} error={tried ? problem : undefined}>
+    {requiresReason && <Field label="Reason for the date correction" hint="A recorded PO's dispatch and arrival dates move with its placed day and lead time. One reason covers this save and is kept in each part's history." aside={`${reason.length} / ${LIMITS.reason}`} error={tried ? problem : undefined}>
       <textarea rows={3} maxLength={LIMITS.reason} value={reason} onChange={(event) => setReason(event.target.value)} />
     </Field>}
     {error && <Message>{error}</Message>}
